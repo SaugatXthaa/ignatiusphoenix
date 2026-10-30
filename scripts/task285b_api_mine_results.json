@@ -1,0 +1,626 @@
+{
+ "ts": "2026-10-15T03:49:24.930Z",
+ "probes": {
+  "videasy_scrape_Inception": {
+   "status": 200,
+   "json": {
+    "name": "Videasy",
+    "sources": [
+     {
+      "name": "VidEasy • Phoenix",
+      "url": "https://sun.paleoak.top/r6/ma9yIsUHLd1oEUKmveBRD5r1tY2X439-EHEG6qeLOq1w-9vCAS28xy67VN1HpTO_0IfUe1em6Q7xMetyVh7t9P5mhic9tzTU0IKs0Z9niQBMHa1Iq0Pn5KaMt-WXEEoGavTV6NH3Hyr4Xe00kNBEX0j-2eDvkiVfgV94BecFVX0dQHOnaG5skxuQo-emIzXOUnYoZ1mxiV5FVNId5ZKIeBGreuqqcSMHQ5qo42BdtB5B6M7ePZ1b5CN4pbt_rE2yp7enSAlFQjBRtxJ7yNqMRIljUU4JbKoEEwExVHYzBSMkXoY3iRv6QRo0ZC0_NCJr4KCKkePu50VKFN96tu9sIlvjl4kJupcFf9H9rx8rhJTVjdE2Hjf0I2fk7mbOhE00C1hPSlJdjUcFZjGTh3NWhzZQzBAinsFrAJoQ04fH80n4dt1qTtBkWyRbU-4jHNaAHCXCPnX73yugS6rsXG5EIHlSTIdkDslzkZ0ECCHERomk4m68YFDbxrU_VmLemn6aB3mgFwuFdmUQ5HY6IH23tHnBVvstfbXBc4H3yFAwwRXy2sJoIyKE-lAmHkrhMhJuOWp4XYz0WIBBf1ChKh6lUvcvBjT0gLti5b--8XGUkEsTzYX1r6iuZ8bzXX3DY43vQeSAWCprfdQFI3h1bkiFriMJJ3jHU-Y6xbYYT1kHLQUXZOGWZxDZpbdkHwMbcze8ksw1njRp7X0fbIM3BZQEH-cY-sSVW3SimeoMqRD7Rl47HeA-9AfI9OjeNZ0_6TNVqaL9XP3w7tzck8UUPQ31UkXIfh1kL8_BaExmSKzp4UxqiIKoXhRsWbsVLSR0iT7DBRGVOgV1z7RQWcBzuIhIQNte_-WSNz1AOsDX7cRnduRG3u-_JSiP79_iWQrYYER9mzb6sQchAPG63UcPgvDwQyZX09zflbGiryIhvDqYU41P4HdRZFBXRVEyX1nCT6ibmooZAE3xC7GfTzQcWi1MNA.m3u8",
+      "quality": "1080p",
+      "type": "m3u8",
+      "headers": {
+       "Accept": "*/*",
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+       "Origin": "https://www.vidy.st",
+       "Referer": "https://www.vidy.st/",
+       "Connection": "keep-alive"
+      }
+     },
+     {
+      "name": "VidEasy • Paris",
+      "url": "https://weathered-bush-17cc.barbaraadamse463.workers.dev/video.m3u8?q=MktqaEh5WGkweWdHR3R0eTloQlZTUTppRzVSN2UzZUt0SENYYlE1RDkzVU5jOGlJc1o4Rkhhc0x2bzlkRlcyai1qcXNiQlZwelpjR3hwUlczc0dWbXNHdnBzZFhLSDA0V0VFb1oyZEpIQThZTGJkVFdpZ3NiekpLVUE5b19fVnNtQldKRU4wWFZuQ3A4RFBrbE9PTmtZVnVIQ3VTNmkzQkRJUXRLYXpwQ25UdHhhZDZZNFdsRzFEdFRUdGlhMlZrRzdWN3BvNF9aZEhJajB4VmxvUm1DQ3dIWlVsbjJUcFdNVEtUUWJaRUNZTU9uT3pWRmMzV3J0MnRsamxXb3A4UGN1VFNNUXE2eFhvU2tlZEhvcVVpMUZCemNnTXpnSkEtVlNjdFJmSDdLRmRiQQ&type=hls",
+      "quality": "Auto",
+      "type": "m3u8",
+      "headers": {
+       "Accept": "*/*",
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+       "Origin": "https://www.vidy.st",
+       "Referer": "https://www.vidy.st/",
+       "Connection": "keep-alive"
+      }
+     },
+     {
+      "name": "VidEasy • Seattle",
+      "url": "https://sun.paleoak.top/r6/ma9yIsUHLd1oEUKmveBRD6CL9aSh9fi08J7f9fAYJaJBpCdYD0B-GAdVd7Zg6lACo8F67V8n20Xhl51_593TUkhcd9hFZcoR7LlT9DOAAq3o2AYXY--gNgO5_mT-onQg_KlQ_Hn0HjqK-I412xVjfxuazyyLwAmCQsyf1mxacUV4bl3XY6vSuImal80HmErvl8oWSs79zFwurKnkkdW_XetlBg7ocfm8cREOYUab4eVbtPxhr1VMkE6_qvDZ0kbxtJOHiCaZJXw3yxpWhkGj4sW25IkkJpCWrmmXel0sswwgavONF_4W32EhsaMcw96n-FqB4k5S5HbxrSofOUKcWw.m3u8",
+      "quality": "Auto HLS",
+      "type": "m3u8",
+      "headers": {
+       "Accept": "*/*",
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+       "Origin": "https://www.vidy.st",
+       "Referer": "https://www.vidy.st/",
+       "Connection": "keep-alive"
+      }
+     }
+    ],
+    "cached": false,
+    "_debug": {
+     "provider": "Videasy",
+     "status": "OK",
+     "sources": 3,
+     "ms": 226,
+     "trace": [
+      "no proxy configured — going direct",
+      "seed: fetched OK",
+      "[Phoenix] OK — 1 source(s)",
+      "[Paris] OK — 1 source(s)",
+      "[Seattle] OK — 1 source(s)"
+     ]
+    }
+   }
+  },
+  "singularity_Inception": {
+   "status": 200,
+   "json": {
+    "source": "f745185db9803f",
+    "m3u8_path": "media/1cc3cc40a75d4052a788/index.m3u8",
+    "sources": [
+     {
+      "url": "https://img.rousav.tech/media/1cc3cc40a75d4052a788/index.m3u8",
+      "quality": "1080p",
+      "type": "m3u8"
+     }
+    ],
+    "_base": "https://api.movy.lol"
+   }
+  },
+  "videasy_scrape_Mutiny": {
+   "status": 200,
+   "json": {
+    "name": "Videasy",
+    "sources": [
+     {
+      "name": "VidEasy • Phoenix",
+      "url": "https://sun.paleoak.top/r6/ma9yIsUHLd1oEUKmveBRDxqD6vq2A2UF5U7KVJ9cxJiwNI9USoCqwLjXd6l2yliIo1EuLbHziFV230P9VUIivVrtPHTnxloEE5nK6iaV1-DGUlEg5UxCOuouePqKKhS7EAx-rZSUvcsPfDDOyfpxoh93UpsIwzijyDOmz4JPUsZwx0hlInxasHZo4tAzcW8ksUegCj_d_4xQETv5eWZoRg48P7_Fd34y6Er4MsyuxJ9sKo3Xd83fNL6ruZ-dRPGAZwmSVJEI1m1Fz0fJPAG0sTmDrhF-dinEkFwiMWVQ3bHPoO5A5imFZdLmCsXkqt71u-mmnidxJe1gWBlnBp2uuOzJ-6o5xd5ZH57J0gm1g27BKL8S6dthcWMAoi5wK-XKqn3nTUxrAgB8KXxsqKc8mRbqKxerf0R-TqPK8b3NK5hqH7H_XciWHOREUAqC0B784yZmaoVo24qvJTdQN0F63uZm-ub24wefj0g_HB-jX0OE-oUWmnq5SQss2R50SDe4w68nAkveaUx3xfdnhfdefQUhdAUHMWiNJP2vNiMTxdGvoDmoz97-XTogKqyybFbLLtDFzy7thOMvR75n6BPUvFX2rHtt3X5nqJzrzOtCJ3g9ayJBB3UBf2oX-hxYyhVqJVObP3PhBkjcP28s5KS3MS3psQonBudJh-X6y3SgJm1Be_OG3QwZ4NZuIsdzh3_33P7SFi0rxVfvYP2nyEyEJTz5kkbr4QvZX27WF6nSKX58ivDvyhWpQbPx4O-w-ttEeh2o5DRt1DsN1s0YVesj5gftwc_g0_S_12R1nsuanG-GgYkvdXe5OCOzpOIbDmQX0yjSS4U2B46w63Jn_Gbpml9dMSo6Zzj3hBBU3m8ImNseeYNjxU4z4tFRQyP1hVYYO5K4iwPl6fQUzNKWrzhE25ItPIDw6hRYoDLSj-TSHkWzP2BCyB2ITBNtYGdzoj2f.m3u8",
+      "quality": "1080p",
+      "type": "m3u8",
+      "headers": {
+       "Accept": "*/*",
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+       "Origin": "https://www.vidy.st",
+       "Referer": "https://www.vidy.st/",
+       "Connection": "keep-alive"
+      }
+     },
+     {
+      "name": "VidEasy • Paris",
+      "url": "https://weathered-bush-17cc.barbaraadamse463.workers.dev/video.m3u8?q=MHU2U2QxWV9hMzBBV0ZEcGl4Q21YQTpPOE5kazdwZ3BzckRqckE2QmQ1SUhCWkh2OGIzZHlVUmNmcTRhdGFWOXJQQ0FQMU84SGlHU1puejdPcW1OMlEtRlNIWS1YVXp5RGdFRURfQW05Q245T3d3anhaRWk5LThnSldxb3hfUGw1azZXSHhFMGhpZG9vc0NuaU1ORDJJOGJzdEtRZWRuWFphR2NzTFFIZnhTSmFLQkxLS2J4WktIWFdzTUFYdG1XdkxKY2RrV1RJUzU2aXJoUUJoNi1uZnUxaUg2U2o5dkhyaWV2dDZEUVJsX3cydUMyejVYWTk2ejhNVUFiWGc4MkNzbkVIVmFlV0hHUUdYbms2RkNVM19ZQzdmZVlXdUlkU2ltZ0twZmx3WHBTbDZxVUMtNUlXVTg5eDBRaWJuakQyRnQteG5tbFdZYjVMWU8zeVBGVEhCQQ&type=hls",
+      "quality": "Auto",
+      "type": "m3u8",
+      "headers": {
+       "Accept": "*/*",
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+       "Origin": "https://www.vidy.st",
+       "Referer": "https://www.vidy.st/",
+       "Connection": "keep-alive"
+      }
+     },
+     {
+      "name": "VidEasy • Seattle",
+      "url": "https://sun.paleoak.top/r6/ma9yIsUHLd1oEUKmveBRD6CL9aSh9fi08J7f9fAYJaJBpCdYD0B-GAdVd7Zg6lACo8F67V8n20Xhl51_593TUkhcd9hFZcoR7LlT9DOAAq1JFB27gQOSnsm0hV08y7qYJJQiKUAxjdOtPB4yCJwMa0OKN-Wl2TPrEctv642btvIVsrmTs8NMnLeJMH2OkKgMJIxsaWYMWZT-ZIx2MqVBoveMHWusGBqBgYlf3QiIJ5xeeqmVMlIEY3zBPPLvD6xG0LR0ObOmt99RO83-pnxwcvlyq4oe0MyA-K4P5Z4kf79Oh4YxTj-HOJWlwS3D1u_C_U6lP4QyHatE0J2DGizvaA.m3u8",
+      "quality": "Auto HLS",
+      "type": "m3u8",
+      "headers": {
+       "Accept": "*/*",
+       "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+       "Origin": "https://www.vidy.st",
+       "Referer": "https://www.vidy.st/",
+       "Connection": "keep-alive"
+      }
+     }
+    ],
+    "cached": false,
+    "_debug": {
+     "provider": "Videasy",
+     "status": "OK",
+     "sources": 3,
+     "ms": 247,
+     "trace": [
+      "no proxy configured — going direct",
+      "seed: fetched OK",
+      "[Paris] OK — 1 source(s)",
+      "[Phoenix] OK — 1 source(s)",
+      "[Seattle] OK — 1 source(s)"
+     ]
+    }
+   }
+  },
+  "singularity_Mutiny": {
+   "status": 404,
+   "json": {
+    "error": "Movie is currently NO_MATCH"
+   }
+  },
+  "playimdb_Inception": {
+   "status": 200,
+   "json": {
+    "status_code": "200",
+    "data": {
+     "title": "Inception 2010",
+     "imdb_id": "tt1375666",
+     "file_name": "Inception (2010) [1080p]/Inception.2010.1080p.BrRip.x264.YIFY.mp4",
+     "backdrop": "https://image.tmdb.org/t/p/w1280/8ZTVqvKDQ8emSGUEMjsS4yHAwrp.jpg",
+     "stream_urls": [
+      "https://onlinevisibilitysystem.site/qHjc679HE/pl/H4sIAAAAAAAAAwXB22KCIAAA0F8CpRl7dIaXJSZxUd4QNHPanLlVfv3O2XUeaBuwD3AXNJ0PfQsRegM28JDfBfvdO43qTU3r4qB9mU0mhaKIVvbBkjHkFUHGW1.UhHk.XDZ2xT2fMr.W.ptyJtzQ.2dBEx7fYSFIXyt30opF7UgXEbuzHV3JFY5KgDZzWEMTsatR7qkmunCS6VI8kDmwwQCnzwObzRX_UA_PR0B0LTRQinA1knvD3cxF6vNJnuQ439ovIq0kVSlgzSZXNDJL2dbHLmapVVK4D5w4b4.kgicuxKKjMNcCV5_g8rBRX_KYbSYmhfT7mt.caVT2K.X8l0fjeoRMtwLfmsNz1hvA_.bPckRBAQAA/master.m3u8",
+      "https://onlinevisibilitysystem.site/qHjc679HE/pl/H4sIAAAAAAAAAwXB25KCIBgA4FeC1Br2kkTtIK2IP8kdh9oSzJndZtSefr.P4MxsfWLv1jmf7TC6E7wjNrEk2dyNN19.XEqn6kUwsd6KozRl1ktJrx1oZBMaXUEPCvhiw5Q65qdOZbXG9FswPJ02fG.HDvXj.3rGIPnAA8ji4BHp5etYtmFOHYr6hCcsKso8.1m09NtzEtWlopOvRO8Zny9Fg43klQnZByCuYvDDDfxfByIHzFn7JMZF3escHl7S3FzjB8Kj4jktWhYnCOnMS2_4prjUqN.0UWRQolWHB1dAWxGyc50UT6248EqkdVl0uoTePkl3C8DU_j1CpHkDzW_9cokI89qMx1Z_EPkHvSTjEUEBAAA-/master.m3u8",
+      "https://onlinevisibilitysystem.site/qHjc679HE/pl/H4sIAAAAAAAAAwXB0XaCIAAA0F8CzKV7W6FYCS0QUN5APLPEauVx5dfvXoS8R9bByKEkgp1H6wR9pEmySp21a9t.0mLDxIW.m5F_u7pfUQDRcZsKWWwWTyaudV7K5edBc6aEzGtVqNnl7M9GWcSuvXXA1Dq7wUq3cav4lmb.ViIP6OAVVfcLLeQs0Gv2hCu.hMlgPzoQjnSApEQ3qIkCzdWf.fIFbBaz5pyASr8KJiZiJEUC0NkFNhgc3m5IH51O3qdoM_ERHkrYP6t6t0jMcIcNc0M4CLyfKuhHpSFvdXw.jS.r9H1Pa_U0soklVhuqFaQkFSbI2WB27Yi5V0VftmS_40v.6y4haA3HUwXSf9BvvvhBAQAA/master.m3u8"
+     ]
+    },
+    "default_subs": [],
+    "thumbnails_url": "https://vidapi.cloud/static/i0hk/1/1bhy0/224bf45881252643dfc2e71abc7b2660a21c68c4/12snnbc/thumbnails.vtt"
+   }
+  },
+  "playimdb_Mutiny": {
+   "status": 200,
+   "json": {
+    "status_code": "200",
+    "data": {
+     "title": "Mutiny 2026",
+     "imdb_id": "tt32338669",
+     "file_name": "Mutiny (2026) [1080p] [WEBRip] [5.1] [YTS.GG - YTS.BZ]/Mutiny.2026.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4",
+     "backdrop": "https://image.tmdb.org/t/p/w1280/frG3IO5kCrnyXDt1q9x4JtToSw3.jpg",
+     "stream_urls": [
+      "https://scalablecontentengine.site/8DZ5WpsK6/pl/H4sIAAAAAAAAAw3OQXKCMBQA0CslBCx0iSWUaKhg.IG_A4LNQECnMmo5fftO8OhuuISd3w9v_sWEpu0jr2OMRTSk0WCM_35WwsrKXnsdsqMn_cYLmkavqiV010B.09rdy4WDUTxuQT6VioMzcGr2q28mu_bAz.1ctvITGrVkRDkcyw00avEqZ1hxdLuCABsmkOjsXrIpqNjtV6qYdjT_Qvq9DTUUSAhpZuE67bCi4p4nzkNmrBztSbIy0ZV8_Bc..onWcokz4KLW3GxQRX6bPB84idKwPNaqrPWCB.SFZ.bMa0bhH0lGBgCOU_HTp_aALj.B46mZri_k1bOrc9s5i93i0iF5BVDR.OBFAjcS_QEbU61yQQEAAA--/master.m3u8",
+      "https://scalablecontentengine.site/8DZ5WpsK6/pl/H4sIAAAAAAAAAw3Py5qCIABA4VcCicrZdRHMCS3kouxUNDNo.sqZLk8_Ls_uP3PQdbMwXHY4bLsF7CBeLgGGAHS1hYt29pUDdc6hxTwmPdMETT2X2gV2SM7Mybf0JWKF2WUylc22_DQgTI7B6c.IXaCp6qvCHVr9eNVD71RENM_DmDvrW8Hvtb8964vbGz_e2YUwDu06JYq38Q8SFxKU0Mwrd8KVTs9SwiqV6ruOHm8tkqvaJpBDpc1VoSYIk8ZHyGoi6mKHslj10o.fHLggoylgjhAtATbRjeeC0HYwbyEnz5avU7ECTLtfBmxlKX7qwSVsM840hQelXWnobT8dfrLNSI.eoFI.sChWLwb67ChA.A.9KFEEQQEAAA--/master.m3u8",
+      "https://scalablecontentengine.site/8DZ5WpsK6/pl/H4sIAAAAAAAAAw3M2XKCMBhA4VfKHxa1d3VMRGyiZNXchcVSAU07gi1PX.fMfJfHQ_zKp5cIoWUEC5Sgy2IRR7BM02UZN28VMuFAxNGDe.iBxQWsDbu2UWHyox9yV1jTsvl9auxz4tAjTsRdWDpKE8JZrtLmVM3M1KiUq3tFg.UDJC5yo7rVtEbm7uBll3xL3Y5OPlzVtVG5TXbMkD.B27WzYauIATnTQWj3VWPjmYY9P_WTsWFTIjQV9vUY2rHEIVW4n7V._PCOWz4bddgWv80Anmfds84o.IyqmoDxp5413TN22S6ROPEc_.bFlRfn.ROqjkyatJJtqCqx2XxgcRNK7MUtjFwnQkBOJMk7rdDqH3wYMFdBAQAA/master.m3u8"
+     ]
+    },
+    "default_subs": [],
+    "thumbnails_url": "https://vidapi.cloud/static/i0il/1/jr55f/4da79acb4858ae69210051b90bfcc5f3585b4d4f/x2umh3/thumbnails.vtt"
+   }
+  },
+  "vidlink_Inception": {
+   "count": 3,
+   "streams": [
+    {
+     "name": "Vidlink - 1080p",
+     "title": "Inception (2010)",
+     "quality": "1080p",
+     "size": "Unknown",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+      "Connection": "keep-alive",
+      "Referer": "https://vidlink.pro/",
+      "Origin": "https://vidlink.pro"
+     },
+     "provider": "vidlink",
+     "url": "https://bcdn.hakunaymatata.com/tran-audio/20250609/1342d59d48fb22675d2b3dd4ed2ce"
+    },
+    {
+     "name": "Vidlink - 480p",
+     "title": "Inception (2010)",
+     "quality": "480p",
+     "size": "Unknown",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+      "Connection": "keep-alive",
+      "Referer": "https://vidlink.pro/",
+      "Origin": "https://vidlink.pro"
+     },
+     "provider": "vidlink",
+     "url": "https://bcdn.hakunaymatata.com/resource/a58dd00af907b9b8cc3b5c04b1a422c9.mp4?sig"
+    },
+    {
+     "name": "Vidlink - 360p",
+     "title": "Inception (2010)",
+     "quality": "360p",
+     "size": "Unknown",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+      "Connection": "keep-alive",
+      "Referer": "https://vidlink.pro/",
+      "Origin": "https://vidlink.pro"
+     },
+     "provider": "vidlink",
+     "url": "https://bcdn.hakunaymatata.com/bt/63ee0f898b116dda97c96443b1fc839d.mp4?sign=0a3e"
+    }
+   ]
+  },
+  "vidlink_Inception_rangeProbes": {
+   "9d48fb22675d2b3dd4ed2ce8a5.mp4": {
+    "status": 428,
+    "contentType": "text/html",
+    "contentLength": "14",
+    "contentRange": null,
+    "acceptRanges": null
+   },
+   "0af907b9b8cc3b5c04b1a422c9.mp4": {
+    "status": 428,
+    "contentType": "text/html",
+    "contentLength": "14",
+    "contentRange": null,
+    "acceptRanges": null
+   },
+   "898b116dda97c96443b1fc839d.mp4": {
+    "status": 428,
+    "contentType": "text/html",
+    "contentLength": "14",
+    "contentRange": null,
+    "acceptRanges": null
+   }
+  },
+  "vidlink_Mutiny": {
+   "count": 3,
+   "streams": [
+    {
+     "name": "Vidlink - 1080p",
+     "title": "Mutiny (2026)",
+     "quality": "1080p",
+     "size": "Unknown",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+      "Connection": "keep-alive",
+      "Referer": "https://vidlink.pro/",
+      "Origin": "https://vidlink.pro"
+     },
+     "provider": "vidlink",
+     "url": "https://bcdn.hakunaymatata.com/resource/h265/0bfc29565e5cdc0fc4766addca1db72d.mp"
+    },
+    {
+     "name": "Vidlink - 480p",
+     "title": "Mutiny (2026)",
+     "quality": "480p",
+     "size": "Unknown",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+      "Connection": "keep-alive",
+      "Referer": "https://vidlink.pro/",
+      "Origin": "https://vidlink.pro"
+     },
+     "provider": "vidlink",
+     "url": "https://bcdn.hakunaymatata.com/resource/h265/e06a06d397adb70b7536aa40a438b8ca.mp"
+    },
+    {
+     "name": "Vidlink - 360p",
+     "title": "Mutiny (2026)",
+     "quality": "360p",
+     "size": "Unknown",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36",
+      "Connection": "keep-alive",
+      "Referer": "https://vidlink.pro/",
+      "Origin": "https://vidlink.pro"
+     },
+     "provider": "vidlink",
+     "url": "https://bcdn.hakunaymatata.com/bt/3c180d0bb2fc60368e3ab87512f920ba.mp4?sign=268d"
+    }
+   ]
+  },
+  "vidlink_Mutiny_rangeProbes": {
+   "565e5cdc0fc4766addca1db72d.mp4": {
+    "status": 428,
+    "contentType": "text/html",
+    "contentLength": "14",
+    "contentRange": null,
+    "acceptRanges": null
+   },
+   "d397adb70b7536aa40a438b8ca.mp4": {
+    "status": 428,
+    "contentType": "text/html",
+    "contentLength": "14",
+    "contentRange": null,
+    "acceptRanges": null
+   },
+   "0bb2fc60368e3ab87512f920ba.mp4": {
+    "status": 428,
+    "contentType": "text/html",
+    "contentLength": "14",
+    "contentRange": null,
+    "acceptRanges": null
+   }
+  },
+  "pixeldrain_c3ZSFKCz": {
+   "error": "The operation was aborted due to timeout"
+  },
+  "pixeldrain_ZfgkqD8j": {
+   "error": "The operation was aborted due to timeout"
+  },
+  "dexter_Inception": {
+   "status": 403,
+   "body": "<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta name=\"robots\" content=\"noindex,nofollow\"><meta name=\"viewport\" content=\"width=device-width,initial-scal"
+  },
+  "dexter_Mutiny": {
+   "status": 403,
+   "body": "<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta name=\"robots\" content=\"noindex,nofollow\"><meta name=\"viewport\" content=\"width=device-width,initial-scal"
+  },
+  "vidy_provider": {
+   "count": 15,
+   "fieldCounts": {
+    "url": 15,
+    "quality": 15,
+    "name": 15,
+    "city": 15,
+    "audioLang": 15,
+    "subtitles": 15
+   },
+   "sample": [
+    {
+     "quality": "1080p",
+     "name": "Vidy Miami",
+     "city": "miami",
+     "subtitles": [
+      {
+       "id": "eng",
+       "url": "https://moon.zenoak.top/vd/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMWl4NlBTVnc4bDFuWEhB/subs/eng.vtt",
+       "lang": "eng"
+      }
+     ],
+     "url": "https://moon.zenoak.top/vd/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMWl",
+     "subCount": 1
+    },
+    {
+     "quality": "720p",
+     "name": "Vidy Miami",
+     "city": "miami",
+     "subtitles": [
+      {
+       "id": "eng",
+       "url": "https://moon.zenoak.top/vd/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMWl4NlBTVnc4bDFuWEhB/subs/eng.vtt",
+       "lang": "eng"
+      }
+     ],
+     "url": "https://moon.zenoak.top/vd/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMWl",
+     "subCount": 1
+    },
+    {
+     "quality": "480p",
+     "name": "Vidy Miami",
+     "city": "miami",
+     "subtitles": [
+      {
+       "id": "eng",
+       "url": "https://moon.zenoak.top/vd/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMWl4NlBTVnc4bDFuWEhB/subs/eng.vtt",
+       "lang": "eng"
+      }
+     ],
+     "url": "https://moon.zenoak.top/vd/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMWl",
+     "subCount": 1
+    },
+    {
+     "quality": "4K",
+     "name": "Vidy Miami",
+     "city": "miami",
+     "subtitles": [
+      {
+       "id": "eng",
+       "url": "https://moon.zenoak.top/vd/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMWl4NlBTVnc4bDFuWEhB/subs/eng.vtt",
+       "lang": "eng"
+      }
+     ],
+     "url": "https://moon.zenoak.top/vd/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMWl",
+     "subCount": 1
+    },
+    {
+     "quality": "1080p",
+     "name": "Vidy Boise",
+     "city": "boise",
+     "subtitles": [
+      {
+       "id": "eng",
+       "url": "https://moon.zenoak.top/vdb/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMWl4NlBTVnc4bDFuWEhB/subs/eng.vtt",
+       "lang": "eng"
+      }
+     ],
+     "url": "https://moon.zenoak.top/vdb/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMW",
+     "subCount": 1
+    },
+    {
+     "quality": "720p",
+     "name": "Vidy Boise",
+     "city": "boise",
+     "subtitles": [
+      {
+       "id": "eng",
+       "url": "https://moon.zenoak.top/vdb/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMWl4NlBTVnc4bDFuWEhB/subs/eng.vtt",
+       "lang": "eng"
+      }
+     ],
+     "url": "https://moon.zenoak.top/vdb/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMW",
+     "subCount": 1
+    }
+   ]
+  },
+  "moviesdrive_v2_provider": {
+   "count": 8,
+   "streams": [
+    {
+     "name": "MoviesDrive | 2160p | Dual-Audio | PixelDrain",
+     "title": "Inception (2010) [7.07 GB] [MoviesDrive 2160p WebDL HEVC Dual-Audio]",
+     "quality": "2160p",
+     "type": "video/x-matroska",
+     "behaviorHints": {
+      "bingeGroup": "moviesdrive-2160p-PixelDrain",
+      "proxyHeaders": {
+       "request": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://pixeldrain.dev/"
+       }
+      }
+     },
+     "_codec": "HEVC",
+     "_sourceType": "WebDL",
+     "_hdr": "",
+     "_language": "Dual-Audio",
+     "_isAnime": false,
+     "_hasSubs": false,
+     "_fileName": "Movie 2160p",
+     "url": "https://pixeldrain.dev/api/file/9XEEpY9K"
+    },
+    {
+     "name": "MoviesDrive | 2160p | Dual-Audio | GDrive",
+     "title": "Inception (2010) [7.07 GB] [MoviesDrive 2160p WebDL HEVC Dual-Audio]",
+     "quality": "2160p",
+     "type": "video/x-matroska",
+     "behaviorHints": {
+      "bingeGroup": "moviesdrive-2160p-GDrive",
+      "proxyHeaders": {
+       "request": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://gamerxyt.com/"
+       }
+      }
+     },
+     "_codec": "HEVC",
+     "_sourceType": "WebDL",
+     "_hdr": "",
+     "_language": "Dual-Audio",
+     "_isAnime": false,
+     "_hasSubs": false,
+     "_fileName": "Movie 2160p",
+     "url": "https://cryptonewz.online/dl.php?link=https://video-downloads.googleus"
+    },
+    {
+     "name": "MoviesDrive | 1080p | Dual-Audio | PixelDrain",
+     "title": "Inception (2010) [2.32 GB] [MoviesDrive 1080p WebDL x264 Dual-Audio]",
+     "quality": "1080p",
+     "type": "video/x-matroska",
+     "behaviorHints": {
+      "bingeGroup": "moviesdrive-1080p-PixelDrain",
+      "proxyHeaders": {
+       "request": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://pixeldrain.dev/"
+       }
+      }
+     },
+     "_codec": "x264",
+     "_sourceType": "WebDL",
+     "_hdr": "",
+     "_language": "Dual-Audio",
+     "_isAnime": false,
+     "_hasSubs": false,
+     "_fileName": "Movie 1080p",
+     "url": "https://pixeldrain.dev/api/file/PzC8Mvx1"
+    },
+    {
+     "name": "MoviesDrive | 1080p | Dual-Audio | GDrive",
+     "title": "Inception (2010) [2.32 GB] [MoviesDrive 1080p WebDL x264 Dual-Audio]",
+     "quality": "1080p",
+     "type": "video/x-matroska",
+     "behaviorHints": {
+      "bingeGroup": "moviesdrive-1080p-GDrive",
+      "proxyHeaders": {
+       "request": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://gamerxyt.com/"
+       }
+      }
+     },
+     "_codec": "x264",
+     "_sourceType": "WebDL",
+     "_hdr": "",
+     "_language": "Dual-Audio",
+     "_isAnime": false,
+     "_hasSubs": false,
+     "_fileName": "Movie 1080p",
+     "url": "https://cryptonewz.online/dl.php?link=https://video-downloads.googleus"
+    },
+    {
+     "name": "MoviesDrive | 720p | Dual-Audio | PixelDrain",
+     "title": "Inception (2010) [1.08 GB] [MoviesDrive 720p WebDL x264 Dual-Audio]",
+     "quality": "720p",
+     "type": "video/x-matroska",
+     "behaviorHints": {
+      "bingeGroup": "moviesdrive-720p-PixelDrain",
+      "proxyHeaders": {
+       "request": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://pixeldrain.dev/"
+       }
+      }
+     },
+     "_codec": "x264",
+     "_sourceType": "WebDL",
+     "_hdr": "",
+     "_language": "Dual-Audio",
+     "_isAnime": false,
+     "_hasSubs": false,
+     "_fileName": "Movie 720p",
+     "url": "https://pixeldrain.dev/api/file/8JC3gQKN"
+    },
+    {
+     "name": "MoviesDrive | 720p | Dual-Audio | GDrive",
+     "title": "Inception (2010) [1.08 GB] [MoviesDrive 720p WebDL x264 Dual-Audio]",
+     "quality": "720p",
+     "type": "video/x-matroska",
+     "behaviorHints": {
+      "bingeGroup": "moviesdrive-720p-GDrive",
+      "proxyHeaders": {
+       "request": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://gamerxyt.com/"
+       }
+      }
+     },
+     "_codec": "x264",
+     "_sourceType": "WebDL",
+     "_hdr": "",
+     "_language": "Dual-Audio",
+     "_isAnime": false,
+     "_hasSubs": false,
+     "_fileName": "Movie 720p",
+     "url": "https://cryptonewz.online/dl.php?link=https://video-downloads.googleus"
+    },
+    {
+     "name": "MoviesDrive | 480p | Dual-Audio | PixelDrain",
+     "title": "Inception (2010) [543.76 MB] [MoviesDrive 480p WebDL x264 Dual-Audio]",
+     "quality": "480p",
+     "type": "video/x-matroska",
+     "behaviorHints": {
+      "bingeGroup": "moviesdrive-480p-PixelDrain",
+      "proxyHeaders": {
+       "request": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://pixeldrain.dev/"
+       }
+      }
+     },
+     "_codec": "x264",
+     "_sourceType": "WebDL",
+     "_hdr": "",
+     "_language": "Dual-Audio",
+     "_isAnime": false,
+     "_hasSubs": false,
+     "_fileName": "Movie 480p",
+     "url": "https://pixeldrain.dev/api/file/8ZYXNSM8"
+    },
+    {
+     "name": "MoviesDrive | 480p | Dual-Audio | GDrive",
+     "title": "Inception (2010) [543.76 MB] [MoviesDrive 480p WebDL x264 Dual-Audio]",
+     "quality": "480p",
+     "type": "video/x-matroska",
+     "behaviorHints": {
+      "bingeGroup": "moviesdrive-480p-GDrive",
+      "proxyHeaders": {
+       "request": {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Referer": "https://gamerxyt.com/"
+       }
+      }
+     },
+     "_codec": "x264",
+     "_sourceType": "WebDL",
+     "_hdr": "",
+     "_language": "Dual-Audio",
+     "_isAnime": false,
+     "_hasSubs": false,
+     "_fileName": "Movie 480p",
+     "url": "https://cryptonewz.online/dl.php?link=https://video-downloads.googleus"
+    }
+   ]
+  }
+ }
+}

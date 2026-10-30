@@ -23,7 +23,7 @@ import { fileURLToPath } from 'url';
 import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
-import { buildStreamResults } from './nuvioHelpers.js';
+import { buildStreamResults, filterDeadStreams } from './nuvioHelpers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require_ = createRequire(import.meta.url);
@@ -75,6 +75,7 @@ export class DesiFlix extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
+    const _t0 = Date.now(); // Task 322: gate budget anchor (35s resolver cap)
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
@@ -89,12 +90,14 @@ export class DesiFlix extends Source {
     const mediaType = tmdbId.season ? 'tv' : 'movie';
     let streams;
     try {
-      // The scraper has built-in retry logic for cold-start 504s (12s timeout
-      // per attempt × 3 retries with 2s backoff = ~40s worst case). We give
-      // it 45s total to accommodate the full retry cycle.
+      // Task 165: race 45s → 32s. The resolver's flat per-source cap is 35s
+      // (Task 56) — a 45s race could never run to completion, and the dead
+      // zone between 32s and 35s only wasted the sweep window. 32s matches
+      // the moviesdrive wrapper pattern and leaves the scraper's compressed
+      // retry ladder (Task 165: 3×(9s+2s) ≈ 31s worst case) room to land.
       streams = await Promise.race([
         mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null),
-        new Promise(r => setTimeout(() => r(null), 45000)),
+        new Promise(r => setTimeout(() => r(null), 32000)),
       ]);
     } catch (e) {
       console.error(`[desiflix] getStreams error: ${e?.message || e}`);
@@ -103,8 +106,34 @@ export class DesiFlix extends Source {
 
     if (!Array.isArray(streams)) return [];
 
+    // Task 322 SHIP-TIME LIVENESS GATE (user-reported: every DesiFlix card
+    // 404s at play — "[ffmpeg] https: HTTP error 404 Not Found"). Root cause
+    // verified live 2026-10-24: the addon's ONLY remaining upstream host,
+    // fyvio104-a332a3536326.herokuapp.com, returns Heroku "No such app" 404
+    // for EVERY title (Obsession 2026 / Dune 2 / Oppenheimer all probed) —
+    // the Heroku app was deleted upstream. Shipping those cards is a
+    // guaranteed broken play button. Gate: Range-probe each raw stream URL
+    // (3s cap, concurrent) and drop DEFINITIVE deaths (4xx/5xx/HTML gate);
+    // network errors/timeouts KEEP (datacenter probe ≠ player verdict,
+    // Task 38/71 doctrine). When the addon's upstream revives — old host
+    // re-created or a new host appears — probes pass and cards return
+    // automatically with zero code change.
+    // ADAPTIVE (same contract as filterDeadHlsStreams): the probe window
+    // shrinks to the remaining 35s-cap budget and skips entirely when a
+    // slow/cold ladder ate the window — the gate must never cost the source.
+    const live = await filterDeadStreams(streams, {
+      timeoutMs: Math.max(600, Math.min(3000, Math.floor((34500 - (Date.now() - _t0)) / 4.5))),
+      budgetMs: 34500 - (Date.now() - _t0),
+      dropOnNetworkError: false,   // unproven ≠ dead (player-IP path)
+      ipClassStatuses: [401, 403, 429], // gate statuses are not proof of death
+    });
+    if (live.length === 0) {
+      console.log('[desiflix] all stream(s) failed the liveness gate — honest zero (upstream host dead)');
+      return [];
+    }
+
     const built = buildStreamResults({
-      streams,
+      streams: live,
       title,
       sourceId: this.id,
       sourceLabel: this.label,

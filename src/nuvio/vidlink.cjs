@@ -1,3 +1,5 @@
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { guardedProbeFetch, assertPublicProbeUrl } = require('../utils/guardedProbe.cjs');
 // VidLink Scraper for Nuvio Local Scrapers
 // React Native compatible version
 
@@ -64,7 +66,9 @@ function makeRequest(_0) {
       "Connection": "keep-alive"
     }, options.headers);
     try {
-      const response = yield fetch(url, __spreadValues({
+      // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier vidlink): the playlist leg dials an upstream body
+      // URL — guardedProbeFetch owns entry+DNS+hops+final for every provider leg; refusal throws EGRESS_PRIVATE.
+      const response = yield guardedProbeFetch(url, __spreadValues({
         method: options.method || "GET",
         headers: defaultHeaders
       }, options));
@@ -86,7 +90,7 @@ function getTmdbInfo(tmdbId, mediaType) {
     const endpoint = mediaType === "tv" ? "tv" : "movie";
     const url = `https://api.themoviedb.org/3/${endpoint}/${tmdbId}?api_key=${TMDB_API_KEY}`;
     const response = yield makeRequest(url);
-    const data = yield response.json();
+    const data = yield boundedFetchJson(response)
     const title = mediaType === "tv" ? data.name : data.title;
     const year = mediaType === "tv" ? (_a = data.first_air_date) == null ? void 0 : _a.substring(0, 4) : (_b = data.release_date) == null ? void 0 : _b.substring(0, 4);
     if (!title) {
@@ -100,7 +104,7 @@ function encryptTmdbId(tmdbId) {
   return __async(this, null, function* () {
     console.log(`[Vidlink] Encrypting TMDB ID: ${tmdbId}`);
     const response = yield makeRequest(`${ENC_DEC_API}/enc-vidlink?text=${tmdbId}`);
-    const data = yield response.json();
+    const data = yield boundedFetchJson(response)
     if (data && data.result) {
       console.log(`[Vidlink] Successfully encrypted TMDB ID`);
       return data.result;
@@ -168,7 +172,7 @@ function fetchAndParseM3U8(playlistUrl, mediaInfo) {
     console.log(`[Vidlink] Fetching M3U8 playlist: ${playlistUrl.substring(0, 80)}...`);
     try {
       const response = yield makeRequest(playlistUrl, { headers: VIDLINK_HEADERS });
-      const m3u8Content = yield response.text();
+      const m3u8Content = yield boundedFetchText(response)
       console.log(`[Vidlink] Parsing M3U8 content`);
       const parsedStreams = parseM3U8(m3u8Content, playlistUrl);
       if (parsedStreams.length === 0) {
@@ -184,20 +188,26 @@ function fetchAndParseM3U8(playlistUrl, mediaInfo) {
         }];
       }
       console.log(`[Vidlink] Found ${parsedStreams.length} quality variants`);
+      // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier vidlink): m3u8 children are body-derived —
+      // public-name policy before adoption; refusal → that variant card dropped.
       return parsedStreams.map((stream) => {
         const quality = getQualityFromResolution(stream.resolution);
+        let url;
+        try { url = assertPublicProbeUrl(stream.url); } catch (e) { return null; }
         return {
           name: `Vidlink - ${quality}`,
           title: mediaInfo.title,
-          url: stream.url,
+          url,
           quality,
           size: "Unknown",
           headers: VIDLINK_HEADERS,
           provider: "vidlink"
         };
-      });
+      }).filter(Boolean);
     } catch (error) {
       console.error(`[Vidlink] Error fetching/parsing M3U8: ${error.message}`);
+      // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier vidlink): an egress refusal must not fall through to the keep-the-playlist fallback card.
+      if (error && error.code === "EGRESS_PRIVATE") return [];
       return [{
         name: "Vidlink - Auto",
         title: mediaInfo.title,
@@ -366,7 +376,13 @@ function processVidlinkResponse(data, mediaInfo) {
   } catch (error) {
     console.error(`[Vidlink] Error processing response: ${error.message}`);
   }
-  return streams;
+  // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier vidlink): no-boundary ship path closed — body-derived
+  // URLs are adopted into cards only when public-name-policy-clean (refusal → that card dropped).
+  const shipped = [];
+  for (const s of streams) {
+    try { s.url = assertPublicProbeUrl(s.url); shipped.push(s); } catch (e) { /* refused → card dropped */ }
+  }
+  return shipped;
 }
 
 // src/vidlink/index.js
@@ -395,7 +411,7 @@ function getStreams(tmdbId, mediaType = "movie", seasonNum = null, episodeNum = 
       }
       console.log(`[Vidlink] Requesting: ${vidlinkUrl}`);
       const response = yield makeRequest(vidlinkUrl, { headers: VIDLINK_HEADERS });
-      const data = yield response.json();
+      const data = yield boundedFetchJson(response)
       console.log(`[Vidlink] Received response from Vidlink API`);
       const mediaInfo = {
         title,

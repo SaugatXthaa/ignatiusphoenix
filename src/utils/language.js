@@ -53,6 +53,10 @@ const countryCodeMap = {
 export const flagFromCountryCode = (cc) => countryCodeMap[cc]?.flag || '';
 export const languageFromCountryCode = (cc) => countryCodeMap[cc]?.language || cc;
 export const iso639FromCountryCode = (cc) => countryCodeMap[cc]?.iso639;
+// Task 303: read access for sources that resolve upstream language names to
+// our canonical codes (Aether's fem truncated-lang alias table) — display
+// names/flags stay single-sourced here.
+export const countryCodeTable = countryCodeMap;
 
 export const findCountryCodes = (value) => {
   if (!value) return [];

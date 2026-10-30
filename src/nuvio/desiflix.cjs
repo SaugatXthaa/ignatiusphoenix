@@ -56,6 +56,8 @@
 
 const https = require('https');
 const http = require('http');
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { assertPublicProbeEntry, assertPublicProbeHop } = require('../utils/guardedProbe.cjs');
 
 const PROVIDER_NAME = 'DesiFlix';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
@@ -83,8 +85,20 @@ const BASE_URLS = [
 // (Azure Container App behind Cloudflare) has cold-start delays: the first
 // request after idle returns 504 in ~10s, but subsequent requests are fast
 // (~0.6s). Without retries, the scraper fails on every cold start.
-function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 30000 } = {}) {
-  return new Promise((resolve, reject) => {
+// Task 165: per-attempt timeout 30s → 9s. The resolver caps this source at
+// 35s TOTAL (Task 56 flat cap) and the wrapper race is 32s — a 30s
+// per-attempt cap meant ONE cold attempt burned ~all the budget: the retry
+// ladder (2×30s + backoff per base × 2 bases × 3 path variants) could never
+// land inside the cap, so cold-backend cycles shipped ZERO cards on prod
+// (measured: prod tt37287335 round = 0 desiflix cards @49.8s while the same
+// title delivered all 4 tiers incl 2160p locally). The backend answers in
+// ~0.6s warm and its cold-start 504 arrives ~10s — a 9s cap fails fast
+// through the cold window and lets the retry actually reach the warmed
+// backend. 3 retries × (9s + 2s backoff) ≈ 31s worst case per URL.
+function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 9000, depth = 0 } = {}) {
+  // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier desiflix): every followed URL of this walk (entry AND
+  // each redirect Location via the recursion) passes assertPublicProbeHop before its dial; refusal rejects the probe.
+  return assertPublicProbeHop(url).then(() => new Promise((resolve, reject) => {
     const req = https.get(url, {
       headers: {
         'User-Agent': ua,
@@ -97,19 +111,47 @@ function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 30000 } = {}) {
         // The Stremio addon server is HTTP/1.1-only optimized.
       }),
     }, (res) => {
-      // Follow redirects manually (up to 5)
+      // Follow redirects manually (up to 5) — Task 189: the depth cap is now
+      // ENFORCED (the old comment promised 5 but recursion was unbounded: a
+      // redirect loop kept issuing requests forever, allocating a fresh
+      // https.Agent per hop, never resolving or rejecting).
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        const nextUrl = res.headers.location.startsWith('http')
-          ? res.headers.location
-          : new URL(res.headers.location, url).toString();
-        return resolve(fetchJsonOnce(nextUrl, { ua, timeout }));
+        if (depth >= 5) {
+          res.resume();
+          return reject(new Error(`redirect chain too deep (>5) at ${url.slice(0, 80)}`));
+        }
+        // task180: malformed Location rejects this fetch honestly; the
+        // caller's catch treats it as a failed probe (no throw past the
+        // promise boundary).
+        let nextUrl;
+        try {
+          nextUrl = res.headers.location.startsWith('http')
+            ? res.headers.location
+            : new URL(res.headers.location, url).toString();
+        } catch (e) {
+          return reject(e);
+        }
+        res.resume(); // drain the 3xx body — the next hop owns the socket state
+        return resolve(fetchJsonOnce(nextUrl, { ua, timeout, depth: depth + 1 }));
       }
       if (res.statusCode !== 200) {
         res.resume();
         return reject(new Error(`HTTP ${res.statusCode} for ${url.slice(0, 80)}`));
       }
       const chunks = [];
-      res.on('data', c => chunks.push(c));
+      let total = 0;
+      // Task 355 (run-14 wave 3, R14-17): counting-destroyer cap at the 12MB
+      // parity bar — the JSON leg used to answer only after the WHOLE body
+      // was in the heap; over-cap destroys the socket and rejects honestly
+      // (the retry wrapper's catch treats it like any other fetch failure).
+      res.on('data', (c) => {
+        total += c.length;
+        if (total > 12 * 1024 * 1024) {
+          req.destroy(Object.assign(new Error('EGRESS_PAYLOAD_TOO_LARGE'), { code: 'EGRESS_PAYLOAD_TOO_LARGE' }));
+          return;
+        }
+        chunks.push(c);
+      });
       res.on('end', () => {
         try {
           resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
@@ -120,7 +162,7 @@ function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 30000 } = {}) {
     });
     req.on('error', reject);
     req.setTimeout(timeout, () => req.destroy(new Error(`timeout after ${timeout}ms`)));
-  });
+  }));
 }
 
 // Wrap fetchJsonOnce with retry-on-cold-start logic.
@@ -128,7 +170,10 @@ function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 30000 } = {}) {
 // after idle, then warms up and serves fast 200s. We retry up to 3 times
 // with a 2s backoff, which is enough to outlast the cold-start window.
 async function fetchJson(url, opts = {}) {
-  const maxRetries = 2;
+  // Task 390: explicit entry scheme pin (assertPublicProbeEntry → isPublicHttpUrl) instead of the URL
+  // parser's accidental stdlib behavior; refusal is terminal — no retry, no unguarded re-dial.
+  await assertPublicProbeEntry(url);
+  const maxRetries = 3;
   const backoffMs = 2000;
   let lastErr;
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -161,12 +206,14 @@ async function getTMDBInfo(tmdbId, type) {
   const url = `https://api.themoviedb.org/3/${isTV ? 'tv' : 'movie'}/${tmdbId}` +
               `?api_key=${TMDB_API_KEY}&append_to_response=external_ids`;
   try {
+    // Task 165: 10s → 6s cap — TMDB is a fast CDN; the old cap could eat
+    // a sixth of the source budget on one flaky lookup.
     const res = await fetch(url, {
       headers: { 'User-Agent': BROWSER_UA },
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const j = await res.json();
+    const j = await boundedFetchJson(res)
     return {
       title: (isTV ? j.name : j.title) || 'Unknown',
       year: ((isTV ? j.first_air_date : j.release_date) || '').slice(0, 4),
@@ -334,9 +381,20 @@ async function getStreams(tmdbId, type, season, episode) {
     }
   }
 
-  // 3. Try each path
+  // 3. Try each path — Task 165: TIME-GATED. The three path variants hit
+  // the same backend; when it is cold/timing out, iterating all of them
+  // serially multiplied the timeout burn (3 × full retry ladder) and
+  // guaranteed the 35s resolver cap killed the source mid-ladder with zero
+  // cards. Path 2/3 are only tried while there is still real budget left.
+  const PATH_LADDER_DEADLINE_MS = 28000;
+  const pathT0 = Date.now();
   let data = null;
   for (const path of paths) {
+    if (data && data.streams && data.streams.length > 0) break;
+    if (pathT0 !== 0 && Date.now() - pathT0 > PATH_LADDER_DEADLINE_MS) {
+      console.log(`[DesiFlix] path ladder budget exhausted after ${path} — stopping`);
+      break;
+    }
     try {
       data = await fetchFromApi(path);
       if (data && data.streams && data.streams.length > 0) break;

@@ -49,12 +49,12 @@ console.log('── manifest + registry ──');
 
 console.log('── 1440 tier filtering (real /stream, isolated videasyto) ──');
 {
-  const w = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto`);
+  const w = await j(`${BASE}/stream/movie/tt1375666.json?source_videasyto=on`);
   ok('warmup videasyto', w.status === 200, `${w.body?.streams?.length} cards`);
 }
 {
   // 1440-only whitelist → every labeled card must drop (source has no QHD now)
-  const { status, body } = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto&res_1440=on`);
+  const { status, body } = await j(`${BASE}/stream/movie/tt1375666.json?source_videasyto=on&res_1440=on`);
   const streams = body?.streams || [];
   ok('res_1440-only whitelist strictly filters (0 known-height cards)',
     status === 200 && streams.every(s => !RES_TOKEN.test(s.name || '')),
@@ -62,7 +62,7 @@ console.log('── 1440 tier filtering (real /stream, isolated videasyto) ─�
 }
 {
   // 4K+1440 whitelist with 1080 deselected → 1080p cards must drop
-  const { status, body } = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto&res_2160=on&res_1440=on&res_1080=off&res_720=off&res_480=off&res_360=off`);
+  const { status, body } = await j(`${BASE}/stream/movie/tt1375666.json?source_videasyto=on&res_2160=on&res_1440=on&res_1080=off&res_720=off&res_480=off&res_360=off`);
   const streams = body?.streams || [];
   const labels = [...new Set(streams.map(s => heightLabel(s.name)))];
   ok('whitelist {4K,1440p} hides 1080p tier', status === 200 && labels.every(l => l === '4K' || l === '1440p' || l === 'unknown'), `${streams.length} cards, labels=${labels.join(',')}`);
@@ -84,7 +84,7 @@ console.log('── 1440 tier filtering (real /stream, isolated videasyto) ─�
 }
 {
   // per-source 1440 cap parses and runs (no QHD cards live → no-op, no crash)
-  const { status, body } = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto&res_1440=on&res_1080=on&res_720=on&res_480=on&res_360=on&res_2160=on&quality_limit_videasyto_1440=0`);
+  const { status, body } = await j(`${BASE}/stream/movie/tt1375666.json?source_videasyto=on&res_1440=on&res_1080=on&res_720=on&res_480=on&res_360=on&res_2160=on&quality_limit_videasyto_1440=0`);
   ok('quality_limit_<src>_1440 accepted end-to-end', status === 200 && Array.isArray(body?.streams), `${body?.streams?.length} cards`);
 }
 
@@ -102,7 +102,7 @@ const DESC_TPL = 'SZ{stream.size::exists["={stream.size}"||"=none"]} · {stream.
   ok('every REAL card description rendered per the description template', badDesc === 0, `${badDesc} bad — e.g. "${(streams[0]?.title || '').split('\n')[0]}"`);
   // default-name cross-check: the [res] in the formatted name must equal the
   // resolution label the same card carries in its default naming (run w/o formatter).
-  const d = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto`);
+  const d = await j(`${BASE}/stream/movie/tt1375666.json?source_videasyto=on`);
   const dLabels = (d.body?.streams || []).map(s => heightLabel(s.name)).sort();
   // Task 100: the formatter emits the AIOStreams canonical form ('2160p'),
   // while default card naming uses '4K' — same tier, both documented.
@@ -121,7 +121,7 @@ const DESC_TPL = 'SZ{stream.size::exists["={stream.size}"||"=none"]} · {stream.
 }
 {
   // no formatter configured → default naming intact
-  const r = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto`);
+  const r = await j(`${BASE}/stream/movie/tt1375666.json?source_videasyto=on`);
   const streams = r.body?.streams || [];
   ok('default naming carries no formatter leakage', streams.every(s => /^🐦‍🔥 PhoeniX/.test(s.name || '')), streams[0]?.name?.slice(0, 40));
 }

@@ -24,10 +24,14 @@
 const { execFileSync } = require('child_process');
 const path = require('path');
 const { HINDMOVIE_TOKEN, TMDB_SECONDARY } = require('../utils/site-secrets.cjs');
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { assertPublicProbeHop } = require('../utils/guardedProbe.cjs');
 
 const PROVIDER_NAME = 'HindMovie';
 const TMDB_API_KEY = TMDB_SECONDARY;
-const SITE_BASE = 'https://hindmovie.fit';
+// 2026-10-12 Task 254: hindmovie.fit 301s → hindmovie.dev (verified live:
+// root 200 "HindMovie - Download Dual Audio Movies" + /?s= search works).
+const SITE_BASE = 'https://hindmovie.dev';
 const IQSMART_API = 'https://streams.iqsmartgames.com';
 const IQSMART_PLAYER = 'https://pro.iqsmartgames.com';
 const IQSMART_KEY = HINDMOVIE_TOKEN; // central registry — env HINDMOVIE_TOKEN overrides (site-secrets.cjs)
@@ -35,12 +39,18 @@ const GDSHINE_API = 'https://gdshine.org';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 // ─── HTTP helpers ───────────────────────────────────────────────────────────
-function fetchText(url, { headers = {}, timeout = 15000, method = 'GET', body = null } = {}) {
+async function fetchText(url, { headers = {}, timeout = 15000, method = 'GET', body = null } = {}) {
+  // Task 390 (audit-cf-run1: hindmovie-fetchtext-curl-entry): entry egress
+  // policy (name + DNS) BEFORE curl dials; -L kept on the pre-validated URL
+  // (proto-redir pin already blocks non-http(s) hops). Refusal propagates
+  // EGRESS_PRIVATE → callers' existing catch → [] / null (honest fail).
+  await assertPublicProbeHop(url);
   const finalHeaders = { 'User-Agent': UA, 'Accept': '*/*', ...headers };
-  const args = ['-sL', '--max-time', String(Math.floor(timeout / 1000)), '--request', method];
+  // run-7 audit fix (scraper-curl-no-proto-pin parity): Task-265 proto pins
+  const args = ['-sL', '--max-time', String(Math.floor(timeout / 1000)), '--proto', '=http,https', '--proto-redir', '=http,https', '--request', method];
   for (const [k, v] of Object.entries(finalHeaders)) args.push('-H', `${k}: ${v}`);
   if (body) args.push('--data', body);
-  args.push(url);
+  args.push('--', url); // Task 253 run-2: end-of-flags before URL
   try {
     return execFileSync('curl', args, { maxBuffer: 50 * 1024 * 1024, timeout: timeout + 2000, encoding: 'utf8' });
   } catch (e) { throw new Error(`curl failed: ${e.message.slice(0, 80)}`); }
@@ -57,7 +67,7 @@ async function getTMDBInfo(tmdbId, type) {
   try {
     const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const j = await res.json();
+    const j = await boundedFetchJson(res)
     return {
       title: (isTV ? j.name : j.title) || 'Unknown',
       year: ((isTV ? j.first_air_date : j.release_date) || '').slice(0, 4),

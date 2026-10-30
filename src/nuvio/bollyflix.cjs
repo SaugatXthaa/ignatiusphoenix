@@ -1,5 +1,7 @@
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { fetchWithCurlGuarded, isChallengeBody } = require('../utils/cf-fetch.cjs'); // Task 361: curl rung for the gdflix datacenter CF wall
 // BollyFlix Scraper for Nuvio Local Scrapers
-// Rewritten 2026-08-16 to target the current live domain (bollyflix.free)
+// Rewritten 2026-08-16 to target the then-live domain (bollyflix.free)
 // and the new post structure (<h5> + <a class="dl">).
 //
 // The original provider pointed at bollyflix.at, which is dead. The site
@@ -12,7 +14,18 @@
 var cheerio = require("cheerio");
 
 var PROVIDER_NAME = "BollyFlix";
-var FALLBACK_BASE_URL = "https://bollyflix.free";
+// 2026-10-12 (Task 254): bollyflix.free now 301s to bollyflix.bi (a shell
+// page with 0 latestPost articles); the REAL site moved to bollyflix.photo —
+// "BollyFlix | Official Site" title, 24 latestPost articles on /,
+// /search/<q> 200 with results (measured). Upstream domains.json also maps
+// bollyflix → https://bollyflix.photo. Fallback updated to match.
+// 2026-10-21 (Task 304): bollyflix.photo is DNS-dead; the tracker moved to
+// bollyflix1.lol which 302s to the NEW canonical bollyflix.co.za (search 200,
+// measured). Fallback updated to the measured canonical; the tracker stays
+// the primary resolver so future rotations self-absorb.
+// NOTE: unlike framextv, this site has NO separate API host — everything
+// (search, posts, links) lives on the one WordPress domain.
+var FALLBACK_BASE_URL = "https://bollyflix.co.za";
 var TMDB_API_KEY = "1c29a5198ee1854bd5eb45dbe8d17d92";
 var DOMAINS_URL =
   "https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json";
@@ -46,6 +59,13 @@ function fetchViaFetcher(url, headers, timeoutMs) {
   return _fetcher.text(NEUTRAL_CTX, new URL(url), { timeout: timeoutMs || 20000, headers: headers })
     .then(function (t) { return { kind: "text", text: t }; })
     .catch(function (e) {
+      // Task 321 (security audit run-1, tracker-domains-json-unguarded-fetch-chain):
+      // EGRESS_PRIVATE is a POLICY refusal, not a network failure — the old
+      // code-only error (no statusCode) fell into the null → fallback branch
+      // and the UNGUARDED got-scraping/native transports re-ran the refused
+      // URL. The refusal is terminal: the caller throws instead of falling
+      // back (the guard already refused this exact URL).
+      if (e && e.code === "EGRESS_PRIVATE") return { kind: "error", status: 403, code: "EGRESS_PRIVATE" };
       var status = e && (e.statusCode || e.status) || 0;
       if (status >= 400) return { kind: "error", status: status };
       return null; // network-level → caller fallback (got-scraping/native)
@@ -64,18 +84,32 @@ function getBaseUrl() {
       return fetch(DOMAINS_URL, { headers: DEFAULT_HEADERS })
         .then(function (r) {
           if (!r.ok) throw new Error("HTTP " + r.status);
-          return r.json();
+          return boundedFetchJson(r)
         });
     })
     .then(function (data) {
       var hit = data && (data.bollyflix || data["bollyflix"]);
-      if (hit && /^https?:\/\//.test(hit)) {
-        domainCache.url = hit.replace(/\/+$/, "");
-      } else {
-        domainCache.url = FALLBACK_BASE_URL;
+      // Task 321: tracker values are untrusted upstream data — https + public
+      // egress policy before the candidate is cached as the chain base.
+      var trackerOk = false;
+      if (hit && /^https:\/\//.test(hit)) {
+        try {
+          var guard = require('../utils/egress-guard.cjs');
+          var u = new URL(hit);
+          if (guard.isPublicHttpUrl(u)) {
+            trackerOk = guard.assertPublicDns(u.hostname).then(function () { return true; }).catch(function () { return false; });
+          }
+        } catch (e2) { trackerOk = false; }
       }
-      domainCache.ts = now;
-      return domainCache.url;
+      return Promise.resolve(trackerOk).then(function (ok) {
+        if (ok) {
+          domainCache.url = hit.replace(/\/+$/, "");
+        } else {
+          domainCache.url = FALLBACK_BASE_URL;
+        }
+        domainCache.ts = now;
+        return domainCache.url;
+      });
     })
     .catch(function () {
       // Network or parse failure - keep using whatever we already had.
@@ -115,7 +149,7 @@ function fetchText(url, extraHeaders) {
       // Fallback: plain fetch (will likely get CF-challenged, but try)
       return fetch(url, { headers: headers, redirect: "follow" }).then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status + " for " + url);
-        return res.text();
+        return boundedFetchText(res)
       });
     }
 
@@ -147,7 +181,7 @@ function getTMDBInfo(tmdbId, mediaType) {
   return fetchViaFetcher(url, DEFAULT_HEADERS, 10000)
     .then(function (fRes) {
       if (fRes && fRes.kind === "text") return JSON.parse(fRes.text);
-      return fetch(url, { headers: DEFAULT_HEADERS }).then(function (r) { return r.json(); });
+      return fetch(url, { headers: DEFAULT_HEADERS }).then(function (r) { return boundedFetchJson(r); });
     })
     .then(function (data) {
       if (!data || (data.success === false)) {
@@ -495,9 +529,42 @@ async function resolveFastdl(linkUrl) {
         http2: false
       });
     }
-    if (res.statusCode >= 400) return null;
-    var html = res.body || "";
-    var finalUrl = res.url || linkUrl;
+    // Task 361 PAGE VERDICT — transport split. got-scraping stays primary
+    // (residential behavior unchanged, zero extra cost). When it comes back
+    // blocked (>=400) or a CF challenge body, re-fetch through the shared
+    // cf-fetch curl escape hatch: curl's TLS fingerprint passes the
+    // new7.gdflix.io datacenter wall that got-scraping fails. Measured live
+    // 2026-10-26: sandbox gs 200 vs Render gs 403 "Just a moment" on the same
+    // file URL (all gdflix mirrors — .dev/.top/new3/new5 — funnel to new7);
+    // curl fetched the full file page + taskaction key from the same sandbox
+    // rung. Honest null when curl is blocked too.
+    var html = "";
+    var finalUrl = linkUrl;
+    var viaCurl = false;
+    // Task 361 challenge sniff is NARROW on purpose: the REAL gdflix file page
+    // embeds a Turnstile widget whose script tag contains
+    // "challenges.cloudflare.com" — the shared isChallengeBody() flags it and
+    // would reject every healthy page (measured: gs 200 + taskaction key,
+    // flagged "challenge", zero cards). The actual challenge page markers are
+    // "Just a moment" / _cf_chl_opt — status >= 400 plus those, nothing else.
+    var challengePage = function (s) { return /Just a moment|_cf_chl_opt|cf_chl_prog|Verifying you are human/i.test(s || ""); };
+    if (res && res.statusCode < 400 && !challengePage(res.body)) {
+      html = res.body || "";
+      finalUrl = res.url || linkUrl;
+    } else {
+      console.log("[BollyFlix] gs page blocked (HTTP " + (res ? res.statusCode : "err") + ") — curl rung");
+      var cr = await fetchWithCurlGuarded(linkUrl, {
+        maxTimeSec: 20,
+        headers: { Referer: domainCache.url + "/" },
+      });
+      if (cr.status >= 400 || challengePage(cr.text)) {
+        console.log("[BollyFlix] curl rung also blocked (HTTP " + cr.status + ")");
+        return null;
+      }
+      html = cr.text;
+      finalUrl = cr.effectiveUrl || linkUrl;
+      viaCurl = true;
+    }
     var fileMatch = finalUrl.match(/\/file\/([A-Za-z0-9]+)/);
     if (!fileMatch) return null;
     var origin = new URL(finalUrl).origin;
@@ -511,24 +578,135 @@ async function resolveFastdl(linkUrl) {
       console.log("[BollyFlix] no mfile key on " + finalUrl);
       return null;
     }
-    var post = await gs(origin + "/mfile/" + fileMatch[1], {
-      method: "POST",
-      headers: Object.assign({}, DEFAULT_HEADERS, {
-        Referer: finalUrl,
-        "Content-Type": "application/x-www-form-urlencoded",
-        "x-token": new URL(origin).hostname
-      }),
-      body: "action=instant&key=" + key + "&action_token=",
-      timeout: { request: 20000 },
-      throwHttpErrors: false
-    });
-    if (post.statusCode >= 400) return null;
+    // Task 361 MFILE POST — same transport split. When the page arrived via
+    // curl (or the gs POST is blocked/non-JSON), replay the POST through curl
+    // — the mfile endpoint sits behind the same CF wall class as the page.
+    // Note: the gdflix Turnstile requirement on action_token is GONE upstream
+    // (measured 2026-10-26: empty action_token answers {"error":false,url}
+    // — Task 360's {"error":true} verdict stood only hours before the
+    // upstream relaxed it; keep shipping the empty token exactly as before).
     var data = null;
-    try { data = JSON.parse(post.body); } catch (e2) { return null; }
+    var mfUrl = origin + "/mfile/" + fileMatch[1];
+    var mfBody = "action=instant&key=" + key + "&action_token=";
+    if (!viaCurl) {
+      try {
+        var post = await gs(mfUrl, {
+          method: "POST",
+          headers: Object.assign({}, DEFAULT_HEADERS, {
+            Referer: finalUrl,
+            "Content-Type": "application/x-www-form-urlencoded",
+            "x-token": new URL(origin).hostname
+          }),
+          body: mfBody,
+          timeout: { request: 20000 },
+          throwHttpErrors: false
+        });
+        if (post.statusCode < 400) { try { data = JSON.parse(post.body); } catch (e2) { data = null; } }
+      } catch (eGSPost) { data = null; }
+    }
+    if (!data || data.error !== false) {
+      // curl POST rung (page via curl OR gs POST failed/blocked)
+      try {
+        var cr2 = await fetchWithCurlGuarded(mfUrl, {
+          maxTimeSec: 20,
+          headers: {
+            Referer: finalUrl,
+            "Content-Type": "application/x-www-form-urlencoded",
+            "x-token": new URL(origin).hostname,
+          },
+          extraArgs: ["-X", "POST", "--data", mfBody],
+        });
+        if (cr2.status < 400) { try { data = JSON.parse(cr2.text); } catch (e3) { data = null; } }
+        else console.log("[BollyFlix] curl mfile POST HTTP " + cr2.status);
+      } catch (eCurlPost) {
+        console.log("[BollyFlix] curl mfile POST error: " + ((eCurlPost && eCurlPost.message) || eCurlPost).toString().slice(0, 80));
+      }
+    }
     if (data && data.error === false && data.url && /^https:\/\//.test(data.url)) {
       return { url: data.url, filename: filename };
     }
-    console.log("[BollyFlix] mfile resolve failed: " + ((data && data.message) || "HTTP " + post.statusCode));
+    console.log("[BollyFlix] mfile resolve failed: " + ((data && data.message) || (data ? "error:" + (data.error === undefined ? "?" : data.error) : (viaCurl ? "curl no-json" : "gs no-json"))));
+    // Task 360: the gdflix family moved to ASYNC MINTING — the POST answers
+    // {"error":false,"info":"Success","url":null} and the minted link lands
+    // on the REFETCHED file page as a /download?id=<b64>&do=<b64> anchor
+    // (measured live 2026-10-26 on new7.gdflix.io; the moviesmod scraper
+    // ships the same POST→refetch shape for its driveseed leg). Replay that
+    // second hop; when the mint landing host resolves again, cards flow.
+    // Anything missing → null (honest).
+    if (data && data.error === false && !data.url) {
+      try {
+        await new Promise(function (r) { setTimeout(r, 1200); });
+        // Task 361: mint refetch rides the transport that carried the page.
+        if (viaCurl) {
+          // One guarded curl pass — -sL follows the mint host's 302 chain and
+          // effectiveUrl lands on the direct file (same contract as the gs
+          // walk below; the guard re-runs the private-host policy per hop).
+          var cMint = await fetchWithCurlGuarded(finalUrl, {
+            maxTimeSec: 25,
+            headers: Object.assign({}, DEFAULT_HEADERS, { Referer: finalUrl }),
+          });
+          var mintMatchC = (cMint.status < 400 ? (cMint.text || "") : "").match(/href="([^"]*\/download\?id=[A-Za-z0-9+/=%_-]+&(?:amp;)?do=[A-Za-z0-9+/=%_-]+[^"]*)"/i)
+            || (cMint.status < 400 ? (cMint.text || "") : "").match(/href="([^"]*\?id=[A-Za-z0-9+/=%_-]+&(?:amp;)?do=[A-Za-z0-9+/=%_-]+)"/i);
+          if (!mintMatchC && cMint.effectiveUrl && /^https:\/\//.test(cMint.effectiveUrl) && !/\/download\?/.test(cMint.effectiveUrl) && !/gdflix\.io|gdflix\.dev/.test(cMint.effectiveUrl)) {
+            console.log("[BollyFlix] curl mint refetch resolved: " + cMint.effectiveUrl.slice(0, 90));
+            return { url: cMint.effectiveUrl, filename: filename };
+          }
+          if (mintMatchC) {
+            var mintUrlC = mintMatchC[1].replace(/&amp;/g, "&");
+            if (!/^https?:\/\//i.test(mintUrlC)) mintUrlC = origin + (mintUrlC.charAt(0) === "/" ? "" : "/") + mintUrlC;
+            var cWalk = await fetchWithCurlGuarded(mintUrlC, {
+              maxTimeSec: 25, head: true,
+              headers: Object.assign({}, DEFAULT_HEADERS, { Referer: finalUrl }),
+            });
+            if (cWalk.effectiveUrl && /^https:\/\//.test(cWalk.effectiveUrl) && !/\/download\?/.test(cWalk.effectiveUrl)) {
+              console.log("[BollyFlix] curl mint walk resolved: " + cWalk.effectiveUrl.slice(0, 90));
+              return { url: cWalk.effectiveUrl, filename: filename };
+            }
+          } else {
+            console.log("[BollyFlix] curl mint refetch: no download anchor yet (mint host pending)");
+          }
+        } else {
+        var refetch = await gs(finalUrl, {
+          headers: Object.assign({}, DEFAULT_HEADERS, { Referer: finalUrl }),
+          timeout: { request: 20000 }, throwHttpErrors: false, followRedirect: true
+        });
+        var html2 = refetch.body || "";
+        if (refetch.statusCode < 400 && html2) {
+          // The mint anchor class: href="/download?id=<b64url>&do=<b64url>"
+          // (relative or absolute; host rotates — drivebot.sbs measured).
+          // &amp; entity tolerated — the raw HTML carries &amp;do=.
+          var mintMatch = html2.match(/href="([^"]*\/download\?id=[A-Za-z0-9+/=%_-]+&(?:amp;)?do=[A-Za-z0-9+/=%_-]+[^"]*)"/i)
+            || html2.match(/href="([^"]*\?id=[A-Za-z0-9+/=%_-]+&(?:amp;)?do=[A-Za-z0-9+/=%_-]+)"/i);
+          if (mintMatch) {
+            var mintUrl = mintMatch[1].replace(/&amp;/g, "&");
+            if (!/^https?:\/\//i.test(mintUrl)) mintUrl = origin + (mintUrl.charAt(0) === "/" ? "" : "/") + mintUrl;
+            // bounded redirect walk — the mint host 302s to the direct file
+            var cur = mintUrl;
+            for (var hop = 0; hop < 5; hop++) {
+              var h2 = await gs(cur, {
+                method: "HEAD",
+                headers: Object.assign({}, DEFAULT_HEADERS, { Referer: finalUrl }),
+                timeout: { request: 15000 }, throwHttpErrors: false, followRedirect: false
+              });
+              if (h2.statusCode >= 300 && h2.statusCode < 400 && h2.headers.location) {
+                cur = new URL(h2.headers.location, cur).href;
+                continue;
+              }
+              break;
+            }
+            if (/^https:\/\//.test(cur) && !/\/download\?/.test(cur)) {
+              console.log("[BollyFlix] mint refetch resolved: " + cur.slice(0, 90));
+              return { url: cur, filename: filename };
+            }
+          } else {
+            console.log("[BollyFlix] mint refetch: no download anchor yet (mint host pending)");
+          }
+        }
+        } // Task 361: closes the non-curl (gs) mint branch
+      } catch (e3) {
+        console.log("[BollyFlix] mint refetch error: " + (e3 && e3.message ? e3.message : e3));
+      }
+    }
     return null;
   } catch (e) {
     console.log("[BollyFlix] resolveFastdl error: " + (e && e.message ? e.message : e));

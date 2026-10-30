@@ -6,7 +6,32 @@ import * as cheerio from 'cheerio';
 import { NotFoundError } from '../error/index.js';
 import { Format } from '../types.js';
 import { extractUrlFromPacked, guessHeightFromPlaylist } from '../utils/index.js';
+// r22 security-audit run-1: the page-derived playlist URL must pass the same
+// egress policy as the shared transport before this extractor's raw probe
+// fetch touches it (the probe used plain undici fetch — outside Fetcher's
+// guards entirely).
+import { isPublicHttpUrl } from '../utils/egress-guard.cjs';
 import { Extractor } from './Extractor.js';
+
+// Task 189: capped probe read — see VidKing.js probeHeadText. The
+// serversicuro-class edges sometimes serve large non-playlist bodies inside
+// the 8s window and a full res.text() buffered all of it.
+async function probeHeadText(res, capBytes = 4096) {
+  const reader = res.body?.getReader?.();
+  if (!reader) return '';
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < capBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.length;
+    }
+  } catch { /* truncated read is fine */ }
+  try { await reader.cancel().catch(() => {}); } catch {}
+  return Buffer.concat(chunks).toString('utf8');
+}
 
 export class SuperVideo extends Extractor {
   constructor(fetcher, logger) {
@@ -38,6 +63,13 @@ export class SuperVideo extends Extractor {
     }
 
     const playlistUrl = extractUrlFromPacked(html, [/sources:\[{file:"(.*?)"/]);
+    // r22 security-audit run-1 (extract-entry-no-egress-guard, sink class):
+    // the derived URL comes from the (attacker-influenceable) page — apply the
+    // shared egress policy BEFORE the raw probe fetch (the packed payload was
+    // proven able to name arbitrary https URLs, incl. internal hosts).
+    let probeUrlObj;
+    try { probeUrlObj = new URL(playlistUrl); } catch { throw new NotFoundError(); }
+    if (!isPublicHttpUrl(probeUrlObj)) throw new NotFoundError();
     const playlistHeaders = { Referer: 'https://supervideo.cc/' };
 
     // Liveness gate: the supervideo HLS edge (hfs*.serversicuro.cc)
@@ -55,7 +87,7 @@ export class SuperVideo extends Extractor {
         redirect: 'follow',
         signal: AbortSignal.timeout(8000),
       });
-      const head = (await probe.text()).slice(0, 400);
+      const head = (await probeHeadText(probe)).slice(0, 400);
       if (!head.includes('#EXTM3U')) {
         console.log(`[supervideo] playlist gated/dead (HTTP ${probe.status}, ${probe.headers.get('content-type')}) — dropping: ${new URL(playlistUrl).host}`);
         throw new NotFoundError();

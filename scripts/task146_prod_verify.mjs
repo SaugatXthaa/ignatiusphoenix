@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Task 146: prod verification — all six fixes against the deployed instance
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 let pass = 0, fail = 0;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`); ok ? pass++ : fail++; };

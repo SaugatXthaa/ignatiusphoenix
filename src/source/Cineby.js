@@ -1,14 +1,23 @@
 // src/source/Cineby.js
 // cineby.by — movies, series and anime with multi-quality HLS streams (up to 4K)
 //
-// Task 40 reverse engineering (verified 2026-09-16):
+// Task 357 REWRITE (2026-10-26): the Task 258 filmu chain is dead —
+// embed.filmu.in 301s every path (incl. /api/singularity-*) to vidly.pro,
+// which serves a Next.js SPA (prod evidence: cineby 0/4 titles, '[filmu]
+// got-scraping error' on every probe). The family's embed player lives at
+// vidly.pro/embed/{movie,tv}/... behind a SEALED-TOKEN protocol, fully
+// reverse-engineered from the public embed bundle (Task 357): flight-payload
+// sealed+token extraction → FNV-keystream sealed decode (server list) →
+// per-server /api/sources sealed decode → absolute HLS masters on the
+// filmu-family CDNs (img.rousav.tech, verified playable DIRECT). Full trail
+// in src/nuvio/vidly.cjs.
+//
+// Task 40 reverse engineering (HISTORICAL, backend now dead):
 //   https://cineby.by/ is a Laravel Livewire catalog (TMDB-driven). Its player
 //   pages iframe vidking.net embeds — movie /embed/movie/<tmdbId>, series
-//   /embed/tv/<tmdbId>/<s>/<e> — so the playable backend IS vidking's
+//   /embed/tv/<tmdbId>/<s>/<e> — so the playable backend WAS vidking's
 //   api.speedracelight.com (seed + XOR keystream "mvm1" cipher, full trail in
-//   src/nuvio/cineby.cjs). The rewritten provider queries ALL live vidking
-//   servers (Yoru/cdn, Breach/m4uhd, hdmovie→Vyse(English)/Fade(Hindi),
-//   Killjoy, Omen, Raze) and attaches the API's inline VTT subtitles.
+//   src/nuvio/cineby.cjs).
 //
 // Audio metadata: the cdn server serves the original audio. We use TMDB's
 // original_language for the honest audio label (same pattern as VidEasy):
@@ -31,10 +40,14 @@ import { getImdbId, getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
-import srlSeed from '../utils/srlSeed.cjs';
+// Task 390 (audit-cf-run1: got-tier Cineby): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'cineby.cjs');
+// Task 357: backend swapped to the vidly.pro sealed-token chain (filmu dead —
+// header note). Same getStreams(tmdbId, mediaType, season, episode) calling
+// convention as filmu.cjs / the dormant cineby.cjs.
+const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'vidly.cjs');
 const require_ = createRequire(import.meta.url);
 
 // Cache the scraper module — module code doesn't change between requests
@@ -78,18 +91,13 @@ export class Cineby extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
-    // Task 73: confirmed-down speedracelight API — instant honest zero, skip
-    // even the TMDB lookups (self-heals within 120s of upstream recovery).
-    if (srlSeed.isSrlDown()) {
-      console.log('[Cineby] speedracelight down (cached edge 5xx) — fast-fail');
-      return [];
-    }
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
 
-    // imdbId — the speedracelight API wants the show/movie imdb id on every
-    // call (best-effort: the API accepts an empty value but matches worse).
+    // imdbId — preloaded for the filmu videasy family contract (the
+    // singularity backend itself is TMDB-keyed; imdb rides along for
+    // future provider swaps)
     let imdbId = '';
     try {
       imdbId = (await getImdbId(this.fetcher, ctx, tmdbId)).id || '';
@@ -101,10 +109,12 @@ export class Cineby extends Source {
       const type = tmdbId.season ? 'tv' : 'movie';
       const url = `https://api.themoviedb.org/3/${type}/${tmdbId.id}?api_key=${process.env.TMDB_API_KEY || TMDB_PRIMARY}`;
       const { gotScraping } = await import('got-scraping');
+      assertPublicProbeEntry(url);
       const r = await gotScraping.get(url, {
         headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' },
         timeout: { request: 8000 }, throwHttpErrors: false, http2: false,
       });
+      assertPublicFinalHopUrl(r && r.url);
       if (r.statusCode === 200) {
         originalLang = JSON.parse(r.body).original_language || '';
       }
@@ -121,12 +131,11 @@ export class Cineby extends Source {
 
     // Direct require (cached) instead of callNuvioProvider — the provider takes
     // preloaded TMDB meta (title/year/imdbId) to skip a duplicate TMDB call.
-    // Retry on empty sweeps: individual speedracelight servers 500/timeout
-    // stochastically (verified across Task 40 probes); one empty sweep ≠ no
-    // streams. Empty sweeps fail fast (~2-6s), so the retry stays well under
-    // the resolver's 35s per-source cutoff. Race cap 30s for the same reason
-    // as VidEasy — anything later never survives the 35s SOURCE_TIMEOUT.
-    const EMPTY_RETRY_MAX = 2;
+    // Task 258: the filmu endpoints answer deterministically (verified live),
+    // so the stochastic-sweep retry shrinks to one re-roll and the srlSeed
+    // down-cache is gone with the dead backend. Race cap 30s still guards the
+    // resolver's 35s SOURCE_TIMEOUT.
+    const EMPTY_RETRY_MAX = 1;
     const EMPTY_RETRY_DELAY_MS = 2000;
 
     const preloaded = { title: name, year: year ? String(year) : '', imdbId };
@@ -137,15 +146,6 @@ export class Cineby extends Source {
         (async () => {
           let out = await mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null, preloaded);
           for (let attempt = 0; Array.isArray(out) && out.length === 0 && attempt < EMPTY_RETRY_MAX; attempt++) {
-            // Task 73: an empty sweep with a definitive edge 5xx on /seed =
-            // whole-API outage — mark down and stop retrying (the ladder
-            // cannot conjure streams from a dead origin, it only burns a
-            // wave-0 slot every refresh).
-            if (await srlSeed.probeSeedDown(tmdbId.id)) {
-              srlSeed.markSrlDown();
-              console.log('[Cineby] speedracelight edge 5xx — marked down 120s, skipping retries');
-              break;
-            }
             await new Promise(r => setTimeout(r, EMPTY_RETRY_DELAY_MS));
             out = await mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null, preloaded);
           }

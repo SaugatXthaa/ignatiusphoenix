@@ -35,26 +35,65 @@
 // ── Sources whose cards route through NuvioExtractor (meta.nuvioProvider) ──
 // Seed = the previous NUVIO_SOURCE_IDS set (src/extractor/NuvioExtractor.js).
 const NUVIO_ROUTED_SOURCE_IDS = new Set([
-  'cineby', 'hindmoviez', 'movies4u', 'playimdb',
-  'videasy', 'anikototv', 'animesalt', 'animesdigital',
-  'anichan', 'zinkmovies', 'oneembed',
-  'zxcstream', 'uhdmovies', 'moviesdrive', 'framextv', 'cinejoyaio',
-  'nikastream', 'animesuge', 'streamxtv', 'atlantic', 'cinebyrocks', 'stellar',
+  // r19 dead-seed sweep: the old seed carried 'movies4u', 'animesalt',
+  // 'zinkmovies', 'oneembed', 'moviesdrive' — ids matching NO registered
+  // source (grep: zero this.id hits). Harmless but defeated the registry's
+  // audit purpose; pruned.
+  'cineby', 'hindmoviez', 'playimdb',
+  'videasy', 'anikototv', 'animesdigital',
+  'anichan',
+  'uhdmovies', 'framextv', 'cinejoyaio',
+  'nikastream', 'animesuge', 'streamxtv', 'atlantic',
+  // (stellar REMOVED 2026-10 — source removed by user request.)
+  // (mapple REMOVED 2026-10-26 — user request, Task 360; its Referer/Origin
+  // /proxy routing note is retained for the pattern: whole-tree header
+  // injection, the registration-trap class, Task 167.)
   // ('raflix' family REMOVED Task 148 — Vercel DEPLOYMENT_DISABLED)
   'desiflix',
+  // Task 167: dexter (Task 166) — was MISSING from this set, the exact
+  // NUVIO_SOURCE_IDS registration trap documented in docs/SOURCE_ONBOARDING.md:
+  // NuvioExtractor.supports() requires meta.sourceId ∈ this set, so dexter's
+  // 4 cards (direct open-CDN 4K + /proxy-wrapped anime masters) were silently
+  // dropped in the extractor stage — "Source dexter returned 4 results" then
+  // "Returning 0 streams" (measured locally: /stream?sources=dexter → 0 while
+  // /debug/source isolated → 4). Registration restores the cards end-to-end.
+  'dexter',
   'hindmovie', 'hdhub4uv2', 'movieshuntv2', 'moviesdrivev2',
-  'vixsrc', 'persianstremio', 'videasyto', 'imdbplay', 'animotvslash',
-  // ('cinejoy' v1 deleted; antarctica/kmmovies/dahmermovies/stellarrip removed)
+  // Task 209: katdrama ships hubcloud/gdflix PAGE cards resolved downstream
+  // by HubExtractor — exactly the moviesdrivev2 flow; without registration
+  // NuvioExtractor.supports() would drop every card (the documented
+  // "registration trap", Task 167 dexter). animecube ships Dailymotion/Rumble
+  // HLS masters that need the /proxy referer wrap.
+  'katdrama', 'animecube',
+  'vixsrc', 'persianstremio', 'imdbplay', 'animotvslash',
+  // r19 audit fix (P0 — the Task-167 registration trap, THREE more victims):
+  // movieblast / moviesmod / rogmovies / vegamovies2 all emit
+  // meta.nuvioProvider cards via buildStreamResults but were NOT in this
+  // set — NuvioExtractor.supports() matched nothing and the finals were
+  // silently dropped at the extractor stage (runtime-proven: movieblast
+  // matched extractors [] end-to-end; moviesmod's cdn.video-gen.xyz and
+  // vegamovies2's fastdl.beer legs went DROPPED []). Registration restores
+  // the Referer/UA routing AND the dropped legs. (movieblast died in the
+  // Task-19 deletion and was re-added Task 66 without its registry line.)
+  'movieblast', 'moviesmod', 'rogmovies', 'vegamovies2',
+  // ('cinejoy' v1 deleted; antarctica/kmmovies/dahmermovies/stellarrip/mapple
+  //  /nxsha/pantyflix/stellar.rip removed — Task 360 owner decision 2026-10-26)
+  // r19 dead-seed sweep: 'movies4u', 'animesalt', 'zinkmovies', 'oneembed',
+  // 'moviesdrive' matched NO registered source (grep: zero this.id hits) —
+  // harmless but defeated the registry's audit purpose. Pruned.
 ]);
 
 // ── Anime-only sources (skipped on movie requests — Task 69) ────────────────
 // Seed = the previous ANIME_ONLY_SOURCE_IDS set (src/utils/StreamResolver.js).
 const ANIME_ONLY_SOURCE_IDS = new Set([
-  'animeflix', 'anikoto', 'anikage', 'anibd', '2dhive',
+  'animeflix', 'anikoto', 'anikage', '2dhive',
+  // (anibd REMOVED 2026-10 — source removed by user request.)
   'anidoor', 'animegg', 'hianime', 'animekai', 'animesdigital',
   'itachi', 'anikototv', 'animotvslash',
-  'allwish', 'animesuge', 'reanime', 'nikastream', 'anichan',
-  'animo', // Task 140 — 4animo.xyz (anime movies+series only, kryzox API)
+  'allwish', 'animesuge', 'nikastream', 'anichan', // (reanime REMOVED Task 264)
+  'animo', // Task 140 — zanix.tr (ex-4animo.xyz; anime movies+series, ajax search + token-gated episodes + cdn.4animo.xyz embeds)
+  'anipm', // Task 150 — ani.pm (anime movies+series only, settlar embed → media.settlar.io HLS)
+  'animecube', // Task 209 — animecube.live (donghua/anime via Dailymotion+Rumble, 4K+subs)
   // (anineko + animeworldindia REMOVED 2026-09 — dead upstreams)
 ]);
 
@@ -123,6 +162,50 @@ function deriveTagsFor(source, { animeOnly } = {}) {
   return tags;
 }
 
+// ── Task 168: NEW-SOURCE FAIL-OPEN REGISTRY ──────────────────────────────────
+// The config-sync store snapshot REPLACES the whole config (Task 133), and the
+// configure page emits source_<id>=on keys ONLY for selected sources — so an
+// id ABSENT from a saved snapshot means either "deliberately off" or "did not
+// exist when the user last saved". Indistinguishable server-side… unless the
+// source has a known ADDED_AT date: a snapshot last written BEFORE a source's
+// ADDED_AT cannot have made a deliberate choice about it, so absence = "new
+// since save" and the addon injects source_<id>=on (fail-open, mirroring the
+// Task 144 UI rule where registry keys absent from a saved selection default
+// to CHECKED). Snapshots written AFTER the date keep absent=off semantics —
+// the user saw the source in the UI and turned it off; that choice is final.
+//
+// MAINTENANCE CONTRACT (same one-line discipline as the registry itself):
+// whenever a source is ADDED to this addon, add its id → ISO timestamp here.
+// The timestamp must be the moment the source first shipped to production
+// (use the commit date of the integration task).
+const SOURCE_ADDED_AT = {
+  // Task 166 (commit 966b2bc, deployed 2026-10-03): dexter.pw integration.
+  dexter: '2026-10-03T08:32:13Z',
+  // (multishows seed REMOVED Task 264 — source removed.)
+  // Task 178 (2026-10-05): movix.cash onboarding wave 1 — uqload extractors
+  // live; remaining embed hosts drop honestly until their extractors land.
+  movix: '2026-10-04T22:00:00Z',
+  // Task 275 (2026-10-14): toonworld4all.me integration — toon/anime
+  // multi-audio dubs via archive redirect decrypt + hubcloud/gdflix pages.
+  toonworld4all: '2026-10-14T00:00:00Z',
+};
+
+function newSourcesForSnapshot(storedConfig, savedAtMs) {
+  if (!Number.isFinite(savedAtMs)) return [];
+  const cfg = storedConfig && typeof storedConfig === 'object' ? storedConfig : {};
+  const fresh = [];
+  for (const [id, iso] of Object.entries(SOURCE_ADDED_AT)) {
+    const t = Date.parse(iso);
+    if (!Number.isFinite(t) || t <= savedAtMs) continue;
+    const key = `source_${id}`;
+    // explicit key present (on OR off) → the snapshot postdates the source or
+    // an install-time bootstrap carried it; never touch it.
+    if (cfg[key] != null) continue;
+    fresh.push(id);
+  }
+  return fresh;
+}
+
 module.exports = {
   NUVIO_ROUTED_SOURCE_IDS,
   ANIME_ONLY_SOURCE_IDS,
@@ -134,4 +217,6 @@ module.exports = {
   isGatedSourceHost,
   instanceTagsFor,
   deriveTagsFor,
+  SOURCE_ADDED_AT,
+  newSourcesForSnapshot,
 };

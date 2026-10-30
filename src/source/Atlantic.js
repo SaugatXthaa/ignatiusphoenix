@@ -6,10 +6,11 @@
 //               TV, Nova muxed up to 1080p anime/TV) — no signing
 //   Aphrodite — cdn.maybeoneday.ch/content/... (curated single-4K-variant
 //               masters) — aphrodite.a.v1 HMAC/AES-GCM gate (port in scraper)
-// Subtitles: the source no longer fetches its own (Task 55) — StreamResolver's
-// unified stack (src/utils/siteSubtitles.cjs) runs the SAME granite+natsuki
-// providers ONCE per title and merges the set into EVERY source's cards,
-// Atlantic's included. One provider set for movies/series/kdramas/animes.
+// Subtitles: the source no longer fetches its own (Task 55) — the addon's
+// universal subtitle engine (src/utils/subtitleProviders.js: subsource /
+// SubDL / wyzie / Jimaku official APIs) runs ONCE per title and merges the
+// set into EVERY source's cards, Atlantic's included. One provider set for
+// movies/series/kdramas/animes.
 //
 // Audio metadata: Orbit multi-audio masters carry unnamed audio groups
 // ("Audio 1"/"Audio 2", no LANGUAGE attribute upstream) — the card title says
@@ -30,6 +31,8 @@ import { getImdbId, getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
+// Task 390 (audit-cf-run1: got-tier Atlantic): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'atlantic.cjs');
@@ -98,10 +101,12 @@ export class Atlantic extends Source {
       try {
         const url = `https://api.themoviedb.org/3/${mediaType0}/${tmdbId.id}?api_key=${process.env.TMDB_API_KEY || TMDB_PRIMARY}`;
         const { gotScraping } = await import('got-scraping');
+        assertPublicProbeEntry(url);
         const r = await gotScraping.get(url, {
           headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' },
           timeout: { request: 8000 }, throwHttpErrors: false, http2: false,
         });
+        assertPublicFinalHopUrl(r && r.url);
         return r.statusCode === 200 ? (JSON.parse(r.body).original_language || '') : '';
       } catch { return ''; }
     })().catch(() => '');

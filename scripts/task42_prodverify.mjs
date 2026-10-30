@@ -1,5 +1,5 @@
 // Task 42: production verification — deploy live + gate drops gated-dead cards on warm pass
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 async function j(url, timeout = 90000) {
   const r = await fetch(url, { signal: AbortSignal.timeout(timeout) });

@@ -17,6 +17,9 @@
 import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
+// Task 390 (audit-cf-run1: got-tier TwoDhive.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const BASE_URL = 'https://2dhive.com';
 const SEARCH_API = 'https://2dhive.com/api/search';
@@ -29,11 +32,19 @@ const normalize = (s) => (s || '').toLowerCase()
 
 async function apiGet(url) {
   const { gotScraping } = await import('got-scraping');
-  const res = await gotScraping.get(url, {
-    headers: { 'User-Agent': UA, 'Accept': 'application/json' },
-    timeout: { request: 15000 },
-    throwHttpErrors: false,
-  });
+  let res;
+  try {
+    assertPublicProbeEntry(url); // refusal → null → search candidate skipped (honest zero)
+    res = await gotScraping.get(url, {
+      headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+      timeout: { request: 15000 },
+      throwHttpErrors: false,
+    });
+    assertPublicFinalHopUrl(res && res.url);
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') return null; // refusal is FINAL — never re-dial
+    throw e;
+  }
   if (res.statusCode !== 200) return null;
   try { return JSON.parse(res.body); } catch { return null; }
 }
@@ -87,11 +98,22 @@ export class TwoDhive extends Source {
 
   // Search 2dhive by name and return the MAL ID of the best match
   async findMalId(name) {
+    // Task 257: the search API now rejects long queries — measured 2026-10-13:
+    // q="Frieren: Beyond Journey's End" (any punctuation variant) →
+    // {"results":[]}, while q="Frieren" returns the right entry. The old
+    // ladder was 3 full-name variants only → every long-titled anime
+    // silently zeroed. Shortened fallbacks are safe here because every
+    // candidate is still scored against the FULL name with the ≥60 gate, so
+    // a short query can only add candidates, never a wrong pick.
+    const words = name.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim().split(' ');
     const queries = [
       name,
       name.normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
       name.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim(),
-    ].filter((q, i, arr) => q && arr.indexOf(q) === i);
+      words.slice(0, 3).join(' '),
+      words.slice(0, 2).join(' '),
+      words[0],
+    ].filter((q, i, arr) => q && q.length >= 3 && arr.indexOf(q) === i);
 
     const nameNorm = normalize(name);
 

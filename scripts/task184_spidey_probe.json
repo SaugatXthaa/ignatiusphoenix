@@ -1,0 +1,389 @@
+[
+  {
+    "src": "4khdhub",
+    "count": 0,
+    "timedOut": false,
+    "ms": 5871,
+    "err": null,
+    "logs": [
+      "[4KHDHubOne] Request: tmdb=969681 type=movie (Fetcher transport)",
+      "[4KHDHubOne] TMDB: Spider-Man: Brand New Day (2026)",
+      "[4KHDHubOne] Searching: https://4khdhub.one/?s=Spider-Man%3A%20Brand%20New%20Day",
+      "[4KHDHubOne] Found 1 results",
+      "[4KHDHubOne] No good match found (best score=45, need >= 60)",
+      "[MultiShows] no title match",
+      "[MultiShows] no title match"
+    ],
+    "sample": []
+  },
+  {
+    "src": "fourkhdhubone",
+    "count": 0,
+    "timedOut": false,
+    "ms": 4651,
+    "err": null,
+    "logs": [
+      "[4KHDHubOne] Request: tmdb=969681 type=movie (Fetcher transport)",
+      "[4KHDHubOne] TMDB: Spider-Man: Brand New Day (2026)",
+      "[4KHDHubOne] Searching: https://4khdhub.one/?s=Spider-Man%3A%20Brand%20New%20Day",
+      "[4KHDHubOne] Found 1 results",
+      "[4KHDHubOne] No good match found (best score=45, need >= 60)"
+    ],
+    "sample": []
+  },
+  {
+    "src": "hdhub4uv2",
+    "count": 11,
+    "timedOut": false,
+    "ms": 7599,
+    "err": null,
+    "logs": [
+      "[HDHub4u] Request: tmdb=969681 type=movie",
+      "[HDHub4u] TMDB: Spider-Man: Brand New Day (2026)",
+      "[HDHub4u] Found 32 results: spider-man-brand-new-day-2026-english-webrip-full-movie | spider-man-brand-new-day-2026-hindi-v3-hdtc-full-movie | spider-man-brand-new-day-2026-hindi-v4-hdtc-fulll-movie",
+      "[HDHub4u] 4 links on spider-man-brand-new-day-2026-hindi-v4-hdtc-fulll-movie",
+      "[HDHub4u] 4 links on spider-man-brand-new-day-2026-hindi-v3-hdtc-full-movie",
+      "[HDHub4u] 3 links on spider-man-brand-new-day-2026-english-webrip-full-movie",
+      "[HDHub4u] + 1080p 2.8GB: https://hblinks.lol/archives/120335",
+      "[HDHub4u] + 720p 1GB: https://hblinks.lol/archives/120334"
+    ],
+    "sample": [
+      {
+        "url": "https://yxqc9c2vqj7vepbl.acek-cdn.com/hls2/01/08668/dmwjl13ywv74_h/master.m3u8?t=SNiFnGS3QlTqEeai2n6vL2Ut9uPHE",
+        "format": "hls",
+        "title": "Spider-Man: Brand New Day (2026) — [HDHub4u 2160p WebDL HEVC English]"
+      },
+      {
+        "url": "https://hblinks.lol/archives/120335",
+        "format": "unknown",
+        "title": "Spider-Man: Brand New Day (2026) — [HDHub4u 1080p WebDL x264 English] — 120335"
+      }
+    ]
+  },
+  {
+    "src": "cinewave",
+    "count": 22,
+    "timedOut": false,
+    "ms": 4710,
+    "err": null,
+    "logs": [],
+    "sample": [
+      {
+        "url": "https://vidsrc-embed.ru/embed/movie/969681",
+        "title": "Spider-Man: Brand New Day (2026) (VidSrc)"
+      },
+      {
+        "url": "https://2embed.cc/embed/movie/969681",
+        "title": "Spider-Man: Brand New Day (2026) (2Embed)"
+      }
+    ]
+  },
+  {
+    "src": "uhdmovies",
+    "count": 2,
+    "timedOut": false,
+    "ms": 7135,
+    "err": null,
+    "logs": [
+      "[UHDMovies] looking up movie 969681",
+      "[UHDMovies] found 1 matching post(s)",
+      "[UHDMovies] found 2 release(s)",
+      "[UHDMovies] returning 2 stream(s) in 2967ms"
+    ],
+    "sample": [
+      {
+        "url": "https://video-downloads.googleusercontent.com/ADGPM2nH_USiUhm9mmuWOP_fWXI9h3TKle-1sNuwiIL2n7mytpRswCc53dxQzgvd",
+        "format": "unknown",
+        "title": "Spider-Man: Brand New Day (2026) — 🎬 Spider-Man: Brand New Day (2026) 🖥️ 1080p"
+      },
+      {
+        "url": "https://video-downloads.googleusercontent.com/ADGPM2lwTTvQyVVUg-kWVfG0WbvOI8qvpBSFxc3G1295zWsFHLEHqISf0A91AA2v",
+        "format": "unknown",
+        "title": "Spider-Man: Brand New Day (2026) — 🎬 Spider-Man: Brand New Day (2026) 🖥️ 1080p"
+      }
+    ]
+  },
+  {
+    "src": "movieshuntv2",
+    "count": 0,
+    "timedOut": false,
+    "ms": 7589,
+    "err": null,
+    "logs": [
+      "[MoviesHunt] Request: tmdb=969681 type=movie",
+      "[MoviesHunt] TMDB: Spider-Man: Brand New Day (2026)",
+      "[MoviesHunt] No results",
+      "[movieshuntv2] empty resolve (attempt 1/2), retrying",
+      "[MoviesHunt] Request: tmdb=969681 type=movie",
+      "[MoviesHunt] TMDB: Spider-Man: Brand New Day (2026)",
+      "[MoviesHunt] No results"
+    ],
+    "sample": []
+  },
+  {
+    "src": "moviesdrivev2",
+    "count": 0,
+    "timedOut": false,
+    "ms": 32663,
+    "err": null,
+    "logs": [
+      "[MoviesDrive] Request: tmdb=969681 type=movie",
+      "[MoviesDrive] TMDB: Spider-Man: Brand New Day (2026) IMDB: tt22084616",
+      "[MoviesDrive] Best match: Spider-Man: Brand New Day (2026) WEB-DL [English DD5.1] 480p (https://new5.moviesdrive.christmas/spider-man-brand-new-day-2026-web-dl-english-dd5-1-480p-720p-1080p-2160p-4k-sdr-x264-esubs-full-m",
+      "[MoviesDrive] Found 7 download link(s)",
+      "[MoviesDrive] Resolving 2160p English...",
+      "[MoviesDrive]   Resolving from mdrive.lol archive...",
+      "[MoviesDrive] Resolving 1080p English...",
+      "[MoviesDrive]   Resolving from mdrive.lol archive..."
+    ],
+    "sample": []
+  },
+  {
+    "src": "vegamovies2",
+    "count": 0,
+    "timedOut": false,
+    "ms": 5360,
+    "err": null,
+    "logs": [
+      "[VegaMovies] Request: tmdb=969681 type=movie",
+      "[VegaMovies] TMDB: Spider-Man: Brand New Day (2026) IMDB: tt22084616",
+      "[VegaMovies] Best match: Download Spider-Man: Brand New Day (2026) PREHD Dual Audio { (/download-spider-man-brand-new-day-2026/)",
+      "[VegaMovies] 5 nexdrive link(s) on post",
+      "[VegaMovies] Qualities: 480p,720p,1080p",
+      "[VegaMovies]   1080p link failed: getaddrinfo ENOTFOUND fastdl.zip",
+      "[VegaMovies]   720p link failed: getaddrinfo ENOTFOUND fastdl.zip",
+      "[VegaMovies]   480p link failed: getaddrinfo ENOTFOUND fastdl.zip"
+    ],
+    "sample": []
+  },
+  {
+    "src": "bollyflix",
+    "count": 5,
+    "timedOut": false,
+    "ms": 9912,
+    "err": null,
+    "logs": [
+      "[BollyFlix] Request: tmdb=969681 type=movie",
+      "[BollyFlix] TMDB: Spider-Man: Brand New Day (2026)",
+      "[BollyFlix] Searching: https://new.bollyflix.vote/search/Spider-Man%3A+Brand+New+Day",
+      "[BollyFlix] Page title: You searched for Spider-Man: Brand New Day | BollyFlixBollyflix",
+      "[BollyFlix] Found 1 search results",
+      "[BollyFlix] Matched: Spider-Man: Brand New Day (2026) score=135",
+      "[BollyFlix] Extracted 5 download links from post",
+      "[BollyFlix] Resolved 5 direct stream(s)"
+    ],
+    "sample": [
+      {
+        "url": "https://video-downloads.googleusercontent.com/ADGPM2lOs_rL0-JKvrqD1h2TIwt783QhpEOeUncZa_19A0tRDs44nyOpzIIGAMW1",
+        "title": "Spider-Man: Brand New Day (2026) (BollyFlix 720p Direct)"
+      },
+      {
+        "url": "https://video-downloads.googleusercontent.com/ADGPM2kFstipf7Vfnp2hzqKcg_MjYYO9jjeD84iIU_GQqH5VMjwY0mYRJYLrywIj",
+        "title": "Spider-Man: Brand New Day (2026) (BollyFlix 480p Direct)"
+      }
+    ]
+  },
+  {
+    "src": "desiflix",
+    "count": 3,
+    "timedOut": false,
+    "ms": 4740,
+    "err": null,
+    "logs": [
+      "[DesiFlix] Request: tmdb=969681 type=movie",
+      "[DesiFlix] TMDB: Spider-Man: Brand New Day (2026) IMDB: tt22084616",
+      "[DesiFlix] ✅ 3 streams from https://desiflix.stremioaddon.workers.dev",
+      "[DesiFlix] + 1080p DesiFlix 1080p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyI...",
+      "[DesiFlix] + 720p DesiFlix 720p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyI...",
+      "[DesiFlix] + 480p DesiFlix 480p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5v...",
+      "[DesiFlix] 3 stream(s) total"
+    ],
+    "sample": [
+      {
+        "url": "https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyIHD9XjeIIh2CZsZxAoX6HWFQASHk6tg",
+        "format": "mp4",
+        "title": "Spider-Man: Brand New Day (2026) — Spider-Man: Brand New Day (2026) [DesiFlix 10"
+      },
+      {
+        "url": "https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyIHD9XjeIIh2CZtbdKfix5w1WPBdRXSx",
+        "format": "mp4",
+        "title": "Spider-Man: Brand New Day (2026) — Spider-Man: Brand New Day (2026) [DesiFlix 72"
+      }
+    ]
+  },
+  {
+    "src": "primeshows",
+    "count": 51,
+    "timedOut": false,
+    "ms": 5195,
+    "err": null,
+    "logs": [],
+    "sample": [
+      {
+        "url": "https://vidsrc.mov/embed/movie/969681",
+        "title": "Spider-Man: Brand New Day (2026) (VidSrc)"
+      },
+      {
+        "url": "https://vidsrc.fyi/embed/movie/969681",
+        "title": "Spider-Man: Brand New Day (2026) (VidSrc.fyi)"
+      }
+    ]
+  },
+  {
+    "src": "movielinkbd",
+    "count": 1,
+    "timedOut": false,
+    "ms": 6340,
+    "err": null,
+    "logs": [
+      "[MovieLinkBD] Request: tmdb=969681 type=movie (Fetcher transport)",
+      "[MovieLinkBD] TMDB: Spider-Man: Brand New Day (2026)",
+      "[MovieLinkBD] 1 candidate post(s), top: Spider-Man: Brand New Day (2026) [ORG Hindi]"
+    ],
+    "sample": [
+      {
+        "url": "https://fsldownload.com/p/5NTqDzaBb3kiAWOd.5euFlygZWU0J4haCGqD9WQCfQ8jYpyX_zGk3_Je5ob-rWpjOQfN2WVINrrX72fCsj6G",
+        "format": "mp4",
+        "title": "Spider-Man: Brand New Day (2026) (MovieLinkBD 720p • Hindi, English • Subs: Engl"
+      }
+    ]
+  },
+  {
+    "src": "zxcstream",
+    "count": 0,
+    "timedOut": false,
+    "ms": 6134,
+    "err": null,
+    "logs": [
+      "[ZXCStream] Request: tmdb=969681 type=movie",
+      "[ZXCStream] TMDB: Spider-Man: Brand New Day (2026)",
+      "[ZXCStream] embed: https://mfw09.org/e/0q1ahvsfx6m7?sub.info=https://qqqcdn.cloud/subtitles/fs/token/1g5bqmv.",
+      "[ZXCStream] playback payload missing",
+      "[ZXCStream] no playable sources decrypted — honest zero"
+    ],
+    "sample": []
+  },
+  {
+    "src": "cineby",
+    "count": 0,
+    "timedOut": false,
+    "ms": 5330,
+    "err": null,
+    "logs": [
+      "[Cineby] Request: tmdb=969681 type=movie imdb=tt22084616 origLang=en",
+      "[Cineby] speedracelight edge 5xx — marked down 120s, skipping retries",
+      "[Cineby] provider returned 0 streams"
+    ],
+    "sample": []
+  },
+  {
+    "src": "acermovies",
+    "count": 0,
+    "timedOut": false,
+    "ms": 5504,
+    "err": null,
+    "logs": [
+      "[acermovies] 429 rate-limited at /api/search — cooldown 10min (direct calls stop; relay resolves continue)",
+      "[acermovies] relay /api/search failed: relay rate-limited (pausing 90s)",
+      "[acermovies] empty resolve (attempt 1/3), retrying",
+      "[acermovies] empty resolve (attempt 2/3), retrying"
+    ],
+    "sample": []
+  },
+  {
+    "src": "videasy",
+    "count": 0,
+    "timedOut": false,
+    "ms": 4182,
+    "err": null,
+    "logs": [
+      "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+    ],
+    "sample": []
+  },
+  {
+    "src": "vidfast",
+    "count": 1,
+    "timedOut": false,
+    "ms": 4181,
+    "err": null,
+    "logs": [],
+    "sample": [
+      {
+        "url": "https://vidfast.vc/movie/969681",
+        "title": "Spider-Man: Brand New Day (2026)"
+      }
+    ]
+  },
+  {
+    "src": "stellar",
+    "count": 8,
+    "timedOut": false,
+    "ms": 33189,
+    "err": null,
+    "logs": [
+      "[Stellar] Request: tmdb=969681 type=movie",
+      "[Stellar] TMDB: Spider-Man: Brand New Day (2026)",
+      "[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...",
+      "[Stellar] Resolved: source=Miami, availableSources=[\"Miami\",\"Boise\",\"Nova\",\"Paris\"]",
+      "[Stellar] Fetching subtitles via /api/subtitles (separate PoW)...",
+      "[Stellar] + 0 subtitle(s) from /api/subtitles",
+      "[Stellar] + Miami (1080p→1080p): https://h.plumbingservice.cc/q?q=IVoXFEhOCScSHx9QTExUPSwbfQxIOD0kOXQ3L",
+      "[Stellar] + Miami (480p→480p): https://h.plumbingservice.cc/q?q=IVoXFEhOCScSHx9QTExUPSwbfQxIOD0kOXQ3L"
+    ],
+    "sample": [
+      {
+        "url": "https://h.plumbingservice.cc/q?q=IVoXFEhOCScSHx9QTExUPSwbfQxIOD0kOXQ3LB9mPwV1NlBsFA1TCVQKKzwrOwtnJRE-J1QzFzJnD",
+        "format": "unknown",
+        "title": "Spider-Man: Brand New Day (2026) — [Stellar Miami] 1080p WEB-DL x264 English"
+      },
+      {
+        "url": "https://h.plumbingservice.cc/q?q=IVoXFEhOCScSHx9QTExUPSwbfQxIOD0kOXQ3LB9mPwU4VywEKAoAYTxdCS01K2FgdhM3G3wvNwAlb",
+        "format": "unknown",
+        "title": "Spider-Man: Brand New Day (2026) — [Stellar Boise] 1080p WEB-DL x264 English"
+      }
+    ]
+  },
+  {
+    "src": "peckle",
+    "count": 4,
+    "timedOut": false,
+    "ms": 6335,
+    "err": null,
+    "logs": [],
+    "sample": [
+      {
+        "url": "https://usa7-as15.shegu.net/vip/p4/2026/7/31/18/6a6ce60105bfb6.86733673.mkv?KEY1=Jg6F6-uhetlZvVvSdcQc6g&KEY2=1",
+        "format": "mp4",
+        "title": "Spider-Man: Brand New Day (2026) (2Peckle Original)"
+      },
+      {
+        "url": "https://hls.shegu.net/39485128.m3u8?sign=c9a7c92407663b3717c3493655cada8a1dcdf6a9F01&t=1791241490&client=febbo",
+        "format": "hls",
+        "title": "Spider-Man: Brand New Day (2026) (2Peckle 1080p)"
+      }
+    ]
+  },
+  {
+    "src": "pantyflix",
+    "count": 7,
+    "timedOut": false,
+    "ms": 26862,
+    "err": null,
+    "logs": [
+      "[verhdlink] embed-links API: 12 candidate(s) from 12 source(s)"
+    ],
+    "sample": [
+      {
+        "url": "https://server1.hubcloudxdcn.workers.dev/d3a399c9dc1a62bb01170a5101c35b74a6c490a00c9e0199e4c0ee57ea2f1f94c07da",
+        "format": "mp4",
+        "title": "Spider-Man: Brand New Day (2026) (MoviesDrive 2160p)"
+      },
+      {
+        "url": "https://video-downloads.googleusercontent.com/ADGPM2kZnurCQgmhz_r-pnjqaunmzUwXNjjIvxv_C8DOcPdHxCsZfomkEfXCw8l2",
+        "format": "mp4",
+        "title": "Spider-Man: Brand New Day (2026) (Bollyflix 1080p)"
+      }
+    ]
+  }
+]

@@ -339,18 +339,28 @@ async function decryptProxyResponse(d) {
   // Range matters for direct MP4 passthrough; encrypted TS is served whole.
   headers['Range'] = req.headers.range || 'bytes=0-';
 
-  const { gotScraping } = await import('got-scraping');
-  // SECURITY-002: bounded buffered read. The old gotScraping.get(
-  // responseType:'buffer') pulled the ENTIRE upstream body into memory with
-  // no cap — a single /proxy?xor=…&url=<multi-GB file> request OOM'd the
-  // 512MB instance. Stream + hard cap (64MB ≫ any real segment/playlist).
-  const { boundedGotGet } = require('./egressGuard.cjs');
-  const upstream = await boundedGotGet(gotScraping, targetUrl.href, {
+  // Task 253 run-2: bounded buffered read (12MB decompressed cap) replaces the
+  // uncapped responseType:'buffer' — xor mode previously accumulated the whole
+  // auto-decompressed body AND a second full-size decrypt copy with no bound.
+  const { boundedGotBuffer } = require('./bounded-read.cjs');
+  const upstream = await boundedGotBuffer(targetUrl.href, {
     headers,
     timeout: { request: 30000 },
     throwHttpErrors: false,
+    followRedirect: true,
     http2: false,
-  }, 64 * 1024 * 1024);
+  }, 12 * 1024 * 1024); // binary-safe — bytes are never text-decoded
+  // Task 253 run-2: post-redirect final-hop egress check (name + DNS).
+  try {
+    const { assertPublicResponseUrl, assertPublicDns } = require('./egress-guard.cjs');
+    assertPublicResponseUrl({ url: upstream.url });
+    if (upstream.url) {
+      try { await assertPublicDns(new URL(upstream.url).hostname); } catch (e) { if (e?.code === 'EGRESS_PRIVATE') throw e; }
+    }
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') return res.status(400).send('EGRESS_PRIVATE');
+    throw e;
+  }
 
   if (upstream.statusCode >= 400) {
     logger.error(`[${addonName}] proxy-decrypt upstream ${upstream.statusCode} for ${targetUrl.hostname}`);
@@ -358,7 +368,18 @@ async function decryptProxyResponse(d) {
   }
 
   const result = detectAndDecrypt(upstream.body, { xorKey, stripHint, expectBase64 });
-  const contentType = ctOverride || result.contentType;
+  // Task 321 (security audit run-1, confirmed-medium proxy-xor-ct-override-html-relay):
+  // the caller-supplied ?ct= override used to be adopted VERBATIM — with
+  // ct=text/html the xor branch served attacker-decrypted HTML as renderable
+  // text/html from the addon origin (no CSP on /proxy, nosniff cannot block a
+  // declared type). Every sibling relay exit applies neutralizeHtmlRelay; this
+  // is the same control in content-type form: html/xhtml — declared or sniffed
+  // — is forced inert (octet-stream + attachment) on BOTH the HEAD and GET
+  // exits below. Media types (video/audio/mpegurl/octet-stream/apng) pass.
+  let contentType = ctOverride || result.contentType;
+  if (/text\/html|application\/xhtml/i.test(String(contentType))) {
+    contentType = 'application/octet-stream';
+  }
 
   // Verified-decryption log line (guide §9.4) — cheap, first packets only
   if (result.kind === 'segment') {

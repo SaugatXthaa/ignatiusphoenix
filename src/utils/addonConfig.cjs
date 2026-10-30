@@ -25,53 +25,72 @@ const OLD_DEFAULT_TEMPLATES = Object.freeze({
   name: '🐦‍🔥 PhoeniX · {stream.resolution::exists["{stream.resolution}"||""]}{stream.source::exists[" · {stream.source}"||""]}',
   description: '{stream.title}',
 });
+// Task 382: the Task 103 pass-through pair — PhoeniX-only vocabulary the
+// REAL AIOStreams engine (src/utils/aioformatter) renders as
+// {invalid_expression(...)} markers (the same-to-same error law). The exact
+// pair migrates to unset exactly like the Task 102 pair: the native card
+// builders own the Default look. Shared shape with the client's
+// LEGACY_DEFAULT_FORMATTER_PAIR (cardFormatHelpers.isLegacyDefaultFormatterPair
+// is the canonical helper — this .cjs mirror keeps normalizeConfig
+// dependency-clean).
+const LEGACY_PASSTHROUGH_TEMPLATES = Object.freeze({
+  name: '{stream.provider}',
+  description: '{stream.fullTitle}',
+});
 
 // ── Source metadata for the configure page (/sources.json) ──────────────
 // Curated from the Task 78/83 per-source audits + known site behavior.
 // tags: [quality lead first, then speed/coverage tags]. Anime/movie-only
 // classification comes from the registry + ANIME_ONLY_SOURCE_IDS.
 const SOURCE_TAGS = {
-  '4khdhub':        ['4K', '1080p', 'Mainstream', 'Classics', 'Series', 'Direct'],
+  // ('4khdhub' REMOVED Task 185 — duplicate registration of fourkhdhubone)
   'fourkhdhubone':  ['4K', '1080p', 'Mainstream', 'Series', 'Direct'],
   'hdhub4uv2':      ['4K', '1080p', 'Hindi', 'Dual Audio', 'WEB-DL', 'Series'],
   'moviesdrivev2':  ['4K', '1080p', 'Direct', 'Series', 'Dual Audio', 'Anime'],
+  // Task 209 — user-uploaded drafts ported live-verified
+  'katdrama':       ['4K', '1080p', 'Hindi', 'Dual Audio', 'Series', 'Direct'],
+  'animecube':      ['Anime', '4K', 'HLS', 'Subtitles', 'Dub', 'Fast'],
   'movieshuntv2':   ['4K', '1080p', 'Regional', 'Series'],
-  'cinefreak':      ['4K', '1080p', 'Regional', 'Classics', 'Indie'],
+  // (cinefreak tags REMOVED Task 264 — source removed: OAuth+Turnstile mint gate.)
   'bollyflix':      ['4K', '1080p', 'Hindi', 'Dual Audio', 'Regional'],
   'vegamovies2':    ['4K', '1080p', 'Regional', 'Direct', 'Dual Audio', 'Anime'],
   'vegamovies':     ['1080p', 'Regional', 'Hindi', 'Series'],
   'moviebox':       ['Fast', '1080p', 'Regional', 'Anime', 'Indie'],
   'cinewave':       ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Subtitles', 'Anime'],
   'vidfast':        ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Fast'],
+  // Task 178: movix.cash — French multi-host aggregator (uqload HLS wave 1)
+  'movix':          ['HLS', '1080p', 'Mainstream', 'Series', 'Fast'],
   'vidlink2':       ['HLS', '4K', '1440p', '1080p', 'Mainstream', 'Classic TV', 'Fast', 'Anime'],
   // vidking REMOVED Task 148 — www.vidking.net DNS A-records empty globally
   // (check-host.net multi-location evidence); source shipped dead embeds.
   'vidsrcsbs':      ['HLS', '1080p', 'Mainstream'],
+  // Task 248 — vidy.st city servers (miami/boise 4K ffprobe-verified)
+  'vidy':           ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime'],
   'watchseries':    ['HLS', '1080p', 'Series', 'Classic TV'],
   'necro':          ['HLS', '1080p', 'Multi-Source', 'Anime'],
   'videasy':        ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles'],
-  'videasyto':      ['HLS', '4K', '1440p', '1080p', 'Multi-Server', 'Subtitles', 'Fast'],
   'cineby':         ['HLS', '4K', '1080p', 'Multi-Server', 'Anime'],
-  'cinebyrocks':    ['HLS', '4K', '1080p', 'Multi-Server', 'Anime'],
-  'zxcstream':      ['Player page', '1080p', 'Mainstream'],
   'vixsrc':         ['HLS', '1080p', 'Regional'],
   'vidzee':         ['HLS', '1080p', 'Multi-Server', 'Subtitles'],
-  'primeshows':     ['HLS', '1080p', 'Mainstream'],
-  'acermovies':     ['Direct', '1080p', 'Regional', 'Movies Only', 'Anime'],
   'streamxtv':      ['HLS', '4K', '1080p', 'Multi-Provider', 'Anime'],
   'framextv':       ['HLS', '4K', '1080p', 'Anime', 'Subtitles'],
   'cinejoyaio':     ['HLS', '4K', '1080p', 'Subtitles', 'Series', 'Anime'],
   'atlantic':       ['HLS', '4K', '1080p', 'Multi-Audio', 'Anime'],
-  'stellar':        ['HLS', '4K', '1440p', '1080p', 'Mainstream', 'Anime'],
+  // (mapple tags REMOVED 2026-10-26 — source removed by user request, Task 360:
+  //  Render-egress CF-gate + Turnstile attestation, browser-attestation class.)
+  // (stellar + stellarrip tags REMOVED 2026-10/2026-10-26 — sources removed by
+  //  user request; Task 357 terminal verdict + Task 360 CF-gate removal.)
   'anikoto':        ['Anime', 'HLS', 'Subtitles', 'Dub'],
   'anikototv':      ['Anime', 'HLS', 'Series'],
   'anikage':        ['Anime', 'HLS', 'Dub', 'Series', 'Subtitles'],
   'animo':          ['Anime', 'HLS', 'Dub', 'Series', 'Subtitles'],
-  'anibd':          ['Anime', 'HLS', 'Series'],
+  'anipm':          ['Anime', 'HLS', 'Dub', 'Series', 'Subtitles'],
+  // (anibd tags REMOVED 2026-10 — source removed by user request; animeapps
+  //  API cluster 404-drift measured 2026-10-01.)
   'animeflix':      ['Anime', 'HLS', 'Dub', 'Series'],
   '2dhive':         ['Anime', 'HLS', 'Movies Only'],
   'anidoor':        ['Anime', 'HLS', 'Dub'],
-  'pantyflix':      ['Anime', '1080p', 'Series'],
+  // (pantyflix tags REMOVED 2026-10-26 — source removed by user request, Task 360.)
   'animegg':        ['Anime', 'HLS', 'Dub'],
   'peckle':         ['4K', '1080p', 'Mainstream', 'Series'],
   'hianime':        ['Anime', 'HLS', 'Dub', 'Subtitles'],
@@ -80,9 +99,13 @@ const SOURCE_TAGS = {
   // upstream crypto break (Task 62); triple-dead upstream.
   'animesdigital':  ['Anime', 'Series Only', 'Dub'],
   'itachi':         ['Anime', 'HLS', 'Dub'],
-  'reanime':        ['Anime', 'HLS', 'Dub', 'Subtitles'],
+  // (reanime tags REMOVED Task 264 — source removed: CF egress gate.)
   'allwish':        ['Anime', 'HLS', 'Subtitles'],
   'nikastream':     ['Anime', '4K', 'HLS', 'Subtitles', 'Dub'],
+  // Task 222 — cinelite.wtf embed chain (vidnest direct HLS + megaplay)
+  'cinelite':       ['Anime', '1080p', 'HLS', 'Subtitles', 'Dub'],
+  // Task 223 — gogoanime.by (megavid direct HLS + megaplay.su embeds)
+  'gogoanime':      ['Anime', '1080p', 'HLS', 'Subtitles', 'Dub'],
   'anichan':        ['Anime', 'HLS', '1080p'],
   'animesuge':      ['Anime', '4K', 'HLS', '1080p', 'Dub'],
   'animotvslash':   ['Anime', '1080p'],
@@ -92,7 +115,7 @@ const SOURCE_TAGS = {
   'persianstremio': ['Regional', 'Persian', 'Dual Audio', '4K'],
   'cinehdplus':     ['Regional', 'Series Only', 'HLS'],
   'verhdlink':      ['1080p', 'Direct', 'Movies Only'],
-  'movielinkbd':    ['4K', '1080p', 'Regional', 'Dual Audio', 'Direct', 'Anime'],
+  // (movielinkbd tags REMOVED Task 264 — source removed: CF managed-auto gate.)
   'playimdb':       ['HLS', '1080p', 'Mainstream'],
   'imdbplay':       ['4K', 'HLS', '1080p', 'Mainstream', 'Anime'],
   // raflix REMOVED Task 148 — raflixx.vercel.app HTTP 402 (Vercel
@@ -100,6 +123,7 @@ const SOURCE_TAGS = {
   'rivestream':     ['4K', 'HLS', '1080p', 'Multi-Server', 'Anime'],
   'movieblast':     ['HLS', '1080p', 'Mainstream'],
   'uhdmovies':      ['4K', '1080p', 'Direct', 'Movies Only', 'Dual Audio'],
+  // (multishows tags REMOVED Task 264 — source removed: Livewire/relay collapse.)
 };
 
 // ── Config decode ────────────────────────────────────────────────────────
@@ -117,22 +141,22 @@ const SOURCE_TAGS = {
 // 'z' stays accepted for every existing install.
 function decodeSegment(segment) {
   if (!segment || typeof segment !== 'string') return null;
-  // SECURITY-004: inflate output cap — a ~8KB URL segment must never expand
-  // past a few hundred KB (real configs are 2-8KB; 256KB is ~32x headroom).
-  // Without the cap a crafted segment could inflate to GBs and OOM the
-  // instance (unauthenticated DoS). ERR_BUFFER_TOO_LARGE → caught → null.
-  const INFLATE_MAX_BYTES = 256 * 1024;
   try {
     if (segment.startsWith('z') || segment.startsWith('Z')) {
       const b64 = segment.slice(1).replace(/-/g, '+').replace(/_/g, '/');
-      const json = zlib.inflateRawSync(Buffer.from(b64, 'base64'), { maxOutputLength: INFLATE_MAX_BYTES }).toString('utf8');
+      // r22 security-audit run-1 (configsync-bootstrap-seed-unbounded-store):
+      // inflateRawSync without maxOutputLength inflated an ~11KB URL segment
+      // into an 8MB config object (measured: 78MB RSS delta per request).
+      // Legit configs are ≤64KB by the API contract — a 1MB output cap is
+      // ~15× headroom; exceeding it throws into the existing catch → null.
+      const json = zlib.inflateRawSync(Buffer.from(b64, 'base64'), { maxOutputLength: 1024 * 1024 }).toString('utf8');
       const parsed = JSON.parse(json);
       return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
     }
     if (segment.startsWith('h') || segment.startsWith('H')) {
       const hex = segment.slice(1).toLowerCase();
       if (!/^[0-9a-f]*$/.test(hex) || hex.length % 2 !== 0) return null;
-      const json = zlib.inflateRawSync(Buffer.from(hex, 'hex'), { maxOutputLength: INFLATE_MAX_BYTES }).toString('utf8');
+      const json = zlib.inflateRawSync(Buffer.from(hex, 'hex'), { maxOutputLength: 1024 * 1024 }).toString('utf8');
       const parsed = JSON.parse(json);
       return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
     }
@@ -186,6 +210,14 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     qualityCaps: null,         // Map<'<sourceId>_<height>', n> (0 = block tier)
     formatterName: null,
     formatterDescription: null,
+    // Task 266: official subtitle providers (subsource/subdl/wyzie/jimaku;
+    // Task 270: OpenSubtitles removed). Absent keys → legacy fail-open: engine
+    // runs with its
+    // defaults (English, no dual) and only the keys the config carries.
+    subKeys: null,             // {subsource_api_key:..., ...} — trimmed strings
+    subPrimaryLangs: null,     // [ISO-639-1 codes] user order
+    subSecondaryLangs: null,   // [ISO-639-1 codes] user order
+    subDual: false,            // dual-subtitle merge toggle
     hasAny: false,
   };
   if (!raw || typeof raw !== 'object') return cfg;
@@ -226,7 +258,11 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     cfg.hasAny = true;
   }
 
-  const on = (v) => v === 'on' || v === '1' || v === 'true';
+  // r19 audit fix: boolean TRUE now counts as on() — the /stream path read
+  // normalizeConfig's result (booleans dropped → false) while /subtitles
+  // also accepted raw === true, so the same stored config toggled one path
+  // but not the other. Both paths now resolve through this single rule.
+  const on = (v) => v === true || v === 'on' || v === '1' || v === 'true';
   if (raw.subtitles_disabled != null) { cfg.subtitlesDisabled = on(raw.subtitles_disabled); cfg.hasAny = true; }
   if (raw.disable_direct != null) { cfg.disableDirect = on(raw.disable_direct); cfg.hasAny = true; }
 
@@ -278,13 +314,86 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   // Default preset is now the native pre-UI format (empty templates), so
   // the exact old pair is migrated to unset — the resolver's native card
   // builder runs again, exactly like before the formatter UI existed.
-  const isOldDefaultPair = raw.formatter_name === OLD_DEFAULT_TEMPLATES.name
-    && raw.formatter_description === OLD_DEFAULT_TEMPLATES.description;
+  const isOldDefaultPair = (raw.formatter_name === OLD_DEFAULT_TEMPLATES.name
+    && raw.formatter_description === OLD_DEFAULT_TEMPLATES.description)
+    || (raw.formatter_name === LEGACY_PASSTHROUGH_TEMPLATES.name
+    && raw.formatter_description === LEGACY_PASSTHROUGH_TEMPLATES.description);
   if (typeof raw.formatter_name === 'string' && raw.formatter_name.trim() && !isOldDefaultPair) {
-    cfg.formatterName = raw.formatter_name.slice(0, 20000); cfg.hasAny = true;
+    // Task 383: UNCAPPED (unlimited-templates law) — the resolver must format
+    // with the exact bytes the user saved; slicing here rendered different
+    // cards than the preview showed. Size is bounded at the durable gate.
+    cfg.formatterName = raw.formatter_name; cfg.hasAny = true;
   }
   if (typeof raw.formatter_description === 'string' && raw.formatter_description.trim() && !isOldDefaultPair) {
-    cfg.formatterDescription = raw.formatter_description.slice(0, 20000); cfg.hasAny = true;
+    cfg.formatterDescription = raw.formatter_description; cfg.hasAny = true;
+  }
+
+  // Task 266: official subtitle provider settings. Language lists accept a
+  // comma string (segment config) or an array (store payload); codes are
+  // validated against a permissive shape here, and the engine's
+  // SUB_LANG_BY_CODE does the final known-language filter (keeps this CJS
+  // module self-contained).
+  // 2026-10-15 followup (bug hunt): the shape rejected the repo's es-419
+  // (Latin-American Spanish, shipped with the wyzie mapping) and any 3-letter
+  // form — selecting them in the configure UI silently lost them at save.
+  // The cap was the Task 267 table size (68) hardcoded — the Task 285 repo
+  // expansion grew the table to 81 entries, so the last 13 languages were
+  // silently dropped from every full-table selection ("all repo languages
+  // selectable" contract). Shape widened; cap raised above the table with
+  // headroom (the engine filter remains the real gate).
+  const isLangCode = (s) => /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(s);
+  const langList = (v) => {
+    const arr = Array.isArray(v) ? v : (typeof v === 'string' ? v.split(',') : []);
+    const out = [];
+    for (const c of arr) {
+      const code = String(c || '').trim().toLowerCase();
+      if (isLangCode(code) && !out.includes(code)) out.push(code);
+      // Task 267: unlimited selection — the cap is the full language table
+      // (81 entries at the 2026-10-15 repo-parity expansion) with headroom,
+      // not an arbitrary 24/68.
+      if (out.length >= 96) break;
+    }
+    return out;
+  };
+  const subKeys = {};
+  for (const k of ['subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key']) {
+    const v = raw[k];
+    if (typeof v === 'string' && v.trim()) subKeys[k] = v.trim().slice(0, 300);
+  }
+  if (Object.keys(subKeys).length) { cfg.subKeys = subKeys; cfg.hasAny = true; }
+  // Task 303: Aether (fembox.aether.cx Fem API) per-user febbox ui token —
+  // the same token aether.ist/cinecat onboarding asks for. Per-user first,
+  // instance env (FEBBOX_COOKIES, 2Peckle parity) as the resolver fallback.
+  if (typeof raw.febbox_ui_token === 'string' && raw.febbox_ui_token.trim()) {
+    cfg.febboxUiToken = raw.febbox_ui_token.trim().slice(0, 300);
+    cfg.hasAny = true;
+  }
+  const primaryLangs = langList(raw.sub_langs_primary);
+  const secondaryLangs = langList(raw.sub_langs_secondary);
+  if (primaryLangs.length) { cfg.subPrimaryLangs = primaryLangs; cfg.hasAny = true; }
+  if (secondaryLangs.length) { cfg.subSecondaryLangs = secondaryLangs; cfg.hasAny = true; }
+  if (raw.sub_dual != null) { cfg.subDual = on(raw.sub_dual) || raw.sub_dual === true; cfg.hasAny = true; }
+  // Task 267: subsource-reference subtitle preferences — Subtitle Type
+  // (csv/array subset of translated,retail,machine,forced), Hearing
+  // Impairment (include|exclude|only), Platform (app|webapp). Sanitization
+  // to the full default set lives in subtitleProviders.js (single source of
+  // truth); here we only admit known values so the segment stays clean.
+  const SUB_TYPE_IDS = ['translated', 'retail', 'machine', 'forced'];
+  const subTypesIn = Array.isArray(raw.sub_types) ? raw.sub_types : String(raw.sub_types ?? '').split(',');
+  const subTypes = [...new Set(subTypesIn.map((s) => String(s).trim().toLowerCase()).filter((s) => SUB_TYPE_IDS.includes(s)))];
+  if (subTypes.length) { cfg.subTypes = subTypes; cfg.hasAny = true; }
+  if (raw.sub_hi != null) {
+    const hi = String(raw.sub_hi).trim().toLowerCase();
+    if (['include', 'exclude', 'only'].includes(hi)) { cfg.subHi = hi; cfg.hasAny = true; }
+  }
+  if (raw.sub_platform != null) {
+    const pl = String(raw.sub_platform).trim().toLowerCase();
+    if (['app', 'webapp'].includes(pl)) { cfg.subPlatform = pl; cfg.hasAny = true; }
+    // r19 audit fix: the NATIVE Stremio screen renders sub_platform as a
+    // checkbox (index.js manifest schema) — it emits 'on', which was
+    // silently dropped here. A checked native toggle now maps to 'webapp'
+    // (the only platform the web dashboard has ever shipped).
+    else if (pl === 'on' || pl === '1' || pl === 'true') { cfg.subPlatform = 'webapp'; cfg.hasAny = true; }
   }
   return cfg;
 }

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Task 59: correct-field merged probe (status/durationMs/queueMs per source).
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const SPEC = { type: 'movie', id: 'tmdb:27205' }; // Inception
 
 async function run(round) {

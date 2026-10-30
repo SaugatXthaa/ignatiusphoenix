@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Task 53: fetch /debug/stream timings right after a real /stream request
  *  to see where 19-22s actually goes. */
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const type = process.argv[2] || 'movie';
 const id = process.argv[3] || 'tmdb:27205';
 

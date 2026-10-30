@@ -25,8 +25,10 @@ import { createRequire } from 'module';
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
-import { buildStreamResults } from './nuvioHelpers.js';
+import { buildStreamResults, filterDeadHlsStreams } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
+// Task 390 (audit-cf-run1: got-tier CineJoyAllInOne): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'cinejoy_all_in_one.cjs');
@@ -92,6 +94,7 @@ export class CineJoyAllInOne extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
+    const _t0 = Date.now(); // Task 324: gate budget anchor (35s resolver cap)
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
@@ -102,10 +105,12 @@ export class CineJoyAllInOne extends Source {
       try {
         const tmdbUrl = `https://api.themoviedb.org/3/tv/${tmdbId.id}?api_key=${TMDB_PRIMARY}`;
         const { gotScraping } = await import('got-scraping');
+        assertPublicProbeEntry(tmdbUrl);
         const r = await gotScraping.get(tmdbUrl, {
           headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' },
           timeout: { request: 8000 }, throwHttpErrors: false, http2: false,
         });
+        assertPublicFinalHopUrl(r && r.url);
         if (r.statusCode === 200) {
           const data = JSON.parse(r.body);
           isAnime = data.original_language === 'ja' &&
@@ -159,7 +164,13 @@ export class CineJoyAllInOne extends Source {
 
       const height = parseHeight(s.quality);
       const isHls = s.type === 'application/vnd.apple.mpegurl' || rawUrl.includes('.m3u8');
-      const serverName = s.name?.split(' - ')[1]?.split(' ')[0] || 'CineJoy';
+      // Task 215: keep the RAW nuvio server tag — the parsed server name
+      // (Lisbon/Nebula/Solara/Athens/Joy/Castle/Sakura/Canarias) is the REAL
+      // server identity; the bare source label told the user nothing. Only a
+      // genuinely parsed tag stamps (the 'CineJoy' fallback is NOT a server —
+      // stamping it would mask the URL-derived fallback with the source name).
+      const serverTag = s.name?.split(' - ')[1]?.split(' ')[0] || '';
+      const serverName = serverTag || '';
 
       // Build enriched title with metadata markers
       let markers = [];
@@ -170,7 +181,9 @@ export class CineJoyAllInOne extends Source {
       if (isAnime) markers.push('Japanese');
       else markers.push('English');
 
-      const displayTitle = `${title} [${serverName}] ${markers.join(' ')}`;
+      const displayTitle = serverTag
+        ? `${title} [${serverTag}] ${markers.join(' ')}`
+        : `${title} ${markers.join(' ')}`;
 
       results.push({
         url: new URL(rawUrl),
@@ -182,6 +195,12 @@ export class CineJoyAllInOne extends Source {
           title: displayTitle,
           sourceId: this.id,
           sourceLabel: this.label,
+          // Task 215: {stream.server}/{stream.indexer} — the wrapper PARSED
+          // the per-server tag (the nuvio name is "<provider> - <server> …")
+          // but only ever rendered it into the title text, never into meta —
+          // so {stream.server} rendered EMPTY on every CineJoy card while the
+          // user's formatter showed the source line only. Stamp it.
+          ...(serverName && { serverName }),
           ...(height && { height }),
           sourceType: 'WebDL',
           nuvioProvider: true,
@@ -200,9 +219,36 @@ export class CineJoyAllInOne extends Source {
       return true;
     });
 
+    // Task 324 SEGMENT-LEVEL LIVENESS GATE (parity with FrameX/StreamXTV —
+    // user screenshot img_5248: the CineJoy 4K card hung the player forever).
+    // CineJoy serves the SAME videasy/vidcore CDN family (lit.cheaptruckrepairs
+    // measured live 2026-10-24: Obsession 2026 4K master 200 + variant 200 +
+    // video segments 502 — playlist-only probes cannot see it). The gate
+    // byte-fetches the first video segment (descend master → variant →
+    // segment) and drops definitively dead streams; network errors / ip-class
+    // gates (401/403/429) KEEP (unproven ≠ dead — the player's IP may pass).
+    // ADAPTIVE: budgetMs = this wrapper's remaining 35s-resolver-cap window;
+    // the gate shrinks/skips itself (fail-open) — it must never cost the
+    // source its round (rules.md 119).
+    const gateInput = deduped.map(r => ({
+      url: r.url.href,
+      quality: r.meta.height ? r.meta.height + 'p' : '1080p',
+      title: r.meta.title,
+      name: this.label + ' - ' + (r.meta.title.match(/\[(\w+)\]/)?.[1] || 'Stream'),
+      headers: { Referer: r.meta.nuvioReferer },
+    }));
+    const liveGateInput = await filterDeadHlsStreams(gateInput, {
+      timeoutMs: 3000,
+      budgetMs: 34500 - (Date.now() - _t0),
+    });
+    if (liveGateInput.length === 0 && gateInput.length > 0) {
+      console.log('[cinejoy-aio] all stream(s) failed the segment liveness gate — honest zero');
+    }
+    const liveDeduped = deduped.filter((r) => liveGateInput.some(g => g.url === r.url.href));
+
     // Use buildStreamResults to convert to Source result format
     return buildStreamResults({
-      streams: deduped.map(r => ({
+      streams: liveDeduped.map(r => ({
         url: r.url.href,
         quality: r.meta.height ? r.meta.height + 'p' : '1080p',
         title: r.meta.title,

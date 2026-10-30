@@ -1,5 +1,5 @@
 // Task 65: production verification of the deployed fixes
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const HDR = { 'x-request-id': 't65-verify' };
 
 const PROBES = [

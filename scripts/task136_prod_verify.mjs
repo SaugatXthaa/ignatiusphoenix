@@ -11,7 +11,7 @@
 //       live tags (regression guard for the tag-driven contract)
 //   A. core endpoints healthy (health, manifest, configure, sources.json)
 // Run: node scripts/task136_prod_verify.mjs
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 let pass = 0, fail = 0;
 const failures = [];
@@ -39,7 +39,7 @@ t('D: /configure serves configure.js?v>=127 with presetIdsFor', bundle.includes(
 t('T1: tag-driven preset matchers present (4K/Fast/Regional/Persian/animeOnly)', 
   bundle.includes('p.tags.includes("4K")') && bundle.includes('p.tags.includes("Fast")') && bundle.includes('p.tags.includes("Persian")') && bundle.includes('p.animeOnly === true'),
   'matchers');
-t('T1b: legacy anime extra kept (4khdhub)', bundle.includes('extraIds: ["4khdhub"]'), 'extra');
+t('T1b: removed source never ghosts into presets (4khdhub deleted Task 185)', !bundle.includes('"4khdhub"'), 'extra');
 t('T2: file-import parser + Import file button present', bundle.includes('function templatesFromFormatterJson') && bundle.includes('"Import file"') && bundle.includes('importFormatterFiles'), 'markers');
 t('T2b: paste box GONE', !bundle.includes('Paste a shared formatter'), bundle.includes('Paste a shared formatter') ? 'still present' : 'removed');
 

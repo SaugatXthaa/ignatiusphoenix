@@ -1,7 +1,7 @@
 // Task 128c prod verify: image-upload pipeline end-to-end.
 //  1. /upload page serves            2. real PNG upload → URL
 //  3. URL fetch-back = byte-exact    4. non-image rejected (415)
-const BASE = "https://ignatiusphoenix-5zrn.onrender.com";
+const BASE = "https://ignatiusphoenix-r82q.onrender.com";
 import { readFileSync } from "fs";
 
 let fail = 0;

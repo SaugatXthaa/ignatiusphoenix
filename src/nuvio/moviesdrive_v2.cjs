@@ -41,20 +41,118 @@
 //     (the upload returned stale pixeldrain URLs that 404'd)
 //   - Skips verifyPlayable() — would fail on googleusercontent URLs because
 //     they need /range-proxy for Range support
-//   - Adds subtitles from OpenSubtitles (via StreamResolver fallback) +
-//     in-file subtitle detection (ESub markers in filenames)
+//   - Adds subtitles from the universal subtitle engine
+//     (src/utils/subtitleProviders.js) + in-file subtitle detection (ESub
+//     markers in filenames)
 
 'use strict';
 
+// Task 338 (security audit run-11, findings ⑤⑥): guardedProbe policy for the
+// manual redirect walk + ANCHORED family-origin adoption (see each site).
+// Task 343 (run-13 fix wave, REPORT.md priority 1): the full guarded-probe
+// wiring reaches the rest of the file — assertPublicProbeEntry (entry policy),
+// guardedProbeFetch (rangeOk), and the bounded-read body cap (finding ⑥) ride
+// in with the same require.
+const { assertPublicProbeHop, assertPublicProbeUrl, assertPublicProbeEntry, guardedProbeFetch, boundedProbeText } = require('../utils/guardedProbe.cjs');
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 343 (run-13 finding ⑥): boundedGotBuffer — got-scraping stream with a
+// counting destroyer at the FETCHER_BODY_CAP parity (12MB); the non-Fetcher
+// rung families keep their browser-TLS class while their bodies stop being
+// bounded only by upstream goodwill.
+const { boundedGotBuffer } = require('../utils/bounded-read.cjs');
+// Task 343 (hardening rider): the TMDB key rides the central rotation registry
+// (site-secrets.cjs — env TMDB_API_KEY_2 overrides) instead of a module-local
+// literal. Same value as the old inline constant.
+const { TMDB_SECONDARY } = require('../utils/site-secrets.cjs');
+
 const PROVIDER_NAME = 'MoviesDrive';
-// Task 24: site rotates subdomains (new2 → new3 → new4 → new5). Live-verified
-// 2026-09-30 (Task 147): new4 now 302s to new5 AND DROPS the wp-json query
-// string on the way (search always empty → "No confident match" zero); new5's
-// own search index works (Inception verified). Fallback kept one step behind.
-const MAIN_URL = 'https://new5.moviesdrive.christmas';
-const MAIN_URL_FALLBACK = 'https://new4.moviesdrive.christmas';
+// Task 24: site rotates subdomains AND base TLDs (new2→new3→new4→new5 on
+// .christmas; Task 208b 2026-10-07: the WHOLE .christmas family now 302s to
+// new1.moviesdrive.beer root DROPPING the path+query — so every wp-json
+// search on .christmas domains lands on the .beer root HTML → "JSON parse
+// error: <!DOCTYPE" → honest zero). new1.moviesdrive.beer is the live home:
+// wp-json search contract UNCHANGED (Inception verified 3 JSON hits), post
+// pages → mdrive.lol/archive/<id>/ quality pages → hubcloud.ist/drive/<tok>
+// (the existing mdrive + hubcloud TLD-agnostic machinery downstream).
+// getMainUrl() adopts the family redirect target so the NEXT rotation
+// self-heals (Task 148 resolveMirrorOrigin pattern, 10min cache).
+const MAIN_URL = 'https://new1.moviesdrive.beer';
+const MAIN_URL_FALLBACK = 'https://new5.moviesdrive.christmas';
+// Task 338 (run-11 ⑥): the old FAMILY_ORIGIN_RE was UNANCHORED at the tail —
+// /^https?:\/\/[a-z0-9.-]*moviesdrive\.[a-z]+/i matched
+// `https://x.moviesdrive.evil.com/…` as `https://x.moviesdrive.evil`, so a
+// poisoned redirect could adopt a 10-min module-global base on an
+// attacker-shaped origin (the "adopted base ≠ answering origin" class).
+// Replacement: URL-parse the Location, require https (no plaintext-base
+// downgrade) and require the HOSTNAME to END exactly at the family TLD —
+// no suffix ride-along, nothing after the TLD letters. The adopted value is
+// always a clean origin (no path/query).
+function familyOriginFromLocation(loc) {
+  try {
+    const u = new URL(String(loc));
+    if (u.protocol !== 'https:') return null;
+    if (u.port) return null; // non-default port = not the family origin shape
+    if (!/^(?:[a-z0-9-]+\.)*moviesdrive\.[a-z]{2,}$/i.test(u.hostname)) return null;
+    return u.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+// Task 343 (run-13 fix-queue rider): HOST-ANCHORED URL class gates. The old
+// `url.includes('googleusercontent.com')` / `.includes('workers.dev')` checks
+// answered a query-substring ride-along (https://evil.com/?to=workers.dev) as
+// the class — mislabeling the card and misrouting the ship ladder. These parse
+// the URL and test the HOSTNAME end-anchored; unparseable → false (never a
+// class match).
+function isGoogleusercontentUrl(u) {
+  try { return /(?:^|\.)googleusercontent\.com$/i.test(new URL(String(u)).hostname); } catch { return false; }
+}
+function isWorkersDevUrl(u) {
+  try { return /(?:^|\.)workers\.dev$/i.test(new URL(String(u)).hostname); } catch { return false; }
+}
+function isPixeldrainUrl(u) {
+  try { return /(?:^|\.)pixeldrain\.(?:com|dev)$/i.test(new URL(String(u)).hostname); } catch { return false; }
+}
+
+let __mainBase = null;
+let __mainBaseAt = 0;
+async function getMainUrl() {
+  if (__mainBase && Date.now() - __mainBaseAt < 10 * 60 * 1000) return __mainBase;
+  for (const cand of [MAIN_URL, MAIN_URL_FALLBACK]) {
+    try {
+      const gotScraping = await getGotScraping();
+      if (!gotScraping) break;
+      const res = await gotScraping.get(`${cand}/`, {
+        headers: { 'User-Agent': UA, Accept: 'text/html' },
+        timeout: { request: 10000 },
+        throwHttpErrors: false,
+        followRedirect: false,
+        http2: false,
+      });
+      const loc = String(res.headers['location'] || '');
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        __mainBase = cand; __mainBaseAt = Date.now(); return __mainBase;
+      }
+      // Family redirect (301/302/307/308): adopt the target origin — the
+      // redirector drops path+query (Task 147 class) so search must rebuild
+      // on the new home instead of following. Task 338 (run-11 ⑥): only
+      // ANCHORED https family origins are adoptable; anything else falls
+      // through to the next candidate (never adopted, never cached).
+      if (res.statusCode >= 300 && res.statusCode < 400 && loc) {
+        const fam = familyOriginFromLocation(loc);
+        if (fam) {
+          __mainBase = fam; __mainBaseAt = Date.now();
+          console.log(`[MoviesDrive] family redirect ${cand} → ${__mainBase} (adopted as base)`);
+          return __mainBase;
+        }
+      }
+    } catch { /* try next candidate */ }
+  }
+  return MAIN_URL; // last-known primary; upstream-down class handled upstream
+}
 const HUBCLOUD_BASE = 'https://hubcloud.cx';
-const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
+// Task 343 (hardening rider): registry-backed (see the require note above).
+const TMDB_API_KEY = TMDB_SECONDARY;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
            '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -86,6 +184,17 @@ async function fetchViaFetcher(url, headers, timeoutMs) {
     const t = await _fetcher.text(NEUTRAL_CTX, new URL(url), { timeout: timeoutMs || 15000, headers });
     return { kind: 'text', text: t };
   } catch (e) {
+    // Task 321 (security audit run-1, tracker-domains-json-unguarded-fetch-chain):
+    // EGRESS_PRIVATE is a POLICY refusal, not a network failure — returning
+    // null here sent the refused URL to the UNGUARDED fallback transports.
+    // The refusal is terminal: the caller throws instead of falling back.
+    // Task 343 (run-13 fix queue, priority 1 first bullet): map
+    // EGRESS_PAYLOAD_TOO_LARGE terminal here too — the body-cap refusal is a
+    // POLICY verdict, not a network failure; returning null routed the refused
+    // URL into the (now guarded) fallback rungs as a fresh dial.
+    if (e && (e.code === 'EGRESS_PRIVATE' || e.code === 'EGRESS_PAYLOAD_TOO_LARGE')) {
+      return { kind: 'error', status: 403, code: e.code };
+    }
     const status = e?.statusCode || e?.status || 0;
     if (status >= 400) return { kind: 'error', status };
     return null; // network-level → caller fallback path
@@ -115,19 +224,64 @@ async function fetchText(url, opts) {
     if (fRes.kind === 'text') return fRes.text;
     if (fRes.kind === 'error') throw new Error(`HTTP ${fRes.status} for ${url.slice(0, 80)}`);
   }
+  // Task 343 (run-13 findings ①+⑥): the fallback rung was the UNGUARDED dial
+  // — followRedirect:true with no entry policy, reachable on every guarded
+  // rung's failure (loopback: dialed a private literal and auto-followed its
+  // 302 onto a second private target while the guarded Fetcher rung refused
+  // the same URL pre-socket). Parity shape (movieshunt_v2 fetchText fallback,
+  // run-10): entry/per-hop policy + MANUAL followRedirect:false walk, and the
+  // body rides boundedGotBuffer (finding ⑥) at the FETCHER_BODY_CAP parity —
+  // same got-scraping TLS class, buffer bounded by the counting destroyer.
   const gotScraping = await getGotScraping();
   if (!gotScraping) throw new Error('got-scraping unavailable');
-  const res = await gotScraping(url, {
-    headers,
-    timeout: { request: timeout },
-    throwHttpErrors: false,
-    followRedirect: true,
-    http2: true,
-  });
-  if (res.statusCode !== 200) {
-    throw new Error(`HTTP ${res.statusCode} for ${url.slice(0, 80)}`);
+  let currentUrl = url;
+  for (let hop = 0; hop < 5; hop++) {
+    // Refusal is TERMINAL for this fetch: throw (the rung's failure contract —
+    // callers already treat fetchText throws as honest zeros).
+    try {
+      await assertPublicProbeHop(currentUrl);
+    } catch (e) {
+      throw new Error(`EGRESS_PRIVATE: fallback rung refused ${String(currentUrl).slice(0, 80)}`);
+    }
+    let res;
+    try {
+      res = await boundedGotBuffer(currentUrl, {
+        headers,
+        timeout: { request: timeout },
+        throwHttpErrors: false,
+        followRedirect: false,
+        http2: true,
+      });
+    } catch (e) {
+      if (e && e.code === 'EGRESS_PAYLOAD_TOO_LARGE') {
+        throw new Error(`EGRESS_PAYLOAD_TOO_LARGE for ${String(currentUrl).slice(0, 80)}`);
+      }
+      throw e;
+    }
+    if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+      // task180 shape: malformed Location degrades honestly (throw → caller's
+      // honest zero). The adopted Location is policy-checked AT ADOPTION (the
+      // finding-② exhaustion class closes at the same gate).
+      let next;
+      try {
+        next = res.headers.location.startsWith('http')
+          ? res.headers.location
+          : new URL(res.headers.location, currentUrl).toString();
+      } catch {
+        throw new Error(`HTTP ${res.statusCode} malformed Location for ${String(currentUrl).slice(0, 80)}`);
+      }
+      try { next = assertPublicProbeUrl(next); } catch {
+        throw new Error(`EGRESS_PRIVATE: redirect Location refused ${String(next).slice(0, 80)}`);
+      }
+      currentUrl = next;
+      continue;
+    }
+    if (res.statusCode !== 200) {
+      throw new Error(`HTTP ${res.statusCode} for ${String(currentUrl).slice(0, 80)}`);
+    }
+    return res.body.toString('utf8');
   }
-  return res.body;
+  throw new Error(`HTTP redirect budget exhausted for ${String(url).slice(0, 80)}`);
 }
 
 async function fetchJson(url, opts) {
@@ -152,50 +306,118 @@ async function fetchRedirectChain(url, maxHops) {
   let currentUrl = url;
   const referer = HUBCLOUD_BASE + '/';
   for (let i = 0; i < maxHops; i++) {
-    let res;
+    // Task 338 (run-11 ⑤): per-hop policy BEFORE any transport dials — the
+    // walk is manual, so every hop is known (name + resolve-and-refuse DNS;
+    // the movieshunt_v2 run-10 parity shape). A refused hop is TERMINAL for
+    // the whole chain: null = honest zero, never an unguarded fallback.
     try {
-      res = await gotScraping(currentUrl, {
-        headers: {
-          'User-Agent': UA,
-          'Accept': 'text/html,*/*',
-          'Referer': referer,
-        },
-        // Task 53b: 6s → 10s per hop — ALIGNED TO THE TRUE ORIGINAL REPO
-        // (SaugatXthaa/PhoeniX uses 10s for this same hop). 6s zeroed
-        // slow-but-alive hops under Render contention; the fully-stalled
-        // chain stays bounded by the __deadline__ budget.
-        timeout: { request: 10000 },
-        throwHttpErrors: false,
-        followRedirect: false,
-        http2: true,
-      });
-    } catch (e) {
+      await assertPublicProbeHop(currentUrl);
+    } catch {
       return null;
+    }
+    let res;
+    // Task 87: hop transport ladder — Fetcher (plain node https) FIRST.
+    // Measured 2026-10-01: from Render's IP the 4K chain stalled 70s+ on the
+    // pixel.hubcloud hop while got-scraping's browser TLS fingerprint gets
+    // tarpitted (the Task 153 totallyacdn class; plain node TLS passes 6/6 on
+    // the same URLs). maxRedirects:0 keeps MANUAL hop control (302 Location is
+    // what the dl.php?link= extraction depends on). got-scraping (CF-class
+    // hops) and plain global fetch remain as fallbacks.
+    try {
+      if (_fetcher) {
+        const fr = await _fetcher.fetchWithTimeout(NEUTRAL_CTX, new URL(currentUrl), {
+          timeout: 10000,
+          headers: { 'User-Agent': UA, 'Accept': 'text/html,*/*', 'Referer': referer },
+          maxRedirects: 0,
+        });
+        res = { statusCode: fr.status, headers: fr.headers || {}, body: String(fr.data || '') };
+        if (res.statusCode >= 400) res = null; // real HTTP answer, but let the CF-capable fallback try the hop
+      }
+    } catch (e) {
+      // Task 338 (run-11 ⑤): EGRESS_PRIVATE / EGRESS_PAYLOAD_TOO_LARGE are
+      // POLICY refusals, not network failures — the Task-321 terminality
+      // contract. The old bare `catch { res = null; }` DEFEATED it: the
+      // refused URL fell through to the unguarded got/plain rungs with the
+      // real Fetcher injected (production wiring). Refusal → null, terminal.
+      if (e && (e.code === 'EGRESS_PRIVATE' || e.code === 'EGRESS_PAYLOAD_TOO_LARGE')) return null;
+      res = null; // fall through to got-scraping
+    }
+    if (!res) {
+      try {
+        res = await gotScraping(currentUrl, {
+          headers: {
+            'User-Agent': UA,
+            'Accept': 'text/html,*/*',
+            'Referer': referer,
+          },
+          // Task 53b: 6s → 10s per hop — ALIGNED TO THE TRUE ORIGINAL REPO
+          // (SaugatXthaa/PhoeniX uses 10s for this same hop). 6s zeroed
+          // slow-but-alive hops under Render contention; the fully-stalled
+          // chain stays bounded by the __deadline__ budget.
+          timeout: { request: 10000 },
+          throwHttpErrors: false,
+          followRedirect: false,
+          http2: true,
+        });
+      } catch (e) {
+        // Task 87: got-scraping timed out / connection failed on this hop —
+        // one plain-fetch retry of the same hop; null only if both fail.
+        try {
+          const alt = await fetch(currentUrl, {
+            headers: { 'User-Agent': UA, 'Accept': 'text/html,*/*', 'Referer': referer },
+            redirect: 'manual',
+            signal: AbortSignal.timeout(10000),
+          });
+          // Task 343 (run-13 finding ⑥): the plain-retry body read was an
+          // uncapped res.text() — bounded at the FETCHER_BODY_CAP parity;
+          // truncation only weakens the regex extraction (honest degrade).
+          const altText = await boundedProbeText(alt, 12 * 1024 * 1024);
+          res = { statusCode: alt.status, headers: { location: alt.headers.get('location') }, body: altText };
+        } catch {
+          return null;
+        }
+      }
     }
     // If redirect, follow
     if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-      const next = res.headers.location.startsWith('http')
-        ? res.headers.location
-        : new URL(res.headers.location, currentUrl).toString();
+      // task180: malformed Location degrades honestly (null → honest zero).
+      let next;
+      try {
+        next = res.headers.location.startsWith('http')
+          ? res.headers.location
+          : new URL(res.headers.location, currentUrl).toString();
+      } catch {
+        return null;
+      }
+      // Task 343 (run-13 finding ②): the adopted Location is policy-checked AT
+      // ADOPTION. The old loop only checked the next hop PRE-DIAL at the top
+      // of the loop — the BUDGET-EXHAUSTED return handed the final unchecked
+      // Location back verbatim (loopback: a 6-hop chain's private final URL
+      // returned by the exported walk). A refused adoption is TERMINAL (null
+      // = honest zero), the same contract as a refused hop.
+      try { next = assertPublicProbeUrl(next); } catch { return null; }
       currentUrl = next;
       continue;
     }
     // If 200 — could be the final URL OR a gamerxyt.com/dl.php wrapper page
     if (res.statusCode === 200) {
       const parsed = (() => { try { return new URL(currentUrl); } catch { return null; } })();
-      // gamerxyt.com/dl.php?link=<actual_video_url> — extract the link param
+      // gamerxyt.com/dl.php?link=<actual_video_url> — extract the link param.
+      // Task 338 (run-11 ⑤): adopted URLs are policy-checked before they are
+      // returned (the link param is UPSTREAM-CONTROLLED — a private target
+      // must not ship as the resolved URL).
       if (parsed && parsed.hostname.includes('gamerxyt') && parsed.pathname.includes('dl.php')) {
         const link = parsed.searchParams.get('link');
         if (link && link.startsWith('http')) {
-          return link;
+          try { return assertPublicProbeUrl(link); } catch { return null; }
         }
       }
       // Check body for embedded googleusercontent URL
       if (res.body) {
         const googleMatch = res.body.match(/https:\/\/video-downloads\.googleusercontent\.com\/[A-Za-z0-9_-]+/i);
-        if (googleMatch) return googleMatch[0];
+        if (googleMatch) { try { return assertPublicProbeUrl(googleMatch[0]); } catch { return null; } }
         const lh3Match = res.body.match(/https:\/\/lh3\.googleusercontent\.com\/[A-Za-z0-9_/-]+/i);
-        if (lh3Match) return lh3Match[0];
+        if (lh3Match) { try { return assertPublicProbeUrl(lh3Match[0]); } catch { return null; } }
       }
     }
     // Non-redirect, non-200, or no URL found — return current URL
@@ -225,7 +447,7 @@ async function getTMDBInfo(tmdbId, type) {
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const j = await res.json();
+    const j = await boundedFetchJson(res)
     const info = {
       title: (isTV ? j.name : j.title) || 'Unknown',
       year: ((isTV ? j.first_air_date : j.release_date) || '').slice(0, 4),
@@ -234,6 +456,10 @@ async function getTMDBInfo(tmdbId, type) {
       originalLanguage: j.original_language || '',
       type, tmdbId: String(tmdbId),
     };
+    // Task 189: cap — this Map bypassed the mdv2CacheSet sweep+cap discipline
+    // its siblings (_discoveryCache/_poolCache) use; TMDB ids accumulate
+    // without bound on long-lived instances.
+    if (_tmdbInfoCache.size >= 64) _tmdbInfoCache.delete(_tmdbInfoCache.keys().next().value);
     _tmdbInfoCache.set(cacheKey, { at: Date.now(), info });
     return info;
   } catch (e) {
@@ -258,11 +484,26 @@ function decodeWpEntities(s) {
     .replace(/<[^>]+>/g, '').trim();
 }
 
+// Task 343 (run-13 finding ⑤): the wp-json permalink is UPSTREAM-CONTROLLED
+// (the search response's url field) and is DIALED verbatim by
+// getDownloadLinks — adopt only END-ANCHORED https family origins (the
+// familyOriginFromLocation hostname shape). Relative permalinks ride the
+// adopted MAIN_URL base (already family-pinned by Task 338) and pass.
+function isFamilyPermalink(p) {
+  const s = String(p || '');
+  if (!s.startsWith('http')) return true;
+  try {
+    const u = new URL(s);
+    return u.protocol === 'https:' && !u.port && /^(?:[a-z0-9-]+\.)*moviesdrive\.[a-z]{2,}$/i.test(u.hostname);
+  } catch { return false; }
+}
+
 async function searchMoviesdrive(query, perPage) {
   perPage = perPage || 10;
-  const url = `${MAIN_URL}/wp-json/wp/v2/search?search=${encodeURIComponent(query)}&per_page=${perPage}`;
+  const base = await getMainUrl();
+  const url = `${base}/wp-json/wp/v2/search?search=${encodeURIComponent(query)}&per_page=${perPage}`;
   try {
-    const data = await fetchJson(url, { referer: MAIN_URL + '/' });
+    const data = await fetchJson(url, { referer: base + '/' });
     if (!Array.isArray(data)) return [];
     return data.map(h => ({
       id: h.id,
@@ -272,7 +513,7 @@ async function searchMoviesdrive(query, perPage) {
       thumbnail: '',
       categories: [],
       date: '',
-    })).filter(r => r.title && r.permalink);
+    })).filter(r => r.title && r.permalink && isFamilyPermalink(r.permalink));
   } catch (e) {
     console.log(`[MoviesDrive] Search failed: ${e.message}`);
     return [];
@@ -655,10 +896,28 @@ async function resolveTvEpisode(mdriveUrl, season, episode, quality) {
 // Task 22: the hubcloud TLD rotates (.cx → .ist live-verified 2026-09-14).
 // Remember the live base from each fetched link so downstream API calls
 // (search-recover, pixel, gpdl) hit the same rotating domain.
+// Task 343 (run-13 finding ⑦): the adoption is END-ANCHORED + TTL'd — the
+// familyOriginFromLocation parity shape (run-11 ⑥ class, second site). The
+// old prefix regex /https:\/\/hubcloud\.[a-z]+/i adopted `hubcloud.evil` out
+// of `https://hubcloud.evil.com/…` and latched process-globally with no TTL
+// (loopback: later requests' token+title queries dialed the attacker origin).
 let __hubcloudBase = HUBCLOUD_BASE;
+let __hubcloudBaseAt = 0;
+const HUBCLOUD_BASE_TTL_MS = 10 * 60 * 1000;
+function hubcloudBaseFromUrl(hubcloudUrl) {
+  try {
+    const u = new URL(String(hubcloudUrl));
+    if (u.protocol !== 'https:') return null;
+    if (u.port) return null; // non-default port = not the family origin shape
+    if (!/^hubcloud\.[a-z]{2,}$/i.test(u.hostname)) return null; // END-anchored bare family host
+    return u.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
 async function getFromAcToken(hubcloudUrl) {
-  const baseMatch = String(hubcloudUrl).match(/https:\/\/hubcloud\.[a-z]+/i);
-  if (baseMatch) __hubcloudBase = baseMatch[0];
+  const adopted = hubcloudBaseFromUrl(hubcloudUrl);
+  if (adopted) { __hubcloudBase = adopted; __hubcloudBaseAt = Date.now(); }
   const directUrl = hubcloudUrl;
   const html = await fetchText(directUrl, { referer: MAIN_URL + '/' });
   const tokenMatch = html.match(/FROM_AC_TOKEN\s*=\s*"([^"]+)"/);
@@ -670,7 +929,10 @@ async function getFromAcToken(hubcloudUrl) {
 
 // ─── Search hubcloud.cx API for the right file ────────────────────────────
 async function searchHubcloud(token, query) {
-  const base = __hubcloudBase || HUBCLOUD_BASE;
+  // Task 343 (run-13 finding ⑦): the adopted base is TTL'd (10min, the
+  // __mainBase parity) — an expired adoption falls back to the constant
+  // HUBCLOUD_BASE until the next live fetch re-adopts.
+  const base = (__hubcloudBase && Date.now() - __hubcloudBaseAt < HUBCLOUD_BASE_TTL_MS) ? __hubcloudBase : HUBCLOUD_BASE;
   const pageUrl = `${base}/drive/search-recover.php?from_ac=${token}`;
   const qEnc = encodeURIComponent(query);
   const apiUrl = `${base}/drive/search-recover.php?api=search&q=${qEnc}&page=1&from_ac=${token}`;
@@ -685,17 +947,66 @@ async function searchHubcloud(token, query) {
 
 // ─── HEAD-liveness check for mirror URLs (pixeldrain DMCA decoys 404) ──────
 async function headOk(url) {
+  // Task 343 (run-13 finding ③): the probe rungs auto-followed 302s with no
+  // entry/per-hop policy (loopback: hostile fronts landed sockets on private
+  // literal targets). Parity: entry policy + MANUAL followRedirect:false walk
+  // with per-hop assertPublicProbeHop; an adopted Location is policy-checked
+  // at adoption; a refused hop / malformed / refused Location / exhausted
+  // budget is a DEAD probe (fail-closed false — the card just doesn't ship).
   try {
     const gotScraping = await getGotScraping();
     if (!gotScraping) return false;
-    const res = await gotScraping(url, {
-      method: 'HEAD',
-      headers: { 'User-Agent': UA },
-      timeout: { request: 6000 },
-      throwHttpErrors: false,
-      followRedirect: true,
+    let currentUrl = url;
+    for (let hop = 0; hop < 5; hop++) {
+      try { await assertPublicProbeHop(currentUrl); } catch { return false; }
+      let res;
+      try {
+        res = await gotScraping(currentUrl, {
+          method: 'HEAD',
+          headers: { 'User-Agent': UA },
+          timeout: { request: 6000 },
+          throwHttpErrors: false,
+          followRedirect: false,
+        });
+      } catch (e) { return false; } // flap/timeout → dead (old catch shape)
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        let next;
+        try {
+          next = res.headers.location.startsWith('http')
+            ? res.headers.location
+            : new URL(res.headers.location, currentUrl).toString();
+        } catch { return false; }
+        try { next = assertPublicProbeUrl(next); } catch { return false; }
+        currentUrl = next;
+        continue;
+      }
+      return res.statusCode >= 200 && res.statusCode < 400;
+    }
+    return false; // redirect budget exhausted → dead (fail-closed)
+  } catch (e) { return false; }
+}
+
+// Task 184: R2 presigned URLs are GET-only (HEAD → 403 signature mismatch)
+// but serve real 206s to GET+Range — probe with a 2-byte range GET and cancel
+// the body as soon as the status lands so a 500MB+ file never downloads.
+async function rangeOk(url) {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    // Task 343 (run-13 finding ③): guardedProbeFetch — entry policy + DNS +
+    // guardedDispatcher per-connect validation on EVERY followed hop + final
+    // hop assert (the pixeldrain/streamGate parity bar; the run-13 REPORT
+    // names this rung for the guardedProbeFetch shape). Refusal → catch →
+    // false (fail-closed dead).
+    const res = await guardedProbeFetch(url, {
+      headers: { 'User-Agent': UA, Range: 'bytes=0-1' },
+      signal: ctrl.signal,
+      redirect: 'follow',
     });
-    return res.statusCode >= 200 && res.statusCode < 400;
+    const ok = res.status === 206 || res.status === 200;
+    try { if (res.body) await res.body.cancel(); } catch (_) { /* already closed */ }
+    clearTimeout(timer);
+    return ok;
   } catch (e) { return false; }
 }
 
@@ -712,14 +1023,31 @@ async function headOk(url) {
 // (the extra mirror card is skipped, the primary card is untouched).
 const _pdAliveCache = new Map(); // pdId -> { alive, at }
 const PD_ALIVE_TTL_MS = 30 * 60 * 1000;
-const { pdVideoOk } = require('../utils/streamGate.cjs');
+const { pdVideoOk, probe: pdProbe } = require('../utils/streamGate.cjs');
 async function pdAliveCached(pdId) {
   const hit = _pdAliveCache.get(pdId);
   if (hit && Date.now() - hit.at < PD_ALIVE_TTL_MS) return hit.alive;
-  const alive = await pdVideoOk(`https://pixeldrain.dev/api/file/${pdId}?download`);
-  if (_pdAliveCache.size > 256) _pdAliveCache.clear();
-  _pdAliveCache.set(pdId, { alive, at: Date.now() });
-  return alive;
+  // Task 172: verdict-aware caching + the BARE streaming endpoint. (1) Only
+  // DEFINITIVE verdicts (alive/dead) are cached — an 'unknown' (Render
+  // datacenter-IP 403 gate, network flake) previously poisoned the cache as
+  // alive=false for 30min while the user's residential IP would pass the
+  // very gate that rejected ours, starving the seekable mirror class.
+  // (2) The probe (and every shipped card) uses /api/file/<id> WITHOUT
+  // ?download — the bare endpoint is the streaming class (lighter per-IP
+  // rate accounting than registered downloads) and carries no
+  // Content-Disposition: attachment for the player to trip over. Verified
+  // live: bare endpoint answers 206 + Accept-Ranges on multi-GB mkv.
+  const verdict = await pdProbe(`https://pixeldrain.dev/api/file/${pdId}`);
+  const definitive = verdict === 'alive' || verdict === 'dead';
+  if (_pdAliveCache.size > 256) {
+    // Task 343 (hardening rider): FIFO delete (the mdv2CacheSet shape) — the
+    // old wholesale clear() mass-invalidated live verdicts and caused mass
+    // re-probe bursts; FIFO evicts exactly one oldest entry per insert.
+    const oldest = _pdAliveCache.keys().next().value;
+    if (oldest !== undefined) _pdAliveCache.delete(oldest);
+  }
+  if (definitive) _pdAliveCache.set(pdId, { alive: verdict === 'alive', at: Date.now() });
+  return verdict === 'alive';
 }
 
 // Task 34: gpdl.hubcloud.* is a 302 front for a workers.dev backend. Probe
@@ -730,24 +1058,82 @@ async function pdAliveCached(pdId) {
 // which both shipped dead cards (worker currently answers HTTP 500) and
 // starved the HEAD-checked PixelDrain fallback of a chance.
 async function probeGpdl(gpdlUrl) {
-  try {
-    const gotScraping = await getGotScraping();
-    if (!gotScraping) return null;
-    const res = await gotScraping(gpdlUrl, {
-      method: 'HEAD',
-      headers: { 'User-Agent': UA },
-      timeout: { request: 6000 },
-      throwHttpErrors: false,
-      followRedirect: true,
-    });
-    if (res.statusCode >= 200 && res.statusCode < 400 && res.url) {
-      const finalHost = new URL(res.url).hostname || '';
-      // Alive only if the redirect landed on a real file host — not another
-      // hubcloud CDN front (which would just be another HTML redirect page)
-      if (!/^(pixel|gpdl|gpdl2)\.hubcloud\./.test(finalHost)) return res.url;
+  // Task 87: the gpdl workers.dev front FLAPS between 200 and 500 windows
+  // (measured live: same URL 500 → 200 within minutes; prod sweeps kept
+  // landing in 500 windows and the 4K chain honest-zeroed). Retry the probe
+  // with a GET+Range fallback — a 500 on HEAD/GET here is a WINDOW, not a
+  // definitive answer, so give it 3 shots before declaring dead.
+  // Task 343 (run-13 findings ③+④+⑥): the rung was a followRedirect:true dial
+  // with no policy that adopted res.url as the final URL (loopback: hostile
+  // fronts auto-followed 302s onto private literals and the adopted res.url
+  // SHIPPED as the only playable card). Parity: entry policy + MANUAL
+  // followRedirect:false walk with per-hop assertPublicProbeHop + adoption-
+  // checked Locations; the returned final URL is every-hop-verified (finding
+  // ④ closes at the source) and the GET rung reads bounded via
+  // boundedGotBuffer (finding ⑥ — the old rung buffered res.rawBody uncapped).
+  const gotScraping = await getGotScraping();
+  if (!gotScraping) return null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise(r => setTimeout(r, 800));
+    for (const method of ['HEAD', 'GET']) {
+      try {
+        let currentUrl = gpdlUrl;
+        let finalUrl = null;
+        for (let hop = 0; hop < 5; hop++) {
+          try { await assertPublicProbeHop(currentUrl); } catch { return null; } // refused → dead
+          let status = 0;
+          let location = null;
+          try {
+            if (method === 'HEAD') {
+              const res = await gotScraping(currentUrl, {
+                method,
+                headers: { 'User-Agent': UA },
+                timeout: { request: 6000 },
+                throwHttpErrors: false,
+                followRedirect: false,
+              });
+              status = res.statusCode;
+              location = res.headers.location;
+            } else {
+              const res = await boundedGotBuffer(currentUrl, {
+                method,
+                headers: { 'User-Agent': UA, Range: 'bytes=0-1023' },
+                timeout: { request: 6000 },
+                throwHttpErrors: false,
+                followRedirect: false,
+              });
+              status = res.statusCode;
+              location = res.headers.location;
+            }
+          } catch (e) { break; } // flap/timeout → next method (old catch shape)
+          if (status >= 300 && status < 400 && location) {
+            let next;
+            try {
+              next = String(location).startsWith('http')
+                ? location
+                : new URL(location, currentUrl).toString();
+            } catch { return null; }
+            try { next = assertPublicProbeUrl(next); } catch { return null; }
+            currentUrl = next;
+            continue;
+          }
+          if (status >= 200 && status < 400) finalUrl = currentUrl;
+          break; // 4xx/5xx on this method → try GET once (flap window class)
+        }
+        if (finalUrl) {
+          const finalHost = new URL(finalUrl).hostname || '';
+          // Alive only if the redirect landed on a real file host — not another
+          // hubcloud CDN front (which would just be another HTML redirect page;
+          // the OLD shape fell through to the next method/retry here — keep
+          // that: only a non-front final URL returns alive).
+          if (!/^(pixel|gpdl|gpdl2)\.hubcloud\./.test(finalHost)) return finalUrl;
+        }
+        // 5xx / hubcloud-front landing on this method → try GET once (workers
+        // sometimes 500 HEAD only)
+      } catch (e) { /* flap/timeout → next attempt */ }
     }
-    return null;
-  } catch (e) { return null; }
+  }
+  return null;
 }
 
 // Task 34: decode a gamerxyt dl.php redirect bridge into its real
@@ -781,6 +1167,12 @@ async function resolveGpdlTarget(gpdlUrl) {
     if (/^(gpdl|gpdl2)\.hubcloud\./.test(u.hostname)) {
       const finalUrl = await probeGpdl(gpdlUrl);
       if (finalUrl) {
+        // Task 343 (run-13 finding ④): the adopted redirect target is
+        // policy-checked AT THE RETURN — the value that SHIPS as the playable
+        // card must be a public http(s) URL; fail-closed null lets the
+        // PixelDrain fallback run (the probeGpdl walk already verifies every
+        // hop; this is the adoption-time gate on the shipped value).
+        try { assertPublicProbeUrl(finalUrl); } catch { return null; }
         const f = new URL(finalUrl);
         if (/(^|\.)gamerxyt\.com$/.test(f.hostname) && f.pathname.includes('dl.php')) {
           return decodeGamerxytBridge(f);
@@ -798,8 +1190,19 @@ async function resolveFileUrl(fileId, fileName) {
   const html = await fetchText(fileUrl, { referer: HUBCLOUD_BASE + '/' });
 
   let gamerUrl = null;
+  // Task 343 (run-13 finding ⑤): the var-url value is UPSTREAM-CONTROLLED and
+  // gets DIALED — adopt only the END-ANCHORED https gamerxyt bridge family
+  // (the same host the href= fallback pattern pins). Anything else (poisoned
+  // var-url) is refused and the pinned href shape gets its chance.
   const varUrlMatch = html.match(/var\s+url\s*=\s*'([^']+)'/);
-  if (varUrlMatch) gamerUrl = varUrlMatch[1];
+  if (varUrlMatch) {
+    try {
+      const gu = new URL(varUrlMatch[1]);
+      if (gu.protocol === 'https:' && !gu.port && /^(?:[a-z0-9-]+\.)?gamerxyt\.com$/i.test(gu.hostname)) {
+        gamerUrl = varUrlMatch[1];
+      }
+    } catch { /* unparseable var-url — refused */ }
+  }
   if (!gamerUrl) {
     const aHrefMatch = html.match(/href="(https:\/\/gamerxyt\.com\/hubcloud\.php\?[^"]+)"/i);
     if (aHrefMatch) gamerUrl = aHrefMatch[1];
@@ -820,9 +1223,13 @@ async function resolveFileUrl(fileId, fileName) {
       const gamerHtml = await fetchText(gamerUrl, { referer: HUBCLOUD_BASE + '/' });
 
       // pixel.hubcloud.cx URL → redirects to googleusercontent (preferred — Range via /range-proxy)
+      // Task 343 (run-13 finding ⑤): every upstream-adopted URL that later
+      // DIALS or SHIPS is policy-checked AT ADOPTION (fail-closed — a refused
+      // adoption is as if the regex never matched; the ladders' other
+      // candidates carry the chain).
       const pixelMatch = gamerHtml.match(/https:\/\/pixel\.hubcloud\.[a-z]+\/\?id=[A-Za-z0-9:_-]+/i);
       if (pixelMatch) {
-        result.pixelUrl = pixelMatch[0];
+        try { result.pixelUrl = assertPublicProbeUrl(pixelMatch[0]); } catch { /* refused */ }
       }
 
       // Cloudflare worker direct URL (already plays with Range natively)
@@ -831,7 +1238,8 @@ async function resolveFileUrl(fileId, fileName) {
           /https:\/\/[a-z0-9-]+\.[a-z0-9-]+\.workers\.dev\/[A-Za-z0-9:_/-]+\/\d+\/[^"'\s<>]+/i
         );
         if (workerMatch) {
-          result.workerUrl = workerMatch[0].replace(/&amp;/g, '&');
+          const candidate = workerMatch[0].replace(/&amp;/g, '&');
+          try { result.workerUrl = assertPublicProbeUrl(candidate); } catch { /* refused */ }
         }
       }
 
@@ -843,11 +1251,26 @@ async function resolveFileUrl(fileId, fileName) {
         result.pixeldrainIds = [...new Set(pdMatches.map(m => m[1]))];
       }
 
+      // Task 184: NEW bridge layout (measured on 2026-10 Spidey post) — the
+      // pixel.hubcloud hop is GONE from the page; the primary deliverable is
+      // now a presigned Cloudflare R2 URL (8h TTL, response-content-disposition
+      // carries the real filename) plus the pixeldrain mirror and an hbplay
+      // player wrapper. The R2 bucket answers real 206s to GET+Range (measured:
+      // 206, content-range 0-1023/544233933) — a SEEKABLE direct card. HEAD
+      // 403s on presigned GET-only URLs, so liveness must use the range probe.
+      if (!result.r2Url) {
+        const r2Match = gamerHtml.match(/https:\/\/[a-z0-9-]+\.r2\.cloudflarestorage\.com\/[^"'\s<>]+/i);
+        if (r2Match) {
+          const candidate = r2Match[0].replace(/&amp;/g, '&');
+          try { result.r2Url = assertPublicProbeUrl(candidate); } catch { /* refused */ }
+        }
+      }
+
       // GPDL URL (10Gbps server)
       if (!result.gpdlUrl) {
         const gpdlMatch2 = gamerHtml.match(/https:\/\/gpdl\.hubcloud\.[a-z]+\/\?id=[A-Za-z0-9:]+/i);
         if (gpdlMatch2) {
-          result.gpdlUrl = gpdlMatch2[0];
+          try { result.gpdlUrl = assertPublicProbeUrl(gpdlMatch2[0]); } catch { /* refused */ }
         }
       }
     } catch (e) {
@@ -869,8 +1292,8 @@ async function resolvePixelToDirect(pixelUrl) {
 // ─── Build Stremio stream object ──────────────────────────────────────────
 function buildStream(url, info, quality, language, source, size, fileName, isAnime) {
   const isHls = url.includes('.m3u8');
-  const isMkv = url.includes('googleusercontent') || url.includes('pixeldrain') ||
-                url.includes('matroska') || url.includes('.mkv') || url.includes('workers.dev');
+  const isMkv = isGoogleusercontentUrl(url) || isPixeldrainUrl(url) ||
+                url.includes('matroska') || url.includes('.mkv') || isWorkersDevUrl(url);
 
   // Enriched metadata from filename
   const fullText = `${fileName} ${info.title} ${quality} ${language}`;
@@ -899,8 +1322,8 @@ function buildStream(url, info, quality, language, source, size, fileName, isAni
       proxyHeaders: {
         request: {
           'User-Agent': UA,
-          'Referer': url.includes('pixeldrain') ? 'https://pixeldrain.dev/'
-                    : url.includes('googleusercontent') ? 'https://gamerxyt.com/'
+          'Referer': isPixeldrainUrl(url) ? 'https://pixeldrain.dev/'
+                    : isGoogleusercontentUrl(url) ? 'https://gamerxyt.com/'
                     : HUBCLOUD_BASE + '/',
         },
       },
@@ -1206,85 +1629,149 @@ async function getStreams(tmdbId, type, season, episode) {
 
       // Step 4c: Resolve the file URL to direct download URLs
       const resolved = await resolveFileUrl(fileId, fileName);
-      if (!resolved.pixelUrl && !resolved.gpdlUrl && !resolved.workerUrl && !resolved.pixeldrainUrl) {
+      if (!resolved.pixelUrl && !resolved.gpdlUrl && !resolved.workerUrl && !resolved.pixeldrainUrl && !resolved.r2Url) {
         console.log(`[MoviesDrive]   ✗ No playable URL found on file page`);
         return null;
       }
 
-      // Prefer pixel.hubcloud.cx (→ googleusercontent — direct MKV, plays via /range-proxy)
-      // Then Cloudflare worker (*.workers.dev — Range native)
-      // Then GPDL (10Gbps server)
-      // Then PixelDrain (last resort — DMCA decoys common, HEAD-checked)
+      // Task 172 candidate order (replaces the old pixel→worker→gpdl→pd
+      // "last resort" ladder): liveness-verified SEEKABLE mirrors first
+      // (PixelDrain 206-native → range-native worker → gpdl non-google),
+      // googleusercontent last. See the SEEKABLE-FIRST note below.
       let playUrl = null;
       let source = null;
+      let googleUrl = null; // Task 172: the resolved googleusercontent URL (non-seekable fallback class)
+      let workerAliveUrl = null; // Task 172: a liveness-verified range-native worker URL
       if (resolved.pixelUrl) {
         console.log(`[MoviesDrive]   Following pixel.hubcloud.cx redirect chain...`);
         let finalUrl = await resolvePixelToDirect(resolved.pixelUrl);
-        if (!(finalUrl && (finalUrl.includes('googleusercontent.com') || finalUrl.includes('workers.dev')))) {
+        if (!(finalUrl && (isGoogleusercontentUrl(finalUrl) || isWorkersDevUrl(finalUrl)))) {
           // The pixel chain occasionally hiccups (worker 5xx / slow hop) —
           // one retry before falling back to weaker mirrors
           finalUrl = await resolvePixelToDirect(resolved.pixelUrl);
         }
-        if (finalUrl && (finalUrl.includes('googleusercontent.com') || finalUrl.includes('workers.dev'))) {
-          playUrl = finalUrl;
-          source = 'GDrive';
-          console.log(`[MoviesDrive]   ✓ Resolved: ${playUrl.slice(0, 80)}...`);
+        // Task 343 (run-13 hardening rider, cjs:1412-1418 class): the class
+        // gates are HOST-ANCHORED (isGoogleusercontentUrl / isWorkersDevUrl)
+        // — the old url.includes() checks answered a query-substring
+        // ride-along as the class and mislabeled/misrouted the card.
+        if (finalUrl && (isGoogleusercontentUrl(finalUrl) || isWorkersDevUrl(finalUrl))) {
+          if (isWorkersDevUrl(finalUrl)) workerAliveUrl = finalUrl; // the chain's last hop IS a range-native worker
+          else googleUrl = finalUrl;
         }
       }
-      if (!playUrl && resolved.workerUrl) {
-        playUrl = resolved.workerUrl;
-        source = 'Cloudflare-Worker';
+      if (!workerAliveUrl && resolved.workerUrl) {
+        // Task 172: a STANDALONE worker URL from the gamer page — verify it
+        // serves before trusting it (dead workers ship dead cards).
+        if (await headOk(resolved.workerUrl)) workerAliveUrl = resolved.workerUrl;
       }
-      if (!playUrl && resolved.gpdlUrl) {
+      let gpdlTarget = null;
+      if (resolved.gpdlUrl) {
         // Task 34: gpdl-class URL → decode gamerxyt bridge / probe worker
         // liveness; fall through to PixelDrain mirrors when dead/unusable
-        const gpdl = await resolveGpdlTarget(resolved.gpdlUrl);
-        if (gpdl) {
-          playUrl = gpdl.url;
-          source = gpdl.source;
-        } else {
-          console.log(`[MoviesDrive]   ✗ GPDL dead/unusable, trying PixelDrain mirrors`);
-        }
+        gpdlTarget = await resolveGpdlTarget(resolved.gpdlUrl);
+        if (!gpdlTarget) console.log(`[MoviesDrive]   ✗ GPDL dead/unusable, trying PixelDrain mirrors`);
       }
-      if (!playUrl && resolved.pixeldrainIds && resolved.pixeldrainIds.length > 0) {
-        // Dead decoys are common — liveness-check each candidate, use the
-        // first mirror that actually serves the file
+      // Task 184: NEW-bridge primary — the presigned R2 bucket URL. The
+      // bridge page no longer carries the pixel.hubcloud hop, so without
+      // this the whole chain dead-ends ("No playable URL found"). R2 is the
+      // hubcloud-hosted file itself, range-native (206 measured) and
+      // seekable — it slots into the Task 172 SEEKABLE-FIRST ladder right
+      // after a live pixeldrain mirror and ahead of range workers.
+      let r2AliveUrl = null;
+      if (resolved.r2Url) {
+        if (await rangeOk(resolved.r2Url)) r2AliveUrl = resolved.r2Url;
+        else console.log(`[MoviesDrive]   ✗ R2 mirror dead/expired, skipping`);
+      }
+      // Task 172: liveness-verified PixelDrain mirrors — probed ONCE here and
+      // reused for BOTH the seekable-primary preference and the extra card.
+      let pdAliveUrl = null;
+      if (resolved.pixeldrainIds && resolved.pixeldrainIds.length > 0) {
         for (const pdId of resolved.pixeldrainIds) {
           const pdUrl = `https://pixeldrain.dev/api/file/${pdId}`;
-          if (await headOk(pdUrl)) {
-            playUrl = pdUrl;
-            source = 'PixelDrain';
-            break;
-          }
+          if (await headOk(pdUrl)) { pdAliveUrl = pdUrl; break; }
           console.log(`[MoviesDrive]   ✗ PixelDrain ${pdId} dead (DMCA decoy), skipping`);
         }
       }
+
+      // Task 172: SEEKABLE-FIRST primary. googleusercontent serves the player
+      // a 200-no-range open response → libavformat marks the stream
+      // non-seekable (linear playback only — the user's "moviesdrive can't
+      // seek" report). PixelDrain answers real 206s (measured: 206 +
+      // Accept-Ranges on a 1.26GB mkv) and Cloudflare workers are range-native
+      // by construction. When a LIVE range-friendly mirror exists for the
+      // SAME file it becomes the PRIMARY card — seeking works out of the box
+      // (auto-play picks the first card) — while the googleusercontent URL is
+      // still shipped as a fallback card, so the 4K delivery the user knows
+      // never disappears (a mirror dying between resolve and play falls back
+      // to the card that always played). With no live mirror, google remains
+      // primary exactly as before.
+      if (pdAliveUrl) {
+        playUrl = pdAliveUrl;
+        source = 'PixelDrain';
+      } else if (r2AliveUrl) {
+        playUrl = r2AliveUrl;
+        source = 'R2-Direct';
+      } else if (workerAliveUrl) {
+        playUrl = workerAliveUrl;
+        source = 'Cloudflare-Worker';
+      } else if (gpdlTarget && gpdlTarget.url && !isGoogleusercontentUrl(gpdlTarget.url)) {
+        playUrl = gpdlTarget.url;
+        source = gpdlTarget.source;
+      } else if (gpdlTarget && gpdlTarget.url) {
+        playUrl = gpdlTarget.url;
+        source = gpdlTarget.source;
+        if (isGoogleusercontentUrl(playUrl)) googleUrl = playUrl; // bridge decoded to google
+      } else if (googleUrl) {
+        playUrl = googleUrl;
+        source = 'GDrive';
+      }
+      if (playUrl) console.log(`[MoviesDrive]   ✓ ${source}${(pdAliveUrl || workerAliveUrl) ? ' (seekable mirror live)' : ''}: ${playUrl.slice(0, 80)}...`);
       if (!playUrl) {
         console.log(`[MoviesDrive]   ✗ Could not resolve to a playable URL`);
         return null;
       }
-      console.log(`[MoviesDrive]   ✓ ${source}: ${playUrl.slice(0, 80)}...`);
 
       const primary = buildStream(playUrl, info, quality, language, source, resolved.size || '', fileName, isAnime);
 
+      // Task 172: ship the googleusercontent URL as a FALLBACK card whenever
+      // it resolved but a seekable mirror won the primary slot — the 4K
+      // linear-playback card the user has always had stays available (a
+      // mirror can be DMCA'd between resolve and play; google tokens expire
+      // on their own clock — each card covers the other's failure class).
+      let gFallback = null;
+      if (googleUrl && !isGoogleusercontentUrl(playUrl)) {
+        gFallback = buildStream(googleUrl, info, quality, language, 'GDrive', resolved.size || '', fileName, isAnime);
+        console.log(`[MoviesDrive]   ✓ GDrive fallback card shipped (seekable primary active)`);
+      }
+
       // Task 41: ship a liveness-verified PixelDrain mirror as an EXTRA card
-      // when the gamer page carries one. PixelDrain is the most robust
-      // delivery path for players — the file is fetched client-side with
-      // native Range support, no addon proxy hop and no expiring
-      // googleusercontent token (the 403/502-at-play class). Previously these
-      // mirrors shipped only as a single last-resort fallback, so a live
-      // googleusercontent chain starved them. Probe verdict is cached
-      // (pdAliveCached) so steady-state adds zero latency; the single probe
-      // runs AFTER the primary is resolved, so worst case the whole chain
-      // lands in the 5-min cache for the warm request instead of missing it.
+      // when the gamer page carries one AND the primary is NOT already that
+      // mirror (Task 172: a live mirror is now the seekable PRIMARY; this
+      // extra only fires when the primary is google/worker/gpdl class and a
+      // SECOND pd mirror exists). PixelDrain is the most robust delivery
+      // path for players — the file is fetched client-side with native Range
+      // support, no addon proxy hop and no expiring googleusercontent token
+      // (the 403/502-at-play class). Probe verdict is cached (pdAliveCached)
+      // so steady-state adds zero latency.
+      // Task 165: the gamer bridge page lists mirrors in arbitrary order and
+      // the FIRST one is frequently a DMCA-deleted decoy (measured live:
+      // negn6f 404 not_found while the very next id on the same page served
+      // the 7.59GB 2160p file with native 206) — the old single find() picked
+      // the dead id and gave up, starving every request of the seekable
+      // mirror class. Iterate ALL mirror ids; first liveness-verified one wins.
       let pdExtra = null;
-      if (resolved.pixeldrainIds && resolved.pixeldrainIds.length > 0) {
-        const pdId = resolved.pixeldrainIds.find(id => `https://pixeldrain.dev/api/file/${id}` !== playUrl);
-        if (pdId && await pdAliveCached(pdId)) {
-          pdExtra = buildStream(`https://pixeldrain.dev/api/file/${pdId}?download`, info, quality, language, 'PixelDrain', resolved.size || '', fileName, isAnime);
-          console.log(`[MoviesDrive]   ✓ PixelDrain mirror alive: ${pdId}`);
+      if (resolved.pixeldrainIds && resolved.pixeldrainIds.length > 0 && !isPixeldrainUrl(playUrl)) {
+        for (const pdId of resolved.pixeldrainIds) {
+          if (playUrl.includes(pdId)) continue;
+          if (await pdAliveCached(pdId)) {
+            pdExtra = buildStream(`https://pixeldrain.dev/api/file/${pdId}`, info, quality, language, 'PixelDrain', resolved.size || '', fileName, isAnime);
+            console.log(`[MoviesDrive]   ✓ PixelDrain mirror alive: ${pdId}`);
+            break;
+          }
+          console.log(`[MoviesDrive]   ✗ PixelDrain mirror dead/unverified: ${pdId}`);
         }
       }
+      if (gFallback) return [primary, gFallback, ...(pdExtra ? [pdExtra] : [])];
       return pdExtra ? [primary, pdExtra] : primary;
     } catch (e) {
       console.log(`[MoviesDrive]   ✗ Resolution failed: ${e.message.slice(0, 80)}`);
@@ -1300,13 +1787,23 @@ async function getStreams(tmdbId, type, season, episode) {
   // same title resolved 4 streams in 3.3s from sandbox). Race the pool
   // against a deadline and deliver whichever chains resolved in time:
   // 1-2 cards beat zero. Env-tunable for ops tuning without a redeploy.
-  // 14s (was 21s): the resolver now answers the client at a 15s budget
-  // (STREAM_CLIENT_BUDGET_MS), so a 21s internal deadline could never ship
-  // cards inside a first cold response — they'd only reach users via the
-  // warm second request. 14s lets partial quality-pool chains (1-2 cards)
-  // land within the budget when discovery is quick; the wrapper's top-up
-  // loop keeps harvesting in the background for the cache.
-  const RESOLVE_DEADLINE_MS = parseInt(process.env.MDV2_RESOLVE_DEADLINE_MS, 10) || 14000;
+  //
+  // Task 87 (2026-10-01) — "has up to 4K movies but the 4K never returns":
+  // production evidence (Toy Story 5 /debug/source, warm, twice):
+  // "Resolve deadline (13999ms) — delivering 3/4 resolved chain(s)" with
+  // Quality: 1080p/720p/480p — the 2160p chain NEVER made any window. Cause:
+  // mapPool ran links in POST-PAGE ORDER (480p, 720p, 1080p, 2160p) with
+  // concurrency 3, so the 4K chain only started once a slower chain freed a
+  // slot (~14s into the pool on prod) and then always missed the deadline.
+  // FIX 1: resolve the pool in QUALITY RANK ORDER (2160p first) — under any
+  // deadline cut, the truncation lands on the LOWEST quality, never 4K.
+  // FIX 2: deadline 14s → 18s (prod chains measure ~13-14s each; 14s left
+  // ~0 margin for the 4K chain even when started first, and the resolver's
+  // real windows are the 35s source cap / 40s client budget — the old "15s
+  // client budget" rationale no longer applies). Wrapper race 32s unchanged.
+  const QUALITY_RANK = { '2160p': 0, '1080p': 1, '720p': 2, '480p': 3, '360p': 4 };
+  qualityLinks.sort((x, y) => (QUALITY_RANK[x.quality] ?? 99) - (QUALITY_RANK[y.quality] ?? 99));
+  const RESOLVE_DEADLINE_MS = parseInt(process.env.MDV2_RESOLVE_DEADLINE_MS, 10) || 18000;
   const resolveBudgetMs = Math.max(3000, RESOLVE_DEADLINE_MS - (Date.now() - startedAt));
   // Task 34: pool continuation — if a previous sweep for this title is
   // still resolving (its deadline race returned early and the wrapper is
@@ -1322,11 +1819,33 @@ async function getStreams(tmdbId, type, season, episode) {
     console.log('[MoviesDrive] ♻ Pool continuation — resuming in-flight quality pool');
   } else {
     poolOut = new Array(qualityLinks.length);
-    poolPromise = mapPool(qualityLinks, 3, resolveQualityLink, poolOut);
+    // Task 87: HARD PER-CHAIN CAP (26s). The 4K chain on prod stalled 70s+
+    // inside the pixel.hubcloud hop (zombie item) — the pool then never
+    // settles, every continuation sweep delivered 3/4 forever, and the
+    // user's 4K never shipped. The cap bounds each chain; the plain-fetch
+    // hop fallback above is the primary cure, this is the seatbelt.
+    const CHAIN_CAP_MS = 26000;
+    poolPromise = mapPool(qualityLinks, 3, async (link) => {
+      let settled = false;
+      return Promise.race([
+        resolveQualityLink(link).then(v => { settled = true; return v; }),
+        new Promise(r => setTimeout(() => r(settled ? undefined : null), CHAIN_CAP_MS)),
+      ]);
+    }, poolOut);
     // Defensive: the pool never rejects (per-item try/catch), but an unhandled
     // rejection after the deadline race has already returned would crash Node.
     poolPromise.catch(() => {});
     mdv2CacheSet(_poolCache, cacheKey, { poolPromise, poolOut });
+    // Task 87: when the pool completes in the BACKGROUND with missing qualities
+    // (hard-cap / upstream refusal), drop the cache entry immediately so the
+    // next sweep builds a FRESH pool instead of resuming the gapped one for
+    // the whole 10min TTL (which permanently locked the user's 4K out).
+    poolPromise.then(() => {
+      if (poolOut.filter(Boolean).length < qualityLinks.length) {
+        const cur = _poolCache.get(cacheKey);
+        if (cur && cur.poolPromise === poolPromise) _poolCache.delete(cacheKey);
+      }
+    }).catch(() => {});
   }
   const raceWinner = await Promise.race([
     poolPromise,
@@ -1334,6 +1853,13 @@ async function getStreams(tmdbId, type, season, episode) {
   ]);
   if (raceWinner === '__deadline__') {
     console.log(`[MoviesDrive] ⏱ Resolve deadline (${resolveBudgetMs}ms) — delivering ${poolOut.filter(Boolean).length}/${qualityLinks.length} resolved chain(s)`);
+  } else if (poolOut.filter(Boolean).length < qualityLinks.length) {
+    // Task 87: the pool SETTLED with missing qualities (a chain hit the hard
+    // cap / upstream refused). Drop the cached pool so the next sweep starts a
+    // FRESH pool — resuming a settled pool would re-deliver the same gap for
+    // the whole 10min pool TTL and permanently lock the 4K out of the title.
+    _poolCache.delete(cacheKey);
+    console.log(`[MoviesDrive] pool settled ${poolOut.filter(Boolean).length}/${qualityLinks.length} — dropping pool cache for a fresh retry`);
   }
   const resolvedStreams = (raceWinner === '__deadline__' ? poolOut.slice() : raceWinner).filter(Boolean);
 
@@ -1376,6 +1902,25 @@ module.exports = {
   resolveFileUrl,
   resolvePixelToDirect,
   MAIN_URL,
+  // Task 338: exported for the offline fixture battery (task338_fixtures.mjs)
+  fetchRedirectChain,
+  familyOriginFromLocation,
+  // Task 343 fixtures seam (additive — the scraper API above is preserved
+  // byte-for-byte): internal rungs/helpers for offline fixture verification.
+  _internals: {
+    fetchText,
+    fetchViaFetcher,
+    headOk,
+    rangeOk,
+    probeGpdl,
+    resolveGpdlTarget,
+    isGoogleusercontentUrl,
+    isWorkersDevUrl,
+    isPixeldrainUrl,
+    isFamilyPermalink,
+    hubcloudBaseFromUrl,
+    _pdAliveCache,
+  },
 };
 
 // ─── CLI ────────────────────────────────────────────────────────────────────

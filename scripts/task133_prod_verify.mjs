@@ -4,7 +4,7 @@
 //   install bootstrap = ALL sources on + formatter INSTALL-A (miss → applies)
 //   then activate a 5-source version over the SAME URL (hit) →
 //     only the 5 whitelisted sources may serve + INSTALL-A must vanish.
-const BASE = process.env.PROD_BASE || "https://ignatiusphoenix-5zrn.onrender.com";
+const BASE = process.env.PROD_BASE || "https://ignatiusphoenix-r82q.onrender.com";
 import zlib from 'zlib';
 
 let pass = 0, fail = 0;

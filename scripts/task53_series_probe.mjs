@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 // CineHDPlus is series-only (es/mx) — probe with a Spanish series (La Casa del Dragón tmdb:94973, GoT tmdb:1399)
 for (const [id, tid] of [['cinehdplus', 'tmdb:1399:1:1'], ['movieshuntv2', 'tmdb:94973:1:1']]) {
   const t0 = Date.now();

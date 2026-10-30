@@ -1,0 +1,1804 @@
+{
+  "id": "tmdb:37854:1:1",
+  "prod": "https://ignatiusphoenix-r82q.onrender.com",
+  "at": "2026-10-09T06:54:05.755Z",
+  "results": [
+    {
+      "id": "imdbplay",
+      "count": 0,
+      "ms": 48002,
+      "timedOut": true,
+      "error": null,
+      "logs": [
+        "[imdbplay] IMDB: tt0388629 [ANIME]"
+      ],
+      "sample": []
+    },
+    {
+      "id": "rivestream",
+      "count": 0,
+      "ms": 35004,
+      "timedOut": true,
+      "error": null,
+      "logs": [
+        "[RiveStream] Request: tmdb=37854 type=tv S1E1",
+        "[RiveStream] TMDB: One Piece (1999)",
+        "[RiveStream] >>> APEX <<<",
+        "[RiveStream]   got 1 source(s)",
+        "[RiveStream]   apex/Apex [HLS]: HTTP 403 from https://proxy.valhallastream.com/m3u8?url=https%3A%2F%2Ffuturefocu",
+        "[RiveStream] >>> CITADEL <<<",
+        "[RiveStream]   got 14 source(s)",
+        "[RiveStream]   citadel/Citadel [720p | English]: media playlist (720p English)"
+      ],
+      "sample": []
+    },
+    {
+      "id": "hindmoviez",
+      "count": 0,
+      "ms": 50002,
+      "fetchError": "TimeoutError: The operation was aborted due to timeout",
+      "logs": []
+    },
+    {
+      "id": "animesdigital",
+      "count": 0,
+      "ms": 50001,
+      "fetchError": "TimeoutError: The operation was aborted due to timeout",
+      "logs": []
+    },
+    {
+      "id": "animesuge",
+      "count": 0,
+      "ms": 50000,
+      "fetchError": "TimeoutError: The operation was aborted due to timeout",
+      "logs": []
+    },
+    {
+      "id": "animotvslash",
+      "count": 0,
+      "ms": 50000,
+      "fetchError": "TimeoutError: The operation was aborted due to timeout",
+      "logs": []
+    },
+    {
+      "id": "bollyflix",
+      "count": 0,
+      "ms": 50000,
+      "fetchError": "TimeoutError: The operation was aborted due to timeout",
+      "logs": []
+    },
+    {
+      "id": "fourkhdhubone",
+      "count": 0,
+      "ms": 50000,
+      "fetchError": "TimeoutError: The operation was aborted due to timeout",
+      "logs": []
+    },
+    {
+      "id": "hindmovie",
+      "count": 0,
+      "ms": 47506,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[HindMovie] Request: tmdb=37854 type=tv S1E1",
+        "[HindMovie] TMDB: One Piece IMDB: tt0388629",
+        "[HindMovie] Trying GDShine API...",
+        "[HindMovie] Searching GDShine for: \"One.Piece.S01E01\"",
+        "[HindMovie] GDShine: ONE.PIECE.S01E01.ROMANCE.DAWN.1080p.x264.Hindi.Japanese.Engl... (1080p, 1.23GB)",
+        "[HindMovie] GDShine stream failed: curl failed: Command failed: curl -sL --max-time 15 --reques",
+        "[HindMovie] GDShine: One.Piece.S01E01.Romance.Dawn.720p.x264.Hindi.Japanese.Engli... (720p, 641MB)",
+        "[HindMovie] GDShine stream failed: curl failed: Command failed: curl -sL --max-time 15 --reques"
+      ],
+      "sample": []
+    },
+    {
+      "id": "reanime",
+      "count": 0,
+      "ms": 30202,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[ReAnime] Request: tmdb=37854 type=tv S1E1",
+        "[ReAnime] TMDB: One Piece (1999)",
+        "[reanime] curl transport: HTTP 403 for https://reanime.to/api/v1/search?q=One%20Piece&limit=10 — trying got-scraping",
+        "[ReAnime] Matched: ONE PIECE (1999) anilist=21 slug=one-piece-xamk74",
+        "[ReAnime] Fetching /api/flix/21/1",
+        "[reanime] curl transport: HTTP 403 for https://reanime.to/api/flix/21/1 — trying got-scraping",
+        "[ReAnime] FlixCloud: fetching /e/rtt4nppua1i6?v=2",
+        "[reanime] node transport: HTTP 403 for https://flixcloud.cc/e/rtt4nppua1i6?v=2 — trying got-scraping"
+      ],
+      "sample": []
+    },
+    {
+      "id": "movielinkbd",
+      "count": 0,
+      "ms": 29797,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[MovieLinkBD] Request: tmdb=37854 type=tv S1E1 (Fetcher transport)",
+        "[MovieLinkBD] TMDB: One Piece (1999)",
+        "[fetcher] got-scraping fallback w23gdv.movielinkbd.pw → 403 (not 2xx)",
+        "[fetcher] got-scraping fallback vpha33.movielinkbd.pw → 403 (not 2xx)",
+        "[fetcher] got-scraping fallback 4njk4c.movielinkbd.pw → 403 (not 2xx)",
+        "[fetcher] got-scraping fallback 7wjhad.movielinkbd.pw → 403 (not 2xx)",
+        "[fetcher] got-scraping fallback movielinkbd.pw → 403 (not 2xx)",
+        "[fetcher] got-scraping fallback ssged4.movielinkbd.li → 403 (not 2xx)"
+      ],
+      "sample": []
+    },
+    {
+      "id": "nxsha",
+      "count": 0,
+      "ms": 28326,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[warn] [nxsha] curl 403 on /api/subtitles",
+        "[warn] [nxsha] curl 403 on /api/servers",
+        "[warn] [nxsha] fetch 403 on /api/subtitles",
+        "[warn] [nxsha] fetch 403 on /api/servers",
+        "[warn] [nxsha] mirror 429 on /api/servers — cooldown 15min",
+        "[warn] [nxsha] direct egress blocked for https://nxsha.space — latched to mirror transports",
+        "[warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout",
+        "[warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout"
+      ],
+      "sample": []
+    },
+    {
+      "id": "moviesdrivev2",
+      "count": 0,
+      "ms": 26047,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[MoviesDrive] Request: tmdb=37854 type=tv S1E1",
+        "[MoviesDrive] ♻ Discovery cache hit — 2 quality link(s), skipping search+page hops",
+        "[MoviesDrive] Resolving 1080p Dual-Audio...",
+        "[MoviesDrive]   Resolving from mdrive.lol archive...",
+        "[MoviesDrive] Resolving 720p Dual-Audio...",
+        "[MoviesDrive]   Resolving from mdrive.lol archive...",
+        "[MoviesDrive]   ✓ File ID: rznznnq4qtt9ln9",
+        "[MoviesDrive]   ✓ File ID: pai305ipyyfp2xi"
+      ],
+      "sample": []
+    },
+    {
+      "id": "animo",
+      "count": 0,
+      "ms": 20202,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": []
+    },
+    {
+      "id": "persianstremio",
+      "count": 0,
+      "ms": 18198,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[PersianStremio] Request: tmdbId=37854 type=tv s=1 e=1",
+        "[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt0388629:1:1.json",
+        "[err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/series/tt0388629:1:1.json -> HTTP 503",
+        "[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/series/37854:1:1.json",
+        "[PersianStremio] No streams returned from PersianStremio",
+        "[persianstremio] empty resolve (attempt 1/2), retrying",
+        "[PersianStremio] Request: tmdbId=37854 type=tv s=1 e=1",
+        "[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt0388629:1:1.json"
+      ],
+      "sample": []
+    },
+    {
+      "id": "cinebyrocks",
+      "count": 0,
+      "ms": 6009,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[Cineby] Request: tmdb=37854 type=tv S1E1",
+        "[Cineby] TMDB: One Piece (1999)",
+        "[Cineby] Fetching VidRock direct streams from vidbolt (Cipher)...",
+        "[Cineby] FastVa API HTTP 404",
+        "[Cineby] VidRock API HTTP 404",
+        "[Cineby] VidRock API returned 0 sources",
+        "[Cineby] Added 0 direct playable streams from Cipher",
+        "[Cineby] Adding iframe embed streams for all 8 servers..."
+      ],
+      "sample": []
+    },
+    {
+      "id": "pantyflix",
+      "count": 0,
+      "ms": 2899,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": []
+    },
+    {
+      "id": "devideosrc",
+      "count": 0,
+      "ms": 2119,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[err] [DeVideoSRC] resolve tt0388629: Error"
+      ],
+      "sample": []
+    },
+    {
+      "id": "cineby",
+      "count": 0,
+      "ms": 1985,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[Cineby] Request: tmdb=37854 type=tv S1E1 imdb=tt0388629 origLang=ja",
+        "[Cineby] speedracelight edge 5xx — marked down 120s, skipping retries",
+        "[Cineby] provider returned 0 streams"
+      ],
+      "sample": []
+    },
+    {
+      "id": "verhdlink",
+      "count": 0,
+      "ms": 1900,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[verhdlink] embed-links API: 0 candidate(s) from 0 source(s)",
+        "[verhdlink] legacy scrape: 0 candidate(s)"
+      ],
+      "sample": []
+    },
+    {
+      "id": "castle",
+      "count": 0,
+      "ms": 1606,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[castle] empty resolve (attempt 1/2), retrying"
+      ],
+      "sample": []
+    },
+    {
+      "id": "movix",
+      "count": 0,
+      "ms": 1097,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": []
+    },
+    {
+      "id": "gogoanime",
+      "count": 0,
+      "ms": 803,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[gogoanime] candidates (primary): one-piece, one-piece-online, one-piece-eng",
+        "[gogoanime] fetch ERR ERR_HTTP2_GOAWAY_SESSION https://gogoanime.by/series/one-piece-1/",
+        "[gogoanime] follow 301 → https://gogoanime.by/series/one-piece-1/ → ERR",
+        "[gogoanime] fetch ERR ERR_HTTP2_GOAWAY_SESSION https://gogoanime.by/category/one-piece/",
+        "[gogoanime] fetch ERR ERR_HTTP2_GOAWAY_SESSION https://gogoanime.by/series/one-piece-online/",
+        "[gogoanime] fetch ERR ERR_HTTP2_GOAWAY_SESSION https://gogoanime.by/category/one-piece-online/",
+        "[gogoanime] fetch ERR ERR_HTTP2_GOAWAY_SESSION https://gogoanime.by/series/one-piece-eng/",
+        "[gogoanime] fetch ERR ERR_HTTP2_GOAWAY_SESSION https://gogoanime.by/category/one-piece-eng/"
+      ],
+      "sample": []
+    },
+    {
+      "id": "animecube",
+      "count": 0,
+      "ms": 597,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": []
+    },
+    {
+      "id": "multishows",
+      "count": 0,
+      "ms": 401,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[MultiShows] Request: name=\"One Piece\" year=1999 type=series S1E1",
+        "[MultiShows] matched series/one-piece-2 (ONE PIECE)",
+        "[MultiShows] no server embeds on page",
+        "[multishows] empty resolve (attempt 1/2), retrying",
+        "[MultiShows] Request: name=\"One Piece\" year=1999 type=series S1E1",
+        "[MultiShows] matched series/one-piece-2 (ONE PIECE)",
+        "[MultiShows] no server embeds on page",
+        "[multishows] series One Piece S01E01 → 0 card(s)"
+      ],
+      "sample": []
+    },
+    {
+      "id": "acermovies",
+      "count": 0,
+      "ms": 1,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[acermovies] definitive miss (fromCache:false / unsupported) — honest zero, negative-cached 30min"
+      ],
+      "sample": []
+    },
+    {
+      "id": "videasy",
+      "count": 0,
+      "ms": 1,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      ],
+      "sample": []
+    },
+    {
+      "id": "uhdmovies",
+      "count": 0,
+      "ms": 0,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": []
+    },
+    {
+      "id": "videasyto",
+      "count": 0,
+      "ms": 0,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      ],
+      "sample": []
+    },
+    {
+      "id": "anichan",
+      "count": 15,
+      "ms": 27106,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://c.toroplay.cymru/api/watch/m3u8?url=https%3A%2F%2Ffetch.nexabloom.top%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16cc",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 (AniChan SUB · vidstream)",
+            "sourceId": "anichan",
+            "sourceLabel": "AniChan",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioForceHls": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "streamxtv",
+      "count": 8,
+      "ms": 25001,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[StreamXTV] Request: tmdb=37854 type=tv S1E1",
+        "[StreamXTV]   barbarian: Timeout awaiting 'request' for 9000ms",
+        "[StreamXTV]   goblin: 2 source(s)",
+        "[StreamXTV]   20 unique-language subtitle(s)",
+        "[StreamXTV]   super_barbarian: Timeout awaiting 'request' for 9000ms",
+        "[StreamXTV]   electro_wizard: 2 source(s)",
+        "[StreamXTV]   lavahound: API returned failure"
+      ],
+      "sample": [
+        {
+          "url": "https://megaplay.buzz/stream/ani/21/1/sub",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 (Megaplay SUB)",
+            "sourceId": "streamxtv",
+            "sourceLabel": "StreamXTV"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cinejoyaio",
+      "count": 1,
+      "ms": 21603,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[CineJoy] Request: tmdb=37854 type=tv S1E1",
+        "[CineJoy] TMDB: One Piece (1999)",
+        "[CineJoy] Fetching from 4 servers in parallel...",
+        "[CineJoy] 1 streams from 4 servers",
+        "  Nebula: 1 streams",
+        "  Lisbon: Berlin: no playable stream found for episode",
+        "  Solara: ERROR (The operation was aborted due to timeout)",
+        "  Athens: Athens: empty mirror list for /e/tv/37854/1/1?autostart=true"
+      ],
+      "sample": [
+        {
+          "url": "https://nebula.bright67.online/hls/55fbc4a2-5cac-4bbf-8537-eba9a05f29fb/master.m3u8",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 — One Piece S01E01 [Nebula] 1080p WEB-DL x264 Japanese",
+            "sourceId": "cinejoyaio",
+            "sourceLabel": "CineJoy",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://cinejoy.pk/"
+          }
+        }
+      ]
+    },
+    {
+      "id": "framextv",
+      "count": 3,
+      "ms": 20842,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[StreamXTV] Request: tmdb=37854 type=tv S1E1",
+        "[StreamXTV]   barbarian: Timeout awaiting 'request' for 9000ms",
+        "[StreamXTV]   goblin: 2 source(s)",
+        "[StreamXTV]   20 unique-language subtitle(s)",
+        "[StreamXTV]   super_barbarian: Timeout awaiting 'request' for 9000ms",
+        "[StreamXTV]   electro_wizard: 2 source(s)",
+        "[StreamXTV]   lavahound: 1 source(s)",
+        "[StreamXTV] Deadline approaching — stopping after 5 provider(s)"
+      ],
+      "sample": [
+        {
+          "url": "https://nebula.hybrows.workers.dev/?ref=https%3A%2F%2Fvidfast.vc%2F&url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FSUpVaFlTVExFMkJ0UUptenBSczJuZzp4bHVFem5Sb",
+          "format": "unknown",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 — FrameX lavahound 4K lavahound WEB-DL HEVC HDR Japanese",
+            "sourceId": "framextv",
+            "sourceLabel": "FrameX",
+            "height": 2160,
+            "nuvioProvider": true,
+            "subtitles": [
+              {
+                "id": "اَلْعَرَ",
+                "url": "https://cacdn.hakunaymatata.com/msubt/3cbe31cdccb8693d4f087d304c7796ea.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "اَلْعَرَبِيَ"
+              },
+              {
+                "id": "বাংলা",
+                "url": "https://cacdn.hakunaymatata.com/msubt/ceb69629f63d435a1755387a5e3aec4c.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "বাংলা"
+              },
+              {
+                "id": "English",
+                "url": "https://cacdn.hakunaymatata.com/msubt/415e82daa68527564b4d0199aae1285e.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "English"
+              },
+              {
+                "id": "Español",
+                "url": "https://cacdn.hakunaymatata.com/msubt/97095d755ac7ace00a8c1fa8c80db5e1.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "Español"
+              },
+              {
+                "id": "Filipino",
+                "url": "https://cacdn.hakunaymatata.com/msubt/e2f50970f6c4afbe62b26a2c3c54e553.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "Filipino"
+              },
+              {
+                "id": "Français",
+                "url": "https://cacdn.hakunaymatata.com/msubt/a265d52ca76600366953085348956c1f.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "Français"
+              },
+              {
+                "id": "हिन्दी",
+                "url": "https://cacdn.hakunaymatata.com/msubt/da529f272039c6bca92b5928355ff265.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "हिन्दी"
+              },
+              {
+                "id": "Indonesi",
+                "url": "https://cacdn.hakunaymatata.com/msubt/64d6bafcd414487d1768bcbf423a6e26.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "Indonesian"
+              },
+              {
+                "id": "Malay",
+                "url": "https://cacdn.hakunaymatata.com/msubt/4cf0a231f971746ebed901534be76381.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "Malay"
+              },
+              {
+                "id": "ਪੰਜਾਬੀ",
+                "url": "https://cacdn.hakunaymatata.com/msubt/dd1838325e18d79569da70792b4db5ea.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "ਪੰਜਾਬੀ"
+              },
+              {
+                "id": "Portuguê",
+                "url": "https://cacdn.hakunaymatata.com/msubt/df37da40bc50dae8e46c3fcd816eb57d.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "Português"
+              },
+              {
+                "id": "Русский",
+                "url": "https://cacdn.hakunaymatata.com/msubt/f23a400271ae7d61a9c333c417950105.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "Русский"
+              },
+              {
+                "id": "اُردُو",
+                "url": "https://cacdn.hakunaymatata.com/msubt/f94d2160244e7f488deaac9d373d1b0d.srt?Policy=eyJTdGF0ZW1lbnQiOlt7IlJlc291cmNlIjoiaHR0cHM6Ly9jYWNkbi5oYWt1bmF5bWF0YXRhLmNvbS9tc3VidC8qIiwiQ29uZGl0aW9uIjp7IkRhdGVMZXNzVGhhbiI6eyJBV1M6RXBvY2hUaW1lIjoxNzkxOTU4NTUwfX19XX0_&Signature=RuYg2Rc4Haxg3YsNAZ8ruPWCaj043zyw-8uMWYS7g5BcLrWSyfkR99C4tMf4OJpnCwYbJQx8sj96lnaUpren4NUGx~AZhk5blhpNoQdX1NYfWG0K6Qfw8wPbv6ZZOk8ENOYruXEgsQSc0wPEu8H~2D7WTbwAiLL5QCCQX0i5SvO4KWMT0pbySDcEWvdjWq2~OxneOG3YNd83daVORq3NpXepfTFm3IPo1wlYC-HLN58WKoOmWhRQakDjMe-0UG92EZ4~Ta~k9VZT~7cYS0BJ2tgCGw-gyOIvDkWKTFScJjAb2A~whyTuOE8LU8O5M1owe1VRRv~O6ilieZKvr7EvQA__&Key-Pair-Id=KMHN1LQ1HEUPL",
+                "lang": "اُردُو"
+              },
+              {
+                "id": "en",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1955668762",
+                "lang": "en"
+              },
+              {
+                "id": "es",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1961355406",
+                "lang": "es"
+              },
+              {
+                "id": "de",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1956356339",
+                "lang": "de"
+              },
+              {
+                "id": "pt-br",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1955480588",
+                "lang": "pt-br"
+              },
+              {
+                "id": "ar",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1958289123",
+                "lang": "ar"
+              },
+              {
+                "id": "hi",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962464563",
+                "lang": "hi"
+              },
+              {
+                "id": "bn",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1958536343",
+                "lang": "bn"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "anikage",
+      "count": 3,
+      "ms": 19350,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://og.bakayaro.live/m3u8/DB5BNEcPGmMcCUYvI2Q2IAwnFQ5aCBQcGyg2fDg-By8uX1FobV53Y1RSIVtXfHdXXVkMcgAGBHhLWVd7fHo7cxAiWFQEBUEFXn9wMjtiWHIvQAJgZFRyYlpT",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 (Sub · koto · HD-1)",
+            "sourceId": "anikage",
+            "sourceLabel": "AniKage",
+            "height": 720,
+            "subtitles": [
+              {
+                "id": "eng",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fog.bakayaro.live%2Fstream%2FDB5BNEcPGmNMDQo1fWQ6NxsgGBBSCA1BDjEjfTY-AislFRgxOg4rNUJQf1cLfHRbAAwAIQUFAHVJVQR4eHtsdEEjQFUFBE9WC2hwYjtoWXNzRlYyZlF2NF0Dd14BeXVVAVsDJ1dTAHpPWx0_PigsLAAqEhEaAhdVQnVoJS0kbio_BEcjbkhpPQhRJh5eLD5MBh9PPhs1XiMOAw&referer=https%3A%2F%2Fanikage.cc%2F",
+                "lang": "eng",
+                "label": "English"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "anisnatch",
+      "count": 22,
+      "ms": 18708,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[anisnatch] 22 playable stream(s)"
+      ],
+      "sample": [
+        {
+          "url": "https://v1.z0r0.top/FVOGnXXL1_XNAyQdQ6njBzFHtNBL_esSeSp7SLW9uQyjJ3330PUKn5ABexfu3nKv/master.m3u8",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en",
+              null
+            ],
+            "title": "One Piece S01E01 — One Piece (1999) — DUB · Pika",
+            "sourceId": "anisnatch",
+            "sourceLabel": "AniSnatch",
+            "height": 1080,
+            "nuvioProvider": true,
+            "directPreferred": true,
+            "nuvioReferer": "https://anisnatch.top/home",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "serverName": "Pika - [DUB]",
+            "audioLang": "english",
+            "isDub": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "stellar",
+      "count": 12,
+      "ms": 17894,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[stellar] /api/download failed (non-fatal): HTTP 404 {\"error\":\"Not found: No 4KHDHub files for \\\"One Piece\\\" S1E1\"}",
+        "[stellar] One Piece S01E01 → 12 card(s) (12 hls + 0 dl)"
+      ],
+      "sample": [
+        {
+          "url": "https://h.plumbingservice.cc/q?q=IVoXFEhOCScSHx9QTExUPSwbfQxIOD0kOXQ3LB9mPwV1KzdGJA0nPzI5KRIlLlIYcyAGBlkzPAcBOTkJGhMzEW4aKmA0CQxmNQ0WAhACcSIZJzkzHw9iF",
+          "format": "unknown",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "One Piece S01E01 — [Stellar Miami] 4k HLS",
+            "sourceId": "stellar",
+            "sourceLabel": "Stellar",
+            "height": 2160,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://stellar.gdn/",
+            "nuvioOrigin": "https://stellar.gdn",
+            "nuvioForceHls": true,
+            "serverName": "Miami"
+          }
+        }
+      ]
+    },
+    {
+      "id": "movieshuntv2",
+      "count": 1,
+      "ms": 15544,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[MoviesHunt] Request: tmdb=37854 type=tv",
+        "[MoviesHunt] TMDB: One Piece (1999)",
+        "[MoviesHunt] Found 2 results, using: one-piece-season-1-2-multi-audio-complete-netflix-original-web-series",
+        "[MoviesHunt] Found 8 download links",
+        "[MoviesHunt] Season filter: 4/8 links for season 1",
+        "[MoviesHunt] 1 streams total"
+      ],
+      "sample": [
+        {
+          "url": "https://lh3.googleusercontent.com/pw/AP1GczPvuSJv__IfKHEWza111gQ8cf-7_HNU3Mi1oSxHgtoUmS3z22DcgLvk9zNq5_zQGxp3_asDWKLY6cLB-5BYRip6ElCgllgQccSk4-p_7YwGD",
+          "format": "unknown",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "One Piece S01E01 — [MoviesHunt 480p WebRip] — AP1GczPvuSJv__IfKHEWza111gQ8cf-7_HNU3Mi1oSxHgtoUmS3z22DcgLvk9zNq5_zQGxp3_a",
+            "sourceId": "movieshuntv2",
+            "sourceLabel": "MoviesHunt",
+            "height": 480,
+            "bytes": 1932735283,
+            "nuvioProvider": true,
+            "sourceType": "WebRip"
+          }
+        }
+      ]
+    },
+    {
+      "id": "allwish",
+      "count": 2,
+      "ms": 11891,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://megaplay.buzz/stream/s-1/bUhYT0RvYjlmZE5jWnhZRTV3NXErUT09?skI=false&autoPlay=false",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 (Sub · Mega)",
+            "sourceId": "allwish",
+            "sourceLabel": "AllWish"
+          }
+        }
+      ]
+    },
+    {
+      "id": "vegamovies2",
+      "count": 3,
+      "ms": 10777,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[VegaMovies] Request: tmdb=37854 type=tv S1E1",
+        "[VegaMovies] TMDB: One Piece (1999) IMDB: tt0388629 [ANIME]",
+        "[VegaMovies] Best match: Download One Piece (Season 1 - 2) Dual Audio {Hindi-English} (/download-one-piece-season-1-2-complete-hindi-english-480p-720p-1080p-web-dl/)",
+        "[VegaMovies] 21 nexdrive link(s) on post",
+        "[VegaMovies] Qualities: 480p,720p,1080p",
+        "[VegaMovies]   ✓ 1080p resolved (fastdl Gc42DQKh…)",
+        "[VegaMovies]   ✓ 720p resolved (fastdl 1adedcvT…)",
+        "[VegaMovies]   ✓ 480p resolved (fastdl 4wYnoIAU…)"
+      ],
+      "sample": [
+        {
+          "url": "https://video-downloads.googleusercontent.com/ADGPM2kE6iQMFqmeClAs_XKZYh7HrOpxkfh36_en1vdrcw_aDQvGTdXi1ufxjLGk6ietiQBUKBd97YdF8QFrYeghVnHqGkOQskjSVXsW",
+          "format": "unknown",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja",
+              "en"
+            ],
+            "title": "One Piece S01E01 — [VegaMovies 1080p WebDL x264 Hindi + English] [SUB+DUB]",
+            "sourceId": "vegamovies2",
+            "sourceLabel": "VegaMovies Direct",
+            "height": 1080,
+            "bytes": 1503238553.6,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264",
+            "audioLabel": "Hindi + English",
+            "isMultiAudio": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "animeflix",
+      "count": 2,
+      "ms": 8189,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://vidmoly.biz/embed-6i68kdoowvei.html",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01"
+          }
+        }
+      ]
+    },
+    {
+      "id": "anikoto",
+      "count": 6,
+      "ms": 6841,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://megaplay.buzz/stream/s-2/2142/sub?s=tcdn",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 (Sub · HD-1)",
+            "sourceId": "anikoto",
+            "sourceLabel": "Anikoto"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cinefreak",
+      "count": 3,
+      "ms": 6740,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://video-downloads.googleusercontent.com/ADGPM2lQKNZCHJxlNclzcmJ5FVEdghiAQDE6LvF8DLWeVOufDSXgWgon0S8oOIKnqLs2nutlaju74FhzlMLrF8m3O6odEdur6XnRK668",
+          "format": "mp4",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "One Piece S01E01 (1080p)",
+            "sourceId": "cinefreak",
+            "sourceLabel": "CineFreak",
+            "height": 1080,
+            "bytes": 4294967296
+          }
+        }
+      ]
+    },
+    {
+      "id": "dexter",
+      "count": 3,
+      "ms": 6304,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[fetcher] got-scraping fallback dexter.pw → 502 (not 2xx)",
+        "[dexter] master https://dexter.pw/api/s/2/tv/37854/1/1 failed: Error 403",
+        "[dexter] series One Piece S01E01 → 3 card(s)"
+      ],
+      "sample": [
+        {
+          "url": "https://dexter.pw/api/s/18/tv/37854/1/1",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 — Dexter SUB (Japanese audio) · 1080p · Server 18",
+            "sourceId": "dexter",
+            "sourceLabel": "Dexter",
+            "height": 1080,
+            "subtitles": [
+              {
+                "id": "ap-0-en",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fap-0-en.vtt",
+                "lang": "en"
+              },
+              {
+                "id": "ap-1-es",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fap-1-es.vtt",
+                "lang": "es"
+              },
+              {
+                "id": "os-1955291247",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fos-1955291247.vtt",
+                "lang": "pt-"
+              },
+              {
+                "id": "os-1956853982",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fos-1956853982.vtt",
+                "lang": "fr"
+              },
+              {
+                "id": "os-1955497868",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fos-1955497868.vtt",
+                "lang": "tr"
+              },
+              {
+                "id": "os-1959427934",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fos-1959427934.vtt",
+                "lang": "id"
+              }
+            ],
+            "serverName": "Server 18",
+            "nuvioProvider": true,
+            "nuvioForceHls": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "hdhub4uv2",
+      "count": 11,
+      "ms": 6000,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[HDHub4u] Request: tmdb=37854 type=tv S1E1",
+        "[HDHub4u] TMDB: One Piece (1999)",
+        "[HDHub4u] Found 61 results: one-piece-season-2-hindi-webrip-all-episodes | one-night-only-2026-hindi-webrip-full-movie | shaque-trust-no-one-season-1-hindi-webrip-all-episodes",
+        "[HDHub4u] 28 links on one-piece-season-2-hindi-webrip-all-episodes",
+        "[HDHub4u] + 1080p 10GB: https://hblinks.lol/archives/105533",
+        "[HDHub4u] + 720p 4.5GB: https://hblinks.lol/archives/105534",
+        "[HDHub4u] + 480p 1.8GB: https://hblinks.lol/archives/105535",
+        "[HDHub4u] + 1080p: https://m5QqjwpATPzb.acek-cdn.com/hls2/01/07607/29p72wswxf3a_,l,n,h,.u"
+      ],
+      "sample": [
+        {
+          "url": "https://hblinks.lol/archives/105533",
+          "format": "unknown",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "One Piece S01E01 — [HDHub4u 1080p WebDL x264 Hindi + English] — 105533",
+            "sourceId": "hdhub4uv2",
+            "sourceLabel": "HDHub4u",
+            "height": 1080,
+            "bytes": 10737418240,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264"
+          }
+        }
+      ]
+    },
+    {
+      "id": "atlantic",
+      "count": 2,
+      "ms": 5995,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[Atlantic] Request: tmdb=37854 type=tv S1E1 imdb=tt0388629 (origLang pending)",
+        "[Atlantic] gate[a] bootstrap unavailable (gate bootstrap HTTP 403 code=tsv) — unsigned fallback",
+        "[Atlantic] helios: ok +1906ms",
+        "[Atlantic] aphrodite: ok +4897ms",
+        "[Atlantic] artemis top-child validation: ok +5797ms",
+        "[Atlantic] getStreams done: 2 cards in 5995ms (deadline 10500ms)",
+        "[Atlantic] provider returned 2 streams (origLang=ja)"
+      ],
+      "sample": [
+        {
+          "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Froute.transcode.cfd%2Fm3u8-proxy.m3u8%3Fdata%3DWR0z9dkmpgGad1PpBJgaH2ApB0VaTwWih2q5oFpbD0",
+          "format": "unknown",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 — Helios · Moscow — Auto (up to 2160p), 1 audio track",
+            "sourceId": "atlantic",
+            "sourceLabel": "Atlantic",
+            "height": 2160,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://atlantic.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://atlantic.st",
+            "nuvioForceHls": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "cinelite",
+      "count": 4,
+      "ms": 5941,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[cinelite] vidnest sub via megaplay-edge derivation",
+        "[cinelite] vidnest dub via megaplay-edge derivation",
+        "[cinelite] One Piece S01E01 → 4 card(s) (AniList 21)"
+      ],
+      "sample": [
+        {
+          "url": "https://megap.shiora.top/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/master.m3u8",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 — [CineLite vidnest] HLS [SUB] · 1 subs",
+            "sourceId": "cinelite",
+            "sourceLabel": "CineLite",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://megaplay.buzz/",
+            "subtitles": [
+              {
+                "id": "cl-sub-0",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/subfix?url=https%3A%2F%2F6a8y6.broforgotsave.online%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fsubtitles%2Feng-2.vtt&referer=https%3A%2F%2Fmegaplay.buzz%2F",
+                "lang": "English"
+              }
+            ],
+            "serverName": "CineLite vidnest [SUB]"
+          }
+        }
+      ]
+    },
+    {
+      "id": "peckle",
+      "count": 8,
+      "ms": 5262,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://usa7-as06.shegu.net/vip/p1/org_tv/3/9/39/1/tv.39.S1E1175.original.3240998.20260907060503.mkv?KEY1=ah1I47OtkVdx9u7YuJsmWw&KEY2=1791543029&KEY3=",
+          "format": "mp4",
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "One Piece S01E01 (2Peckle Original)",
+            "sourceId": "peckle",
+            "sourceLabel": "2Peckle",
+            "bytes": 1438814044.16
+          }
+        }
+      ]
+    },
+    {
+      "id": "animegg",
+      "count": 5,
+      "ms": 5229,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://www.animegg.org/play/55978/video.mp4?for=101791528623808",
+          "format": "mp4",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 (AnimeGG 360p SUB)",
+            "sourceId": "animegg",
+            "sourceLabel": "AnimeGG",
+            "height": 360
+          }
+        }
+      ]
+    },
+    {
+      "id": "cinehdplus",
+      "count": 1,
+      "ms": 5207,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[cinehdplus] search imdb: matched via tt0388629 → https://cinehdplus.surf/peliculas/19179-one-piece-ver-online-hd.html",
+        "[cinehdplus] verhdlink serial: 0 mirror(s) for tt0388629"
+      ],
+      "sample": [
+        {
+          "url": "https://unlimplay.com/f/embed/tv/tt0388629/1/1",
+          "meta": {
+            "countryCodes": [
+              "mx",
+              "es"
+            ],
+            "referer": "https://cinehdplus.surf/",
+            "title": "One Piece S01E01 · UnlimPlay"
+          }
+        }
+      ]
+    },
+    {
+      "id": "hianime",
+      "count": 2,
+      "ms": 4432,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://hls.dramahot.top/p/scxqicy/ta9t4m1bhw/cm72fkvbpx/09qmw7k6mi5nzd/master.m3u8",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 (HiAnime ZokoAnime SUB)",
+            "sourceId": "hianime",
+            "sourceLabel": "HiAnime",
+            "height": 1080
+          }
+        }
+      ]
+    },
+    {
+      "id": "moviebox",
+      "count": 2,
+      "ms": 4085,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://bcdnxw.hakunaymatata.com/resource/5ebe0e65cfe955c35f0ca2344ea7a9a5.mp4?sign=043b09ef60cf4c497ee4f2585a1c2660&t=1791524867",
+          "format": "mp4",
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "One Piece S01E01 (360p)",
+            "sourceId": "moviebox",
+            "sourceLabel": "MovieBox",
+            "height": 360
+          }
+        }
+      ]
+    },
+    {
+      "id": "nikastream",
+      "count": 2,
+      "ms": 3794,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[nikastream] \"One Piece\" ep 1 → 2 embed stream(s) (anikoto one-piece-odmau)",
+        "[nikastream] One Piece S01E01 → 2 card(s) (sub+dub megaplay embeds, anilist 21)"
+      ],
+      "sample": [
+        {
+          "url": "https://megaplay.buzz/stream/s-2/2142/sub",
+          "format": "unknown",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 — One Piece S01E01 [NikaStream AniKoto SUB] 1080p WEB-DL x264 Japanese — sub",
+            "sourceId": "nikastream",
+            "sourceLabel": "NikaStream",
+            "height": 1080,
+            "nuvioProvider": true,
+            "serverName": "AniKoto SUB"
+          }
+        }
+      ]
+    },
+    {
+      "id": "playimdb",
+      "count": 3,
+      "ms": 3686,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[🟡 PlayIMDb] Fetching stream data from API: https://streamdata.vaplayer.ru/api.php?tmdb=37854&type=tv&season=1&episode=1"
+      ],
+      "sample": [
+        {
+          "url": "https://futurefocusedentrepreneurs.site/nnQPPoSQm/pl/H4sIAAAAAAAAAw3My3aCMBQAwF_KQ1rpEjFgFKwJSQo7yBU5DdBoOQX5.rqa3VBU4_drYOkWWowJvbZ004Zt3cIbRm0NH02y3",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "One Piece S01E01 — 🎬 One Piece - S1E1 (1999)\n💎 1080P | 🌍 English\n🎞️ M3U8 | ⏱️ 25 min | 📌 Server 1",
+            "sourceId": "playimdb",
+            "sourceLabel": "PlayIMDb",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://nextgencloudfabric.com/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://nextgencloudfabric.com",
+            "subtitles": [
+              {
+                "id": "en",
+                "url": "https://vidapi.cloud/subs/b6e0a9c5564a0a9a55d814e051ce7127/SDH.eng.srt",
+                "lang": "English - SDH"
+              },
+              {
+                "id": "en",
+                "url": "https://vidapi.cloud/subs/b6e0a9c5564a0a9a55d814e051ce7127/eng.eng.srt",
+                "lang": "English - eng"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "animelover",
+      "count": 5,
+      "ms": 3511,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[animelover] One Piece S01E01 → 5 card(s) (AniList 21)"
+      ],
+      "sample": [
+        {
+          "url": "https://beta.zanora.xyz/m3u8-proxy?url=AdB2CHV3sQzXEP1K_7jDkrEPRduEXaCQ4V0Eh7oxUOVAmhceV59fy4JvHtPJtmYVqE3Vii7osfuFgtMiulJ0df-x82qM_wNU1kg-Ai8IvDIC_P5",
+          "format": "unknown",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 — [AnimeLover tsuki] HLS [SUB] · 1 subs",
+            "sourceId": "animelover",
+            "sourceLabel": "AnimeLover",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://animelover.site/",
+            "nuvioOrigin": "https://animelover.site",
+            "nuvioForceHls": true,
+            "subtitles": [
+              {
+                "id": "English",
+                "url": "https://beta.zanora.xyz/fetch?url=AVcRXn_GNRBtZET0eyCenEUapan-vyMGoOakyskbZixBUp7A_t3akcR0ed-GfGlY8DL2261W5ceHYMar7CxrEuw2LitsThCsaR8uxljcsrvYb2vzIvNMMHk0-tyMHiUWclaMoykvFvtOe25xulAybv1wzHoEBKPUhi23KYIv5CPF7WW_7Aommp3PibpH1_j7EuERKBMKRrSKWkbmeE5fZRiHoEAOTtwIt13RdwdxUxkZ-pCXnbKinYuovOzWWqXvSOfTywLhxd4T6cCwkF4QzIbiyJs3Z-gYoyaq-9NswbBdGFUF07Sw1ZuJtqgdrJpsIeNXkkHwy5SBXGcM_0R7_n89vg",
+                "lang": "English"
+              }
+            ],
+            "serverName": "AnimeLover tsuki [SUB]"
+          }
+        }
+      ]
+    },
+    {
+      "id": "primeshows",
+      "count": 52,
+      "ms": 3171,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://vidsrc.mov/embed/tv/37854/0/1",
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "One Piece S01E01 (VidSrc)",
+            "sourceId": "primeshows",
+            "sourceLabel": "PrimeShows"
+          }
+        }
+      ]
+    },
+    {
+      "id": "animekai",
+      "count": 2,
+      "ms": 2286,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[AnimeKai] direct path: mal=21 (\"ONE PIECE\") via \"One Piece\"",
+        "[AnimeKai] got(h2) 200 len=1916 for https://zokoanime.video/stream/mal/21/1/sub",
+        "[AnimeKai] got(h2) 200 len=1916 for https://zokoanime.video/stream/mal/21/1/dub",
+        "[AnimeKai] S1E1 mal=21 → 2 stream(s) (direct)"
+      ],
+      "sample": [
+        {
+          "url": "https://hls.dramahot.top/p/scxqicy/ta9t4m1bhw/cm72fkvbpx/09qmw7k6mi5nzd/master.m3u8",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 (AnimeKai SUB)",
+            "sourceId": "animekai",
+            "sourceLabel": "AnimeKai",
+            "height": 1080,
+            "subtitles": [
+              {
+                "id": "en0",
+                "url": "https://hls.dramahot.top/v/scxqicy/ta9t4m1bhw/cm72fkvbpx/09qmw7k6mi5nzd/subs/6e4a0p3k8ehe9eee.vtt",
+                "lang": "en"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "katdrama",
+      "count": 1,
+      "ms": 2152,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[err] [katdrama] match new.katdrama.my/one-piece-2023-season-1 S1E1 episodes=1 goRefs=0 kmhd=0 hub=0",
+        "[katdrama] 1 card(s) [anime] (tv)"
+      ],
+      "sample": [
+        {
+          "url": "https://new.gdflix.cc/file/T84gRREkG1",
+          "format": "unknown",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja",
+              "en"
+            ],
+            "title": "One Piece S01E01 — [KatDrama 1080p WebDL x264 Japanese + English] [SUB+DUB] — T84gRREkG1",
+            "sourceId": "katdrama",
+            "sourceLabel": "KatDrama",
+            "height": 1080,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264",
+            "audioLabel": "Japanese + English",
+            "isMultiAudio": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "desiflix",
+      "count": 3,
+      "ms": 2114,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[DesiFlix] Request: tmdb=37854 type=tv S1E1",
+        "[DesiFlix] TMDB: One Piece (1999) IMDB: tt0388629",
+        "[DesiFlix] ✅ 3 streams from https://desiflix.stremioaddon.workers.dev",
+        "[DesiFlix] + 1080p DesiFlix 1080p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5v...",
+        "[DesiFlix] + 720p DesiFlix 720p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5v...",
+        "[DesiFlix] + 480p DesiFlix 480p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5v...",
+        "[DesiFlix] 3 stream(s) total"
+      ],
+      "sample": [
+        {
+          "url": "https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5vaz9FYmsgxbMbYSsnYcTQzgG15Xbd3unw2FXA3FWKP4Hgtzj/ONE.PIECE.S01E01.ROMAN",
+          "format": "mp4",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "One Piece S01E01 — One Piece (1999) [DesiFlix 1080p Multi-Audio] — ONE.PIECE.S01E01.ROMANCE.DAWN.1080p.NF.WEB-DL.DUAL.DD",
+            "sourceId": "desiflix",
+            "sourceLabel": "DesiFlix",
+            "height": 1080,
+            "nuvioProvider": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "anipm",
+      "count": 2,
+      "ms": 1562,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://media.settlar.io/v1/object/v2.p7j23qdeRJeISvi8.4BayeCDaNslwoLLx5QAm24_YdfQ4CBX5aq5NynNsfPaXOaNsqWdZecfcSYRVCwqTj2aC7gVGmNMXS1-D9mtjZdLOMZsmvdd",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 — [AniPm SUB] 1080p Japanese (SUB)",
+            "sourceId": "anipm",
+            "sourceLabel": "AniPm",
+            "serverName": "AniPm SUB",
+            "audioLabel": "Japanese",
+            "height": 1080,
+            "subtitles": [
+              {
+                "id": "en",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.wQpKNvF2jY7N0xYZ.eqcrbBoGILgzUiS3zymkTwjCiLz2QtrGUWMSce13lbjCXi-9hfeAEUIBoX685E6lJ_X5wKdTT--gy970TzG8aw1zM_csOhBh2LyuNPO0pRh7IqYQdqT3TFPgrzkXLuLAiIPBjCAd8jvw4eQNRKwvVYzlPQL4NskmbLrRsoYDZ1gppmDaajabDuGzTJCBxROTrvUw-U34-sRF9yfZ82-AJq27BY37vdR5TwhO95ILLJsPmybtoNg5_pMiDU3cKpmbmZJaGKTJXoD6RvblXzTO0NwOGnBn9asGaDCXRf5H0BR2zvVxqBXHRsqbz7C4YW-s8uU4mHEbTIqm20sikhihQZVUYfVQlt84.gpgo6D9vf2bCSd0h62K1yg",
+                "lang": "en",
+                "label": "English"
+              },
+              {
+                "id": "es",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.N63Mz5l9OTGnTKl-.T0KI_pFD-OFZYR-GlGovEQKxCywjbmpHEuw8XapcY3UmOm5yQjJtUcpux344Vv1T4O7JkkQqfSz9vq8LRIroqZZMmcdKUPYjROfBA4kvjgntfP_ZfyAYrwVRJRKVSHiRoZz3QR0Vj_1aO_nZVPw_fWKCnZBOwFiVqOnYRulfl1FnSwkJZylU54pLw5DMyi7MHwohM_irgno7t8pBwibju4HtyYpxXZKv9wDKeBb59Iz3bkFIyR8DppL8e7Tvd3jZAVYU9RO0Sc21v-6HK5CCi1tm2gBDHIdaB-gaiRZKQKAaDuTfP7QPglM.m0j8U4t-pJBFgEF8Zq-tXQ",
+                "lang": "es",
+                "label": "Spanish"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "anikototv",
+      "count": 2,
+      "ms": 1366,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://fetch.nexabloom.top/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/master.m3u8",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja",
+              "en"
+            ],
+            "title": "One Piece S01E01 — 🎦 One Piece - (1999)\n🎬 S1E1 - I'm Luffy! The Man Who Will Become the Pirate King!\n✨ 1080p | 🇯🇵 Ja",
+            "sourceId": "anikototv",
+            "sourceLabel": "AnikotoTV",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioOrigin": "https://megaplay.buzz",
+            "subtitles": [
+              {
+                "id": "English",
+                "url": "https://6a8y6.broforgotsave.online/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/subtitles/eng-2.vtt",
+                "lang": "eng"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "vidlink2",
+      "count": 2,
+      "ms": 1181,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[Vidlink] Fetching streams for TMDB ID: 37854, Type: tv, S:1E:1",
+        "[Vidlink] TMDB Info: \"One Piece\" (1999)",
+        "[Vidlink] Encrypting TMDB ID: 37854",
+        "[Vidlink] Successfully encrypted TMDB ID",
+        "[Vidlink] Requesting: https://vidlink.pro/api/b/tv/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACS5wCQ4SsGz_1-HH8cZeSMOEAMt5QFYZ2a6CB7c/1/1",
+        "[Vidlink] Received response from Vidlink API",
+        "[Vidlink] Processing response data",
+        "[Vidlink] Processing qualities from stream object"
+      ],
+      "sample": [
+        {
+          "url": "https://bcdn.hakunaymatata.com/resource/h265/b58981903f5a8a76a81d2f82a8c84c6b.mp4?sign=10d8220975735e5d9c5444620fdbaf0d&t=1791356150",
+          "format": "mp4",
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "One Piece S01E01 (VidLink 480p)",
+            "sourceId": "vidlink2",
+            "sourceLabel": "VidLink",
+            "height": 480,
+            "sourceType": "WebDL"
+          }
+        }
+      ]
+    },
+    {
+      "id": "itachi",
+      "count": 8,
+      "ms": 1070,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[itachi] 8 stream(s) for anilistId=21 ep=1"
+      ],
+      "sample": [
+        {
+          "url": "https://proxy.vidhawk.buzz/hls.m3u8?t=T0B5wZXELnRqKjntljw9hp4vHOfNYS0QnmkmbszTMLjmW-TqmfE49Y8H01TrHLImXO5_C-4aWBkTahfS_2_TXK87rOFvpCSdcCb_Ebq4OVoA-rtn",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 — [Itachi VidHawk Kari] Japanese (SUB)",
+            "sourceId": "itachi",
+            "sourceLabel": "Itachi",
+            "serverName": "Kari SUB",
+            "audioLabel": "Japanese",
+            "sourceType": "WebDL",
+            "codec": "x264",
+            "subtitles": [
+              {
+                "id": "en",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fproxy.vidhawk.buzz%2Fcap.vtt%3Ft%3DZhpkxLkd_W0mTtRRCXLD3ivA4RKVeGYAjPxI1pUkr61W8CidcMQZtXAmLpiyeDSraduPiOLQYVbTiJQ-KFEFykPad-GMO7D---5LJpBnSy3uUO-2y0Q7blW-HfUwwy749B2UIjr8TjyIQCHcblCCGQ4NdP3AAXMGeiHHINVBWl8UulkKE2HBuOCmSAs5NVo_QeOh8qOTNnrQtFqEp6XGlBQKHzbfpPQ_XfGTdOtUQQ_ka1jppkg&referer=https%3A%2F%2Fvidhawk.buzz%2F",
+                "lang": "en",
+                "label": "English"
+              }
+            ],
+            "height": 1080
+          }
+        }
+      ]
+    },
+    {
+      "id": "anibd",
+      "count": 1,
+      "ms": 896,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://playeng.animeapps.top/r2/cachehd/21eop1web/index.m3u8",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 (Sub · S-sub)",
+            "sourceId": "anibd",
+            "sourceLabel": "AniBD",
+            "height": 1080
+          }
+        }
+      ]
+    },
+    {
+      "id": "2dhive",
+      "count": 2,
+      "ms": 515,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://megaplay.buzz/stream/mal/21/1/sub",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 (Sub)",
+            "sourceId": "2dhive",
+            "sourceLabel": "2Dhive"
+          }
+        }
+      ]
+    },
+    {
+      "id": "cinewave",
+      "count": 26,
+      "ms": 181,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://556138dca7367763ed46eecaa4284eca.r2.cloudflarestorage.com/hub2/One%20Piece.S1E01.1080p.%5BHIN.ENG.JAP%5D.Vegamovies.is.mkv?X-Amz-Algorithm=AWS",
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "VM 1080p [FSLv2] [💾 232.19 MB] One Piece.S1E01.1080p.[HIN.ENG.JAP].Vegamovies.is.mkv\nHIN.ENG.JAP\nFSLv2 | HdHub\nVM",
+            "height": 1080,
+            "bytes": 243468861,
+            "sourceId": "cinewave",
+            "sourceLabel": "CineWave",
+            "serverName": "R2"
+          }
+        }
+      ]
+    },
+    {
+      "id": "anidoor",
+      "count": 4,
+      "ms": 156,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://megaplay.buzz/stream/ani/21/1/sub",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "One Piece S01E01 (Sub · S2)",
+            "sourceId": "anidoor",
+            "sourceLabel": "AniDoor"
+          }
+        }
+      ]
+    },
+    {
+      "id": "movieblast",
+      "count": 1,
+      "ms": 154,
+      "timedOut": false,
+      "error": null,
+      "logs": [
+        "[MovieBlast] Fetching streams for TMDB ID: 37854, Type: tv",
+        "[MovieBlast] Searching for: \"One Piece\" (1999)",
+        "[MovieBlast] Match Found: \"ONE PIECE\" (ID: 15)",
+        "[MovieBlast] Successfully found 1 streams."
+      ],
+      "sample": [
+        {
+          "url": "https://linkserie.mbaccess.site/fp44ko000h3y?verify=1791528632-BfcscqVh0VnCOlyi2TgOj9x7L%2BEHRp4Ll%2FwYdMZKBIM%3D",
+          "format": "unknown",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en",
+              "te"
+            ],
+            "title": "One Piece S01E01 — MovieBlast - 720P (Telugu) — fp44ko000h3y",
+            "sourceId": "movieblast",
+            "sourceLabel": "MovieBlast",
+            "height": 720,
+            "nuvioProvider": true,
+            "nuvioReferer": "MovieBlast",
+            "nuvioUserAgent": "MovieBlast",
+            "nuvioForceHls": true
+          }
+        }
+      ]
+    },
+    {
+      "id": "vidzee",
+      "count": 2,
+      "ms": 95,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://player.vidzee.wtf/v2/embed/tv/37854/1/1?sr=3",
+          "meta": {
+            "countryCodes": [
+              "en"
+            ],
+            "title": "Achilles (US)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "watchseries",
+      "count": 11,
+      "ms": 0,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://vidsrc.mov/embed/tv/37854/1/1",
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "One Piece S01E01 (VidSrc)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "necro",
+      "count": 5,
+      "ms": 0,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://vidsrc.me/embed/tv?tmdb=37854&season=1&episode=1",
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "One Piece S01E01 (VidSrc)"
+          }
+        }
+      ]
+    },
+    {
+      "id": "vidsrcsbs",
+      "count": 3,
+      "ms": 0,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://web.nxsha.app/embed/tv/37854/1/1?server=AwsPly-[Multi-Lang]",
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "One Piece S01E01 (Pro Multi)",
+            "vidking": {
+              "name": "One Piece",
+              "year": 1999,
+              "tmdbId": 37854,
+              "season": 1,
+              "episode": 1
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "vidfast",
+      "count": 1,
+      "ms": 0,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://vidfast.vc/tv/37854/1/1",
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "One Piece S01E01"
+          }
+        }
+      ]
+    },
+    {
+      "id": "vegamovies",
+      "count": 1,
+      "ms": 0,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://vegamovies.enterprises/tv/37854/1/1",
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "One Piece S01E01",
+            "sourceId": "vegamovies",
+            "sourceLabel": "VegaMovies"
+          }
+        }
+      ]
+    },
+    {
+      "id": "vixsrc",
+      "count": 1,
+      "ms": 0,
+      "timedOut": false,
+      "error": null,
+      "logs": [],
+      "sample": [
+        {
+          "url": "https://vixsrc.to/api/playlist/37854/1/1?token=",
+          "format": "hls",
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "One Piece S01E01",
+            "sourceId": "vixsrc",
+            "sourceLabel": "VixSrc",
+            "nuvioReferer": "https://vixsrc.to/",
+            "nuvioOrigin": "https://vixsrc.to",
+            "nuvioDirectWithHeaders": true
+          }
+        }
+      ]
+    }
+  ]
+}

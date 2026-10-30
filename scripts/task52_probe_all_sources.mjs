@@ -6,7 +6,7 @@
  * Pass 3: anime (Frieren tmdb:209867 S1E1) for sources still at 0.
  * Output: JSON classification + console table.
  */
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 const MOVIE = { type: 'movie', id: 'tmdb:27205' };      // Inception
 const SERIES = { type: 'series', id: 'tmdb:1396:1:1' }; // Breaking Bad S1E1

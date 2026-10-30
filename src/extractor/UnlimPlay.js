@@ -30,6 +30,12 @@
 import * as cheerio from 'cheerio';
 import { CountryCode, Format } from '../types.js';
 import { Extractor } from './Extractor.js';
+// Task 337 (run-10, confirmed medium scraper-content-fetch-rungs-egress-policy-parity
+// + the uncapped-res.text hardening note): the _isHls playlist probe now rides
+// the shared guarded-probe helper and reads the body through a 1MB-capped
+// bounded reader instead of an uncapped res.text().
+import { guardedProbeFetch, boundedProbeText } from '../utils/guardedProbe.cjs';
+import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const EXTRACT_ENDPOINT = 'https://unlimplay.com/f.php?_hlsextract=1';
@@ -99,7 +105,7 @@ export class UnlimPlay extends Extractor {
           signal: AbortSignal.timeout(PAGE_TIMEOUT),
         });
         if (res.ok) {
-          const data = await res.json().catch(() => null);
+          const data = await boundedFetchJson(res).catch(() => null);
           if (data && typeof data.embeds === 'object' && !Array.isArray(data.embeds)) {
             for (const [lang, srvs] of Object.entries(data.embeds)) {
               if (!embeds[lang]) embeds[lang] = {};
@@ -108,6 +114,8 @@ export class UnlimPlay extends Extractor {
               }
             }
           }
+        } else {
+          try { res.body?.cancel().catch(() => {}); } catch {} // Task 189: release the socket
         }
       } catch { /* _sl endpoint optional */ }
 
@@ -177,7 +185,7 @@ export class UnlimPlay extends Extractor {
         signal: AbortSignal.timeout(EXTRACT_TIMEOUT),
       });
       if (!res.ok) return [];
-      const data = await res.json().catch(() => null);
+      const data = await boundedFetchJson(res).catch(() => null);
       const streams = Array.isArray(data?.streams) ? data.streams : [];
       const referer = typeof data?.referer === 'string' && data.referer.startsWith('http') ? data.referer : null;
       return streams
@@ -193,14 +201,15 @@ export class UnlimPlay extends Extractor {
   // to actually answer HLS before emitting (everything-plays rule).
   async _isHls(url) {
     try {
-      const res = await fetch(url, {
+      // Task 337: guarded probe + bounded read (was plain fetch + res.text()).
+      const res = await guardedProbeFetch(url, {
         headers: { 'User-Agent': UA },
         signal: AbortSignal.timeout(VERIFY_TIMEOUT),
       });
       const ct = res.headers.get('content-type') || '';
-      if (res.status >= 400) return false;
+      if (res.status >= 400) { try { res.body?.cancel().catch(() => {}); } catch {} return false; } // Task 189
       if (/mpegurl|x-mpegURL/i.test(ct)) { try { await res.body?.cancel(); } catch {} return true; }
-      const text = await res.text();
+      const text = await boundedProbeText(res, 1024 * 1024);
       return text.includes('#EXTM3U');
     } catch {
       return false;

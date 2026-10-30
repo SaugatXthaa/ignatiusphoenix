@@ -41,10 +41,10 @@ const MOVIE = 'tt1375666';
 const SERIES = 'tt0903747:1:1';
 const COMBOS = [
   { id: 'videasyto', sources: ['videasyto'], type: 'movie', title: MOVIE },
-  { id: '4khdhub', sources: ['4khdhub'], type: 'movie', title: MOVIE },
+  { id: '4khdhub', sources: ['fourkhdhubone'], type: 'movie', title: MOVIE }, // Task 185: 4khdhub registration removed (same scraper as fourkhdhubone)
   { id: 'uhdmovies', sources: ['uhdmovies'], type: 'movie', title: MOVIE },
   { id: 'antarctica', sources: ['antarctica'], type: 'movie', title: MOVIE },
-  { id: 'merged4', sources: ['videasyto', 'stellar', '4khdhub', 'uhdmovies'], type: 'movie', title: MOVIE },
+  { id: 'merged4', sources: ['videasyto', 'stellar', 'fourkhdhubone', 'uhdmovies'], type: 'movie', title: MOVIE },
   { id: 'videasyto-series', sources: ['videasyto'], type: 'series', title: SERIES },
 ];
 
@@ -120,17 +120,19 @@ try {
         ok(`${cid}: minimalistic names on-glyph`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 30))}` : `e.g. "${(streams[0].name || '').split('\n')[0].trim()}"`);
       }
       if (key === 'torrentio') {
-        const off = streams.filter(s => !new RegExp(`(?:${LABEL_RE}) (4K|2160p|1440p|1080p|720p|480p|360p|Unknown|\\d+p)`).test(s.name || ''));
-        ok(`${cid}: torrentio names = "<source label> <resolution>"`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 40))}` : `e.g. "${(streams[0].name || '').slice(0, 30)}"`);
+        // Task 382 SAME-TO-SAME: the synced reference template renders
+        // {addon.name} ("PhoeniX") where the old adaptation had {source.name}.
+        const off = streams.filter(s => !new RegExp(`(?:PhoeniX) (4K|2160p|1440p|1080p|720p|480p|360p|Unknown|\\d+p)`).test(s.name || ''));
+        ok(`${cid}: torrentio names = "<addon name> <resolution>"`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 40))}` : `e.g. "${(streams[0].name || '').slice(0, 30)}"`);
       }
       if (key === 'torbox') {
         const prefix = /^(🕵️‍♂️ |🔑 |\[P2P\] )*/;
-        const off = streams.filter(s => { const stripped = (s.name || '').trim().replace(/^\s+/, ''); return !prefix.test(stripped) || !new RegExp(`^(?:${LABEL_RE})( \\((?:2160p|1440p|1080p|720p|480p|360p|Unknown)\\))?$`).test(stripped.replace(prefix, '')); });
-        ok(`${cid}: torbox names = "[prefix] <source label> (resolution)"`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 40))}` : `e.g. "${(streams[0].name || '').trim()}"`);
+        const off = streams.filter(s => { const stripped = (s.name || '').trim().replace(/^\s+/, ''); return !prefix.test(stripped) || !new RegExp(`^(?:PhoeniX)( \\((?:2160p|1440p|1080p|720p|480p|360p|Unknown)\\))?$`).test(stripped.replace(prefix, '')); });
+        ok(`${cid}: torbox names = "[prefix] <addon name> (resolution)"`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 40))}` : `e.g. "${(streams[0].name || '').trim()}"`);
       }
       if (key === 'lightgdrive') {
-        const off = streams.filter(s => !new RegExp(`^(?:${LABEL_RE})( (?:2160p|1440p|1080p|720p|480p|360p))?( |$)`).test((s.name || '').trim().replace(/^🕵️ |^🔑 |^\[P2P\] /, '')));
-        ok(`${cid}: lightgdrive names = "[prefix] <source label> [resolution]"`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 40))}` : `e.g. "${(streams[0].name || '').trim().slice(0, 30)}"`);
+        const off = streams.filter(s => !new RegExp(`^(?:PhoeniX)( (?:2160p|1440p|1080p|720p|480p|360p))?( |$)`).test((s.name || '').trim().replace(/^🕵️ |^🔑 |^\[P2P\] /, '')));
+        ok(`${cid}: lightgdrive names = "[prefix] <addon name> [resolution]"`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 40))}` : `e.g. "${(streams[0].name || '').trim().slice(0, 30)}"`);
       }
     }
   }

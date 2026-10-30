@@ -5,7 +5,8 @@
 // SeekGate, 10Gbps pixel-chain revival); this suite re-proves them on the
 // CURRENT build so the backlog closure is backed by fresh evidence, not
 // history:
-//   A1. ?sources=fourkhdhubone,hdhub4uv2 movie resolve delivers cards
+//   A1. ?source_fourkhdhubone=on&source_hdhub4uv2=on movie resolve delivers cards
+//       (Task 289: sources= is retired as a gate — legacy install echo class)
 //   A2. zero page leaks (hubcloud.* page URLs / non-video externals)
 //   A3. zero pixeldrain ?download (Task 92 strip), zero magnets / html
 //   A4. ≥1 direct-playable class; Range-probe up to 4 direct cards for
@@ -25,7 +26,10 @@ const ok = (cond, label, extra = '') => {
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 async function getStream(type, id, sources) {
-  const url = `${BASE}/stream/${type}/${id}.json${sources ? `?sources=${sources}` : ''}`;
+  // Task 289: source isolation now rides the current schema (source_<id>=on
+  // per key) — the legacy ?sources=a,b param no longer gates the registry.
+  const qs = sources ? '?' + String(sources).split(',').map((s) => `source_${s.trim()}=on`).join('&') : '';
+  const url = `${BASE}/stream/${type}/${id}.json${qs}`;
   const r = await fetch(url, { headers: { Accept: 'application/json' } });
   return { status: r.status, json: await r.json().catch(() => ({})) };
 }

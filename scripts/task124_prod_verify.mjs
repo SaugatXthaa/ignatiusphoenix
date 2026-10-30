@@ -1,8 +1,8 @@
-// Task 124 — PROD VERIFY against https://ignatiusphoenix-5zrn.onrender.com
+// Task 124 — PROD VERIFY against https://ignatiusphoenix-r82q.onrender.com
 import { createHash } from 'crypto';
 import zlib from 'zlib';
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const SID = 'pv' + Date.now().toString(36) + 'zz';
 let pass = 0, fail = 0;
 const failures = [];
@@ -27,9 +27,12 @@ const gj = await g.json().catch(() => ({}));
 t('P2 GET /api/config returns config', g.ok && gj.config?.formatter_name === cfg.formatter_name, `${g.status}`);
 
 // 2. synced manifest marker
+// Task 200 update: Task 130 made manifests BYTE-STABLE (the description no
+// longer carries a live config fingerprint — that killed the reinstall nag).
+// The stable description IS the contract now.
 const seg = enc({ sync_id: SID, formatter_name: 'BOOT-OLD' });
 const man = await (await fetch(`${BASE}/${seg}/manifest.json`)).json();
-t('P3 manifest shows live-sync on', man.description.includes('live-sync on'), man.description);
+t('P3 manifest description byte-stable (Task 130)', man.description === 'Stream movies, series and anime in HD.', man.description);
 
 // 3. stream round — formatter from the store, {addon.name} = source, {stream.title} clean
 const segF = enc({ sync_id: SID, formatter_name: cfg.formatter_name, formatter_description: cfg.formatter_description });
@@ -40,7 +43,11 @@ t('P4 stream returns cards', cards.length > 0, `n=${cards.length}`);
 const pv = cards.filter((c) => String(c.name).startsWith('PV124 ·'));
 t('P5 store formatter adopted (sync wins)', pv.length > 0, `pv=${pv.length} total=${cards.length}`);
 const cleanTitle = pv.filter((c) => /^PV124 · [^·]+ · [^·]+ · (4K|1080p|720p|480p|1440p|2160p)/.test(c.name) || /PV124 · [A-Za-z0-9.]+ ·/.test(c.name));
-t('P6 {addon.name} = source label (not PhoeniX)', pv.length === 0 || pv.some((c) => !/PV124 · .*PhoeniX/.test(c.name)), pv.slice(0, 3).map((c) => c.name).join(' | '));
+// Task 200 update: Task 125's USER CONTRACT (memory.md §30) defines
+// {addon.name} as THIS addon's display name ("PhoeniX") — the upstream source
+// label moved to {stream.source}. The old assertion ("= source label, not
+// PhoeniX") predates the contract and asserted the inverted semantics.
+t('P6 {addon.name} = addon display name (Task 125 contract)', pv.length === 0 || pv.some((c) => /PV124 · .*· PhoeniX/.test(c.name)), pv.slice(0, 3).map((c) => c.name).join(' | '));
 const junky = pv.filter((c) => /\b(dv|hevc|h\.?264|x26[45]|mkv|hdhub4u|webdl|bluray)\b/i.test(String(c.name).split('·')[1] || ''));
 t('P7 {stream.title} clean (no codec/site junk)', junky.length === 0, junky.slice(0, 3).map((c) => c.name).join(' | '));
 

@@ -1,0 +1,742 @@
+{
+ "runs": {
+  "movie-inception": {
+   "apollo": {
+    "sourceId": "apollo",
+    "label": "movie-inception",
+    "ok": false,
+    "ms": 19431,
+    "err": "Invalid character"
+   },
+   "zcdn": {
+    "sourceId": "zcdn",
+    "label": "movie-inception",
+    "ok": true,
+    "ms": 1121,
+    "streams": [
+     {
+      "embedId": "zcdn:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zcdn.bluevelvet.space/play/mqUAEuHK24yULf7x.Usd5hcJtwt69VysOZgDMk7YpKepd_0RGSHnXMTrwFYdm_lGCaEynS0RrMo3S/master.m3u8",
+        "status": 200,
+        "ct": "application/vnd.apple.mpegurl",
+        "decoy": false,
+        "m3u8": true,
+        "master": true,
+        "variants": 4,
+        "heights": [
+         2160,
+         1080,
+         720,
+         480
+        ],
+        "maxHeight": 2160,
+        "is4K": true,
+        "codecs4K": "avc1.640033,mp4a.40.2",
+        "variantStatus": 200,
+        "segments": 1481,
+        "segmentStatus": 200,
+        "segmentBytes": 12439844,
+        "segmentMagic": "\u0000\u0000\u0015�"
+       }
+      ],
+      "subProbes": []
+     }
+    ]
+   },
+   "nesterov": {
+    "sourceId": "nesterov",
+    "label": "movie-inception",
+    "ok": true,
+    "ms": 435,
+    "embedServers": [
+     {
+      "embedId": "nesterov-moscow",
+      "ok": true
+     },
+     {
+      "embedId": "nesterov-novo",
+      "ok": true
+     },
+     {
+      "embedId": "nesterov-omsk",
+      "ok": true
+     }
+    ],
+    "streams": [
+     {
+      "embedId": "nesterov-moscow:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zstream-proxy.bluevelvet.space/?payload=NbLK6tYmx-4NGl5R.tdhFKZHe-IBqbS5bJapC0ZnG2axViGQmud0e8m_h8IqQdl7FoJtgfkSxT7ms3dhHnHjt0SVrYt7CVBpt8iB80oGKzHtuJzjubgauMDoUPTYOoB-k0uFQWKPQrfqfaI4pNZEUVmbAkJKSaedF4D1qLFtd8mM",
+        "status": 403,
+        "ct": "text/plain;charset=UTF-8",
+        "rangeOK": false,
+        "magic": "nope",
+        "bytes": 4,
+        "decoy": false
+       }
+      ],
+      "subProbes": []
+     },
+     {
+      "embedId": "nesterov-novo:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zstream-proxy.bluevelvet.space/?payload=dfVcPzXTNBxT6R4U.hKRmmu4qdPh5kBJxSwI7HsNrQM9n4OprZ5VYxtLhXnnVqdcrmJVRUznHqaZz-TH-xvj3z7WjnQrsfy_R-YWmXjWYrgi-yUeVC-2EhFYhJVnoyKLYwxc0WQbexfk-LyaIKpYlyBS33LBY0U3Wh82YRgSmS77",
+        "status": 403,
+        "ct": "text/plain;charset=UTF-8",
+        "rangeOK": false,
+        "magic": "nope",
+        "bytes": 4,
+        "decoy": false
+       }
+      ],
+      "subProbes": []
+     },
+     {
+      "embedId": "nesterov-omsk:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zstream-proxy.bluevelvet.space/?payload=xMk8j-TqBk2ZTrv8.-qVe8uemzG3ed6JRjI8hQOjB0912fgCgYoNl2bIQTColReejZyTHb9kx19FIVZFl-tzDwlir5s5F5kEHN86-cLgRGz7Cqvk-lR7M9uOS9YgdoL9B_aolVo15VROeQPFskijnkKvYdLWuy0gM3VPppQfC33w",
+        "status": 403,
+        "ct": "text/plain;charset=UTF-8",
+        "rangeOK": false,
+        "magic": "nope",
+        "bytes": 4,
+        "decoy": false
+       }
+      ],
+      "subProbes": []
+     }
+    ]
+   },
+   "velora": {
+    "sourceId": "velora",
+    "label": "movie-inception",
+    "ok": true,
+    "ms": 486,
+    "embedServers": [
+     {
+      "embedId": "velora-yoru",
+      "ok": true
+     }
+    ],
+    "streams": [
+     {
+      "embedId": "velora-yoru:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://stream.hls.lol/velora/master.m3u8?q=eyJ2IjpbeyJxIjoiMTA4MHAiLCJ1IjoiaHR0cHM6Ly9tb29uLnplbm9hay50b3AvdmRiL2N6TjRNRWRaVkZOSmJsZFdUbWxVUlRWUGNtWm1aenBSWTBRM09IVk9NV2w0TmxCVFZuYzRiREZ1V0VoQi9pbmRleC1zMTA4MHAtdjEtYTEu",
+        "status": 200,
+        "ct": "application/vnd.apple.mpegurl",
+        "decoy": false,
+        "m3u8": true,
+        "master": true,
+        "variants": 4,
+        "heights": [
+         2160,
+         1080,
+         720,
+         480
+        ],
+        "maxHeight": 2160,
+        "is4K": true,
+        "variantStatus": 403,
+        "variantSniff": "nope"
+       }
+      ],
+      "subProbes": []
+     }
+    ]
+   },
+   "vienna": {
+    "sourceId": "vienna",
+    "label": "movie-inception",
+    "ok": false,
+    "ms": 132,
+    "err": "fetch failed"
+   },
+   "chase": {
+    "sourceId": "chase",
+    "label": "movie-inception",
+    "ok": false,
+    "ms": 64,
+    "err": "fetch failed"
+   },
+   "stellar": {
+    "sourceId": "stellar",
+    "label": "movie-inception",
+    "ok": false,
+    "ms": 53,
+    "err": "Couldn't find a stream: No source in API response"
+   },
+   "tokyo": {
+    "sourceId": "tokyo",
+    "label": "movie-inception",
+    "ok": false,
+    "ms": 216,
+    "err": "Couldn't find a stream: Tokyo found no playable sources"
+   },
+   "shibuya": {
+    "sourceId": "shibuya",
+    "label": "movie-inception",
+    "ok": false,
+    "ms": 73,
+    "err": "fetch failed"
+   }
+  },
+  "movie-dune2": {
+   "apollo": {
+    "sourceId": "apollo",
+    "label": "movie-dune2",
+    "ok": false,
+    "ms": 19680,
+    "err": "Invalid character"
+   },
+   "zcdn": {
+    "sourceId": "zcdn",
+    "label": "movie-dune2",
+    "ok": true,
+    "ms": 1097,
+    "streams": [
+     {
+      "embedId": "zcdn:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zcdn.bluevelvet.space/play/LrPIpCMWHCtZ8muP.ChjxktV0n2A59WKcCw759K-K0iRQKe-1rB7MpjMb7zTFFSnRhd9zwdbMBxPaGg/master.m3u8",
+        "status": 200,
+        "ct": "application/vnd.apple.mpegurl",
+        "decoy": false,
+        "m3u8": true,
+        "master": true,
+        "variants": 4,
+        "heights": [
+         2160,
+         1080,
+         720,
+         480
+        ],
+        "maxHeight": 2160,
+        "is4K": true,
+        "codecs4K": "avc1.640033,mp4a.40.2",
+        "variantStatus": 200,
+        "segments": 1658,
+        "segmentStatus": 200,
+        "segmentBytes": 316336,
+        "segmentMagic": "\u0000\u0000\u0013�"
+       }
+      ],
+      "subProbes": []
+     }
+    ]
+   },
+   "nesterov": {
+    "sourceId": "nesterov",
+    "label": "movie-dune2",
+    "ok": true,
+    "ms": 410,
+    "embedServers": [
+     {
+      "embedId": "nesterov-moscow",
+      "ok": true
+     },
+     {
+      "embedId": "nesterov-novo",
+      "ok": true
+     },
+     {
+      "embedId": "nesterov-omsk",
+      "ok": true
+     }
+    ],
+    "streams": [
+     {
+      "embedId": "nesterov-moscow:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zstream-proxy.bluevelvet.space/?payload=EeoE7_UQNcE4R_SU.PbWT_-i9mOI7__ASWbgKsyiFo29W_W0QLYBco3HNJ7Ie9Mp3hNCeXr2j-0agNGW1yALAFrEoYvtpW2uUHXwDWBy8sg0XLa3HtQGoXRocxeSDHU2hKh4ZvjUTV7F-n7k9Yu0sE9sE80jqzHW6O7v1_XZQNmi",
+        "status": 403,
+        "ct": "text/plain;charset=UTF-8",
+        "rangeOK": false,
+        "magic": "nope",
+        "bytes": 4,
+        "decoy": false
+       }
+      ],
+      "subProbes": []
+     },
+     {
+      "embedId": "nesterov-novo:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zstream-proxy.bluevelvet.space/?payload=b3JA5GGQBoQL6hJ4.qSnXAxoU67OffAaQLCkzaELJwF1gNWeIQNYy5aoAoRPciHdyVgjeMawSdS8PsqUAddOLtnoFFkJD8V_z7iOz-gfCW84RbsKauunajCN5nbQIYem4F1xRwKSPNFRXytkVoU8Hku96bTrzyffmToyfo-tJ3Yr",
+        "status": 403,
+        "ct": "text/plain;charset=UTF-8",
+        "rangeOK": false,
+        "magic": "nope",
+        "bytes": 4,
+        "decoy": false
+       }
+      ],
+      "subProbes": []
+     },
+     {
+      "embedId": "nesterov-omsk:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zstream-proxy.bluevelvet.space/?payload=SB-ZZ1w92E01Cm52.Dwguz9lO5pNhUNY4yyseQH4bFfVbpeKjasVtFxa_ZE4ix6Mq-ZGoQWsXBzFrjxPzNjlpBli55rdATzeri_0N27Q1T946NLqmBH5u7VwcvRmW1LBSxVnkIW_mxm7j7crdqRE2awTPHElI2zBjsYoKOGbydeD",
+        "status": 403,
+        "ct": "text/plain;charset=UTF-8",
+        "rangeOK": false,
+        "magic": "nope",
+        "bytes": 4,
+        "decoy": false
+       }
+      ],
+      "subProbes": []
+     }
+    ]
+   },
+   "velora": {
+    "sourceId": "velora",
+    "label": "movie-dune2",
+    "ok": true,
+    "ms": 492,
+    "embedServers": [
+     {
+      "embedId": "velora-yoru",
+      "ok": true
+     }
+    ],
+    "streams": [
+     {
+      "embedId": "velora-yoru:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://stream.hls.lol/velora/master.m3u8?q=eyJ2IjpbeyJxIjoiMTA4MHAiLCJ1IjoiaHR0cHM6Ly9tb29uLnplbm9hay50b3AvdmRiL1UzRkhkWGg2VHpGMWFVTkRha2RGYjJGM1NGQllaem95YTJWRFQxTmZVM0p3T0c5dVNDMVhNREp5YW1WdWIxZFlNekE0TkhBMlZIaGxRMk4y",
+        "status": 200,
+        "ct": "application/vnd.apple.mpegurl",
+        "decoy": false,
+        "m3u8": true,
+        "master": true,
+        "variants": 4,
+        "heights": [
+         2160,
+         1080,
+         720,
+         480
+        ],
+        "maxHeight": 2160,
+        "is4K": true,
+        "variantStatus": 403,
+        "variantSniff": "nope"
+       }
+      ],
+      "subProbes": []
+     }
+    ]
+   },
+   "vienna": {
+    "sourceId": "vienna",
+    "label": "movie-dune2",
+    "ok": false,
+    "ms": 385,
+    "err": "fetch failed"
+   },
+   "chase": {
+    "sourceId": "chase",
+    "label": "movie-dune2",
+    "ok": false,
+    "ms": 400,
+    "err": "fetch failed"
+   },
+   "stellar": {
+    "sourceId": "stellar",
+    "label": "movie-dune2",
+    "ok": false,
+    "ms": 71,
+    "err": "Couldn't find a stream: No source in API response"
+   },
+   "tokyo": {
+    "sourceId": "tokyo",
+    "label": "movie-dune2",
+    "ok": false,
+    "ms": 227,
+    "err": "Couldn't find a stream: Tokyo found no playable sources"
+   },
+   "shibuya": {
+    "sourceId": "shibuya",
+    "label": "movie-dune2",
+    "ok": false,
+    "ms": 207,
+    "err": "fetch failed"
+   }
+  },
+  "show-frieren-s1e1": {
+   "apollo": {
+    "sourceId": "apollo",
+    "label": "show-frieren-s1e1",
+    "ok": false,
+    "ms": 19757,
+    "err": "Invalid character"
+   },
+   "zcdn": {
+    "sourceId": "zcdn",
+    "label": "show-frieren-s1e1",
+    "ok": true,
+    "ms": 1156,
+    "streams": [
+     {
+      "embedId": "zcdn:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zcdn.bluevelvet.space/play/3cn9RQaIfQpukVIH.NlBFzDT7ip7MEo_hr1sFnK-3PvT-qN-GO9LucoJ-ImPGbA_nP6okFkvIkS_2s_w/master.m3u8",
+        "status": 200,
+        "ct": "application/vnd.apple.mpegurl",
+        "decoy": false,
+        "m3u8": true,
+        "master": true,
+        "variants": 3,
+        "heights": [
+         1080,
+         720,
+         480
+        ],
+        "maxHeight": 1080,
+        "is4K": false,
+        "codecs4K": "hev1.1.6.L120.90,mp4a.40.2",
+        "variantStatus": 200,
+        "segments": 312,
+        "segmentStatus": 200,
+        "segmentBytes": 371595,
+        "segmentMagic": "MP4-styp(fMP4-segment)"
+       }
+      ],
+      "subProbes": []
+     }
+    ]
+   },
+   "nesterov": {
+    "sourceId": "nesterov",
+    "label": "show-frieren-s1e1",
+    "ok": true,
+    "ms": 523,
+    "embedServers": [
+     {
+      "embedId": "nesterov-moscow",
+      "ok": true
+     },
+     {
+      "embedId": "nesterov-novo",
+      "ok": true
+     },
+     {
+      "embedId": "nesterov-omsk",
+      "ok": true
+     }
+    ],
+    "streams": [
+     {
+      "embedId": "nesterov-moscow:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zstream-proxy.bluevelvet.space/?payload=CF6RhYp0MdokB_qj.Ol06DZhGdADsZfqR2mMRMlhjgtiqOqlASlPu4SZ8xDUf6ygj_uJWdNgmNvmx7xEkBgsWN0D2IRDQszKKv69hDhk-NtK9C4gXupQoBYjgoZ26Xp8ekSrcOl7WcN1cH4JrXr1ldhHs2Rf2rrMDfj2zqGsoAed",
+        "status": 403,
+        "ct": "text/plain;charset=UTF-8",
+        "rangeOK": false,
+        "magic": "nope",
+        "bytes": 4,
+        "decoy": false
+       }
+      ],
+      "subProbes": []
+     },
+     {
+      "embedId": "nesterov-novo:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zstream-proxy.bluevelvet.space/?payload=iashPM0GOoPTY3sJ.mKx0trzb893AYEGCmmnjj6enBmETrnu3IegjEKiOsqI7wdiG-UJaf_loF-0v3-B1m7W4uXG5BLaXlDallec53YqsTU9H2oHp-j_mF8xoCF1lQiHRaoSOVEznvyaVjr5Dxu3zEBXKOFln5T_rf6JcJN9eWhN",
+        "status": 403,
+        "ct": "text/plain;charset=UTF-8",
+        "rangeOK": false,
+        "magic": "nope",
+        "bytes": 4,
+        "decoy": false
+       }
+      ],
+      "subProbes": []
+     },
+     {
+      "embedId": "nesterov-omsk:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zstream-proxy.bluevelvet.space/?payload=SwXX5SkEWAA_hLys.q4OO50ZIeshx3Izo-Nl-OA0MbR-QSXCpGpH0BOxwqnN7F0Vlpi41Pec-8cXxkn0Gk4_nNzJDHZv8zPnREsLZJhpPci7-q6W1SV8Yx8otYSC5bWA8KWkwIkLCo3i0frSmvua4YZKc5trcJwV6m0C9k_CKSHQ",
+        "status": 403,
+        "ct": "text/plain;charset=UTF-8",
+        "rangeOK": false,
+        "magic": "nope",
+        "bytes": 4,
+        "decoy": false
+       }
+      ],
+      "subProbes": []
+     }
+    ]
+   },
+   "velora": {
+    "sourceId": "velora",
+    "label": "show-frieren-s1e1",
+    "ok": false,
+    "ms": 452,
+    "err": "Couldn't find a stream: Velora returned no sources"
+   },
+   "vienna": {
+    "sourceId": "vienna",
+    "label": "show-frieren-s1e1",
+    "ok": false,
+    "ms": 337,
+    "err": "fetch failed"
+   },
+   "chase": {
+    "sourceId": "chase",
+    "label": "show-frieren-s1e1",
+    "ok": false,
+    "ms": 0,
+    "err": "Source is not compatible with shows"
+   },
+   "stellar": {
+    "sourceId": "stellar",
+    "label": "show-frieren-s1e1",
+    "ok": false,
+    "ms": 87,
+    "err": "Couldn't find a stream: No source in API response"
+   },
+   "tokyo": {
+    "sourceId": "tokyo",
+    "label": "show-frieren-s1e1",
+    "ok": false,
+    "ms": 242,
+    "err": "Couldn't find a stream: Tokyo found no playable sources"
+   },
+   "shibuya": {
+    "sourceId": "shibuya",
+    "label": "show-frieren-s1e1",
+    "ok": false,
+    "ms": 129,
+    "err": "fetch failed"
+   }
+  },
+  "anime-aot-s1e1": {
+   "apollo": {
+    "sourceId": "apollo",
+    "label": "anime-aot-s1e1",
+    "ok": false,
+    "ms": 19346,
+    "err": "Invalid character"
+   },
+   "zcdn": {
+    "sourceId": "zcdn",
+    "label": "anime-aot-s1e1",
+    "ok": false,
+    "ms": 3447,
+    "err": "Couldn't find a stream: ZCDN: not built"
+   },
+   "nesterov": {
+    "sourceId": "nesterov",
+    "label": "anime-aot-s1e1",
+    "ok": true,
+    "ms": 412,
+    "embedServers": [
+     {
+      "embedId": "nesterov-moscow",
+      "ok": true
+     },
+     {
+      "embedId": "nesterov-novo",
+      "ok": true
+     },
+     {
+      "embedId": "nesterov-omsk",
+      "ok": true
+     }
+    ],
+    "streams": [
+     {
+      "embedId": "nesterov-moscow:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zstream-proxy.bluevelvet.space/?payload=9yOMy5e2-gSTLMg_.ve8GufsXMdfV388uQCK0ab5JCywY8ekQvTdMAP0j6Us2Y79ObbKE1ChM9NEmtMy3C-pCGdpn-yrr0-eYFAc14II6BssFcA36GVf09xqh59qhEWjwKTMOlozt8XOPlzQ028wv1lPUx14qxmzkOnxSkPjQW0X",
+        "status": 403,
+        "ct": "text/plain;charset=UTF-8",
+        "rangeOK": false,
+        "magic": "nope",
+        "bytes": 4,
+        "decoy": false
+       }
+      ],
+      "subProbes": []
+     },
+     {
+      "embedId": "nesterov-novo:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zstream-proxy.bluevelvet.space/?payload=5AIZrpkPBiaIs8SG.UJYCzqNHcGQdrIYl0GOIDn7Q7BIJxgXk9KNT92Cn-H7bUVLE6_SiM76Lht1_ic0TWNR_Mw3Zzl8fSn9FqQhRoFgGvI6GyGn7gUJ26Bf9ifXHCeZ9I0eQSGUny1y6R4RI-T182VUqEcwMuVB1m8wIipBABjH",
+        "status": 403,
+        "ct": "text/plain;charset=UTF-8",
+        "rangeOK": false,
+        "magic": "nope",
+        "bytes": 4,
+        "decoy": false
+       }
+      ],
+      "subProbes": []
+     },
+     {
+      "embedId": "nesterov-omsk:primary",
+      "type": "hls",
+      "qualities": {},
+      "captions": [],
+      "captionCount": 0,
+      "probes": [
+       {
+        "label": "stream.url",
+        "url": "https://zstream-proxy.bluevelvet.space/?payload=LM-ipf1L2FrZcHeA.8Z4u8BxYl4V_5S3Cb8ytTLF22Z-L5M1ZhG31f7qGsqz1TbEcwcr4tMPj2Q-93dO_y7s9sjIg6wOSkDV7-GiGGdDyorK9KsEOkp9wu3COJN3L7mxyN9H7WfxhSp3XJM99vHRfQKbAkX9V5bX8o61F5EtVaW2",
+        "status": 403,
+        "ct": "text/plain;charset=UTF-8",
+        "rangeOK": false,
+        "magic": "nope",
+        "bytes": 4,
+        "decoy": false
+       }
+      ],
+      "subProbes": []
+     }
+    ]
+   },
+   "velora": {
+    "sourceId": "velora",
+    "label": "anime-aot-s1e1",
+    "ok": false,
+    "ms": 656,
+    "err": "Couldn't find a stream: Velora returned no sources"
+   },
+   "vienna": {
+    "sourceId": "vienna",
+    "label": "anime-aot-s1e1",
+    "ok": false,
+    "ms": 68,
+    "err": "fetch failed"
+   },
+   "chase": {
+    "sourceId": "chase",
+    "label": "anime-aot-s1e1",
+    "ok": false,
+    "ms": 0,
+    "err": "Source is not compatible with shows"
+   },
+   "stellar": {
+    "sourceId": "stellar",
+    "label": "anime-aot-s1e1",
+    "ok": false,
+    "ms": 44,
+    "err": "Couldn't find a stream: No source in API response"
+   },
+   "tokyo": {
+    "sourceId": "tokyo",
+    "label": "anime-aot-s1e1",
+    "ok": false,
+    "ms": 226,
+    "err": "Couldn't find a stream: Tokyo found no playable sources"
+   },
+   "shibuya": {
+    "sourceId": "shibuya",
+    "label": "anime-aot-s1e1",
+    "ok": false,
+    "ms": 675,
+    "err": "fetch failed"
+   }
+  }
+ }
+}

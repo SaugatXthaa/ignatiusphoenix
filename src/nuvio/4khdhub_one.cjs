@@ -24,6 +24,8 @@
 'use strict';
 
 const cheerio = require('cheerio');
+const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 const TMDB_API_KEY = '439c478a771f35c05022f9feabcca01c';
 const BASE_URL = 'https://4khdhub.one';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -65,11 +67,13 @@ async function fetchText(url, options = {}) {
           throw e; // network-level → retry below
         }
       }
-      const r = await fetch(url, {
+      // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier 4khdhub): the no-fetcher fallback leg dialed bare —
+      // guardedProbeFetch now; EGRESS_PRIVATE throws through the retry loop → caller's honest no-match path.
+      const r = await guardedProbeFetch(url, {
         signal: controller.signal,
         headers: { 'User-Agent': UA, 'Accept': 'text/html,*/*', ...options.headers },
       });
-      return { ok: r.ok, status: r.status, text: r.ok ? await r.text() : '' };
+      return { ok: r.ok, status: r.status, text: r.ok ? await boundedFetchText(r) : '' };
     };
     let r;
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -112,10 +116,25 @@ async function getTMDBInfo(tmdbId, mediaType, fetcher, ctx) {
 }
 
 function normalize(s) {
+  // Task 184: non-alphanumerics must become SEPARATORS, not vanish — the old
+  // delete-replace collapsed "Spider-Man: Brand New Day" to "spiderman brand
+  // new day" while site slugs expand hyphens to spaces ("spider man brand new
+  // day"), so word-matching scored 3/4 = 45 < 60 and EVERY hyphenated TMDB
+  // title (Spider-Man, Ant-Man, …) zeroed on 4khdhub/fourkhdhubone.
+  // Space-replace matches the hdhub4u/hdhub4u_v2/bollyflix normalize shape.
   return String(s || '').toLowerCase()
     .replace(/&#0*38;/g, '&').replace(/&amp;/g, '&')
-    .replace(/[^a-z0-9\s]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ').trim();
+}
+
+// Task 184: join-form comparator — site slugs sometimes DROP the separator
+// entirely ("spiderman") where TMDB uses a hyphen ("spider man" after
+// normalize). Squash equality (spaces removed) means the same title under a
+// different separator convention; used as a 90-score tier so it ranks below
+// an exact 100 but above the 80 containment tier.
+function squash(s) {
+  return String(s || '').replace(/\s+/g, '');
 }
 
 // Search 4khdhub.one via HTML search page
@@ -139,8 +158,15 @@ async function search(title, fetcher, ctx) {
     const slugNorm = normalize(slug.replace(/-(?:movie|series)-\d+$/, '').replace(/-/g, ' '));
 
     // Match if slug contains any word from the title
+    // Task 184: join-form tolerance — also accept when the word appears in
+    // the slug's SQUASHED form ("spiderman" slug vs "spider man" title and
+    // the reverse), or when both squashes are equal.
     const titleWords = nameNorm.split(' ').filter(w => w.length > 2);
-    const matched = titleWords.some(w => slugNorm.includes(w));
+    const slugSquashSearch = squash(slugNorm);
+    const nameSquashSearch = squash(nameNorm);
+    const matched = titleWords.some(w => slugNorm.includes(w)) ||
+      titleWords.some(w => slugSquashSearch.includes(w)) ||
+      nameSquashSearch === slugSquashSearch;
     if (matched) {
       // Extract type (movie or series)
       const isMovie = href.includes('-movie-');
@@ -185,8 +211,14 @@ async function findBestMatch(results, tmdbTitle, tmdbYear, isMovie, fetcher, ctx
   // For movies with a known year, pre-fetch each candidate's page title
   // to extract the year. This lets us hard-filter by year.
   // TV shows don't typically have year conflicts (slugs include season info).
+  // r19 audit fix: this used to fetch EVERY search candidate's full page in
+  // parallel (no cap) — a burst of full-page GETs per cold movie resolve.
+  // The year hard-filter only needs the TOP candidates: cap at 6 (ranked
+  // order); the tail keeps pageYear=null and rides the score fallback.
   if (isMovie && yearNum) {
-    const withPageYear = await Promise.all(filtered.map(async (r) => {
+    const YEAR_PROBE_CAP = 6;
+    const withPageYear = await Promise.all(filtered.map(async (r, i) => {
+      if (i >= YEAR_PROBE_CAP) return { ...r, pageYear: null, _html: null };
       try {
         const html = await fetchText(r.url, { timeout: 8000, fetcher, ctx });
         // Extract year from <title> or <h1>
@@ -221,6 +253,7 @@ async function findBestMatch(results, tmdbTitle, tmdbYear, isMovie, fetcher, ctx
       const slugNorm = normalize(r.slug.replace(/-(?:movie|series)-\d+$/, '').replace(/-/g, ' '));
       let score = 0;
       if (slugNorm === nameNorm) score = 100;
+      else if (squash(slugNorm) === squash(nameNorm)) score = 90; // Task 184 join-form
       else if (slugNorm.includes(nameNorm) || nameNorm.includes(slugNorm)) score = 80;
       else {
         const words = nameNorm.split(' ').filter(w => w.length > 2);
@@ -249,6 +282,7 @@ async function findBestMatch(results, tmdbTitle, tmdbYear, isMovie, fetcher, ctx
     const slugNorm = normalize(r.slug.replace(/-(?:movie|series)-\d+$/, '').replace(/-/g, ' '));
     let score = 0;
     if (slugNorm === nameNorm) score = 100;
+    else if (squash(slugNorm) === squash(nameNorm)) score = 90; // Task 184 join-form
     else if (slugNorm.includes(nameNorm) || nameNorm.includes(slugNorm)) score = 80;
     else {
       const words = nameNorm.split(' ').filter(w => w.length > 2);
@@ -574,7 +608,10 @@ async function resolveBlocks(blocks, limit, fetcher, ctx) {
       // Quality diversity: at most 3 editions per quality tier
       const qKey = (batch[k].block.quality || 'na').toLowerCase();
       const qCount = out.filter(o => (o.quality || 'na').toLowerCase() === qKey).length;
-      if (qCount >= 3 && out.length >= 2) continue;
+      // r19 audit fix: the `&& out.length >= 2` clause DISABLED the cap for
+      // the first two accepted cards — intent unclear, and the comment says
+      // "at most 3 editions per tier". Enforce the cap uniformly.
+      if (qCount >= 3) continue;
       seenUrls.add(val.url);
       out.push({ url: val.url, quality: batch[k].block.quality, size: batch[k].block.size, title: batch[k].block.title });
     }

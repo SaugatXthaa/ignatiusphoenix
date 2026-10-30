@@ -1,0 +1,486 @@
+// src/utils/playtimeResolve.js — Task 150 play-time re-resolution for
+// short-lived-token sources.
+//
+// ROOT CAUSE (measured 2026-10, production evidence):
+//   - HubCloud workers.dev finals: 206 at issue → 403 two minutes later
+//     (Task 92 flap, re-confirmed today). Stremio caches /stream responses
+//     client-side without a bound, so any list→play delay > token TTL plays
+//     a dead URL → "[ffmpeg] https: HTTP error 403 Forbidden".
+//   - videasy (sun.paleoak.top / *.workers.dev m3u8): tokens die in <3min
+//     ("bad tok" 400 on a 2-minute-old URL).
+//   - stellar (h.plumbingservice.cc/q?q=): 403 without Origin: stellar.gdn
+//     (200 #EXTM3U with it); token lifetime minutes-scale.
+//   Fix class: card URLs must be STABLE. Cards now point at /dl/<payload>
+//   (opaque base64url). At PLAY time /dl re-resolves the upstream chain
+//   fresh and 302s the player to a brand-new token URL (direct, or wrapped
+//   through our proven /proxy when the tree needs Referer/Origin headers —
+//   iOS players never send custom headers, so whole-tree header injection
+//   is only possible via /proxy, Task 60 precedent).
+//
+// Security: the hub walker ONLY accepts hubcloud.*/drive/<id> payloads
+// (SSRF-guarded); the videasy resolver only calls our own scrapers with
+// numeric TMDB ids. Every step is timeout-bounded. /dl responses are
+// no-store: the 302 target is fresh by construction.
+
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
+import { isPublicHttpUrl, assertPublicDns, assertPublicFinalHop } from './egress-guard.cjs';
+import { applyJsHrefOverrides, REDIRECT_STRATEGIES } from '../extractor/HubCloud.js';
+// (stellar resolver import REMOVED 2026-10 — source removed by user request;
+//  Task 357 terminal verdict. resolveStellar + the /dl r='stellar' arm died
+//  with it — no card can mint that payload anymore.)
+
+// run-6 security-audit fix (confirmed high: /dl SSRF): every URL this module
+// fetches passes the shared egress policy BEFORE any socket — isPublicHttpUrl
+// on a URL OBJECT (string args fail-closed) + assertPublicDns — and every
+// followed-redirect response re-checks its effective final URL. The hub-host
+// regex constrains the ENTRY shape only; this policy is the actual control
+// (an attacker-chosen upstream can now steer us only at PUBLIC targets, the
+// same trust every scraper grants its upstream). EGRESS_PRIVATE throws fail
+// honest — never a fabricated card.
+async function assertEgress(urlStr) {
+  let u;
+  try { u = new URL(String(urlStr)); } catch { throw new Error('EGRESS_PRIVATE: unparseable URL'); }
+  if (!isPublicHttpUrl(u)) throw new Error('EGRESS_PRIVATE: non-public target');
+  await assertPublicDns(u.hostname);
+  return u;
+}
+
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const VIDKING_REFERER = 'https://www.vidking.net/';
+// (STELLAR_REFERER/STELLAR_ORIGIN REMOVED 2026-10 — source removed.)
+
+// ── payload codec (base64url, no padding) ──────────────────────────────
+
+export function encodeDl(obj) {
+  return Buffer.from(JSON.stringify(obj), 'utf8').toString('base64url');
+}
+
+export function decodeDl(str) {
+  const json = Buffer.from(String(str), 'base64url').toString('utf8');
+  const obj = JSON.parse(json);
+  if (!obj || typeof obj !== 'object' || typeof obj.r !== 'string') {
+    throw new Error('bad payload shape');
+  }
+  return obj;
+}
+
+// ── small fetch helpers (all bounded, bodies cancelled — Task 41 OOM doctrine) ──
+
+async function fetchText(url, headers, timeoutMs = 8000) {
+  await assertEgress(url);
+  const res = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
+  await assertPublicFinalHop(res);
+  // Task 41 OOM doctrine (run-6 fix): byte-capped read — cancel at the cap,
+  // never materialize the whole body before slicing.
+  let text = '';
+  try {
+    if (res.body) {
+      const reader = res.body.getReader();
+      const dec = new TextDecoder('utf-8');
+      while (text.length < 400000) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += dec.decode(value, { stream: true });
+        if (text.length > 400000 + 8192) break; // bounded overshoot, sliced below
+      }
+      try { await reader.cancel(); } catch { }
+    }
+  } catch { }
+  return { status: res.status, text: text.slice(0, 400000) };
+}
+
+async function probeStatus(url, headers, timeoutMs = 6000) {
+  try {
+    await assertEgress(url);
+    const res = await fetch(url, {
+      headers: { 'User-Agent': UA, ...headers, Range: 'bytes=0-1' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    await assertPublicFinalHop(res);
+    let magic = '';
+    let ct = res.headers.get('content-type') || '';
+    try {
+      if (res.body) {
+        const reader = res.body.getReader();
+        const { value, done } = await reader.read();
+        if (!done && value) magic = Buffer.from(value.slice(0, 8)).toString('latin1');
+        await reader.cancel();
+      }
+    } catch { }
+    return { status: res.status, ct, magic };
+  } catch (e) {
+    return { status: -1, ct: '', magic: '', err: e?.message || 'error' };
+  }
+}
+
+function looksHls(ct, magic, url) {
+  if (/mpegurl/i.test(ct)) return true;
+  if (magic.startsWith('#EXTM3U')) return true;
+  return /\.m3u8($|\?)/i.test(url);
+}
+
+function parseH(q) {
+  const s = String(q || '').toLowerCase();
+  const m = s.match(/(4k|2160|1440|1080|720|480|360)/);
+  if (!m) return undefined;
+  if (m[1] === '4k') return 2160;
+  return parseInt(m[1], 10);
+}
+
+// shared with the card-wrap site (VidEasy) so list-time quality
+// indexing and play-time pool matching use the identical normalizer.
+export function heightOf(q) {
+  const s = String(q ?? '').toLowerCase();
+  if (s.includes('4k') || s.includes('2160')) return 2160;
+  if (s.includes('1440')) return 1440;
+  if (s.includes('1080')) return 1080;
+  if (s.includes('720')) return 720;
+  if (s.includes('480')) return 480;
+  if (s.includes('360')) return 360;
+  const m = s.match(/(\d{3,4})/);
+  return m ? parseInt(m[1], 10) : 0;
+}
+
+// ── HUB (hubcloud drive links — fourkhdhubone class) ────────────────────
+
+const HUB_DRIVE_RE = /^https:\/\/hubcloud\.[a-z.]+\/drive\/[a-z0-9]+$/i;
+
+function extractHubRedirect(html) {
+  for (const strategy of REDIRECT_STRATEGIES) {
+    const hit = strategy(html);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// Resolve the 10Gbps pixel chain (pixel.hubcloud.* → pixel.*.workers.dev →
+// gamerxyt.com/dl.php?link=<DIRECT>) — compact port of HubCloud.resolvePixelChain.
+async function resolvePixelChainLite(urlStr) {
+  let current = urlStr;
+  try {
+    for (let hop = 0; hop < 5; hop++) {
+      let parsed;
+      try { parsed = new URL(current); } catch { return null; }
+      // run-6 fix: per-hop egress policy (entry AND each followed target)
+      if (!isPublicHttpUrl(parsed)) return null;
+      try { await assertPublicDns(parsed.hostname); } catch { return null; }
+      if (parsed.pathname === '/dl.php') {
+        const link = parsed.searchParams.get('link');
+        if (link && /^https?:\/\//i.test(link)) return link;
+      }
+      let res;
+      try {
+        res = await fetch(parsed.href, {
+          headers: { 'User-Agent': UA, Referer: 'https://gamerxyt.com/' },
+          redirect: 'manual',
+          signal: AbortSignal.timeout(8000),
+        });
+      } catch { return null; }
+      try { res.body?.cancel?.(); } catch { }
+      const loc = res.headers.get('location');
+      if (res.status >= 300 && res.status < 400 && loc) {
+        let next;
+        try { next = new URL(loc, parsed); } catch { return null; }
+        if (!isPublicHttpUrl(next)) return null;
+        try { await assertPublicDns(next.hostname); } catch { return null; }
+        current = next.href;
+        continue;
+      }
+      if (res.status === 200) {
+        let html = '';
+        try {
+          if (res.body) {
+            const reader = res.body.getReader();
+            let got = 0;
+            while (got < 65536) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              html += Buffer.from(value).toString('latin1', 0, Math.min(value.length, 65536 - got));
+              got += value.length;
+            }
+            try { await reader.cancel(); } catch { }
+          }
+        } catch { }
+        const hit = extractHubRedirect(html);
+        return hit && /^https?:\/\//i.test(hit) ? hit : null;
+      }
+      return null;
+    }
+  } catch { }
+  return null;
+}
+
+/**
+ * Re-walk a hubcloud drive link at PLAY time and return the freshest final.
+ * Priority: Download File (fresh token, headerless 206) → 10Gbps google
+ * final (stable, via /range-proxy) → FSL/Stream (probe-gated; /proxy when
+ * Referer-gated) → pixeldrain API (stable ids).
+ * Returns { location } or throws with an honest reason.
+ */
+export async function resolveHubDrive(driveUrlStr) {
+  if (!HUB_DRIVE_RE.test(String(driveUrlStr || ''))) {
+    throw new Error('payload is not a hubcloud drive link');
+  }
+  const driveUrl = String(driveUrlStr);
+  const driveHeaders = { 'User-Agent': UA, Referer: 'https://4khdhub.one/' };
+
+  // Hop 1: drive page → redirect (var url= …)
+  let hop1 = await fetchText(driveUrl, driveHeaders);
+  let raw = extractHubRedirect(hop1.text);
+  if (!raw) {
+    // one flap-tolerant retry (hubcloud drive pages intermittently serve an
+    // empty interstitial — same retry shape as HubCloud.extractInternal)
+    await new Promise(r => setTimeout(r, 1500));
+    hop1 = await fetchText(driveUrl, driveHeaders);
+    raw = extractHubRedirect(hop1.text);
+  }
+  if (!raw) throw new Error('drive page: no redirect target');
+  const linksUrl = raw.startsWith('http') ? raw : new URL(raw, driveUrl).href;
+
+  // Hop 2: links page with the download buttons
+  let linksHtml = await fetchText(linksUrl, { 'User-Agent': UA, Referer: driveUrl }).then(r => r.text);
+  linksHtml = applyJsHrefOverrides(linksHtml);
+
+  const buttons = [];
+  for (const m of linksHtml.matchAll(/<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
+    const href = m[1];
+    const text = m[2].replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (!href.startsWith('http') || href.includes('.zip')) continue;
+    buttons.push({ text, href });
+  }
+  const findBtn = (re) => buttons.find(b => re.test(b.text));
+
+  // Candidate 1: Download File — fresh workers.dev token, headerless 206
+  // measured. TWO consecutive passing probes (~800ms apart): the workers
+  // flap 206↔403 and some hosts "403 the first two requests then 200"
+  // (Task 92) — a single-pass probe can hand the player a token inside its
+  // flap window; the second probe absorbs that class.
+  const dl = findBtn(/Download File/i);
+  const dlOk = async (headers) => {
+    const p1 = await probeStatus(dl.href, headers);
+    if (!(p1.status === 200 || p1.status === 206 || p1.status === 416)) return false;
+    await new Promise(r => setTimeout(r, 800));
+    const p2 = await probeStatus(dl.href, headers);
+    return p2.status === 200 || p2.status === 206 || p2.status === 416;
+  };
+  if (dl) {
+    if (await dlOk({})) {
+      return { location: dl.href };
+    }
+    if (await dlOk({ Referer: driveUrl })) {
+      return { location: `/proxy?url=${encodeURIComponent(dl.href)}&referer=${encodeURIComponent(driveUrl)}`, abs: true };
+    }
+  }
+
+  // Candidate 2: 10Gbps pixel chain → googleusercontent final (stable)
+  const fast = findBtn(/10Gbps/i);
+  if (fast) {
+    const resolved = await resolvePixelChainLite(fast.href);
+    if (resolved && /googleusercontent\.com/i.test(new URL(resolved).hostname)) {
+      return { location: `/range-proxy?url=${encodeURIComponent(resolved)}`, abs: true };
+    }
+    if (resolved) {
+      const probe = await probeStatus(resolved, {});
+      if (probe.status === 200 || probe.status === 206) return { location: resolved };
+    }
+  }
+
+  // Candidate 3: FSL / Stream server (the class measured 403ing players)
+  const fsl = findBtn(/FSL v2|FSLv2|Stream Server|FSL Server|Stream\b/i);
+  if (fsl) {
+    const noRef = await probeStatus(fsl.href, {});
+    if (noRef.status === 200 || noRef.status === 206) return { location: fsl.href };
+    const withRef = await probeStatus(fsl.href, { Referer: driveUrl });
+    if (withRef.status === 200 || withRef.status === 206) {
+      return { location: `/proxy?url=${encodeURIComponent(fsl.href)}&referer=${encodeURIComponent(driveUrl)}`, abs: true };
+    }
+  }
+
+  // Candidate 4: pixeldrain (stable API ids)
+  const px = buttons.find(b => /pixeldrain\.(?:dev|com)\/u\/[a-z0-9]+/i.test(b.href));
+  if (px) {
+    const id = px.href.match(/pixeldrain\.(?:dev|com)\/u\/([a-z0-9]+)/i)[1];
+    return { location: `https://pixeldrain.dev/api/file/${id}` };
+  }
+
+  throw new Error('no playable hubcloud candidate (all probes failed)');
+}
+
+// ── VIDEASY (speedracelight servers — tokens die in minutes) ───────────
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require_ = createRequire(import.meta.url);
+
+let _videasyMod = null;
+function videasyMod() {
+  if (!_videasyMod) _videasyMod = require_(path.join(__dirname, '..', 'nuvio', 'filmu.cjs'));
+  return _videasyMod;
+}
+
+/**
+ * Re-run the videasy scrape (Task 258 filmu/showbox backend) at PLAY time
+ * and redirect to a fresh, verified stream. The provider's own headers ride
+ * the scraper output and are validated first; the documented vidking.net
+ * Referer is the fallback attempt — whichever wins is used (self-healing,
+ * no hardcoded wrongness). HLS winners go through /proxy for whole-tree
+ * header injection (Task 143 pattern); direct files ship bare.
+ */
+export async function resolveVideasy(p) {
+  const id = parseInt(p.id, 10);
+  if (!Number.isFinite(id) || id <= 0) throw new Error('bad tmdb id');
+  const mediaType = p.t === 'tv' ? 'tv' : 'movie';
+  const season = p.s ? parseInt(p.s, 10) : null;
+  const episode = p.e ? parseInt(p.e, 10) : null;
+
+  const mod = videasyMod();
+  if (!mod || typeof mod.getVideasyStreams !== 'function') throw new Error('videasy scraper unavailable');
+
+  let streams = [];
+  // One empty re-roll (Task 258 pool hiccups); race cap guards the redirect.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      streams = await Promise.race([
+        mod.getVideasyStreams(id, mediaType, season, episode, {}),
+        new Promise(r => setTimeout(() => r([]), 18000)),
+      ]);
+    } catch { streams = []; }
+    if (Array.isArray(streams) && streams.length > 0) break;
+    if (attempt === 0) await new Promise(r => setTimeout(r, 2000));
+  }
+  if (!Array.isArray(streams) || streams.length === 0) throw new Error('videasy upstream returned nothing');
+
+  const cands = streams.filter(s => s && typeof s.url === 'string' && s.url.startsWith('http'));
+  if (cands.length === 0) throw new Error('videasy upstream returned no usable URLs');
+
+  // Pick by height (+ per-height index), fallback first candidate.
+  const wantH = heightOf(p.q);
+  const sameQ = wantH ? cands.filter(s => heightOf(s.quality) === wantH) : [];
+  const pool = sameQ.length > 0 ? sameQ : cands;
+  const idx = Math.min(Math.max(parseInt(p.i, 10) || 0, 0), pool.length - 1);
+  const chosen = pool[idx] || pool[0];
+
+  // Validate fresh: provider's own headers → vidking fallback.
+  const scraperHeaders = chosen.headers && typeof chosen.headers === 'object' ? chosen.headers : {};
+  const attempts = [
+    { Referer: scraperHeaders.Referer || scraperHeaders.referer || VIDKING_REFERER, Origin: scraperHeaders.Origin || scraperHeaders.origin || '' },
+    { Referer: VIDKING_REFERER, Origin: '' },
+  ];
+  for (const hdrs of attempts) {
+    const headers = { Referer: hdrs.Referer };
+    if (hdrs.Origin) headers.Origin = hdrs.Origin;
+    const probe = await probeStatus(chosen.url, headers);
+    if (probe.status === 200 || probe.status === 206) {
+      if (looksHls(probe.ct, probe.magic, chosen.url)) {
+        const q = new URLSearchParams();
+        q.set('url', chosen.url);
+        q.set('referer', headers.Referer);
+        if (headers.Origin) q.set('origin', headers.Origin);
+        return { location: `/proxy?${q.toString()}`, abs: true };
+      }
+      return { location: chosen.url };
+    }
+  }
+  throw new Error('videasy fresh URL failed both header variants');
+}
+
+// Task 360: gogo /dl arm — googlevideo blogger tokens are SESSION-BOUND
+// (measured live: a freshly minted URL plays 206 at resolve time but the SAME
+// URL 403s at play ~1h later; the expire param is informational, the real
+// window is far shorter and per-mint). Stremio caches stream lists client-
+// side without a bound, so a direct blogger card is a guaranteed dead play
+// button — the Task-150 videasy class exactly. The card carries
+// {r:'gogo', id, s, e, q, i}; play time re-runs the REAL gogo chain (fresh
+// mint), picks the card by meta.height (q) + per-height index (i),
+// range-validates the fresh URL and redirects. Definitive 4xx/5xx on the
+// chosen candidate falls through to a sibling candidate before failing.
+export async function resolveGogo(p) {
+  const id = parseInt(p.id, 10);
+  if (!Number.isFinite(id) || id <= 0) throw new Error('bad tmdb id');
+  const season = p.s ? parseInt(p.s, 10) : 0;
+  const episode = p.e ? parseInt(p.e, 10) : 0;
+
+  const [{ Gogo }, { Fetcher }, { TmdbId }] = await Promise.all([
+    import('../source/Gogo.js'),
+    import('./Fetcher.js'),
+    import('./id.js'),
+  ]);
+  const src = new Gogo(new Fetcher());
+  // Routes pass a PARSED TmdbId (the chain's alternative-titles rung reads
+  // tmdbId.id directly) — a raw string zeroed that path (measured: "tmdb
+  // undefined meta unavailable" → honest zero → /dl 502).
+  const parsed = season && episode ? TmdbId.fromString(`${id}:${season}:${episode}`) : TmdbId.fromString(String(id));
+  const ctx = { config: {} };
+  let cards = [];
+  try {
+    cards = await Promise.race([
+      src.handleInternal(ctx, 'series', parsed),
+      new Promise((r) => setTimeout(() => r([]), 28000)),
+    ]);
+  } catch { cards = []; }
+  if (!Array.isArray(cards) || cards.length === 0) throw new Error('gogo re-resolve returned nothing');
+
+  const wantH = p.q ? parseInt(p.q, 10) : null;
+  const sameQ = wantH ? cards.filter((c) => c?.meta?.height === wantH) : cards.filter((c) => !c?.meta?.height);
+  const pool = sameQ.length > 0 ? sameQ : cards;
+  const start = Math.min(Math.max(parseInt(p.i, 10) || 0, 0), pool.length - 1);
+  // Fresh-validation: probe the chosen candidate; on a definitive death walk
+  // the remaining pool once (the play session needs ONE live URL, not the
+  // exact requested quality — an honest neighbor beats a 502).
+  // Task 390 (audit-cf-run1 lead: /dl-gogo-probe sibling-rung asymmetry —
+  // MEASURED): this was the ONE rung in the module dialing bare
+  // `fetch(href, { redirect: 'follow' })` with zero policy while every
+  // sibling (fetchText/probeStatus/resolveHubDrive/resolveVideasy) rides
+  // assertEgress + assertPublicFinalHop. The probe target is
+  // UPSTREAM-DERIVED (the gogo chain's candidate hrefs), so it now carries
+  // the identical sibling policy: entry name+DNS BEFORE the socket, final
+  // effective URL after got-follows-redirects. An EGRESS_PRIVATE refusal
+  // classifies the candidate DEAD (fail-closed — a refused URL is never
+  // adopted as the /dl redirect target), unlike transport errors which stay
+  // "unproven ≠ dead" (the Task 38 ipClass doctrine is unchanged).
+  for (let k = 0; k < pool.length; k++) {
+    const cand = pool[(start + k) % pool.length];
+    const href = cand?.url?.href;
+    if (!href || !/^https?:\/\//.test(href)) continue;
+    const live = await (async () => {
+      try {
+        await assertEgress(href);
+        const r = await fetch(href, { headers: { Range: 'bytes=0-1023' }, signal: AbortSignal.timeout(8000), redirect: 'follow' });
+        await assertPublicFinalHop(r);
+        try { await r.body?.cancel(); } catch { /* already closed */ }
+        if (r.ok || r.status === 206) return true;
+        // 401/403/429 = ip-class gate (googlevideo flags datacenter probes
+        // while the PLAYER's residential IP plays — the site's own embed
+        // hands the same URL to browsers). Not proof of death (Task 38
+        // ipClassStatuses doctrine). Definitive death = 404/410 class only.
+        if (r.status === 404 || r.status === 410) return false;
+        return true; // 3xx / 4xx-ip-class / odd — unproven ≠ dead
+      } catch (e) {
+        if (e?.code === 'EGRESS_PRIVATE' || /EGRESS_PRIVATE/.test(String(e?.message || e))) return false; // refused → dead candidate
+        return true; // network error ≠ player verdict
+      }
+    })();
+    if (live) return { location: href };
+  }
+  throw new Error('gogo fresh URLs all dead');
+}
+
+// (resolveStellar + the stellar play-time PoW re-sweep REMOVED 2026-10 —
+// source removed by user request; Task 357 terminal verdict: operator
+// "Service Discontinued". Stellar.js encoded the only r='stellar' /dl
+// payloads and died with this removal — the dispatcher arm is gone.)
+
+// ── dispatcher ─────────────────────────────────────────────────────────
+
+export async function resolveDl(payload, { hostUrl }) {
+  const parsed = typeof payload === 'string' ? decodeDl(payload) : payload;
+  const out = await (parsed.r === 'hub' ? resolveHubDrive(parsed.u)
+    : parsed.r === 'videasy' ? resolveVideasy(parsed)
+    : parsed.r === 'gogo' ? resolveGogo(parsed)
+    : Promise.reject(new Error('unknown resolver')));// run-6 fix: no attacker-controlled string in the /dl 502 body (reflected-XSS class)
+  if (!out || !out.location) throw new Error('resolver produced nothing');
+  const location = out.abs ? new URL(out.location, hostUrl.origin).href : out.location;
+  return { location };
+}

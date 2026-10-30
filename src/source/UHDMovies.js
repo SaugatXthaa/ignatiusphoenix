@@ -90,7 +90,10 @@ export class UHDMovies extends Source {
     this.label = 'UHDMovies';
     this.contentTypes = ['movie']; // movies-only
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    this.baseUrl = 'https://uhdmovies.co';
+    // 2026-10-12 Task 254: uhdmovies.co times out (domain lamed) — the site
+    // lives at uhdmovies.my (verified live; .autos 302s there too; the
+    // scraper's FALLBACK_DOMAINS already led with .my)
+    this.baseUrl = 'https://uhdmovies.my';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000; // 10min
   }

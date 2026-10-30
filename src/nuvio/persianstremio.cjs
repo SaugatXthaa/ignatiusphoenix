@@ -1,3 +1,9 @@
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 394 (audit-cf-run1 same-class residue): the central fetchJson dialed
+// bare. Entry name+DNS policy before the socket, final-hop check on the
+// response; a refusal lands in the existing catch → null (the module's
+// existing failure shape — fail-closed, zero drift for public targets).
+const { assertPublicProbeEntry, assertPublicFinalHopUrl } = require('../utils/guardedProbe.cjs');
 // src/nuvio/persianstremio.cjs
 // PersianStremio — Stremio-style addon backend with Persian-dual-audio movies
 // and series (up to 4K, direct MKV/MP4 file links).
@@ -51,12 +57,14 @@ async function fetchJson(url, timeout = FETCH_TIMEOUT, retries = 0) {
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
+      assertPublicProbeEntry(url); // Task 394: policy before the socket
       const res = await fetch(url, {
         headers: { 'User-Agent': USER_AGENT, 'Accept': 'application/json' },
         signal: AbortSignal.timeout(timeout),
       });
+      assertPublicFinalHopUrl(res && res.url); // Task 394: the adopted hop must also be public
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
+      return await boundedFetchJson(res)
     } catch (e) {
       lastErr = e;
       err(`fetch failed: ${url} -> ${e?.message || e}`);
@@ -180,10 +188,30 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     seen.add(url);
     const quality = pickQuality(`${stream.title || ''} ${stream.name || ''} ${url}`);
     const metaStr = buildDropdownMetadata(meta, quality, isTV, season, episode, stream);
+    // Task 298 (user: sources "not returning metadata, even if they have
+    // they're not showing sizes"): the old shape set `size: metaStr` — the
+    // DECORATED dropdown string, which nuvioHelpers.parseSize can never
+    // read (no GB/MB token survives the emoji decoration) and which
+    // poisoned the one channel that could have carried a real size. The
+    // upstream's RAW text (stream.title/description — e.g. "... 480 ... 680MB"
+    // on their small-file rows) is where the addon publishes sizes, so:
+    //   ① `size` = the actual size token found in the raw text (parseSize
+    //      converts it to meta.bytes → {stream.size} renders),
+    //   ② `releaseName` = the raw upstream text — nuvioHelpers already
+    //      passes it through to meta.releaseName, where enrichMeta's
+    //      size/codec/audio grammar parsers read it (the decorated title
+    //      grammar still wins for display).
+    // Files whose text carries no size still get the TRUE byte total from
+    // the metaProbe's 1-byte Range probe (these are direct .mkv/.mp4 files).
+    const rawText = [stream.title, stream.description, stream.name]
+      .filter((v) => typeof v === 'string' && v.trim())
+      .join(' ');
+    const sizeToken = (rawText.match(/\b\d+(?:\.\d+)?\s?(?:GB|MB|TB)\b/i) || [])[0] || '';
     out.push({
       name: `🌸 ${PROVIDER_NAME} | ${quality} | Dual-Audio`,
       title: metaStr,
-      size: metaStr,
+      ...(sizeToken ? { size: sizeToken } : {}),
+      ...(rawText.trim() ? { releaseName: rawText.trim().slice(0, 400) } : {}),
       description: metaStr,
       url,
       quality: '',

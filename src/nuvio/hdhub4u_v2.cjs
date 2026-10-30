@@ -1,3 +1,6 @@
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 390 (audit-cf-run1: nuvio-bare-fetch-tier hdhub4u_v2.cjs): entry+final-hop egress policy on scraper rungs
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 // HDHub4u (new1.hdhub4u.free) — Standalone Scraper (Task 39 rewrite)
 // =========================================================================
 // Returns direct playable links (GDrive/pixeldrain/HLS) up to 4K with REAL
@@ -38,13 +41,70 @@
 'use strict';
 
 const PROVIDER_NAME = 'HDHub4u';
-// Task 59 (2026-09-19): site migrated new5 → new6 (verified: new5 302→new6,
-// new6 sitemap + posts live). The sitemap <loc> regex below now DERIVES from
-// ORIGIN so a future new7 migration is a one-line change here.
-const ORIGIN = 'https://new1.hdhub4u.free';
-const ORIGIN_URL_RE_SOURCE = '(https:\\/\\/' + ORIGIN.replace('https://', '').replace(/\./g, '\\.') + '\\/([a-z0-9-]+)\\/?)';
+// Task 59 (2026-09-19): site migrated new5 → new6 (verified: new5 302→new6).
+// Task 146 (2026-09-30): migrated AGAIN new6.hdhub4u.cl → new1.hdhub4u.free.
+// Task 207 (2026-10-08): THIRD rotation — new1.hdhub4u.free now 302s to
+// new2.hdhub4u.free (measured live). A pinned host zeroes the whole source:
+// the sitemap fetch 302'd while the <loc> regex (pinned to the old host)
+// matched nothing → "[HDHub4u] No results" on every title. resolveOrigin()
+// below follows ONE same-family redirect hop and caches 30min; the <loc>
+// regex accepts ANY newN.hdhub4u.* host so future rotations can never zero
+// the matcher again.
+// Task 254 (2026-10-12): FOURTH rotation — new1.hdhub4u.free DNS is now
+// EMPTY (dead host) and new5.hdhub4u.cl 301s → new3.hdhub4u.free (verified
+// live: root 200 "HDHub4u Official"). Seed refreshed to new3; the ladder
+// keeps absorbing future hops.
+// Task 357 (2026-10-26): FIFTH rotation — new3.hdhub4u.free DNS is NXDOMAIN
+// (dead host) and the ladder moved to newN.hdhub4u.cl: new5.hdhub4u.cl 302s →
+// new9.hdhub4u.cl (measured live: root 200, post-sitemap.xml 200, sitemap
+// generated 2026-10-25). Seed refreshed to new9; the one-hop same-family
+// follower below keeps absorbing future hops, and a fallback ladder
+// (ORIGIN_CANDIDATES) re-seeds the origin if the pinned host ever dies with a
+// stale cached value (the exact zero-everything failure mode Task 254 fixed).
+const ORIGIN = 'https://new9.hdhub4u.cl';
+const ORIGIN_CANDIDATES = ['https://new9.hdhub4u.cl', 'https://new5.hdhub4u.cl'];
+const ORIGIN_FAMILY_RE = /^https:\/\/new\d*\.hdhub4u\.[a-z]{2,}$/;
+// <loc> host pattern — any family member (migration-proof, Task 207)
+const ORIGIN_URL_RE_SOURCE = '(https:\\/\\/(?:new\\d*\\.)?hdhub4u\\.[a-z.]+\\/([a-z0-9-]+)\\/?)';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+// Task 207: dynamic origin — follow ONE same-family redirect hop, cache 30min.
+// Probe failure keeps the last known value (never worse than the pinned host).
+let _origin = { at: 0, value: ORIGIN };
+let _originProbe = null;
+async function resolveOrigin() {
+  if (Date.now() - _origin.at < 30 * 60 * 1000) return _origin.value;
+  // concurrent callers share ONE probe (sitemap batches fire in parallel)
+  if (_originProbe) return _originProbe;
+  _originProbe = (async () => {
+    // Task 357: walk the candidate ladder — pinned host first, then family
+    // alternates — following ONE same-family redirect hop from each. A probe
+    // failure no longer re-pins a dead stale value: the next candidate gets a
+    // chance (Task 254's zero-everything class, now structurally absorbed).
+    for (const candidate of ORIGIN_CANDIDATES) {
+      try {
+        const res = await guardedProbeFetch(candidate + '/', { redirect: 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+        const loc = res.headers.get('location') || '';
+        const dest = loc ? new URL(loc, candidate).href.replace(/\/+$/, '') : '';
+        if (res.status >= 300 && res.status < 400 && ORIGIN_FAMILY_RE.test(dest)) {
+          console.log('[HDHub4u] origin redirect ' + candidate + ' → ' + dest + ' (Task 207 follow)');
+          _origin = { at: Date.now(), value: dest };
+          return dest;
+        }
+        // 2xx → this candidate is alive as-is
+        if (res.ok) {
+          if (candidate !== ORIGIN) console.log('[HDHub4u] pinned origin dead — ladder re-seeded to ' + candidate + ' (Task 357)');
+          _origin = { at: Date.now(), value: candidate };
+          return candidate;
+        }
+      } catch { /* probe failure — try the next candidate */ }
+    }
+    if (!_origin.at) _origin = { at: Date.now(), value: ORIGIN };
+    return _origin.value;
+  })();
+  try { return await _originProbe; } finally { _originProbe = null; }
+}
 
 // got-scraping helper for Cloudflare bypass
 let _gotScraping = null;
@@ -79,6 +139,11 @@ async function fetchViaFetcher(url, { method = 'GET', timeout = 15000, headers }
     const data = await _fetcher.text(NEUTRAL_CTX, new URL(url), { timeout, headers });
     return { kind: 'text', text: data };
   } catch (e) {
+    // Task 321 (security audit run-1, tracker-domains-json-unguarded-fetch-chain):
+    // EGRESS_PRIVATE is a POLICY refusal, not a network failure — returning
+    // null here sent the refused URL to the UNGUARDED fallback transports.
+    // The refusal is terminal: the caller throws instead of falling back.
+    if (e && e.code === 'EGRESS_PRIVATE') return { kind: 'error', status: 403, code: 'EGRESS_PRIVATE' };
     const status = e?.statusCode || e?.status || 0;
     if (status >= 400) return { kind: 'error', status };
     return null; // network-level → caller fallback path
@@ -108,9 +173,9 @@ async function fetchText(url, referer, timeout) {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0) await new Promise(r => setTimeout(r, 400));
     try {
-      const res = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeout || 15000) });
+      const res = await guardedProbeFetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeout || 15000) });
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      return await res.text();
+      return await boundedFetchText(res)
     } catch (e) {
       lastErr = e;
       if (/^HTTP /.test(String(e?.message || ''))) throw e; // real answer — no retry
@@ -127,9 +192,9 @@ async function getTMDBInfo(tmdbId, type) {
     const j = JSON.parse(fRes.text);
     return { title: j.name || j.title || 'Unknown', year: (j.first_air_date || j.release_date || '').slice(0, 4), type, tmdbId: String(tmdbId) };
   }
-  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) });
+  const res = await guardedProbeFetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error('TMDB HTTP ' + res.status);
-  const j = await res.json();
+  const j = await boundedFetchJson(res)
   return { title: j.name || j.title || 'Unknown', year: (j.first_air_date || j.release_date || '').slice(0, 4), type, tmdbId: String(tmdbId) };
 }
 
@@ -157,7 +222,7 @@ async function searchSite(title, year) {
 
   const scanSitemap = async (n) => {
     try {
-      const xml = await fetchText(ORIGIN + '/post-sitemap' + n + '.xml', null, 6000);
+      const xml = await fetchText((await resolveOrigin()) + '/post-sitemap' + n + '.xml', null, 6000);
       const urls = [...xml.matchAll(new RegExp('<loc>' + ORIGIN_URL_RE_SOURCE + '<\\/loc>', 'g'))];
       const found = [];
       for (const m of urls) {
@@ -326,7 +391,7 @@ function b64decode(s) {
 
 async function resolveGreenmotors(href) {
   try {
-    const html = await fetchText(href, ORIGIN + '/', 12000);
+    const html = await fetchText(href, (await resolveOrigin()) + '/', 12000);
     const tokenMatch = html.match(/s\(\s*['"]o['"]\s*,\s*['"]([A-Za-z0-9+/=]+)['"]/);
     if (!tokenMatch) return null;
     let s = b64decode(tokenMatch[1]);
@@ -368,7 +433,7 @@ async function headOk(url) {
       return !ct.startsWith('image/');
     }
     if (fRes && fRes.kind === 'error') return false;
-    const res = await fetch(url, {
+    const res = await guardedProbeFetch(url, {
       method: 'HEAD',
       headers: { 'User-Agent': UA },
       redirect: 'follow',
@@ -394,7 +459,8 @@ async function resolveHubcloudDrive(driveUrl) {
       if (await headOk(lh3Url)) return lh3Url;
     }
     const pdMatch = gxHtml.match(/https:\/\/pixeldrain\.[a-z]+\/u\/([A-Za-z0-9]+)/);
-    if (pdMatch) return 'https://pixeldrain.com/api/file/' + pdMatch[1] + '?download';
+    // Task 172: bare streaming endpoint — no ?download (lighter rate class, no attachment disposition)
+    if (pdMatch) return 'https://pixeldrain.com/api/file/' + pdMatch[1];
     return null;
   } catch (e) { return null; }
 }
@@ -584,7 +650,7 @@ async function getStreams(tmdbId, type, season, episode) {
       // default + got retry:1). Production: the post page flapped >12s / 503
       // and every movie run died at the fetch ("post failed ... aborted due
       // to timeout") while the scraper itself was healthy.
-      const html = await fetchText(post.url, ORIGIN + '/', 15000);
+      const html = await fetchText(post.url, (await resolveOrigin()) + '/', 15000);
       const { links, h1 } = parsePostLinks(html);
       if (links.length === 0) { console.log('[HDHub4u] 0 links on ' + post.slug); return; }
       console.log('[HDHub4u] ' + links.length + ' links on ' + post.slug);
@@ -595,9 +661,19 @@ async function getStreams(tmdbId, type, season, episode) {
       const postCodec = parseCodec(h1);
 
       // greenmotors links first (download editions w/ full labels), then HLS
+      // Task 154: SECONDARY key = quality rank (2160p first) parsed from the
+      // edition label / page h1. Within a type the page order is
+      // lowest-res-first, so under the mapPool(5) window the 2160p edition
+      // started in a later batch and was the first casualty of any deadline
+      // cut under Render contention (Task 87 MoviesDrive truncation class).
+      // Type ordering stays PRIMARY; stable sort keeps page order on ties.
+      const HH_Q_RANK = { '2160p': 0, '1080p': 1, '720p': 2, '480p': 3, '360p': 4 };
+      const qRankOf = (l) => HH_Q_RANK[parseQuality(l.label) || parseQuality(l.h1) || ''] ?? 99;
       const ordered = [...links].sort((a, b) => {
         const rank = (t) => (t === 'greenmotors' ? 0 : t === 'hdstream4u' ? 1 : 2);
-        return rank(a.type) - rank(b.type);
+        const d = rank(a.type) - rank(b.type);
+        if (d !== 0) return d;
+        return qRankOf(a) - qRankOf(b);
       }).slice(0, 12);
 
       const resolved = await mapPool(ordered, 5, async (link) => {

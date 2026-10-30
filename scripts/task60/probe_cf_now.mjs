@@ -1,7 +1,7 @@
 // Focused: mint fresh resolves until CineFreak 4K lands, then probe the
 // range-proxy behavior immediately (same-instance consistency).
 import https from 'https';
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
 const get = (u, headers = {}, timeout = 30000) => new Promise((resolve) => {

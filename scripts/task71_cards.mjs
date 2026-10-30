@@ -1,5 +1,5 @@
 // Task 71: dump ALL merged Dune cards — full badge + title + host per card
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 async function jget(path, timeoutMs = 120000) {
   const ac = new AbortController();
   const t = setTimeout(() => ac.abort(), timeoutMs);

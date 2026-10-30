@@ -1,6 +1,6 @@
 // Task 69: final production matrix — fresh-boot convergence on a movie +
 // series, then steady-state re-open latency.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function hit(path) {
   const t0 = Date.now();

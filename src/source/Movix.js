@@ -36,7 +36,17 @@ export class Movix extends Source {
       return [];
     }
 
-    const urls = data['player_links'].map(({ decoded_url }) => new URL(decoded_url));
+    // task180: one malformed player_link must not zero the whole source —
+    // filter unparseable entries honestly instead of letting new URL() throw
+    // past handleInternal (which would drop every link, not just the bad one).
+    const urls = [];
+    for (const entry of data['player_links'] || []) {
+      try {
+        urls.push(new URL(entry.decoded_url));
+      } catch {
+        console.log('[Movix] skipping malformed player_link:', String(entry?.decoded_url || '').slice(0, 60));
+      }
+    }
 
     const title = tmdbId.season
       ? `${json['tmdb_details']?.['title'] ?? 'Unknown'} ${TmdbId.formatSeasonAndEpisode(tmdbId)}`

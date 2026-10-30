@@ -20,6 +20,13 @@
 
 'use strict';
 
+// Task 394 (egress-census closure): the seed probe dials a FIXED
+// operator-chosen host (api.speedracelight.com) — it now carries the same
+// entry policy every scraper rung rides (public-name + resolve-and-refuse
+// DNS; a rebinding-class answer refuses instead of probing). Only the query
+// string is upstream-shaped — the host itself cannot be steered.
+const { assertPublicProbeEntry } = require('./guardedProbe.cjs');
+
 const SEED_TTL = 25_000;
 
 const cache = new Map();   // key: String(tmdbId) → { seed, ts }
@@ -33,6 +40,9 @@ function getCached(key) {
 }
 
 function storeSeed(key, seed) {
+  // Task 189: cap — eviction previously only happened when the SAME key was
+  // re-read after expiry, so never-requested-again mediaIds accumulated forever.
+  if (cache.size >= 200) cache.delete(cache.keys().next().value);
   cache.set(String(key), { seed, ts: Date.now() });
 }
 
@@ -81,7 +91,9 @@ function markSrlDown() {
 // everyone (not a per-IP block, not a flaky server, not an empty window).
 async function probeSeedDown(mediaId) {
   try {
-    const r = await fetch(`https://api.speedracelight.com/seed?mediaId=${mediaId}`, {
+    const url = `https://api.speedracelight.com/seed?mediaId=${mediaId}`;
+    assertPublicProbeEntry(url); // Task 394: policy before the socket
+    const r = await fetch(url, {
       headers: {
         'Origin': 'https://www.vidking.net',
         'Referer': 'https://www.vidking.net/',

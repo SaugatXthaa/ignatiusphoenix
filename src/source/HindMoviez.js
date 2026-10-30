@@ -30,7 +30,10 @@ export class HindMoviez extends Source {
     this.label = 'HindMoviez';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    this.baseUrl = 'https://hindmoviez.ink';
+    // 2026-10-12 Task 254: hindmoviez.ink is DNS-DEAD (sweep). The live
+    // flow runs through mvlink.blog → hshare.lol (the scraper rewrites
+    // .ink→.lol internally); baseUrl now points at the live mvlink.blog
+    this.baseUrl = 'https://mvlink.blog';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000; // 10min
   }
@@ -68,6 +71,20 @@ export class HindMoviez extends Source {
     // workers are declared ip-class so the cards keep shipping; everything
     // else (404/5xx/html) still drops definitively.
     const liveStreams = await filterDeadStreams(streams, { dropOnNetworkError: false, ipClassStatuses: [401, 403] });
+
+    // Task 176 — HTML-entity fix: the scraper's link extraction grabs hrefs
+    // straight from the page HTML, so `&` separators arrive as literal
+    // `&amp;` (measured 2026-10-04: 20/20 shipped cards carried
+    // `...%3D%3D&amp;rayid=…&s=…`). A player splitting that query on `&`
+    // yields params `amp;rayid` / `s` — the worker's anti-abuse check loses
+    // rayid and 401s the request on EVERY IP, device-class included. The
+    // scraper's own decodeEntities() only runs on titles, never URLs, so
+    // sanitize here (readable layer) where the obfuscated module can't.
+    for (const s of liveStreams) {
+      if (s && typeof s.url === 'string' && s.url.includes('&amp;')) {
+        s.url = s.url.replace(/&amp;/g, '&');
+      }
+    }
 
     return buildStreamResults({
       streams: liveStreams,

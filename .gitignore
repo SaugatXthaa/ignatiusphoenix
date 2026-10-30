@@ -9,3 +9,25 @@ skills/
 tool-results/
 __pycache__/
 scripts/task64/
+.neon
+.env.local
+scripts/task200_test_account.json.fresh
+public/uploads/
+
+# Task 321 (run-1 hardening): no key material ever belongs in the tree
+*.pem
+*.key
+*.crt
+
+# Task 332 (hygiene): ephemeral probe/debug captures — some hold upstream
+# JWTs from live rounds; probe artifacts never belong in the tree
+.tmp/
+
+# Task 394 (audit-cf-run1 hardening: secrets-orphan-patterns): key material
+# shape-classes that must never enter the tree — broadened beyond the
+# Task-321 *.pem/*.key/*.crt pins after the audit's Turso-token lead.
+.env*
+!.env.example
+secrets.env
+secrets*.env
+*.jwt

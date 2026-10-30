@@ -1,0 +1,398 @@
+// src/utils/streamCacheStore.cjs
+//
+// Task 225 — PERSISTENT EXTRACTED-CARD CACHE (Turso libSQL tier).
+//
+// THE PROBLEM IT FIXES (user report, One Piece S1E1): "Only 2 or 3 sources
+// returned streams from 74 sources." The resolver ships at the client budget
+// (35s hard ship); sources that missed it complete in BACKGROUND into
+// per-instance memory caches — which die with the instance (Render free tier
+// spins down after ~15min idle, restarts on every deploy). The extraction
+// stage (embed page → final stream URL) is the SLOW half of the pipeline:
+// a cold round after restart re-scrapes AND re-extracts everything, so the
+// ship again carried only the handful of instant-card sources. The user saw
+// the same starved 4-6 cards on every fresh open.
+//
+// THE FIX: persist each source's EXTRACTED cards (the urlResults the
+// resolver would push) in Turso, keyed by (content_key, source_id). At
+// resolve start one batched SELECT hydrates them; hydrated sources are
+// PRE-RESOLVED — they skip the scrape AND the extraction entirely and their
+// cards ship in the first response. A first open after idle/restart/deploy
+// behaves like the warm second round.
+//
+// WHY CARDS, NOT RAW SCRAPES: the raw tier only helps when the extraction
+// cache is warm — which is exactly what dies with the instance. Persisting
+// raw would re-run the slow extraction on every round; persisting cards
+// skips it. (Cards carry validated, playable URLs — also the layer the
+// extractor-level liveness work already hardened.)
+//
+// SAFETY RULES:
+//  - FAIL-OPEN EVERYWHERE: any DB error → null / dropped write. The resolve
+//    pipeline must never notice this module exists.
+//  - BOUNDED: one SELECT per resolve start, one multi-row UPSERT per
+//    debounce flush, 3-connection pool, 5s statement budget.
+//  - FRESHNESS: rows carry ts + ttl_ms exactly as the memory path would
+//    (the min(source.ttl, 15min) non-empty class; DB-side ts+ttl > now is
+//    the belt, the resolver re-checks is the braces).
+//  - EMPTY/FAILED RESULTS ARE NEVER PERSISTED (the empty ladder is
+//    seconds-scale and must stay ephemeral).
+//  - Env kill-switch: STREAM_CACHE_DB=0 disables everything (no pool).
+//  - Shares DATABASE_URL with userStore but uses its OWN small pool so
+//    account auth latency can never be coupled to cache traffic.
+// r24 (user order: "check why the database is consuming a lot of space while
+// I'm the only one user … make it use extremely less storage, so more users
+// can create login auth"): THIS table was the space hog. Every /stream round
+// (including anonymous ones) persisted up to ~70 gzip'd card bundles per
+// title with a 12h TTL and cleanup ran only every 24h — a single evening of
+// browsing (or one series' episodes, each its own content_key) inserted
+// hundreds of rows, and SQLite's file never SHRINKS on DELETE (free pages
+// linger until a vacuum), so the Turso file sat at its high-water mark while
+// the live data was tiny. Fixes, all env-tunable:
+//   • TTL cap 12h → 90min (STREAM_CACHE_TTL_MS) — the cache only needs to
+//     outlive a restart/idle window, not half a day.
+//   • Row ceiling (STREAM_CACHE_MAX_ROWS, default 2500) — cleanup deletes
+//     oldest-beyond-cap rows, so even sustained traffic is bounded
+//     (2500 × ~40KB gzip ≈ worst-case ~100MB, typically far less).
+//   • Cleanup cadence 24h → 30min, paired with userStore.storageMaintenance
+//     (incremental vacuum) so freed pages actually leave the file.
+//   • stats() carries rowsCount for the /api/status db block.
+// Task 273: dual-mode via src/utils/sqlPool.cjs — Task 274 (user order:
+// remove the legacy path completely) stripped the Postgres path:
+// Turso libSQL is the only driver. $n/BYTEA-era SQL passes through the
+// adapter translator; only the now() in the upsert needed a rewrite (UTC
+// parameter via sqlPool.nowStr()).
+
+const zlib = require('zlib');
+const sqlPool = require('./sqlPool.cjs'); // Task 273: dual-mode driver
+
+const state = {
+  pool: null,
+  initPromise: null,
+  schemaReady: false,
+  lastError: null,
+  writesQueued: 0,
+  writesOk: 0,
+  writesFailed: 0,
+  lastWriteAt: 0,
+  hydrates: 0,
+  hydrateHits: 0,
+};
+
+function enabled() {
+  if (String(process.env.STREAM_CACHE_DB || '') === '0') return false;
+  return !!sqlPool.driverAvailable(sqlPool.dialectOf(String(process.env.DATABASE_URL || '')));
+}
+
+function initialize() {
+  if (!state.initPromise) {
+    state.initPromise = (async () => {
+      if (!enabled()) {
+        state.lastError = !process.env.DATABASE_URL ? 'DATABASE_URL not set'
+          : 'sql driver unavailable or STREAM_CACHE_DB=0';
+        return false;
+      }
+      try {
+        const { pool } = await sqlPool.createStorePool({ max: 3, connectionTimeoutMs: 5000 });
+        if (!pool) throw new Error('sql driver unavailable');
+        state.pool = pool;
+        state.pool.on('error', () => { /* swallow — fail-open store */ });
+        // Per-source rows: no read-modify-write, conflicts resolve per source.
+        await state.pool.query(`
+          CREATE TABLE IF NOT EXISTS stream_cache (
+            content_key TEXT   NOT NULL,
+            source_id   TEXT   NOT NULL,
+            data        BLOB   NOT NULL,
+            ts          INTEGER NOT NULL,
+            ttl_ms      INTEGER NOT NULL,
+            updated_at  TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now')),
+            PRIMARY KEY (content_key, source_id)
+          )`);
+        state.schemaReady = true;
+        return true;
+      } catch (e) {
+        state.lastError = String(e?.message || e).slice(0, 160);
+        state.initPromise = null; // allow a later retry
+        return false;
+      }
+    })();
+  }
+  return state.initPromise;
+}
+
+// Task 305: SCHEMA VERSIONING for the durable rows. The bundle cache is the
+// ONLY cross-restart card persistence — if a deploy changes the CARD SHAPE
+// (e.g. Task 305: Aether cards gained mandatory requestHeaders; the 1.9.99
+// rows had none), the next instance hydrates the STALE shape straight into
+// card-build and ships broken cards while /debug (handleInternal-direct)
+// shows the fixed shape. keyOf() therefore folds the addon VERSION into the
+// content key: every version bump orphans the previous version's rows
+// wholesale (they expire on their own ttl and cleanupExpired purges them —
+// bounded row growth per MAX_ROWS), and hydration can never resurrect a
+// pre-deploy shape. index.js calls setSchemaVersion(VERSION) at boot.
+let SCHEMA_V = '0';
+function setSchemaVersion(v) { SCHEMA_V = String(v || '0'); }
+const keyOf = (type, id) => `v${SCHEMA_V}:${type}:${id}`;
+
+// ─── generic card serialization ───
+// urlResult objects carry URL instances (and must keep EVERY other field:
+// format, meta, requestHeaders, isExternal, ttl, size, filename…). A generic
+// URL→wire replacement is future-proof against new card fields.
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+function serializeValue(v, depth = 0) {
+  if (v instanceof URL) return { __url: v.href };
+  if (v === null || v === undefined) return v === undefined ? null : v;
+  if (depth > 6) return null; // pathological nesting guard
+  if (Array.isArray(v)) return v.map(x => serializeValue(x, depth + 1));
+  if (isPlainObject(v)) {
+    const out = {};
+    for (const [k, val] of Object.entries(v)) out[k] = serializeValue(val, depth + 1);
+    return out;
+  }
+  return v; // string/number/boolean
+}
+
+function reviveValue(v, depth = 0) {
+  if (Array.isArray(v)) return v.map(x => reviveValue(x, depth + 1));
+  if (isPlainObject(v)) {
+    if (typeof v.__url === 'string') {
+      try { return new URL(v.__url); } catch { return null; }
+    }
+    const out = {};
+    for (const [k, val] of Object.entries(v)) out[k] = reviveValue(val, depth + 1);
+    return out;
+  }
+  return v;
+}
+
+// Serialize one source's extracted cards. Returns a gzip Buffer or null.
+function serializeCards(cards) {
+  if (!Array.isArray(cards) || cards.length === 0) return null;
+  try {
+    // Task 325: level 9 — these writes are fire-and-forget background work
+    // (never on the request path), so the extra CPU buys ~5-10% fewer durable
+    // bytes per row for free.
+    return zlib.gzipSync(JSON.stringify(cards.map(r => serializeValue(r))), { level: 9 });
+  } catch { return null; }
+}
+
+// Revive stored cards. Returns [] when nothing usable survived.
+function reviveCards(buf) {
+  try {
+    const raw = JSON.parse(zlib.gunzipSync(Buffer.from(buf)).toString('utf8'));
+    const out = [];
+    for (const card of raw) {
+      const revived = reviveValue(card);
+      if (revived && revived.url instanceof URL && revived.url.href.startsWith('http')) {
+        out.push(revived);
+      } else if (revived && revived.externalUrl) {
+        out.push(revived); // external-link cards carry externalUrl, not url
+      }
+    }
+    return out;
+  } catch { return []; }
+}
+
+// Batched read: every still-fresh card bundle for this title, one query.
+// Returns Map<sourceId, {cards, ts, ttl}> or null (fail-open).
+async function loadBundle(type, id, timeoutMs = 2500) {
+  if (!enabled()) return null;
+  state.hydrates++;
+  try {
+    await initialize();
+    if (!state.pool || !state.schemaReady) return null;
+    const res = await Promise.race([
+      state.pool.query(
+        `SELECT source_id, data, ts, ttl_ms FROM stream_cache
+          WHERE content_key = $1 AND ts + ttl_ms > $2`,
+        [keyOf(type, id), Date.now()]
+      ),
+      new Promise((_, rej) => setTimeout(() => rej(new Error('loadBundle bound')), timeoutMs)),
+    ]);
+    const out = new Map();
+    for (const row of res.rows) {
+      const cards = reviveCards(row.data);
+      if (cards.length) {
+        out.set(row.source_id, { cards, ts: Number(row.ts), ttl: Number(row.ttl_ms) });
+      }
+    }
+    if (out.size) state.hydrateHits++;
+    return out;
+  } catch (e) {
+    state.lastError = String(e?.message || e).slice(0, 160);
+    return null;
+  }
+}
+
+// r24: persisted-TTL ceiling — 90min default (was 12h). The bundle cache only
+// needs to bridge restarts/idle spin-downs; hours of extra freshness bought
+// nothing but storage. Env-tunable; 5min floor so a too-low env can't thrash.
+// Task 325: 90min → 60min — still 4× Render's ~15min idle spin-down plus a
+// deploy window, so its restart-warm purpose is intact; every expired row is
+// one the 30-min sweep would have deleted anyway.
+const PERSIST_TTL_CAP_MS = Math.max(5 * 60_000, Number(process.env.STREAM_CACHE_TTL_MS) || 60 * 60_000);
+// r24: the durable table's row ceiling. Oldest-beyond-cap rows are deleted by
+// cleanupExpired, so worst-case durable bytes stay bounded regardless of
+// traffic volume.
+// Task 322 (user: "reset database to fresh start. Make sure extremely less
+// storage usages"): default tightened 2500 → 1200 rows. A full round of
+// gzipped cards is ~2-200KB; 2500 rows could hold tens of MB — a material
+// share of the measured 119.7MB DB. 1200 rows still spans hours of cached
+// rounds (the TTL stays the real expiry) with half the worst-case bytes.
+// Task 325 (user: "DB takes too much storage for only 1 user — use extremely
+// less data"): 1200 → 240 rows. Rows are keyed per (content_key, source_id);
+// one delivering round writes ≤~50 rows, so 240 still holds the operator's
+// ~4-5 most recent titles across restarts — exactly the hydration window a
+// single user ever hits — while the worst-case table drops to ≈2MB. The
+// hydration value only ever decayed with AGE (ttl); recency coverage for one
+// user is unchanged in practice.
+const MAX_ROWS = Math.max(50, Number(process.env.STREAM_CACHE_MAX_ROWS) || 240);
+// Task 322: the row ceiling alone cannot bound BYTES (one row can hold a
+// 100-card round). STREAM_CACHE_MAX_BYTES (default 24MB) caps the table's
+// total gzipped payload: cleanupExpired evicts oldest-ts rows in bounded
+// passes until SUM(length(data)) fits. Sweeps-only — zero request-path cost.
+// An EXPLICIT env value wins outright (repo env-overridable convention, same
+// as the Task 322 upload caps) with a 4KB sanity floor against garbage;
+// the floor does NOT silently override the owner's explicit choice.
+// Task 325: bytes ceiling 24MB → 2MB — with the 240-row cap above the table's
+// true worst case is already ≈2MB; the byte cap becomes the belt to the row
+// ceiling's braces (a handful of huge multi-card rows can still trip it first).
+const MAX_BYTES = Math.max(4 * 1024,
+  Number(process.env.STREAM_CACHE_MAX_BYTES) || 2 * 1024 * 1024);
+
+// Fire-and-forget batched write. entries: Array<{sourceId, cards, ts, ttl}>.
+// Never throws; never awaited by the resolver.
+async function saveEntries(type, id, entries) {
+  if (!enabled() || !Array.isArray(entries) || !entries.length) return;
+  const rows = [];
+  for (const en of entries) {
+    if (!Array.isArray(en.cards) || !en.cards.length) continue; // empties are never persisted
+    if (en.cards.length > 120) continue; // Task 325: sane row cap (a 100-card round still fits)
+    const data = serializeCards(en.cards);
+    if (!data || !data.length) continue;
+    const ttl = Math.max(60000, Math.min(Number(en.ttl) || PERSIST_TTL_CAP_MS, PERSIST_TTL_CAP_MS));
+    rows.push([keyOf(type, id), en.sourceId, data, Number(en.ts) || Date.now(), ttl]);
+  }
+  if (!rows.length) return;
+  state.writesQueued += rows.length;
+  try {
+    await initialize();
+    if (!state.pool || !state.schemaReady) return;
+    const values = [];
+    const params = [];
+    rows.forEach((r) => {
+      values.push('(?,?,?,?,?)');
+      params.push(...r);
+    });
+    // libSQL: no now() — updated_at as a UTC parameter.
+    const ts = sqlPool.nowStr();
+    await state.pool.query(
+      `INSERT INTO stream_cache (content_key, source_id, data, ts, ttl_ms)
+       VALUES ${values.join(',')}
+       ON CONFLICT (content_key, source_id) DO UPDATE
+         SET data = excluded.data, ts = excluded.ts,
+             ttl_ms = excluded.ttl_ms, updated_at = ?`,
+      [...params, ts]
+    );
+    state.writesOk += rows.length;
+    state.lastWriteAt = Date.now();
+  } catch (e) {
+    state.writesFailed += rows.length;
+    state.lastError = String(e?.message || e).slice(0, 160);
+  }
+}
+
+function stats() {
+  return {
+    enabled: enabled(),
+    schemaReady: state.schemaReady,
+    lastError: state.lastError,
+    writesQueued: state.writesQueued,
+    writesOk: state.writesOk,
+    writesFailed: state.writesFailed,
+    hydrates: state.hydrates,
+    hydrateHits: state.hydrateHits,
+    lastWriteAt: state.lastWriteAt,
+    // r24: durable-row visibility for the /api/status db block.
+    maxRows: MAX_ROWS,
+    ttlCapMs: PERSIST_TTL_CAP_MS,
+  };
+}
+
+// Task 225: pay the Turso handshake + schema cost AT BOOT, not inside the
+// first resolve — measured live: a cold initialize() (TLS connect + CREATE
+// TABLE) takes ~2-3s, which blew the resolver's 1.5s hydration race window
+// on every first open after a restart (the hydrate completed LATE, counted
+// in stats, and the round still shipped starved). Boot-time warm() makes
+// the first resolve's loadBundle a ~200-400ms query.
+function warm() {
+  if (!enabled()) return Promise.resolve(false);
+  return initialize();
+}
+
+// Task 253 run-2 (confirmed medium: stream-cache-no-retention-growth):
+// the table previously had INSERT/SELECT only — expired rows (ts + ttl_ms in
+// the past) stayed forever and unauthenticated /stream traffic grew operator
+// storage without bound. Mirrors userStore.cleanupOldUploads: called at boot
+// and on a 24h interval from src/index.js. Best-effort: failures are swallowed
+// (the read path already filters expired rows, so a skipped purge is harmless).
+async function rowsCount() {
+  if (!enabled()) return null;
+  if (!(await initialize().catch(() => false))) return null;
+  try {
+    const r = await state.pool.query('SELECT COUNT(*)::int AS count FROM stream_cache');
+    return Number(r.rows?.[0]?.count) || 0;
+  } catch { return null; }
+}
+
+async function cleanupExpired() {
+  if (!enabled()) return 0;
+  if (!(await initialize().catch(() => false))) return 0;
+  let purged = 0;
+  try {
+    const r = await state.pool.query('DELETE FROM stream_cache WHERE ts + ttl_ms < $1', [Date.now()]);
+    purged += r.rowCount || 0;
+  } catch { /* read path already filters expired rows */ }
+  // r24: enforce the row ceiling — delete every row EXCEPT the newest
+  // MAX_ROWS (rowid NOT IN newest-N), so even sustained traffic stays
+  // bounded. The inner SELECT scans the PK index ordered by ts; on a table
+  // already under the cap it short-circuits to a trivial NOT IN match.
+  try {
+    const r2 = await state.pool.query(
+      `DELETE FROM stream_cache WHERE rowid NOT IN (
+         SELECT rowid FROM stream_cache ORDER BY ts DESC LIMIT ${MAX_ROWS} )`
+    );
+    purged += r2.rowCount || 0;
+  } catch { /* ceiling enforcement is best-effort */ }
+  // Task 322: enforce the BYTES ceiling — keep the NEWEST rows whose
+  // cumulative gzipped size fits MAX_BYTES, delete exactly the old tail.
+  // One window-function statement (precise — no over-eviction, no loop):
+  // running SUM ordered newest-first; every row whose running total already
+  // exceeds the cap is part of the old tail. Falls back to bounded oldest-
+  // first passes if the platform lacks window functions (best-effort either
+  // way — this runs inside the 30-min sweep, never the request path).
+  try {
+    await state.pool.query(
+      `DELETE FROM stream_cache WHERE rowid IN (
+         SELECT rowid FROM (
+           SELECT rowid, SUM(LENGTH(data)) OVER (ORDER BY ts DESC) AS running
+           FROM stream_cache
+         ) WHERE running > ${MAX_BYTES} )`);
+  } catch (e) {
+    // Fallback: bounded oldest-first passes (25 rows × 40) — converges under
+    // the cap with at most one small step of overshoot.
+    try {
+      for (let pass = 0; pass < 40; pass++) {
+        const s = await state.pool.query('SELECT COALESCE(SUM(LENGTH(data)),0) AS total FROM stream_cache');
+        const total = Number(s?.rows?.[0]?.total) || 0;
+        if (total <= MAX_BYTES) break;
+        const r3 = await state.pool.query(
+          `DELETE FROM stream_cache WHERE rowid IN (
+             SELECT rowid FROM stream_cache ORDER BY ts ASC LIMIT 25 )`);
+        if (!r3.rowCount) break;
+      }
+    } catch { /* bytes ceiling is best-effort */ }
+  }
+  return purged;
+}
+
+module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, reviveCards, warm, cleanupExpired, rowsCount, setSchemaVersion };

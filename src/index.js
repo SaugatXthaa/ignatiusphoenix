@@ -2,19 +2,125 @@
 
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { readFileSync, mkdirSync, writeFileSync } from 'fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
 import { Fetcher } from './utils/Fetcher.js';
+// Task 252 security-audit run-1: shared egress guard (extracted from the
+// /api/proxy-config handler) — applied to /proxy, /range-proxy,
+// /reanime-proxy and /debug/rawfetch so no relay can reach private,
+// loopback, link-local or file/gopher targets.
+import { isPrivateHost, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl, assertPublicFinalHop, canonicalizeHost, guardedDispatcher } from './utils/egress-guard.cjs';
 import { createSources } from './source/index.js';
 import { createExtractors, ExtractorRegistry } from './extractor/index.js';
 import { StreamResolver } from './utils/StreamResolver.js';
 import { ImdbId, TmdbId } from './utils/id.js';
 import { createRequire } from 'module';
-import { randomBytes } from 'crypto';
-// Task 49: shared subtitle module — used by the /debug/subs diagnostic.
-const { fetchUnifiedSubs } = createRequire(import.meta.url)('./utils/siteSubtitles.cjs');
-import { reanimeSegmentKey } from './utils/site-secrets.cjs';
+import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'crypto';
+
+// Task 253 security-audit run-2 (confirmed low: addon-password-non-constant-time-compare):
+// length-safe constant-time compare for the operator secret — both operands are
+// hashed to fixed 32-byte digests before crypto.timingSafeEqual, mirroring the
+// account-password verify in userStore.cjs. All seven ADDON_PASSWORD gates use
+// this helper so no gate can regress to a raw ===/!== compare.
+function addonPasswordMatches(candidate) {
+  const secret = process.env.ADDON_PASSWORD || '';
+  if (!secret) return false;
+  const a = createHash('sha256').update(String(candidate ?? '')).digest();
+  const b = createHash('sha256').update(secret).digest();
+  return timingSafeEqual(a, b);
+}
+
+// Task 285 r12: SAFE CREDENTIAL RESET — timing-safe compare for the reset
+// key (same hardened pattern as addonPasswordMatches). The secret lives in
+// the CREDENTIAL_RESET_KEY env var (the deployment-owner trust boundary —
+// whoever can set Render env vars already owns SECRET_KEY); reading it from
+// process.env inside the call keeps the value hot-reloadable on restart.
+function credentialResetKeyMatches(candidate) {
+  const secret = String(process.env.CREDENTIAL_RESET_KEY || '').trim();
+  if (!secret) return false;
+  const a = createHash('sha256').update(String(candidate ?? '')).digest();
+  const b = createHash('sha256').update(secret).digest();
+  return timingSafeEqual(a, b);
+}
+
+// Task 285 r12: reset-attempt throttle — 10 attempts / 15 min per client
+// (attempts count whether the key was right or not, so the endpoint cannot
+// be used as an offline oracle against the key). In-memory by design: a
+// restart resets the counter and the worst case is one extra window.
+// Task 285 r15 (user report: "too many reset attempts try again while i just
+// tried for first time"): the bucket key was `req.ip` — with trust proxy
+// intentionally OFF (Task 41), req.ip is the internal proxy hop, i.e. ONE
+// SHARED address for every client behind the edge. The "per-IP" budget was
+// therefore a single GLOBAL bucket: any 10 reset-path calls deployment-wide
+// (other users, or the owner's own verify batteries) locked EVERYONE out for
+// 15 min. All call sites now key on the Task-254 xffClientKey walker (right-
+// to-left XFF, private/infra entries skipped → the real client IP, or the CF
+// edge node when a Cloudflare hop is present; garbage/all-private chains fall
+// back to req.ip). Spoof-resistant per Task 254: the leftmost entry is
+// attacker-controlled and never trusted.
+const CREDENTIAL_RESET_WINDOW_MS = 15 * 60 * 1000;
+const CREDENTIAL_RESET_MAX_ATTEMPTS = 10;
+const credentialResetAttempts = new Map(); // ip -> [attempt epoch ms]
+function credentialResetRateLimit(ip, now = Date.now()) {
+  const key = String(ip || 'unknown').slice(0, 64);
+  const recent = (credentialResetAttempts.get(key) || []).filter((t) => now - t < CREDENTIAL_RESET_WINDOW_MS);
+  if (recent.length >= CREDENTIAL_RESET_MAX_ATTEMPTS) {
+    credentialResetAttempts.set(key, recent);
+    return false;
+  }
+  recent.push(now);
+  // Task 321 (run-1 hardening): the size>5000 clear() wiped EVERY client's
+  // throttle windows at once — a high-key-cardinality event reset the
+  // reset-key/email brute-force throttle deployment-wide. Evict the OLDEST
+  // entries instead (Map iterates insertion-order; first key is oldest).
+  while (credentialResetAttempts.size > 5000) {
+    const oldest = credentialResetAttempts.keys().next().value;
+    if (oldest === undefined) break;
+    credentialResetAttempts.delete(oldest);
+  }
+  credentialResetAttempts.set(key, recent);
+  return true;
+}
+
+// Task 253 security-audit run-2 (confirmed medium: proxy-hls-buffering-OOM /
+// subfix-gzip-bomb-unbounded-cache): got's responseType:'buffer' accumulates
+// the whole (auto-decompressed) body INSIDE the library before any route-level
+// cap can run — measured 65KB gzip → 67MB in-memory. Stream through a counting
+// destroyer instead: bytes are counted in decompressed form (got streams
+// inflate too) and the transfer is destroyed past `cap`, so memory is bounded
+// by the cap, not by upstream goodwill. A wall-clock ceiling preserves the old
+// request-timeout semantics of the buffered calls this replaces. Resolves
+// got-response-shaped { statusCode, headers, body, url(final abs) } so call
+// sites keep their existing body/headers handling and gain the final URL for
+// the post-redirect egress check.
+// Task 253 run-2: bounded buffered read lives in ./utils/bounded-read.cjs
+// (shared with the xor-decrypt proxy); PROXY_BUFFER_CAP re-exported below.
+const { boundedGotBuffer, PROXY_BUFFER_CAP } = createRequire(import.meta.url)('./utils/bounded-read.cjs');
+// Post-redirect final-hop egress check for got/fetch responses carrying an
+// absolute final url — NAME check plus a fresh DNS re-check of the final host
+// (a name-only check cannot see private resolutions on redirect hops).
+async function assertEgressFinalHop(responseOrUrl) {
+  const finalHref = typeof responseOrUrl === 'string' ? responseOrUrl : responseOrUrl?.url;
+  if (!finalHref) return;
+  assertPublicResponseUrl({ url: finalHref });
+  try { await assertPublicDns(new URL(finalHref).hostname); } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') throw e; // ENOTFOUND etc. — connection already proved reachability
+  }
+}
+import { AsyncLocalStorage } from 'async_hooks';
+// Task 266: official subtitle provider engine — replaces the retired scraper
+// layers (siteSubtitles.cjs granite/natsuki/subtitlecat + SubtitleFetcher.js
+// anonymous OpenSubtitles XML-RPC). Four official APIs, user-pasted keys.
+import {
+  fetchProviderSubtitles, materializeTrack, encodeTrackRef, decodeTrackRef,
+  testSubKey, rememberSubKeys, SUB_PROVIDERS, SUB_LANGUAGES, subtitleFailReasons,
+  KEYLESS_PROVIDER_IDS,
+  SUB_LANG_BY_CODE,
+  envProviderKeysArmed,
+} from './utils/subtitleProviders.js';
+// (reanimeSegmentKey import REMOVED Task 264 with the /reanime-proxy route.)
 // Task 54: playback-priority gate — /proxy + /range-proxy raise it while
 // serving so the resolver's post-budget background work can yield to playback.
 import playbackGate from './utils/playbackGate.cjs';
@@ -29,38 +135,90 @@ import { startCacheKeeper, recordUserRequest, getCacheKeeperInfo } from './utils
 // sources (kmmovies CF gate, acer backend cache-fill) + Render egress-IP
 // rotation tracking. Pure telemetry: see utils/EgressWatch.js safety rules.
 import { startEgressWatch, getEgressWatchSummary, getEgressWatchInfo } from './utils/EgressWatch.js';
+// (Task 260 MlbSolverWatch import REMOVED Task 264 — retired with the movielinkbd source.)
 // Task 90: /status live page — passive per-source outcome telemetry
 // (recorded inside StreamResolver) merged with the egress watch probes.
-import { getSourceStatus, watchVerdictFor } from './utils/SourceStatus.js';
+import { getSourceStatus, watchVerdictFor, mergedProviderRow } from './utils/SourceStatus.js';
 import { ANIME_ONLY_SOURCE_IDS } from './utils/StreamResolver.js';
+// Task 150: play-time resolver for short-lived-token cards (see /dl route)
+import { decodeDl, resolveDl } from './utils/playtimeResolve.js';
 // Task 98: same-to-same configure UI — addon config layer (URL-segment
 // decode + query normalization), real-time per-source health monitor
 // (background prober feeding /api/status), and the custom formatter engine.
-import { startSourceMonitor, getMonitorStatus, getMonitorInfo, requestForcedSweep } from './utils/SourceMonitor.js';
+import { startSourceMonitor, getMonitorStatus, getMonitorInfo, requestForcedSweep, getMonitorHistory, setSourceEventSink, restoreMonitorFromStore, noteConfiguredBudgetSec } from './utils/SourceMonitor.js';
 import addonConfig from './utils/addonConfig.cjs';
 const { decodeSegment, configFromQuery, normalizeConfig, SOURCE_TAGS } = addonConfig;
 // Task 110: capability registry — single source of truth for per-source
 // routing/classification. /sources.json tags resolve curated → instance →
 // derived so new/deleted sources sync the configure UI automatically.
 const sourceRegistry = createRequire(import.meta.url)('./utils/sourceRegistry.cjs');
-const formatter = createRequire(import.meta.url)('./utils/formatter.cjs');
+// Task 382: the formatter is now the REAL AIOStreams engine, ported
+// byte-identically to src/utils/aioformatter (differential-proven against
+// the reference repository — scripts/task382_differential.mjs).
+import * as aioFormatter from './utils/aioformatter/index.js';
+import { deriveServerIdentity, isLegacyDefaultFormatterPair } from './utils/cardFormatHelpers.cjs';
 // Task 124: auto-sync config store — installed addons resolve their config
 // as STORE[sync_id] > embedded segment > query params, so re-configuring on
 // the web site updates every already-installed addon without a re-add.
 const configSync = createRequire(import.meta.url)('./utils/configSync.cjs');
-// SECURITY-001/002/003/005: shared egress guard (SSRF + redirect + OOM caps)
-// and rate limiting for the expensive unauthenticated support endpoints.
-const egressGuard = createRequire(import.meta.url)('./utils/egressGuard.cjs');
-const { assertPublicHttpUrl, gotFollowRedirectGuard, guardedFetch, readCapped, boundedGotGet } = egressGuard;
-const rateLimitMod = createRequire(import.meta.url)('express-rate-limit');
+// Task 225: persistent per-source stream cache (DB tier) — /debug visibility.
+const streamCacheStore = createRequire(import.meta.url)('./utils/streamCacheStore.cjs');
+// Task 192: UUID credential accounts (AIOMetadata-parity) on the SQL store —
+// durable per-user configs + bcrypt passwords behind /api/config/{save,load,
+// update,is-trusted,addon-info}, surfaced to installs as /<uuid>/manifest.json.
+const userStore = createRequire(import.meta.url)('./utils/userStore.cjs');
+// Task 274: the Task 273 dual-mode migration scaffolding is removed —
+// Turso-only store, clean fresh start (no data migration).
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+// Task 261: repo-level env DEFAULTS — .env.defaults is COMMITTED and holds
+// non-secret feature flags only (e.g. the Task 260 MLB solver watch). Loaded
+// set-only-if-undefined so real Render-injected env and .env.local always
+// win; secrets never live here (.env.example rule: .env / .env.local are
+// gitignored and hold credentials).
+try {
+  for (const rawLine of readFileSync(join(__dirname, '..', '.env.defaults'), 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const mEnv = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (!mEnv) continue;
+    let val = mEnv[2].trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
+    if (val && process.env[mEnv[1]] === undefined) process.env[mEnv[1]] = val;
+  }
+} catch { /* no .env.defaults — fine */ }
+
+// Task 192: local-dev convenience — load .env.local (gitignored; produced by
+// `dotenv`-style files) when present, OVERRIDING inherited values: the file
+// is machine-local to this checkout, and some platforms pre-inject placeholder
+// DATABASE_URL values (e.g. a scaffold sqlite URL) that would otherwise shadow
+// the linked environment branch. On Render the file does not exist (gitignored), so
+// production keeps using the env Render injects — unchanged.
+try {
+  for (const rawLine of readFileSync(join(__dirname, '..', '.env.local'), 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const mEnv = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (!mEnv) continue;
+    let val = mEnv[2].trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
+    if (val) process.env[mEnv[1]] = val;
+  }
+} catch { /* no .env.local — fine */ }
+
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.3.1';
+const VERSION = '1.9.199';  // Task 404 (user: "Do remaining lead is account protection (config UI + addon auth without breaking the Stremio /stream contract and without breaking sync)"): ADDON AUTH MODE per account — the Task-398 protection lead's remaining half (Task 398 shipped the login lockout; the Task-401-ordered rotation removal left the bearer-URL revocation question open; this closes it WITHOUT reintroducing rotation). users.addon_protected column (idempotent ADD COLUMN, DEFAULT 0 = open = every pre-404 deployment byte-identical) + boot eager-loaded Set (the version-sid provenance-map pattern — authoritative after boot, toggle updates it synchronously, zero added latency on the hot stream door). PROTECTED mode revokes every credential-free door with ONE honest 403 body: the one-segment uuid arm + account-shaped s-form aliases + embedded/query sync_id arms (segmentConfigMiddleware — the same resolved-identity vocabulary as the R14-01 debug gate, one block below it) AND version aliases (versionInstallMiddleware — the version URL carries the account uuid, the same bearer credential family); /configure is always reachable (the dashboard is how you unlock); the Task-211 authenticated form /stremio/<uuid>/<encryptedPassword>/… IS the auth and keeps serving — Stremio sends no headers, the credential rides the URL itself, so the /stream contract holds. POST /api/account/addon-mode/:userUUID {password, addonPassword?, mode} — the /update auth shape exactly (login-lock + recordLoginFailure parity + second factor for untrusted accounts when ADDON_PASSWORD is set); 'protected' mints the authenticated install URL fresh via encryptText (the same AES blob shape /api/user returns). POST /api/account/trust/revoke/:userUUID wires the store's untrustUUID (the hardening census's "untrustUUID unwired" note) — re-arms the ADDON_PASSWORD second factor on all nine gated routes; trust re-grants on the next password-proving write (Task-200 doctrine). GET /api/config/is-trusted/:uuid now carries addonProtected (same no-store identity-GET discipline). Sync untouched by construction: the flag lives in users.addon_protected and NEVER enters config_data, the segment store, or any version snapshot. configure.js: Account tab gains the "Addon access" card (Security Email above it, Danger Zone below — Task-388 order kept): mode status + Lock/Unlock with inline password confirm + protected-URL display/copy field (honest "reinstall in Stremio" note) + trust revoke row when requiresAddonPassword; js v278→279. Suites: NEW task404_account_protection (store roundtrip + migration + real-server E2E: open 200s → protected 403s on every credential-free door incl. version alias + s-form, protected URL serves, configure + password doors unaffected, anonymous segments unaffected, unlock restores, trust revoke re-arms the second factor). Previous line (Task 402 wave 2) (user: "tune the en-only jimaku behavior (its anime ladder currently answers 0 candidates without ja selected)"): UNMARKED-FILE RE-CLAIM — jimakuFileLang now flags NO-evidence names (no en/ja marker token AND no CJK chars — the dominant anime-fansub pack shape: "[Netflix] ONE PIECE S01[1-61].zip", "[HorribleSubs] … Retimed subs", "[AMZN] … 001-220.zip") as { code:'ja', name:'Japanese', unmarked:true }, and searchJimaku RE-CLAIMS them to 'en' exactly when the user's langSet wants English but NOT Japanese; ja-selected rounds keep the neutral 'ja' claim byte-identically (the re-claim never fires when ja is selected), and the verify wall arbitrates CONTENT after download (English → keeps the claim; Japanese → honest relabel to 'ja' that still ships under its true name per the Task-315 doctrine) — en-only rounds stop answering ZERO on unmarked-dominant entries. REAL-UPSTREAM RE-VERIFIED in ONE node call (scripts/task402_wave2_realupstream.mjs, live jimaku.cc API, key from .secrets only): ONE PIECE tmdb rung 0 rows → title rung 27 entries → entry 3425 "ONE PIECE 3D2Y" — one real unmarked file, en-only PRE-fix 0 candidates (the user-reported zero REPRODUCED on real upstream data) / POST-fix 1 (re-claimed 'en'), ja-selected 1/1 identical pre-vs-post; task266's offline pin '[FansubGroup] Souuke Anime 001-012.zip' covers the same contract offline (en-only ships bilingual + unmarked, ja-only ships all three). No configure.js change — js buster stays v278. Previous line (Task 402) (user: "Also remove this install activity completely from our files and codes." + "tune the en-only jimaku behavior (its anime ladder currently answers 0 candidates without ja selected)."): ① INSTALL-ACTIVITY REMOVED END TO END — the Task-400 Account-tab Install-activity panel AND its Task-244 data layer are GONE per owner order: src/index.js deletes the whole trace machinery (versionTraceMem ring, VERSION_TRACE_MAX, uaIsApp, noteVersionTrace, getVersionTrace, traceKeyFor) and all 7 capture call sites (manifest, stream ok/ghost, debug, subtitles ok/ghost/error), /api/install-hints answers versions+manifests only (no trace field, records nothing); configure.js deletes the Install-activity section (main-URL rows + per-version lines + Refresh-in-panel + footnote) and the trace-aware connection line on version cards, which falls back to the Task-232 install-hint text ("App last connected X ago" / "No connection from your app yet") beside the surviving Diagnose pill; refreshInstallHints + ActivityPulse stay (badge refresh + Status-tab icon); the Task-388 order (Security Email above Danger Zone) is untouched; nothing records who hit which install URL anymore. ② JIMAKU EN-ONLY LADDER FIX — bilingual "Japanese + English" files (the _ja-en/[CHS,JPN] class that dominates anime entries) carry alts:['en'] from jimakuFileLang (primary code stays the truthful 'ja' so the verify wall's kana detection keeps them with zero relabel/throttle), the search-stage filter accepts primary-OR-alt in the user's langSet, and buildTrackSet's single-track loop now pulls alt-code candidates into the bucket of a SELECTED language they serve while their own primary is unselected (never a double row) and pushes them under the selected code with the honest bilingual langName — en-only users get the bilingual track grouped under English instead of a 0-candidate ladder; ja-only and dual ja+en selections behave byte-identically to before. Suites: task400_activity_panel_unit amended to absence pins (static + real-server E2E: traffic leaves no trace data, payload has no trace field); task266_unit_subtitles gains the en-only-ships-bilingual/ja-only-ships-both offline unit + the alts deepEqual pin; js v277→278. Previous line (Task 401) (user: "Do follow-up session to instrument the jimaku ship stage on prod" + "Remove this regenerate install url completely from the configuration ui page and our file, We don't need this"): ① JIMAKU SHIP-STAGE INSTRUMENTATION — the engine's ship stage (candidates → verify → dedup/caps → tracks in the response) now measures per provider: each keyed searcher's wall time rides perProvider (jimaku.ms), the final track set is decoded back to provider ids (singles by ref.p, dual pairs by BOTH side refs) into result.shipByProvider + perProvider[jimaku].shipped/shippedDual, the ship summary is the LAST engine log line (StreamResolver's /stream logger auto-prints it), the /subtitles route's kp= header gains /s /d /ms segments (jimaku:12c/9s/841ms shape), the /subtitles route logger.info's a greppable [jimaku-ship] round line when the jimaku key is armed, and /subtitle-file logs [jimaku-ship] materialize ok bytes+ms for jimaku refs (incl. jimaku dual sides) — prod Render logs + the debug header now answer "is jimaku searching, shipping, and serving". ② INSTALL-URL ROTATION REMOVED — the Task-398 rotate feature is GONE end to end per owner order: POST /api/account/rotate-install/:userUUID route deleted, userStore.rotateUserUuid deleted (function + export), configure.js rotation UI deleted (Danger Zone card, rotatePw/rotating state, requestRotateInstall/confirmRotateInstall handlers, password dialog); Danger Zone = Reset to defaults + Permanently delete account only; the account lockout machinery (Task 398 ①) is untouched and still guards all 7 remaining password-verify routes; task398 suite flipped to absence pins (route 404 live, no store export, no UI trace). Suites: task398_account_protection_unit amended (removal pins); NEW task401_jimaku_ship_instr_unit; js v276→277. Previous line (Task 400) (user: "build a UI panel showing install-URL activity (who hit your addon, when)" + "Do re-run the convergence probe after your next real usage to confirm warm-cache behavior" + the 4 rotated subtitle keys provided): ① INSTALL-URL ACTIVITY PANEL — the Account tab gains an Install activity section rendering the Task-244 request trace (last 12 requests per install key, app-vs-dashboard UA class, served card/track count, memory-only since boot) that was ALREADY captured server-side but only fed the version cards' one-line connection note: main install URL rows + per-version compact lines + honest empty state + a no-IP footnote; the UI install-hints state now carries the trace field (it was fetched then dropped); the /subtitles route now traces its served track count (manifest/stream were traced, subtitles was not); /api/install-hints serves the FULL 12-event ring (was last 8); ② SUBTITLE KEYS ROTATED + VERIFIED (owner-minted replacements provided by user) — scripts/task400_verify_subkeys.mjs verifies all four through BOTH the ground-truth provider call shapes AND the engine's own testSubKey verdict (SubSource/SubDL/Wyzie/Jimaku all VALID, HTTP 200); keys live only in .secrets/subtitle_keys.env (600) + the per-account dashboard Subtitles tab (PROTECTED_KEY_NAMES — never in the repo, never in any export face). Suites: NEW task400_activity_panel_unit; js v275→276. Previous line (Task 398) (user: "add account protection for our configuration ui and addon" + "don't break the per config versions and main addon syncs"): ① PER-ACCOUNT LOGIN LOCKOUT (10 failed password verifies on one uuid → 15-min lock, ACCOUNT_LOCKOUT_THRESHOLD/_MS env-tunable, wired at every password-verify route, generic-429 no-oracle shape) ② INSTALL-URL ROTATION (POST /api/account/rotate-install + userStore.rotateUserUuid — leak response for the bearer uuid: account moves to a fresh uuid with password/config/versions/history; sync-store re-keyed new-before-old so main-addon sync + per-version library survive; old URL degrades fail-open; Danger Zone "Regenerate install URL" + pre-filled re-login). Suites: NEW task398_account_protection_unit; js v274→275. Previous line (Task 396, P2/P3 hunt — delegated fresh-eyes review, every finding re-verified at the code site): 3xP2 + 8xP3, all fixed. P2-1 dirty-verdict memos — buildConfig embeds config.look + config.febbox_ui_token, so a Themes-tab-only or FebBox-cookie-only edit now lights the Sync 'Unsaved changes' card and the version 'Save this change' pill in the same commit (they used to return the cached false — silent edit-loss indicator failure); canonicalSettingsForCompare gains a 'look' case (parsed + canonJson-key-sorted both sides) so the look survives version compare like every other restored key. P2-2 installUrl effect gains look/theme deps — an anonymous Copy Addon URL after a theme-only edit can no longer hand out the PREVIOUS look's segment (Install already built fresh at click). P2-3 accountSignOut clears the FebBox ui cookie (setFebboxToken('')) — the account-scoped credential dies with the session instead of silently riding the next Save into the next account's config. P3s: footer notice modals close on Escape + autoFocus Close (sibling-modal parity); consent gate autoFocuses I CONSENT; copyResetInstallUrl consumes the async clipboard backup + watchdog (the r11 never-dead contract); FebBox cookie joins the Recent-changes snapshot/diff; dead lookIsDefault deleted. status.html: bare top-level localStorage read/write guarded (blocked-storage contexts used to white-screen the whole page incl. the dashboard's Status iframe); openLegalModal removes its Escape listener on EVERY close path (non-Escape closes used to leak one handler + detached modal DOM per open); response.ok guard on /api/status adoption (a JSON 5xx used to wipe the board to zeros instead of holding last-known-good); --ease defined + var(--border) to var(--line) (borderless chip + dead transitions); /status/ trailing-slash asset paths absolute. Server: /upload serves no-store (the last cacheable HTML face), /health + /status/data no-store parity. upload.html paste getAsFile() null-guard (Office/IME pastes aborted remaining items). Timeout conduction chain RE-VERIFIED per-request (read-only, no change). Suites: NEW task396_hunt_unit; task393_consent_unit re-pinned js v274. Previous line (Task 395) (user: "After they press I DO NOT CONSENT, do not show the confirmation again, after they press directly show 404 landing page. Don't add anything else below and above of i consent and i do not consent … Create its own notice for privacy and policy and disclaimer. First show the privacy and policy beside of that add disclaimer option at the bottom footer … re-verify mobile layout"): SINGLE-PRESS DECLINE + TWO SEPARATE FOOTER NOTICES — the consent gate's press-then-confirm arm step is GONE (legalDeclineArm state, CONFIRM — I DO NOT CONSENT label and the .legal-decline-warn warning strip removed): ONE press of I DO NOT CONSENT swaps the whole app for the 404 landing page immediately, and the button row carries NOTHING above or below it but the two buttons (I CONSENT opens the dashboard, still per-load in-memory consent). The footer's combined Privacy-Policy modal (privacy notice + disclaimer divider-separated) is SPLIT: TWO SEPARATE modals — Privacy Policy (PrivacyPolicyBody only) and Disclaimer (LegalDisclaimerBody only) — opened by TWO side-by-side footer links, Privacy Policy first then Disclaimer beside it (noticeOpen state null|"privacy"|"disclaimer"); PrivacyPolicyBody's cross-reference line now points at the footer Disclaimer notice (no longer "below"). status.html parity: openLegalModal(kind) builds each notice modal, the non-embed footer gains the Disclaimer button beside Privacy Policy. css: .legal-privacy-modal→.legal-notice-modal; .legal-decline-warn/.legal-decline-btn.armed/.legal-doc-divider/.legal-doc-section-title removed. Suites: task393_consent_unit re-pinned (single-press decline, split modals, two footer links, css v264 js v273). Previous line (Task 394) (user: "complete the egress-guard backlog and Cloudflare audit follow-ups"): ① EGRESS CENSUS CLOSURE — scripts/task394_egress_census.mjs re-runnable census (dial-vs-guard scan over 242 files); the (b) high-value trio verified ALREADY FIXED in Task 390 (HiAnime EGRESS_PRIVATE→null no-fallback; /dl gogo probe assertEgress+assertPublicFinalHop; anisnatch tryMirrors guardedProbeFetch); the 11-file residue wave fixed with the sibling shapes: extractor/VidKing.js (the audit's LAST OPEN finding — hfs probe: assertPublicProbeEntry + assertPublicFinalHopUrl, refusal DROPS the candidate), extractor/DoodStream.js (passResponse-minted probe: isPublicHttpUrl + final-hop, refusal skips mirror), nuvio/animesdigital.cjs (both central helpers entry+final-hop → {status:-1} shape), nuvio/persianstremio.cjs (fetchJson → null), nuvio/vidly.cjs (ONE entry assert ABOVE both rungs — refusal never falls through — + final-hop per rung incl. boundedGotText's url), source/AnimeLover.js + source/CineLite.js + source/NikaStream.js + source/PlayImdb.js (entry+final-hop on every got/fetch rung), utils/EgressWatch.js (ipify echo entry assert, ESM import), utils/srlSeed.cjs (seed probe entry assert). LEFT BARE ON PURPOSE: the audit's BLOCKED unit (obfuscated vendor bundles cinecat-engine/*, hindmoviez, movieblast, playimdb) + vendor/stellar wasm loader. Census re-run: ONLY the documented set remains bare. Suites: NEW task394_egress_closure_unit 31/0 (per-file guard pins incl. refusal fail-closed semantics, census closure, real boot with all 11 modules + 74 sources + 37 extractors + a live /stream round). ② CF-AUDIT HARDENING (the run's hardening-residual list): proxy-self-path-recursion — NEW isSelfTargetHost (pinned RENDER_EXTERNAL_URL host + request Host, www/case/port-tolerant) wired into /proxy, /range-proxy, /subfix AND the /range-proxy fallback param — a target pointing back at this deployment is refused 400 (self-feeding relay chains dead); subfix-percent-encoded-self-bypass — /%73ubfix decoded and tested, BOTH raw+decoded pathname spellings refuse; debug-faces-cacheable — one app.use('/debug') middleware stamps Cache-Control: no-store on ALL /debug faces (7 lacked it); streamgate-unbounded-body-and-locks — the 2 pixeldrain probe bodies ride boundedFetchText 256KB, hostLocks capped on set (512 evict-oldest); cf-fetch-header-crlf — header names/values stripped of CR/LF/NUL at the one choke point; secrets-orphan-patterns — .gitignore gains .env* (negation !.env.example), secrets*.env, *.jwt. OWNER LEAD CLOSED (measured): the 194-char Turso PLATFORM token from the pre-275 history answers HTTP 401 "invalid api token" against api.turso.tech/v1/organizations — DEAD, no rotation needed (DB RW token already dead per Task-276; the 4 subtitle keys stay an owner action at the providers). Suites: NEW task394_cf_hardening_unit 24/0 (§1 static pins, §2 streamGate/cf-fetch/gitignore pins, §3 real-server E2E: /proxy+/range-proxy+/subfix self-refused incl. the %73 spelling, /debug no-store ×2, honest public target still relays). Battery green: task143 27/0, task390 34/0, task100 108/0, task124 49/0, task141 22/0, task382_sanitize 21/0, task388 36/0, task393 76/0, task151_sub ALL_OK, task253_vm_escape BLOCKED-✓; task321_audit_fixes 17/3 — the 3 fails verified PRE-EXISTING at unmodified HEAD via stash A/B (stale pins of superseded shapes: uuid-gate reworked by Task 352, moviesdrive terminal by Task 390, cf-fetch '--' by Task 265). VERSION 1.9.191. Previous line (Task 393): (user: "Instead of i agree use I CONSENT / I DO NOT CONSENT …"): EVERY-LOAD CONSENT GATE — per-page-load in-memory consent (Task-392 LS persistence removed + stale flag scrubbed), I CONSENT / press-then-confirm I DO NOT CONSENT → generic 404 landing, LEGAL_CONSENT_KEY one-line bump riding data-legal-key, bold-highlighted LegalDisclaimerBody + new PrivacyPolicyBody ("we don't hold your personal data") rendered divider-separated in the footer Privacy Policy modal, bold .app-footer one-liner, status.html mirror, css v262→263 js v271→272, task393_consent_unit 76/0. (user: "Instead of i agree use I CONSENT / I DO NOT CONSENT … If user press and confirm i do not consent then show 404 landing page. Don't open our configuration ui page … Make sure every time ask this for all users, if they reload, refresh the page, opens the sites and if opens the already uuid users when they first open the ui page … For privacy and policy show them we don't hold your any of the data related notice, create a perfect understanding notice and for disclaimer use our already implemented notice in at the bottom footer section with bold letter highlights"): EVERY-LOAD CONSENT GATE. configure.js: the gate re-asks EVERY user on EVERY page-load/refresh/reopen (fresh visitors AND returning UUID users) — legalAgreed is IN-MEMORY ONLY (useState(false); the Task-392 LS.legal persistence is GONE and the stale phoenix-legal-agreed flag is scrubbed at boot; the Task-198 browser-is-not-a-config-store doctrine is now total). Buttons: I CONSENT opens the dashboard; I DO NOT CONSENT is press-then-confirm (first press arms an honest warning strip, CONFIRM — I DO NOT CONSENT leaves) and swaps the entire app for a generic 404 "Page Not Found" landing page (document.title set too, no branding/links/footer) — the configuration UI never renders without consent and the only exit is reload, which re-asks. LEGAL_CONSENT_KEY ("phoenix-legal-consent-v1") stamps the legal-text version on the gate (data-legal-key) — the ONE-LINE bump after editing the legal copy (with per-load consent the re-prompt is inherent; the key keeps it explicit and pin-able). LegalDisclaimerBody gains bold letter highlights on the load-bearing phrases (does NOT host/store/upload/encode/distribute, directly from those third-party servers, no control, Does not own/host/control, solely responsible, own discretion and risk, AS IS); NEW PrivacyPolicyBody — the plain-language "we don't hold your data" notice (what we never collect / the only data that exists = your saved configuration under your UUID+password, erasable via Danger Zone → Delete account / your browser / third-party content / one-sentence summary); the footer Privacy Policy modal now renders BOTH (privacy notice + the same disclaimer, divider-separated — shared body pair, no drift); the .app-footer one-liner is bold-highlighted. status.html mirrors everything: buildPrivacyDoc + bold buildLegalDoc in the self-contained modal, and the non-embed footer gains the bold no-hosting one-liner (embed mode still footer-free). css: .legal-agree-row/.legal-declined removed; .legal-decline-warn/.legal-decline-btn(.armed)/.legal-notfound/.legal-doc-lead/.legal-doc-divider/.legal-doc-section-title added. Suites: task393_consent_unit (replaces task392_legal_unit). css v262→263, js v271→272. Previous line (Task 392): (user: "add this disclaimer when user first open our website and add a i agree with tick mark so user can read and mark … Also add this as a privacy and policy at the bottom and if any users click it then open the privacy and policy regarding this"): FIRST-OPEN LEGAL DISCLAIMER GATE + Privacy Policy footer — the gate is an early return ABOVE the loading gate rendering the full legal copy (verbatim user text, [Our Addon Name] → PhoeniX) instead of the whole dashboard; the footer (.app-footer) carries the no-hosting notice + a Privacy Policy button opening the same legal copy as a plain closable modal (shared body component — the two surfaces cannot drift); status.html non-embed footer gained the same link + self-contained modal.
+// Task 305: stamp the durable stream-cache rows with this boot's VERSION —
+// the content_key namespace flips on every deploy, so stale-shape rows from
+// a previous version (the 1.9.99 header-less aether cards) can never hydrate
+// into the new instance's card-build. Rows of old versions expire on their
+// own ttl and are purged by cleanupExpired — bounded growth.
+streamCacheStore.setSchemaVersion(VERSION);
+const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
 // but it was never SET anywhere, so startedAt silently fell back to a
@@ -79,42 +237,504 @@ let lastRootHitAt = null;
 
 const logger = console;
 
+// ── r21: IN-APP ANTI-HIBERNATE SELF-PING (the 502 killer, img_5187) ────────
+// Evidence from /health: the free instance hibernated DESPITE UptimeRobot
+// (monitors have gaps, pauses, plan limits and outage windows), and every
+// wake window serves 502/503 to anything arriving before listen (~30-60s on
+// the 0.1-CPU tier) — the user's login hit exactly that window ("Server
+// waking up (HTTP 502) — retrying (2/3)" in the Load Saved Configuration
+// dialog). Render hibernates a free instance after 15 minutes without
+// inbound requests; a real request every 10 minutes makes hibernation
+// STRUCTURALLY IMPOSSIBLE for this instance — independent of any external
+// monitor's health. Deliberately NOT the Task 54 no-prewarm revival: no
+// upstream TLS warmup, no source work, no cache filling — one GET to our own
+// /manifest.json (the lightest real route; also exercises the full listen
+// path every tick). The ping counts as inbound traffic for Render's idle
+// detector but is excluded from the keepalive.rootHits external-monitor
+// telemetry (it hits /manifest.json, not /). SELF_PING=off reverts to
+// monitor-only behavior; a non-Render deployment (no RENDER_EXTERNAL_URL)
+// never pings.
+const SELF_PING_URL = process.env.RENDER_EXTERNAL_URL || '';
+const SELF_PING_INTERVAL_MS = 10 * 60 * 1000; // Render idles at 15 min — 5 min of margin
+let selfPingCount = 0;
+let lastSelfPingAt = null;
+let lastSelfPingStatus = null;
+async function selfPingOnce(reason) {
+  if (!SELF_PING_URL) return;
+  try {
+    const t0 = Date.now();
+    const res = await fetch(`${SELF_PING_URL}/manifest.json`, {
+      signal: AbortSignal.timeout(15000),
+      headers: { 'user-agent': 'PhoeniX-SelfPing/1.0' },
+    });
+    selfPingCount++;
+    lastSelfPingAt = Date.now();
+    lastSelfPingStatus = res.status;
+    if (selfPingCount <= 3 || res.status !== 200) {
+      logger.log(`[self-ping] #${selfPingCount} (${reason}) ${res.status} in ${Date.now() - t0}ms`);
+    }
+  } catch (e) {
+    lastSelfPingAt = Date.now();
+    lastSelfPingStatus = 0;
+    logger.log(`[self-ping] (${reason}) failed: ${e?.message || e}`);
+  }
+}
+
 const fetcher = new Fetcher(logger);
+
+// ─── Task 335 (run-8 owner decision ③): connect-time-guarded fetch ────
+// The guarded plain-fetch rung: same fetch contract, but the connection is
+// made through the egress-guard dispatcher whose lookup validates EVERY
+// resolved address at connect time (closes the entry-check→connect DNS
+// TOCTOU on the rungs that carry user-controlled URLs). Falls back to the
+// plain global fetch when the kill-switch (EGRESS_CONNECT_GUARD=0) is set
+// or the lazy undici import fails — boot and playback never depend on it.
+// The self-ping deliberately stays on the plain fetch (it fetches loopback
+// by design), and the got-scraping rungs keep their entry + per-hop +
+// final-hop chain (owner condition: no playback-transport changes).
+let GUARDED_DISPATCHER_PROMISE = null;
+async function guardedFetch(url, init = {}) {
+  if (!GUARDED_DISPATCHER_PROMISE) GUARDED_DISPATCHER_PROMISE = guardedDispatcher();
+  const dispatcher = await GUARDED_DISPATCHER_PROMISE;
+  if (!dispatcher) return fetch(url, init);
+  const { fetch: undiciFetch } = await import('undici');
+  return undiciFetch(url, { ...init, dispatcher });
+}
+
+// Task 178: protocol-aware self-URL builder. Every route used to hardcode
+// `https://${req.headers.host}` — correct on Render (TLS terminates at the
+// proxy, host = the https domain), but any plain-HTTP hop (local verification
+// and every past local subtitle test session) produced https://self URLs that
+// TLS-handshake-fail against the addon's own http port (EPROTO wrong version
+// number) — sabotaging /subfix validation, natsuki probes and guard tracks.
+// Render's proxy sends x-forwarded-proto: https, so prod behavior is
+// byte-identical; local testers pass x-forwarded-proto: http.
+const hostUrlFromReq = (req) => {
+  // Task 321 (security audit run-1, NV stream-host-header-reflection-durable-
+  // card-cache-binding): Host / X-Forwarded-Proto are trust decisions — the raw
+  // values were reflected into the manifest (public 600s cache) and into every
+  // absolute /proxy card wrapper, which the durable stream cache then re-serves.
+  // Two layers, both behavior-preserving for honest traffic:
+  //   1. SCHEME pin — x-forwarded-proto is clamped to https|http (a crafted
+  //      `javascript` value produced url "null" / scheme injection).
+  //   2. HOST pin — when the deployment knows its own origin (RENDER_EXTERNAL_URL
+  //      is set on every Render service and consumed at index.js:245/6823), a
+  //      request Host that does NOT match it is answered with the pinned origin;
+  //      client-supplied Host can no longer mint self-URLs. Malformed Host shapes
+  //      (spaces, CR/LF, non-hostname chars) fall back to the pinned origin too.
+  //      Local/dev (env unset) keeps the legacy request-derived behavior with the
+  //      scheme clamp and a hostname-shape sanity check.
+  const rawProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+  const proto = rawProto === 'http' ? 'http' : 'https';
+  const pinned = process.env.RENDER_EXTERNAL_URL ? (() => {
+    try { return new URL(process.env.RENDER_EXTERNAL_URL).origin; } catch { return null; }
+  })() : null;
+  const rawHost = String(req.headers.host || '').trim();
+  const hostShapeOk = /^[A-Za-z0-9.\-]+(:\d+)?$/.test(rawHost);
+  if (pinned) {
+    try {
+      const reqUrl = new URL(`${proto}://${rawHost}`);
+      if (hostShapeOk && reqUrl.host === new URL(pinned).host) return reqUrl;
+    } catch { /* fall through to the pinned origin */ }
+    return new URL(pinned);
+  }
+  if (hostShapeOk) {
+    try { return new URL(`${proto}://${rawHost}`); } catch { /* impossible after the shape check */ }
+  }
+  return new URL(`${proto}://localhost`);
+};
+
+// Task 394 (audit-cf-run1 hardening: proxy-self-path-recursion): the relay
+// faces (/proxy, /range-proxy, /subfix) are open-by-design video relays, but
+// a target pointing back at THIS deployment lets one request amplify into a
+// self-feeding proxy chain (each hop burns our own egress + a worker). Refuse
+// any target whose host is OUR OWN — both spellings of "own": the pinned
+// deployment origin (RENDER_EXTERNAL_URL, the same trust anchor
+// hostUrlFromReq uses) and the incoming request's Host (custom domains /
+// local testing). Case-insensitive; port-tolerant on the request side.
+const isSelfTargetHost = (hostname, req) => {
+  const h = String(hostname || '').toLowerCase().replace(/\.+$/, '');
+  if (!h) return false;
+  const candidates = new Set();
+  try {
+    const pinned = process.env.RENDER_EXTERNAL_URL ? new URL(process.env.RENDER_EXTERNAL_URL).hostname : '';
+    if (pinned) candidates.add(pinned.toLowerCase());
+  } catch { /* malformed env — nothing pinned */ }
+  try {
+    const reqHost = String(req?.headers?.host || '').split(',')[0].trim().toLowerCase();
+    if (reqHost) candidates.add(reqHost);
+  } catch { /* no host header */ }
+  for (const c of candidates) {
+    if (h === c || h === c.replace(/^www\./, '') || c === h.replace(/^www\./, '')) return true;
+  }
+  return false;
+};
 const sources = createSources(fetcher);
 const extractors = createExtractors(fetcher, logger);
 const extractorRegistry = new ExtractorRegistry(logger, extractors);
 const streamResolver = new StreamResolver(logger, extractorRegistry, fetcher);
 
 const app = express();
-app.use(cors());
-app.use(express.json());
-
-// SECURITY-005: rate limits for unauthenticated endpoints that trigger
-// expensive work or consume resources. Generous on purpose — the configure
-// UI's autosave (1.2s debounce) peaks ≈50 POSTs/min and stays far under the
-// 120/min bucket; playback routes (/stream, /proxy, /range-proxy, /manifest)
-// are deliberately NOT limited (Stremio contract). Keyed on the socket peer
-// (req.ip without trust proxy = the edge proxy) — client-supplied XFF is
-// spoofable and must never gate a limit.
-const supportLimit = (windowMs, max) => rateLimitMod({
-  windowMs,
-  limit: max,
-  standardHeaders: false,
-  legacyHeaders: false,
-  message: { ok: false, error: 'rate limited — slow down' },
+// r19 audit fix: suppress the framework fingerprint header.
+app.disable('x-powered-by');
+// Task 195: heal double leading slashes (legacy manifest URLs pointed players
+// at https://host//public/... — Express never matched those; see the durable
+// uploads block below the static mount for the full story).
+// run-7 audit fix (confirmed-low api-csrf-guard-double-slash-heal-order-bypass):
+// the heal MUST run before every path-sensitive middleware — sameOriginApiGuard
+// classified on the raw pre-heal path, so '//api/...' spellings skipped the
+// Origin/CT gate entirely while the heal made the same request routable. The
+// HTML-surface header predicate below and every rate-tier mount benefit from
+// the same canonicalization.
+app.use((req, res, next) => {
+  if (typeof req.url === 'string' && req.url.startsWith('//')) {
+    req.url = '/' + req.url.replace(/^\/+/, '');
+  }
+  next();
 });
-const configWriteLimit = supportLimit(60 * 1000, 120);   // configure autosave
-const configReadLimit = supportLimit(60 * 1000, 240);    // saved-config loads
-const uploadLimit = supportLimit(10 * 60 * 1000, 60);    // global disk-write cap
-const refreshLimit = supportLimit(60 * 1000, 8);         // forced monitor sweep
-const rawfetchLimit = supportLimit(60 * 1000, 120);      // diagnostic fetches
-const debugResolveLimit = supportLimit(60 * 1000, 30);   // full /stream-class resolutions
+app.use(cors({ methods: ['GET', 'HEAD', 'OPTIONS'] }));
+// r19 perf fix (config-UI audit #3): gzip/deflate for every response — the
+// 461KB configure bundle served RAW (525KB cold dashboard load with no
+// compression anywhere). Compression middleware ~120KB over the wire for
+// the same bytes; API JSON shrinks too. Skips compressible streams by
+// content-type automatically (video passthrough is unaffected).
+app.use(compression());
+// r19 audit fix (security F12): baseline security headers on EVERY response —
+// the deployment had none outside /status. Deliberately CSP-lite for the two
+// HTML surfaces only (the dashboard imports Google Fonts + an inline boot
+// splash; a strict script-src would break it — the frame-ancestors + nosniff
+// + referrer baseline still closes the clickjack and MIME-sniff classes
+// globally).
+// r21: React is now VENDORED same-origin (/public/vendor/) — esm.sh is
+// dropped from script-src AND connect-src entirely, so the dashboard can no
+// longer execute or fetch ANY third-party script origin (supply-chain
+// hardening; fonts remain the only external dependency, style/font only).
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // Render terminates TLS; the app is never served over plain HTTP except
+  // local tests where the header is harmless.
+  res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+  next();
+});
+// Clickjack protection + CSP for the HTML surfaces (the API/manifest/stream
+// routes are consumed by apps, not frames — the header is inert there).
+app.use((req, res, next) => {
+  const p = req.path || req.url || '';
+  // run-8 security-audit fix (confirmed medium frame-allowlist-segment-configure-static-html):
+  // the exact-match allowlist missed four dashboard-serving surfaces — the
+  // per-install segment form (ANY /<seg>/configure, served by segmentConfigMiddleware),
+  // the static /public/*.html copies, and the trailing-slash spellings
+  // (/configure/ + /upload/ match the routes under Express 4 non-strict
+  // routing while missing an exact match). All spellings of the same HTML
+  // surfaces now carry the same protection.
+  const isHtmlSurface = p === '/'
+    || p === '/configure' || p.startsWith('/configure/')
+    || p === '/upload' || p.startsWith('/upload/')
+    || p.startsWith('/stremio/')
+    || /\/configure\/?$/.test(p)
+    || (p.startsWith('/public/') && p.endsWith('.html'));
+  if (isHtmlSurface) {
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Content-Security-Policy', [
+      "frame-ancestors 'self'",
+      // React ships from /public/vendor (same-origin); the boot splash is an
+      // inline script/style in configure.html; fonts ride Google's CDN
+      // (style/font only — no script origin outside 'self' remains).
+      "script-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "connect-src 'self' https://fonts.googleapis.com",
+      "img-src 'self' data: https:",
+      // r22 security-audit run-1 (informational: configure-csp-unsafe-inline):
+      // backstops the policy — plugins + base-URI injection have no legit use
+      // on any HTML surface (status.html already shipped both).
+      "object-src 'none'",
+      "base-uri 'self'",
+    ].join('; '));
+  }
+  next();
+});
+// Task 198: the saved config now carries the LIBRARY fields (formatter
+// templates + up to 20 full config-version snapshots), which pushes real
+// payloads past express.json()'s 100kb default — saves would 413 and the
+// UI would show "Save failed (413)". 4mb (Task 383: unlimited-templates law
+// — dense emoji-heavy name/description templates ride the saved config; the
+// real size boundary is the COMPRESSED durable gate below, not the body
+// parser). 4mb leaves ~80x headroom over the old 2mb.
+// Task 384 (user: "Fix the sync properly like before"): 4mb proved to be the
+// REAL sync breaker — Task 383 moved the honest boundary to the COMPRESSED
+// durable row (512KB gzip-9) but left the parser's RAW cap in front of it, so
+// a legal 4.9MB dense-template config (21KB compressed!) died HERE with an
+// opaque 413 (or mid-upload on a phone) BEFORE the durable gate could run,
+// and the client's pending-save stash then replayed the doomed payload on
+// every login. The cap rises to 32mb INFLATED bytes (body-parser counts
+// decompressed bytes, so gzip bombs stay bounded — measured: 6.2KB wire /
+// 6.29MB inflated → 413 at the old cap), while the client now gzips bodies
+// over 1MB, so the wire carries a few hundred KB for any legal config. The
+// durable 512KB-compressed gate below remains the final honest boundary.
+app.use(express.json({ limit: "32mb" }));
 
-// SECURITY hardening: never let a browser sniff a served body into script.
-app.use((req, res, next) => { res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
+// ──────────── Task 239: API hardening (CSRF + content-type) ────────────
+// Checklist items: "block cross-site scripting, add csrf protection",
+// "tighten cors settings", "enforce permission server side".
+//
+//   1. CORS is TIGHTENED to read-only methods (GET/HEAD/OPTIONS): the addon
+//      protocol (manifest / stream / subtitles) is GET-only and Stremio Web
+//      needs cross-origin READS, but nothing legit may WRITE from another
+//      origin — browsers now cannot even complete a cross-origin POST/PUT/
+//      DELETE (no CORS approval), which kills the classic CSRF class.
+//   2. State-changing /api/* calls get a SAME-ORIGIN check: browsers attach
+//      an Origin header to every non-GET fetch, and a cross-site attacker's
+//      origin can never equal this deployment's host (host header or the
+//      x-forwarded-host behind Render's proxy). Requests without an Origin
+//      (curl, server-to-server, the Stremio apps' GETs) are unaffected —
+//      and GETs are never blocked.
+//   3. /api/* mutations must send JSON (or the raw-octet-stream the upload
+//      lane uses): HTML forms cannot send those content types, so a forged
+//      form POST cannot reach any state-changing route even in theory.
+//      The dashboard's own fetches all send exactly these.
+const API_MUTABLE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const API_MUTABLE_CT = /^application\/(?:json|octet-stream)\s*(?:;.*)?$/i;
+function sameOriginApiGuard(req, res, next) {
+  if (!API_MUTABLE_METHODS.has(req.method) || !req.path.startsWith('/api/')) return next();
+  const origin = String(req.headers.origin || '');
+  if (origin) {
+    const hostHeader = String(req.headers.host || '').trim();
+    // Task 321 (security audit run-1 hardening): the LEFTMOST X-Forwarded-Host
+    // entry is client-supplied on chained proxies — the repo's own Task-254
+    // doctrine (xffClientKey walks right-to-left) applies here too. Compare
+    // against the LAST entry, which the trusted edge appends.
+    const xfParts = String(req.headers['x-forwarded-host'] || '').split(',').map(s => s.trim()).filter(Boolean);
+    const xfHost = xfParts.length ? xfParts[xfParts.length - 1] : '';
+    try {
+      const o = new URL(origin);
+      if (o.host !== hostHeader && (!xfHost || o.host !== xfHost)) {
+        return res.status(403).json({ error: 'Cross-site request blocked.' });
+      }
+    } catch {
+      return res.status(403).json({ error: 'Malformed Origin header.' });
+    }
+  }
+  const ct = String(req.headers['content-type'] || '');
+  if (!API_MUTABLE_CT.test(ct)) {
+    return res.status(415).json({ error: 'Unsupported Media Type — application/json required.' });
+  }
+  next();
+}
+app.use(sameOriginApiGuard);
+// ──────────── Task 195: DURABLE UPLOADS + double-slash healing ────────────
+// Three layers:
+//   1. WRITE-THROUGH-ON-READ seeder (BEFORE static so it sees disk hits) —
+//      first request for an upload seeds it into the DB (uploads table) once
+//      per process; after that the DB is the durable layer and the disk file
+//      is just an L1 cache.
+//   2. STATIC — disk hits answer as before (fast path).
+//   3. DB FALLBACK — when the disk file is gone (Render wipes public/uploads
+//      on every deploy), the bytes are served from the DB so upload URLs
+//      survive redeploys.
+// Plus LEADING-SLASH NORMALIZATION for everything: every pre-195 manifest
+// carried logo/configURL built from hostUrlFromReq(req).href, whose trailing
+// slash produced DOUBLE-slash paths (https://host//public/logo.png). Browsers
+// normalize // so the web UI never showed the defect, but Stremio's HTTP
+// client fetches URLs verbatim → Express 404 → the empty addon logo the user
+// reported. Normalizing silently heals ALREADY-INSTALLED addons without
+// waiting for a manifest update.
+const UPLOADS_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,140}\.(png|jpg|jpeg|gif|webp)$/i;
+// r22 security-audit run-1 (confirmed low: uploads-name-regex-underscores):
+// the class now includes "_" — the /api/upload name builder preserves
+// underscores, so underscore names used to 404 at the DB fallback after the
+// disk wipe the Task-195 durability layer exists for.
+const uploadSeedMemo = new Set();
+// r22 security-audit run-1 (confirmed medium: public-uploads-negcache-turso-flood):
+// every DB-fallback MISS paid one Turso round trip on the SHARED account
+// store, unthrottled. 60s negative memo + a small per-client serve limiter
+// (self-contained: the shared mkTier/xffClientKey helpers are defined later
+// in the module than this route — request-time references are safe).
+const uploadsServeMissMemo = new Map();
+// Task 288 security-audit run-4 (needs_validation → fix, owner option 2): the
+// ares re-resolve branch runs a full upstream-heavy Atlantic resolve (12s
+// race) per caller-supplied ares=1 — an amplification vector on the
+// rate-limit-free /proxy surface. Scoped env-tunable tier (0 disables):
+// legit decay self-heals fire 1-2× per playback; scripted abuse caps out.
+// Same in-handler shape as uploadsServeLimiter (xffClientKey, 60s window).
+const ARES_RATE_LIMIT_PER_CLIENT = Math.max(0, parseInt(process.env.ARES_RATE_LIMIT_PER_CLIENT || '30', 10) || 30);
+const aresHits = new Map();
+const aresLimiter = (req) => {
+  if (!ARES_RATE_LIMIT_PER_CLIENT) return true;
+  const ip = typeof xffClientKey === 'function' ? xffClientKey(req) : (req.ip || 'unknown');
+  const now = Date.now();
+  const hits = (aresHits.get(ip) || []).filter((t) => now - t < 60_000);
+  if (hits.length >= ARES_RATE_LIMIT_PER_CLIENT) return false;
+  hits.push(now);
+  aresHits.set(ip, hits);
+  if (aresHits.size > 4000) aresHits.clear();
+  return true;
+};
+// run-5 security-audit fix (confirmed medium buffered-relay-html-content-type-unneutralized):
+// the r22 html→octet-stream+attachment neutralizer covered only the /proxy streaming
+// fall-through (2589-2593) and three /range-proxy exits — three early-return relay
+// branches escaped it and served upstream text/html with its own CT from this origin
+// (no CSP on the relay routes; nosniff is inert vs explicit text/html). One shared
+// check, applied at every buffered relay exit below.
+const RELAY_HTML_CT_RE = /text\/html|application\/xhtml/i;
+function neutralizeHtmlRelay(contentType) {
+  const ct = String(contentType || '');
+  if (!RELAY_HTML_CT_RE.test(ct)) return null;
+  return { contentType: 'application/octet-stream', disposition: 'attachment; filename="download.bin"' };
+}
+const uploadsServeHits = new Map();
+const UPLOADS_SERVE_LIMIT = Math.max(0, parseInt(process.env.UPLOADS_SERVE_RATE_LIMIT_PER_CLIENT || '120', 10) || 120);
+const uploadsServeLimiter = (req, res, next) => {
+  if (!UPLOADS_SERVE_LIMIT) return next();
+  const ip = typeof xffClientKey === 'function' ? xffClientKey(req) : (req.ip || 'unknown');
+  const now = Date.now();
+  const hits = (uploadsServeHits.get(ip) || []).filter((t) => now - t < 60_000);
+  if (hits.length >= UPLOADS_SERVE_LIMIT) return res.status(429).json({ ok: false, error: 'too many requests — slow down' });
+  hits.push(now);
+  uploadsServeHits.set(ip, hits);
+  if (uploadsServeHits.size > 4000) uploadsServeHits.clear();
+  next();
+};
+app.get('/public/uploads/:name', (req, res, next) => {
+  const name = String(req.params.name || '');
+  if (!UPLOADS_NAME_RE.test(name) || !userStore.enabled() || uploadSeedMemo.has(name)) return next();
+  uploadSeedMemo.add(name);
+  if (uploadSeedMemo.size > 1000) uploadSeedMemo.clear(); // bounded
+  try {
+    const p = join(UPLOAD_DIR, name);
+    if (existsSync(p)) {
+      const buf = readFileSync(p);
+      // run-8 security-audit fix (confirmed medium uploads-seeder-durable-budget-bypass):
+      // the write-through-on-read seeder persisted budget-refused disk-only
+      // uploads into Turso with zero accounting, silently contradicting the
+      // durable:false contract the POST path promised. The GET cannot be
+      // attributed to the uploader's client key (bug-report viewers trigger
+      // it), so the seeder enforces the GLOBAL daily budget — per-client was
+      // already charged at POST time. Over-budget files keep serving from
+      // disk exactly as durable:false + durableNote promised; legit
+      // durable:true rows re-seed as a no-op (ON CONFLICT DO NOTHING), so
+      // the restart path is unchanged. Budget-read failure fails open to the
+      // legacy behavior — the 30-min sweep's 6MB total cap still bounds.
+      const seedDay = new Date().toISOString().slice(0, 10);
+      const seedCap = intEnv(process.env.UPLOAD_DURABLE_GLOBAL_DAY_BYTES, 3 * 1024 * 1024);
+      const maybeSeed = seedCap > 0
+        ? (async () => {
+            let used = null;
+            try { used = await userStore.uploadsDayBytes(`${seedDay} 00:00:00`); } catch { used = null; }
+            if (used == null) return true; // reconciliation unavailable — sweep remains the backstop
+            const reservedNow = (globalDayReservation.day === seedDay ? globalDayReservation.bytes : 0);
+            return used + reservedNow + buf.length <= seedCap;
+          })()
+        : Promise.resolve(true);
+      maybeSeed.then((ok) => {
+        if (ok) return userStore.saveUpload(name, uploadSniff(buf) || 'application/octet-stream', buf);
+      }).catch(() => {});
+    }
+  } catch { /* seeding is best-effort — static/DB layers still answer */ }
+  return next();
+});
 
-// Serve static files (logo) + the configure UI assets (css/js)
-app.use('/public', express.static(join(__dirname, '..', 'public')));
+// Serve static files (logo) + the configure UI assets (css/js).
+// Task 150 perf: assets referenced WITH a ?v=<version> query (configure.js?v=,
+// configure.css?v=, logo.png?v=VERSION) are bust-on-change by construction —
+// they are safe to cache long. Unversioned files keep the default max-age=0
+// revalidation so nothing can ever be pinned stale. Saves the per-load ETag
+// round-trips for the ~140KB editor bundle on repeat configure-page visits.
+// Task 358 / run-14 wave 5 (R14-25): the four vendored React builds carry
+// dashboard-origin script authority — each is sha384-pinned
+// (src/vendor/react-dashboard/react.sha384s) and the gate below refuses
+// (500) any file whose bytes mismatch its pin, BEFORE express.static can
+// serve it. Missing pin file degrades warn-once + serve (vidsrcWasm parity).
+const { checkVendorPin, vendorPinBootSummary } = createRequire(import.meta.url)('./utils/vendorPins.cjs');
+const VENDOR_PINNED = new Set(['react.mjs', 'react-dom.mjs', 'react-dom-client.mjs', 'scheduler.mjs']);
+app.use('/public/vendor', (req, res, next) => {
+  const name = String(req.path || '').replace(/^\//, '').split('?')[0];
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  if (!VENDOR_PINNED.has(name)) return next();
+  let bytes;
+  try { bytes = readFileSync(join(__dirname, '..', 'public', 'vendor', name)); } catch { return next(); }
+  if (!checkVendorPin(name, bytes)) {
+    return res.status(500).type('text/plain').send('vendored asset failed its integrity pin — refusing to serve (see server log)');
+  }
+  return next();
+});
+vendorPinBootSummary();
+app.use('/public', express.static(join(__dirname, '..', 'public'), {
+  setHeaders(res) {
+    if (res.req?.query?.v) res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+  },
+}));
+
+// ──────────── Task 354: content-derived asset busters for the configure UI ────────────
+// The Task-150 policy above caches /public/* WITH a ?v= query as immutable
+// for 7 days — correct ONLY if v= changes whenever the asset changes. The
+// v= literals in configure.html were hand-edited, and configure.js?v=252
+// never moved since Task 321 — so every later deploy (Task 346 one-shot
+// import, Task 351 server-storage card removal, waves of UI fixes since)
+// reached only fresh browsers. Returning visitors — iOS Safari in the
+// measured case (img 5262, 2026-10-25) — kept EXECUTING the week-old pinned
+// build: the removed Server-storage card and the pre-346 two-step import
+// both "still present" while the served bytes were already clean.
+// The buster is now derived from the ASSET BYTES (sha1, 12 hex) at serve
+// time: content changes → URL changes → every client refetches on the next
+// page load; unchanged content keeps the same URL and the long cache holds.
+// Computed per request (no memo — a memo keyed on anything less than the
+// bytes themselves would re-open the staleness class this closes): ~0.7ms
+// sha1 over the 580KB bundle, on a route that already does disk I/O.
+const CONFIGURE_PUBLIC_DIR = join(__dirname, '..', 'public');
+const CONFIGURE_HTML_PATH = join(CONFIGURE_PUBLIC_DIR, 'configure.html');
+
+function configureAssetBuster(name) {
+  // sha1 (12 hex) of the asset bytes. null = unreadable → the caller busts
+  // with a timestamp instead of pinning whatever the HTML shipped with.
+  try {
+    return createHash('sha1').update(readFileSync(join(CONFIGURE_PUBLIC_DIR, name))).digest('hex').slice(0, 12);
+  } catch { return null; }
+}
+
+function sendConfigureHtml(res) {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const jsV = configureAssetBuster('configure.js');
+    const cssV = configureAssetBuster('configure.css');
+    const html = readFileSync(CONFIGURE_HTML_PATH, 'utf8')
+      .replace(/configure\.css\?v=[0-9a-f]*/i, `configure.css?v=${cssV || Date.now().toString(36)}`)
+      .replace(/configure\.js\?v=[0-9a-f]*/i, `configure.js?v=${jsV || Date.now().toString(36)}`);
+    return res.send(html);
+  } catch {
+    // Unreadable html/assets — legacy sendFile path (no-store already set).
+    return res.sendFile(CONFIGURE_HTML_PATH);
+  }
+}
+
+// Task 195: DB fallback for uploads whose disk copy no longer exists.
+app.get('/public/uploads/:name', uploadsServeLimiter, async (req, res) => {
+  const name = String(req.params.name || '');
+  if (!UPLOADS_NAME_RE.test(name)) {
+    return res.status(404).json({ ok: false, error: 'not found' });
+  }
+  // r22: negative memo — a missing name is answered from memory for 60s.
+  const negUntil = uploadsServeMissMemo.get(name) || 0;
+  if (Date.now() < negUntil) return res.status(404).json({ ok: false, error: 'not found' });
+  try {
+    const up = await userStore.getUpload(name);
+    if (!up || !Buffer.isBuffer(up.data)) {
+      if (uploadsServeMissMemo.size > 2000) uploadsServeMissMemo.clear();
+      uploadsServeMissMemo.set(name, Date.now() + 60_000);
+      return res.status(404).json({ ok: false, error: 'not found' });
+    }
+    res.setHeader('Content-Type', up.mime || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    res.setHeader('Content-Length', String(up.data.length));
+    // best-effort disk re-cache (fast path for the next visitors; DB stays authoritative)
+    try { mkdirSync(UPLOAD_DIR, { recursive: true }); writeFileSync(join(UPLOAD_DIR, name), up.data); } catch { /* read-only disk is fine */ }
+    return res.send(up.data);
+  } catch {
+    return res.status(404).json({ ok: false, error: 'not found' });
+  }
+});
 
 // ──────────── Task 98: shared manifest/config helpers ────────────
 // The addon config keys advertised in the manifest (Stremio's native
@@ -129,6 +749,26 @@ function manifestConfigArray() {
   }
   cfg.push({ key: 'subtitles_disabled', type: 'checkbox', title: 'Disable subtitles', default: 'unchecked' });
   cfg.push({ key: 'disable_direct', type: 'checkbox', title: 'Hide non-seekable streams', default: 'unchecked' });
+  // Task 266: official subtitle providers — native-screen parity with the
+  // custom configure UI (keys + language lists + dual toggle). Task 270:
+  // four providers (OpenSubtitles removed completely); Get key URLs updated.
+  cfg.push({ key: 'subsource_api_key', type: 'text', title: 'SubSource API key' });
+  cfg.push({ key: 'subdl_api_key', type: 'text', title: 'SubDL API key' });
+  cfg.push({ key: 'wyzie_api_key', type: 'text', title: 'Wyzie API key (free at sub.wyzie.io)' });
+  cfg.push({ key: 'jimaku_api_key', type: 'text', title: 'Jimaku API key' });
+  cfg.push({ key: 'sub_langs_primary', type: 'text', title: 'Subtitle languages (comma ISO codes, e.g. en,ja,es)' });
+  cfg.push({ key: 'sub_langs_secondary', type: 'text', title: 'Secondary subtitle languages (comma ISO codes)' });
+  cfg.push({ key: 'sub_dual', type: 'checkbox', title: 'Dual subtitles (merge primary + secondary)', default: 'unchecked' });
+  // Task 318: the febbox ui cookie powers the Aether / 2Peckle / cinecat-FEB
+  // source class (the febbox share chain + module API). Deployment-level
+  // credential — the dashboard Subtitles-tab/sources credential box and this
+  // native-screen key feed the same febbox_ui_token config admission.
+  cfg.push({ key: 'febbox_ui_token', type: 'text', title: 'FebBox ui cookie (Aether / 2Peckle / Cinecat FEB)' });
+  // Task 267: subsource-reference preference trio — manifest parity with the
+  // configure UI (native-config installs can set them too).
+  cfg.push({ key: 'sub_types', type: 'text', title: 'Subtitle types (translated,retail,machine,forced)' });
+  cfg.push({ key: 'sub_hi', type: 'text', title: 'Hearing impairment (include|exclude|only)' });
+  cfg.push({ key: 'sub_platform', type: 'checkbox', title: 'Install links target Stremio Web (webapp)', default: 'unchecked' });
   cfg.push({ key: 'min_size_gb', type: 'number', title: 'Minimum filesize (GB)' });
   cfg.push({ key: 'max_size_gb', type: 'number', title: 'Maximum filesize (GB)' });
   cfg.push({ key: 'formatter_name', type: 'text', title: 'Formatter: stream name template' });
@@ -143,16 +783,35 @@ function manifestConfigArray() {
 // it performs its own single decode. Re-handling via app.handle re-runs the
 // middleware chain, but the rewritten req.url no longer matches the regex,
 // so the second pass is a plain next().
-function segmentConfigMiddleware(req, res, next) {
+async function segmentConfigMiddleware(req, res, next) {
   // Task 117: optional trailing slash — clients/apps that append one to the
   // install URL previously 404'd the whole configured route.
   // Task 134: debug/stream is a recognized resource too, so a configured
   // install can call /<segment>/debug/stream and the debug telemetry
   // (clientBudgetMs, per-source timings) reflects the REAL config — the
   // store snapshot on a sync hit, the segment/query otherwise.
-  const m = /^\/([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+|debug\/stream))\/?$/.exec(req.url.split('?')[0]);
+  // Task 193: `configure` is a recognized resource too — Stremio's Configure
+  // button on an installed addon opens <install-url minus manifest.json>/configure
+  // (e.g. /stremio/<uuid>/configure); without this it was an Express 404 dead end.
+  const m = /^\/(?:stremio\/)?([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+|debug\/stream|configure))\/?$/.exec(req.url.split('?')[0]);
   if (!m) return next();
+  // Task 266: the addon's OWN /api/* and /public/* routes must never be read
+  // as a config segment — the `subtitles\/.+` arm matches /api/subtitles/*
+  // too, and the rewrite below mangled the path into a Cannot-POST 404
+  // (measured live on /api/subtitles/test-keys). First segments 'api' and
+  // 'public' are addon routes, not config segments.
+  if (m[1] === 'api' || m[1] === 'public') return next();
+  // Task 193: the configure shell is config-agnostic (the page boots from the
+  // registry + browser/account state), so serve it immediately for ANY segment
+  // form — /<seg>/configure and /stremio/<uuid>/configure alike.
+  if (m[2] === '/configure') {
+    return sendConfigureHtml(res); // Task 354: content-busted assets
+  }
   const raw = decodeSegment(m[1]);
+  // Task 192: true when the /stremio/<uuid>/… prefix form was consumed — the
+  // bare 's<id>' check must not fire there (a path like /stremio/solo/stream
+  // would otherwise mint a bogus 'olo' sync id).
+  const underStremio = m[0].startsWith('/stremio/');
   // Task 124: SYNC-ID RESOLUTION. Three segment forms:
   //   • h<hex>/z<b64>/JSON — the classic embedded config. When it carries a
   //     sync_id (stamped by the configure page), the STORE config wins over
@@ -164,8 +823,84 @@ function segmentConfigMiddleware(req, res, next) {
   // embedded bootstrap — an install can never break, it only stops syncing
   // until the configure page saves again.
   let syncId = null;
-  if (!raw && /^s[a-z0-9_-]{3,47}$/i.test(m[1])) syncId = m[1].slice(1);
+  // Task 192: a crypto-UUID segment identifies a durable ACCOUNT install
+  // (/<uuid>/manifest.json or /stremio/<uuid>/manifest.json) — its deterministic
+  // sync id is 'u' + uuid-without-dashes, so every device using the account's
+  // URL resolves the SAME store entry, rehydrated from the DB on a store miss.
+  let uuidSegment = null;
+  // run-7 audit fix (confirmed-medium stremio-s-alias-account-sid-debug-gate-bypass):
+  // the s-form arm stripped its prefix and trusted the remainder — an attacker
+  // could craft /su<32hex>/... which resolves EXACTLY the victim's account sid
+  // (sidForUuid shape) and rides this serve path with uuidSegment null. Account
+  // sids are only reachable through the uuid install forms (the same doctrine
+  // the raw doors, seedFromBootstrap and bridgeVersionsIntoStore enforce).
+  let accountAliased = false;
+  if (!raw && !underStremio && /^s[a-z0-9_-]{3,47}$/i.test(m[1])) {
+    const sFormCand = m[1].slice(1);
+    if (isAccountSegmentSid(sFormCand)) accountAliased = true;
+    else syncId = sFormCand;
+  }
+  // Task 244: the BARE version-sid form (/<versionId>/stream/…) — a client
+  // that stored the addon endpoint as the bare id path (no /stremio/ prefix,
+  // no s prefix) previously resolved syncId = null → rawConfig {} → the
+  // all-on no-config default THROUGH a version identity (the last remaining
+  // fail-open form). isVersionSid is strict enough (v + base36 epoch + short
+  // suffix) that arbitrary user sync ids never match; the Task 243 owner-map
+  // gate below then rehydrates the version's real snapshot or serves honest
+  // empties — never the main config.
+  else if (!raw && !underStremio && isVersionSid(m[1])) syncId = m[1];
+  else if (!raw && userStore.isUuid(m[1])) { syncId = userStore.sidForUuid(m[1]); uuidSegment = m[1]; }
   else if (raw) syncId = typeof raw.sync_id === 'string' && raw.sync_id.trim() ? raw.sync_id : (typeof raw.syncId === 'string' && raw.syncId.trim() ? raw.syncId : null);
+  // Task 321 (security audit run-1, confirmed-medium stremio-one-segment-
+  // account-url-credential-gate-bypass): the credential-free uuid door is the
+  // CANONICAL install URL (dashboard accountInstallUrl + configure.js) and
+  // must keep serving manifest/stream/subtitles — but it also served the
+  // EXPENSIVE /debug/stream full-source sweep under the account's identity
+  // (measured 12.5s / 77 sources per hit, consuming egress + the account's
+  // provider-key quotas with zero credential). The dashboard's own Diagnose
+  // uses the version-alias form /stremio/<uuid>-<versionId>/debug/stream,
+  // which versionInstallMiddleware rewrites BEFORE this middleware and whose
+  // m[1] is not a bare uuid — so gating bare-uuid debug hits breaks nothing.
+  // run-7 audit fix: key the gate on the RESOLVED identity, not on which arm
+  // happened to set uuidSegment — an account-shaped sid from ANY arm (uuid
+  // install, attacker-aliased s-form, embedded raw sync_id) is account identity.
+  // R14-01 (run-14, high): the QUERY arm too — ?sync_id=u<32hex> must not
+  // reach the expensive sweep under the account's identity (branch ① refuses
+  // the adoption; this gate refuses the sweep itself).
+  if (m[2] === '/debug/stream' && (uuidSegment || accountAliased || (syncId && isAccountSegmentSid(syncId)) || (typeof req.query?.sync_id === 'string' && isAccountSegmentSid(req.query.sync_id.trim())))) {
+    return res.status(403).json({ error: 'debug/stream is not served through the credential-free account URL — use the dashboard Diagnose' });
+  }
+  // Task 404: ACCOUNT PROTECTION — a PROTECTED account's credential-free
+  // doors refuse. A request reaching THIS middleware with account identity
+  // rode a credential-free shape (the Task-211 authenticated form runs
+  // BEFORE it in the chain, rewrites onto the bare resource, and never gets
+  // here — that form IS the auth). Same resolved-identity vocabulary as the
+  // gate above; /configure was already served config-agnostically at the top
+  // of this middleware, so the dashboard stays reachable for the unlock.
+  const protectedIdentityUuid = uuidSegment
+    || (accountAliased ? uuidFromAccountSid(m[1].slice(1)) : null)
+    || (syncId && isAccountSegmentSid(syncId) ? uuidFromAccountSid(syncId) : null)
+    || (typeof req.query?.sync_id === 'string' && isAccountSegmentSid(req.query.sync_id.trim()) ? uuidFromAccountSid(req.query.sync_id.trim()) : null);
+  if (protectedIdentityUuid && addonProtectedMem.has(protectedIdentityUuid)) {
+    return res.status(403).json({ error: ADDON_PROTECTED_403 });
+  }
+  // Task 232: an account-URL hit on a real resource (manifest / stream /
+  // subtitles) is the app actually using the MAIN addon — stamp the durable
+  // install hint (memory + throttled DB write, never on the critical path).
+  // Configure is the dashboard, not the app — excluded. Version installs never
+  // reach this branch under their uuid (already rewritten to the s-form); they
+  // are stamped in versionInstallMiddleware instead.
+  if (uuidSegment && m[2] !== '/configure') {
+    try { userStore.noteInstallHit(uuidSegment, userStore.HINT_MAIN); } catch { /* best-effort */ }
+  }
+  // Task 195: stamp the account UUID on the request — the manifest handler
+  // uses it to advertise a UUID-scoped configURL so Stremio's Configure
+  // (gear) button opens the dashboard WITH the install's UUID preloaded.
+  // Task 231: preserve a PREVIOUS stamp — versionInstallMiddleware rewrites
+  // version installs onto the s-form and welds the gear to the MAIN uuid via
+  // this field; overwriting it with the s-form's null would strand the
+  // version addon's gear on the generic dashboard.
+  req.accountUUID = uuidSegment || req.accountUUID || null;
   syncId = configSync.normaliseSid(syncId);
   const rewrite = () => {
     req.url = m[2] + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
@@ -175,9 +910,48 @@ function segmentConfigMiddleware(req, res, next) {
     req.rawConfig = raw || {};
     return app.handle(req, res, next);
   }
-  const stored = configSync.getConfig(syncId);
+  let stored = configSync.getConfig(syncId);
   rewrite();
   req.configSyncId = syncId;
+  if (!stored && uuidSegment) {
+    // Task 192: UUID-account store miss → durable rehydrate from the DB
+    // (budget-capped, single-flight, negative-cached inside userStore —
+    // a slow or missing database degrades to the plain store-miss path).
+    const rehydrated = await userStore.rehydrateIntoSyncStore(uuidSegment).catch(() => null);
+    if (rehydrated && rehydrated.config) stored = rehydrated.config;
+  }
+  // Task 243: s-form store MISS on a VERSION sid — the fail-open class that
+  // served the MAIN config through a version addon. The s-form carries no
+  // uuid, so after a Render restart (memory + /tmp wiped) a version request
+  // resolved to `rawConfig = {}` and the addon's no-config default served
+  // ALL 74 sources (probe-proven: /s<unknown-version-sid>/stream answered
+  // 59 movie cards for a 7-source anime version). Two-layer cure:
+  //   1. the durable version-sid → owner map (version_sids, stamped by every
+  //      bridge) names the owner account → rehydrate it from the DB and
+  //      re-bridge its versions — the version's REAL saved snapshot comes
+  //      back and the stream proceeds normally;
+  //   2. no owner (pre-deploy versions, deleted account) → req.versionGhost
+  //      → the stream/subtitles routes serve HONEST EMPTIES. A version
+  //      identity never again impersonates the main config; the next
+  //      version-URL hit or login bridge heals the entry.
+  if (!stored && !uuidSegment && isVersionSid(syncId)) {
+    const ownerUuid = await userStore.getVersionSidOwner(syncId).catch(() => null);
+    if (ownerUuid) {
+      // The owner account entry may still be in the store (partial eviction,
+      // or the account is simply hotter than this version) — prefer it and
+      // skip the DB round trip entirely.
+      let accountConfig = configSync.getConfig(userStore.sidForUuid(ownerUuid));
+      if (!accountConfig) {
+        const rehydrated = await userStore.rehydrateIntoSyncStore(ownerUuid).catch(() => null);
+        if (rehydrated && rehydrated.config) accountConfig = rehydrated.config;
+      }
+      if (accountConfig) {
+        bridgeVersionsIntoStore(accountConfig, { accountWrittenAt: Number(accountConfig && accountConfig.configVersion) || 0, ownerUuid });
+        stored = configSync.getConfig(syncId);
+      }
+    }
+    if (!stored) req.versionGhost = true;
+  }
   if (stored && typeof stored === 'object') {
     // Task 133: the store snapshot IS the whole config — it REPLACES the
     // embedded bootstrap and the query echo, it never merges with them.
@@ -189,19 +963,741 @@ function segmentConfigMiddleware(req, res, next) {
     // formatter (defined by both) appeared to sync. With replace, absent
     // = off for whitelists and = unset for optional keys, which is exactly
     // the saved version's semantics.
-    req.rawConfig = stored;
+    // Task 168: NEW-SOURCE FAIL-OPEN. Replace-semantics has one blind spot:
+    // the page emits source_<id>=on ONLY for selected sources, so an id
+    // absent from the snapshot means "deliberately off" OR "did not exist
+    // at save time". A snapshot last written BEFORE a source shipped cannot
+    // have chosen — absence for it means "new since save", and the addon
+    // injects source_<id>=on (mirrors the Task 144 UI default-check rule).
+    // Without this, every source integrated AFTER the user's last save is
+    // silently filtered out of /stream forever ("dexter not showing any
+    // streams" — the code was fixed and verified, the snapshot just never
+    // contained it). Snapshots written after the source's ADDED_AT keep
+    // absent=off semantics: the user saw it and turned it off — final.
+    const entry = configSync.getEntry(syncId);
+    const freshIds = entry ? newSourcesForSnapshot(stored, entry.updatedAt) : [];
+    if (freshIds.length) {
+      req.rawConfig = { ...stored };
+      for (const id of freshIds) req.rawConfig[`source_${id}`] = 'on';
+      logger.log(`[${ADDON_NAME}] sync ${syncId}: new-source fail-open +${freshIds.join(',')} (snapshot predates their addition)`);
+    } else {
+      req.rawConfig = stored;
+    }
     req.configSyncHit = true;
   } else {
-    req.rawConfig = raw || {};
-    req.configSyncMiss = true;
+    // Task 168: BOOTSTRAP SELF-HEAL — the store lives in memory + /tmp and
+    // every Render redeploy wipes it; until the user next opened the
+    // configure page, every sync install degraded to its frozen embedded
+    // bootstrap (store miss), which silently EXCLUDES every source
+    // integrated after the install was created — dexter invisible for every
+    // existing install after each deploy, no matter how correct the code
+    // was. Seed the store FROM the embedded config instead (new-source
+    // fail-open pre-applied; the configure page's explicit off keys are
+    // always respected), so the install heals from its own traffic: first
+    // request seeds, later requests are store hits, the next page save
+    // overwrites with the real live config. seedFromBootstrap never
+    // clobbers an existing entry and skips unconfigured (empty) installs.
+    const seeded = raw && typeof raw === 'object' ? configSync.seedFromBootstrap(syncId, raw) : null;
+    if (seeded) {
+      req.rawConfig = seeded.config;
+      req.configSyncHit = true;
+      logger.log(`[${ADDON_NAME}] sync ${syncId}: store miss → bootstrap seed${seeded.injected.length ? ` +fail-open ${seeded.injected.join(',')}` : ''}`);
+    } else {
+      req.rawConfig = raw || {};
+      req.configSyncMiss = true;
+    }
   }
   return app.handle(req, res, next);
 }
+
+// ──────────── Task 211: /stremio/:uuid/:encryptedPassword/* auth gate ────────────
+// User-ordered compact-account installs. Matches ONLY the two-segment form
+// (/stremio/<uuid>/<enc>/<resource>) — the legacy one-segment
+// /stremio/<uuid>/… account URLs and every classic config segment fall
+// straight through to segmentConfigMiddleware untouched. On a valid
+// credential the decrypted config becomes req.userData ({ uuid, config })
+// AND req.rawConfig, so the existing manifest/stream/subtitles handlers
+// serve the install exactly like any configured one. Credential failure =
+// 403 (decrypt fail, unknown uuid, bcrypt mismatch — no enumeration);
+// database / SECRET_KEY outages = 503 (infra, debuggable, mirrors the
+// account endpoints' accountStoreUnavailable contract).
+const STREMIO_USER_RE = /^\/stremio\/([^/]+)\/([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+|debug\/stream|configure))\/?$/;
+
+// Task 402: the Task-244 per-install REQUEST TRACE machinery (versionTraceMem
+// ring, uaIsApp, noteVersionTrace, getVersionTrace, traceKeyFor) is REMOVED
+// per owner order — "remove this install activity completely from our files
+// and codes". Nothing records who hit which install URL anymore; the
+// /api/install-hints payload answers with versions+manifests only.
+async function stremioUserAuthMiddleware(req, res, next) {
+  const m = STREMIO_USER_RE.exec(req.url.split('?')[0]);
+  if (!m) return next();
+  const [ , uuid, encryptedPassword, resource ] = m;
+  let userData = null;
+  try {
+    userData = await userStore.authenticateUserAccount(uuid, encryptedPassword);
+  } catch (error) {
+    logger.error('[PhoeniX] stremio user auth unavailable:', error?.message || error);
+    return res.status(503).json({ error: 'User accounts are unavailable.' });
+  }
+  if (!userData) return res.status(403).json({ error: 'Forbidden' });
+  req.userData = userData;                 // decrypted per spec: { uuid, config, createdAt }
+  req.rawConfig = userData.config || {};   // downstream routes behave like a configured install
+  req.accountUUID = userData.uuid;         // manifest configURL advertisement
+  req.userAccountAuth = true;
+  // Task 232: the compact account form is the app too — main-install hint.
+  if (resource !== '/configure') {
+    try { userStore.noteInstallHit(userData.uuid, userStore.HINT_MAIN); } catch { /* best-effort */ }
+  }
+  req.url = resource + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
+  return app.handle(req, res, next);
+}
+
+// ──────────── Task 231: config-version install URLs = SEPARATE ADDONS ────────────
+// The Account tab's config versions (AIO / Movies & Series / Anime / …) keep
+// their SHORT install URLs beside the account's canonical one:
+//
+//     /stremio/<uuid>-<versionId>.manifest.json   (dot form — what the
+//                                                  dashboard's Copy/Install emit)
+//     /stremio/<uuid>-<versionId>/manifest.json   (slash form, Stremio's own
+//                                                  resource derivation)
+//     /stremio/<uuid>.manifest.json               (dot alias of the account URL)
+//
+// Task 231 (DIRECT user order, superseding the Task 230 alias doctrine — the
+// user lived with aliases and explicitly asked to flip back: "It says addon
+// already installed, I cannot add separate config version addon in app. Make
+// it able to add separate config version with each separate configured
+// setting and option and when I press the gear icon make it open the main
+// configuration ui with same main uuid login"):
+//
+//   • EVERY version installs as ITS OWN addon — the manifest carries a
+//     distinct id (community.phoenix.addon.<versionId>) and the version's
+//     label as the name ("PhoeniX AIO"), so Stremio/Nuvio keep parallel
+//     installs side by side instead of "That addon is already installed".
+//   • Each version addon runs THAT version's saved settings: the middleware
+//     resolves the account (sync store → DB rehydrate on a miss), finds
+//     the version by id (Task 226-era label slugs still resolve), seeds its
+//     snapshot into the store under the version's own sid — ABSENT-ONLY, the
+//     dashboard's fresher POSTs are never clobbered — and rewrites the URL
+//     into the proven s-form so streams/subtitles ride the snapshot through
+//     fail-open + new-source fail-open + normalizeConfig unchanged.
+//   • The GEAR stays welded to the MAIN account (Task 230 behavior kept):
+//     configURL points at /stremio/<uuid>/configure — the main dashboard
+//     with the main uuid locked in, only the password asked.
+//   • NEVER a 404 (Task 230's resilience kept): unknown/renamed/drifted
+//     slugs and any resolution failure fall back to the canonical account
+//     alias (same identity as the main install) — a stale link can never
+//     break or dead-end an install; configure resources always rewrite to
+//     the main dashboard too (the shell is config-agnostic).
+//
+// Version identity is the version's stable ID, not its slug: renames change
+// the advertised NAME (one honest "update available" per rename) but never
+// the addon id, so a renamed version's install survives without a re-add.
+const VERSION_URL_RE = /^\/(?:stremio\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-([a-z0-9][a-z0-9-]{0,40}))?(\.|\/)(manifest\.json|stream\/.+|subtitles\/.+|debug\/stream|configure)\/?$/i;
+// Task 231: label → URL slug, shared by the version resolver (the dashboard
+// never needs it — it emits version-id URLs; this only keeps Task 226-era
+// label-slug links resolving instead of dead-ending on the alias).
+function versionLabelSlugOf(label) {
+  return String(label || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+}
+// Task 242: order-stable content key for the version-embed divergence check —
+// sync_id excluded (the store stamps it per sid), values stringified so the
+// comparison is key-for-key regardless of property order. Used by the
+// version-install heal to skip the store write when an unverified entry
+// already matches the durable library embed.
+function versionEmbedKey(cfg) {
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return '';
+  const keys = Object.keys(cfg).filter((k) => k !== 'sync_id').sort();
+  let out = '';
+  for (const k of keys) {
+    const v = cfg[k];
+    out += `${k}\u0000${typeof v === 'string' ? v : JSON.stringify(v)}\u0001`;
+  }
+  return out;
+}
+// Task 243: is this sid a CLIENT-MINTED CONFIG-VERSION id? The dashboard
+// mints them as 'v' + Date.now().toString(36) + a short random suffix — for
+// 2024-2028 the base36 millisecond stamp is 8-9 chars, so the whole id is
+// 9-13 chars after the 'v'. Decoding the head to a plausible epoch is tight
+// enough that an arbitrary user-minted sync id ('solo', 'myaddon', a hex
+// blob) never matches — only real version ids do. This gate decides whether
+// a store miss on the s-form may serve honest empties (a version addon must
+// NEVER fail-open to the all-sources default — that is the main config
+// impersonating a version) instead of the legacy unconfigured behavior.
+const VERSION_SID_EPOCH_MIN = Date.UTC(2024, 0, 1);
+const VERSION_SID_EPOCH_MAX = Date.UTC(2029, 0, 1);
+function isVersionSid(sid) {
+  const s = String(sid || '');
+  if (!/^v[a-z0-9]{8,14}$/i.test(s)) return false;
+  const tail = s.slice(1);
+  for (const cut of [8, 9]) {
+    const head = tail.slice(0, cut);
+    if (!/^[a-z0-9]+$/i.test(head)) continue;
+    const ms = parseInt(head.toLowerCase(), 36);
+    if (Number.isFinite(ms) && ms >= VERSION_SID_EPOCH_MIN && ms <= VERSION_SID_EPOCH_MAX) return true;
+  }
+  return false;
+}
+// Resolve an account's config-version entry by slug: exact version id first
+// (what the dashboard emits — stable across renames), then the slugified
+// label (Task 226-era links). Reads the sync store's account entry and
+// rehydrates it from the DB on a miss (same durability contract as the main
+// account install). Returns { version, account } — the raw version entry plus
+// the account config that resolved it (its configVersion drives the Task 239
+// stale-store heal) — or null (unknown uuid / store down / no match → caller
+// falls back to the account alias).
+async function resolveAccountVersion(uuid, slug) {
+  if (!userStore.isUuid(uuid) || !slug) return null;
+  const accountSid = userStore.sidForUuid(uuid);
+  let account = configSync.getConfig(accountSid);
+  if (!account) {
+    const rehydrated = await userStore.rehydrateIntoSyncStore(uuid).catch(() => null);
+    if (rehydrated && rehydrated.config) account = rehydrated.config;
+  }
+  const versions = Array.isArray(account?.local_versions) ? account.local_versions : [];
+  const version = versions.find((v) => v && typeof v.id === 'string' && v.id === slug)
+    || versions.find((v) => v && versionLabelSlugOf(v.label) === slug)
+    || null;
+  return version ? { version, account } : null;
+}
+async function versionInstallMiddleware(req, res, next) {
+  const m = VERSION_URL_RE.exec(req.url.split('?')[0]);
+  if (!m) return next();
+  const [ , uuid, slug, sep, resourceRaw ] = m;
+  const query = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
+  // No slug + slash form = the plain account URL the later middleware already
+  // handles — pass through untouched. No slug + dot form = the account dot
+  // alias → canonical account form (Task 230 behavior kept).
+  if (!slug) {
+    if (sep === '/') return next();
+    req.url = `/stremio/${uuid}/${resourceRaw}${query}`;
+    return next();
+  }
+  // The configure shell is config-agnostic and the gear must always open the
+  // MAIN account dashboard (user order) — rewrite onto the main uuid's deep
+  // link before any version resolution. Task 232: the version's identity
+  // rides along as ?version=<slug> so the dashboard auto-activates THAT
+  // version's config after login ("copy M&S → gear shows M&S settings").
+  // A caller-provided version param always wins; the slug may be a version id
+  // (dashboard-emitted URLs) or a Task 226-era label slug — the page resolves
+  // both, and an unknown one degrades to the plain login restore.
+  if (resourceRaw === 'configure') {
+    const hasVersionParam = /[?&]version=/.test(query);
+    const versionParam = hasVersionParam ? '' : `${query ? '&' : '?'}version=${encodeURIComponent(slug)}`;
+    req.url = `/stremio/${uuid}/configure${query}${versionParam}`;
+    return next();
+  }
+  // Task 404: a version alias under a PROTECTED account refuses too — the
+  // version URL carries the account's uuid, i.e. the same bearer credential
+  // family the lock revokes. The configure rewrite above already returned,
+  // so the dashboard stays reachable; uuid is lowercased because
+  // VERSION_URL_RE matches case-insensitively while the Set stores
+  // store-case (lowercase) uuids.
+  if (addonProtectedMem.has(uuid.toLowerCase())) {
+    return res.status(403).json({ error: ADDON_PROTECTED_403 });
+  }
+  // Version-aware install: resolve the snapshot, seed its store entry
+  // (absent-only — page-POST parity, never clobbers), rewrite into the
+  // proven s-form so segmentConfigMiddleware owns store resolution, fail-open
+  // and normalizeConfig. req.versionInstall carries the manifest identity;
+  // req.accountUUID welds the gear to the MAIN uuid. Failure paths (unknown
+  // uuid, store down, unknown/renamed slug): manifest/configure keep the
+  // canonical alias fallback (Task 231 install resilience), but
+  // stream/subtitles/debug serve honest EMPTIES (Task 240) — a version link
+  // must never serve the main install's config.
+  let resolved = null;
+  try { resolved = await resolveAccountVersion(uuid, slug); } catch { resolved = null; }
+  const version = resolved?.version || null;
+  const account = resolved?.account || null;
+  if (!version) {
+    // Task 240 (user: "make it activate for its own manifest not others" +
+    // "all the config version are just using main configured setting"): a
+    // stream/subtitles/debug request on an unresolvable version link NEVER
+    // aliases the main install — the alias served the MAIN config through a
+    // version addon (deleted version, renamed slug, or a transient store/DB
+    // miss all looked like "the version runs my main settings"). Honest
+    // empties instead: a transient miss self-heals on the very next request,
+    // a deleted version stays honestly dead, and the main addon's config is
+    // never impersonated. The manifest keeps the Task 231 alias (install
+    // resilience) and configure was already rewritten above.
+    if (resourceRaw.startsWith('stream/')) {
+      return res.json({ streams: [] });
+    }
+    // Task 246: the debug route is the dashboard's Diagnose — on an
+    // unresolvable version link it must carry the SAME ghost telemetry the
+    // s-form ghost gate serves (sourceCount 0 + ghost), never a shape the
+    // dashboard reads as a healthy "no sources configured" round.
+    if (resourceRaw === 'debug/stream') {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ streams: [], debug: { sourceCount: 0, ghost: true }, sourceCount: 0 });
+    }
+    if (resourceRaw.startsWith('subtitles/')) {
+      return res.json({ subtitles: [] });
+    }
+    req.url = `/stremio/${uuid}/${resourceRaw}${query}`;
+    return next();
+  }
+  const versionSid = configSync.normaliseSid(version.id);
+  // run-7 audit fix (confirmed-high version-install-client-sid-account-store-overwrite):
+  // a client-chosen version id shaped 'u'+32hex IS the victim's account sid —
+  // the seed below would overwrite the victim's live store entry through the
+  // one setConfig door without the account-segment guard its three siblings
+  // (raw doors, seedFromBootstrap, bridgeVersionsIntoStore) all carry. An
+  // account-segment-shaped "version id" can never be a version identity —
+  // serve the same honest-empties path as an unresolvable version.
+  if (versionSid && isAccountSegmentSid(versionSid)) {
+    if (resourceRaw.startsWith('stream/')) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ streams: [] });
+    }
+    if (resourceRaw.startsWith('subtitles')) {
+      return res.json({ subtitles: [] });
+    }
+    if (resourceRaw === 'debug/stream') {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ streams: [], debug: { sourceCount: 0, ghost: true }, sourceCount: 0 });
+    }
+    return next(); // manifest/configure: fall through to the canonical forms
+  }
+  if (!versionSid) {
+    if (resourceRaw.startsWith('stream/')) {
+      return res.json({ streams: [] });
+    }
+    if (resourceRaw === 'debug/stream') {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ streams: [], debug: { sourceCount: 0, ghost: true }, sourceCount: 0 });
+    }
+    if (resourceRaw.startsWith('subtitles/')) {
+      return res.json({ subtitles: [] });
+    }
+    req.url = `/stremio/${uuid}/${resourceRaw}${query}`;
+    return next();
+  }
+  // Task 239: seed the version's own store entry from the library embed when
+  // ABSENT (fresh-instance warming, Task 231 contract) or STALE — older than
+  // the account row's own configVersion, which can only be a pre-238 poison
+  // leftover (the durable cinewave-leak class: the addon serves exactly these
+  // bytes). A FRESHER entry ("Save this change" / the Task 235 follow POSTed
+  // it after the last account save) is never touched.
+  //
+  // Task 242 (user img_5109/5110/5111: "activated is showing correctly, but
+  // still not working as per i configured"): the timestamp heuristic had a
+  // FATAL blind spot — ANY unverified store write (an old client's copy
+  // gesture, a stale tab's publish, an anonymous POST) lands with a FRESH
+  // updatedAt, beats the stale rule forever, and keeps serving its bytes: the
+  // probe proved a 7-source version serving all 74 sources with the store
+  // entry poisoned by exactly such a write. THE LIBRARY EMBED IS THE DURABLE
+  // TRUTH (Task 234's own doctrine) — so the resolution now distinguishes
+  // WHO wrote the store entry:
+  //   • VERIFIED (the account password proved server-side — the dashboard's
+  //     own saves): wins while it is at least as fresh as the account entry
+  //     itself (a verified write paired with a FAILED library PUT keeps its
+  //     bytes; a succeeded library PUT carries the same bytes anyway).
+  //   • UNVERIFIED (old clients / stale tabs / anonymous): NEVER wins — the
+  //     entry is re-aligned to the library embed on THIS hit. The leak dies
+  //     on the addon's very next request after the deploy, with no user
+  //     gesture at all.
+  // r23 security-audit run-1 NV (`version-entry-configless-skip`, owner
+  // decision executed): a version embed lacking a usable config object used
+  // to SKIP this entire heal (and the bridge below) — an anonymous
+  // POST /api/config/:sid under such a version sid stuck PERMANENTLY. Per
+  // the audit plan the missing config is treated as storeUsable=false and
+  // re-aligned from inherited-empty: the embed reads as {} here, so the
+  // unverified compare runs against {} + the account's inherited subtitle
+  // settings and ANY store entry (anonymous poison included) that differs
+  // is re-aligned on THIS hit; an already-aligned entry stays a no-op (no
+  // hot-path write). The sid↔owner stamp now runs for config-less versions
+  // too, strengthening the r22 owner-binding guard for free.
+  const versionCfg = (version.config && typeof version.config === 'object') ? version.config : {};
+  {
+    const existing = configSync.getEntry(versionSid);
+    const accountEntry = configSync.getEntry(userStore.sidForUuid(uuid));
+    // Task 243: this request just PROVED the sid ↔ owner pairing (the uuid's
+    // own account resolved this version) — keep the durable map current so
+    // s-form rehydration after a restart can find these bytes.
+    try { userStore.noteVersionSidOwner(versionSid, uuid); } catch { /* best-effort */ }
+    let storeUsable = false;
+    if (existing) {
+      if (existing.verified) {
+        // the user's own password-proved write — wins while at least as fresh
+        // as the account entry itself (a paired library PUT carries the same
+        // bytes, so a re-align would be a no-op anyway; a FAILED library PUT
+        // keeps the store's fresher verified bytes — Request A stays safe).
+        // r22 security-audit run-1 (confirmed high: cross-account-verified-store-write):
+        // a verified entry is now OWNER-STAMPED at the write route; an entry
+        // whose recorded owner is another account (attacker self-minted
+        // verified write under this version sid) NEVER wins — the heal
+        // re-aligns to the library embed on this hit. Entries written before
+        // the stamp existed carry no owner and keep the freshness rule.
+        const ownerOk = !existing.owner || existing.owner === uuid;
+        storeUsable = ownerOk && Number(existing.updatedAt) >= Number((accountEntry && accountEntry.updatedAt) || 0);
+      } else {
+        // unverified copy — usable only when it already MATCHES the library
+        // embed (key-for-key; the content compare avoids a store write on
+        // every hot stream request for the common aligned case).
+        // Task 285 r5: BOTH sides of the compare inherit account subtitle
+        // settings for pre-subtitle-era embeds — otherwise an inherited store
+        // entry (written by the bridge) would mismatch the raw embed on every
+        // hit and rewrite the store per stream request.
+        storeUsable = versionEmbedKey(existing.config) === versionEmbedKey(withInheritedSubtitleSettings(versionCfg, account));
+      }
+    }
+    if (!storeUsable) {
+      configSync.setConfig(versionSid, { ...withInheritedSubtitleSettings(versionCfg, account), sync_id: versionSid }, { verified: false });
+    }
+  }
+  req.accountUUID = uuid;
+  req.versionInstall = { uuid, versionId: version.id, label: version.label || '' };
+  // Task 232: this resource request came from the app ON THIS VERSION's
+  // install URL — durable install hint (memory + throttled DB write).
+  try { userStore.noteInstallHit(uuid, version.id); } catch { /* best-effort */ }
+  req.url = `/s${versionSid}/${resourceRaw}${query}`;
+  return next();
+}
+app.use(stremioUserAuthMiddleware);
+app.use(versionInstallMiddleware);
 app.use(segmentConfigMiddleware);
+
+// Task 243: eager-load the durable version-sid → owner map at boot so the
+// s-form rehydration works from the FIRST request after a restart (no cold
+// DB lookup on the hot path).
+// Task 253 run-2: eager-load failure must be LOUD — a silent empty map was the
+// fail-open boot window in version-sid-provenance-memory-eviction-restamp.
+userStore.loadVersionSidOwners().then((n) => {
+  if (n) logger.log(`[${ADDON_NAME}] version-sid owners loaded: ${n}`);
+  else logger.log(`[${ADDON_NAME}] version-sid eager load EMPTY — provenance guard degraded until the store is reachable`);
+}).catch((e) => logger.log(`[${ADDON_NAME}] version-sid eager load FAILED — provenance guard degraded: ${e?.message || e}`));
+
+// ──────────── Task 404: ACCOUNT PROTECTION — addon auth mode ────────────
+// Per-account switch between two install-URL contracts:
+//   open (default)  — the legacy credential-free /stremio/<uuid>/… URL serves
+//                     (every pre-404 deployment byte-identical), and the
+//                     Task-211 authenticated form serves alongside it.
+//   protected       — the credential-free doors REFUSE (403 honest JSON) and
+//                     ONLY /stremio/<uuid>/<encryptedPassword>/… authenticates
+//                     (Task 211 — the Stremio-compatible auth shape: Stremio
+//                     sends no headers, the credential rides the URL itself).
+// Storing the flag in users.addon_protected (never config_data) keeps the
+// segment sync store, version snapshots and every /api/config payload free
+// of it — protection cannot break sync. The request-path gate reads a boot
+// eager-loaded Set (the version-sid provenance-map pattern: authoritative
+// after boot, updated synchronously on toggle, zero added latency on the hot
+// stream door). The password-authenticated dashboard doors are NEVER gated —
+// the owner can always sign in and switch back.
+const addonProtectedMem = new Set();
+// One honest refusal body everywhere (the Task-285 r23 collapsed-shape
+// doctrine — no per-class variance for probers to fingerprint).
+const ADDON_PROTECTED_403 = 'This account protects its addon: install URLs require the authenticated form. Sign in to the dashboard — Account tab, Addon access — for the protected URL.';
+function uuidFromAccountSid(sid) {
+  // deterministic inverse of userStore.sidForUuid ('u' + uuid-without-dashes)
+  const h = String(sid || '').replace(/^u/, '');
+  if (!/^[0-9a-f]{32}$/i.test(h)) return null;
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`.toLowerCase();
+}
+userStore.loadAddonProtectedUuids().then((uuids) => {
+  for (const u of uuids) addonProtectedMem.add(u);
+  if (uuids.length) logger.log(`[${ADDON_NAME}] addon-protected accounts loaded: ${uuids.length}`);
+}).catch((e) => logger.log(`[${ADDON_NAME}] addon-protection eager load FAILED — every account stays open until the store is reachable: ${e?.message || e}`));
+// Task 253 run-2 (confirmed medium: stream-cache-no-retention-growth): the
+// Task 225 stream_cache table had INSERT/SELECT only — expired rows were never
+// deleted. Same boot + 24h retention pattern as uploads (mirrors cleanupOldUploads).
+streamCacheStore.cleanupExpired().then((n) => { if (n) logger.log(`[${ADDON_NAME}] stream-cache retention: purged ${n} expired row(s)`); }).catch(() => {});
+// Task 252: uploads retention cleanup — boot + every 24h (UPLOAD_RETENTION_DAYS, default 14).
+userStore.cleanupOldUploads().then((n) => { if (n) logger.log(`[${ADDON_NAME}] upload retention: purged ${n} old row(s)`); }).catch(() => {});
+// r24 (user order: "make it use extremely less storage"): the sweeps above DELETE rows, but
+// SQLite/libSQL never SHRINKS the file on delete — freed pages linger until a vacuum hands
+// them back, so the Turso file sat at its high-water mark while live data was tiny (the
+// "why is the DB big with one user" answer, together with the stream_cache churn now capped
+// at 2500 rows / 90min TTL). Boot runs ONE full VACUUM (reclaim + arm auto_vacuum=INCREMENTAL);
+// every later sweep pair (every 30min) runs the cheap incremental vacuum + WAL truncate.
+// All best-effort inside storageMaintenance — a driver without a pragma just logs once.
+// Task 322: DATABASE FRESH START — must run BEFORE every other store touch
+// (retention sweeps, boot vacuum, hydration all then see the empty DB).
+// Env-gated (DB_FRESH_START) + marker-guarded (one-shot per distinct value —
+// a flapping deploy with the env still set can never eat new user data).
+(async () => {
+  try {
+    const r = await userStore.freshStartWipe();
+    if (r.armed && r.alreadyDone) logger.log(`[${ADDON_NAME}] db fresh-start: env armed but already executed at ${r.at} — skipping (re-arm by changing the env value)`);
+    else if (r.armed && r.error) logger.log(`[${ADDON_NAME}] db fresh-start FAILED: ${r.error}`);
+    else if (r.armed) logger.log(`[${ADDON_NAME}] db fresh-start: WIPED ${JSON.stringify(r.wiped)}`);
+  } catch (e) { logger.log(`[${ADDON_NAME}] db fresh-start error: ${e?.message || e}`); }
+})();
+// r24 boot chain (ORDER MATTERS): purge the probe artifacts FIRST, then the
+// full vacuum — the rebuild reclaims the just-freed pages in the same pass.
+(async () => {
+  try {
+    const pu = await userStore.purgeProbeUploads(['r23-quota-probe-', 'r24-quota-probe-']);
+    if (pu) logger.log(`[${ADDON_NAME}] probe-artifact purge (boot): removed ${pu} upload row(s)`);
+  } catch { }
+  try {
+    const r = await userStore.storageMaintenance({ full: true });
+    if (r?.ok) logger.log(`[${ADDON_NAME}] storage maintenance (boot): ${r.steps}`);
+  } catch { }
+})();
+const storageSweep = async () => {
+  try { await Promise.all([userStore.cleanupOldUploads(), streamCacheStore.cleanupExpired()]); } catch { }
+  // r24: purge THIS session's own r23/r24 quota-probe artifacts ahead of
+  // retention (they were the audit's bounded test batch — documented
+  // self-cleaning names; ~60MB of the measured 114MB DB). Owner uploads are
+  // untouched — the prefix belongs to this workstream's probes.
+  try {
+    const pu = await userStore.purgeProbeUploads(['r23-quota-probe-', 'r24-quota-probe-']);
+    if (pu) logger.log(`[${ADDON_NAME}] probe-artifact purge: removed ${pu} upload row(s)`);
+  } catch { }
+  try { const r = await userStore.storageMaintenance({ full: false }); if (r?.ok) logger.log(`[${ADDON_NAME}] storage maintenance: ${r.steps}`); } catch { }
+};
+setInterval(() => { storageSweep().catch(() => {}); }, 30 * 60 * 1000).unref();
+
+// ============== TASK 252: EGRESS-ABUSE RATE LIMITS ==============
+// Security-audit run-1 (confirmed high: unauth-stream-sweep-amplification):
+// one anonymous /stream request = a ~72-source, ~40s scrape sweep with an
+// un-cancelled tail; express-rate-limit was declared but never imported.
+// Two tiers, both ENV-tunable (0 disables a tier — documented escape hatch):
+//   • per-client bucket keyed on the leftmost X-Forwarded-For entry (the
+//     Render edge is expected to set the real client there; trust proxy is
+//     intentionally off — see the Task 41 note in rewriteM3u8Urls)
+//   • a GLOBAL ceiling that a header-rotation attack cannot bypass
+// Limits are set far ABOVE legitimate player behavior (a player issues one
+// /stream per title switch; even aggressive browsing stays <10/min) so
+// normal use is unaffected while sustained abuse loops get 429'd.
+import rateLimit from 'express-rate-limit';
+const envNum = (v, d) => { const n = parseInt(v, 10); return Number.isFinite(n) && n >= 0 ? n : d; };
+// Task 321 (security audit run-1, confirmed-low stream-log-control-char-injection):
+// one-line sanitizer for request-derived values interpolated into log records —
+// C0 control characters (LF/CR/TAB/NUL…) become visible %XX escapes so a
+// crafted /stream id or sources= echo can never split a log line.
+const logSafe = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, (m) => encodeURIComponent(m));
+// Task 254 — security-audit run-2 needs_validation item
+// stream-limiter-xff-leftmost-append-bypass RESOLVED BY OWNER MEASUREMENT
+// (2026-10-12, /debug/xffowner one-request check):
+//   x_forwarded_for: '6.6.6.6,47.57.242.119, 172.68.175.47, 10.24.242.28'
+//   (client-supplied spoof survives at the LEFTMOST position — the edge
+//   APPENDS: real client, then the Cloudflare edge node, then the internal
+//   hop). The old leftmost key was therefore attacker-chosen and the
+//   240/min per-client tier was rotation-bypassable → CONFIRMED MEDIUM.
+// New key: walk the chain from the RIGHT and take the first entry that is
+//   (a) IP-shaped (dotted-quad or IPv6-ish — never a spoofable name) and
+//   (b) not a private/reserved/loopback address (shared egress-guard
+//   policy). On the measured shape this lands on the CF edge node
+//   (infrastructure — not attacker input; header rotation cannot move it),
+//   or on the real client IP when no CF hop is present. All-private or
+//   garbage chains fall back to the socket peer (req.ip). The global
+//   1200/min tier is unchanged. Slight collateral: clients sharing one CF
+//   edge node share the per-client bucket — stricter, never weaker.
+const xffClientKey = (req) => {
+  const raw = String(req.headers['x-forwarded-for'] || '');
+  if (raw) {
+    const entries = raw.split(',').map(s => s.trim()).filter(Boolean);
+    for (let i = entries.length - 1; i >= 0; i--) {
+      let e = entries[i];
+      if (/^\[.*\]:\d+$/.test(e)) e = e.slice(1, e.indexOf(']'));       // [v6]:port
+      else if (/^\[.*\]$/.test(e)) e = e.slice(1, -1);                   // [v6]
+      else if (/^\d{1,3}(?:\.\d{1,3}){3}:\d+$/.test(e)) e = e.split(':')[0]; // v4:port
+      if (!e) continue;
+      const ipShaped = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(e) || e.includes(':');
+      if (!ipShaped) continue;                                            // names are attacker input — skip
+      if (isPrivateHost(e)) continue;                                     // infra/internal — skip
+      return canonicalizeHost(e);
+    }
+  }
+  return req.ip || 'unknown';
+};
+const mkTier = (limit, keyGen, name) => (limit > 0 ? rateLimit({
+  windowMs: 60_000, limit, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: keyGen,
+  handler: (req, res) => {
+    logger.log(`[${ADDON_NAME}] ${name} rate limit hit for ${keyGen(req)}`);
+    res.status(429).json({ error: `Too many requests — slow down (${name} limit ${limit}/min).` });
+  },
+}) : (_req, _res, next) => next());
+const STREAM_LIMIT_PER_CLIENT = envNum(process.env.STREAM_RATE_LIMIT_PER_CLIENT, 240);
+const STREAM_LIMIT_GLOBAL = envNum(process.env.STREAM_RATE_LIMIT_GLOBAL, 1200);
+const DEBUG_LIMIT_PER_CLIENT = envNum(process.env.DEBUG_RATE_LIMIT_PER_CLIENT, 90);
+const DEBUG_LIMIT_GLOBAL = envNum(process.env.DEBUG_RATE_LIMIT_GLOBAL, 600);
+if (STREAM_LIMIT_PER_CLIENT > 0 || STREAM_LIMIT_GLOBAL > 0) {
+  app.use('/stream',
+    mkTier(STREAM_LIMIT_GLOBAL, () => 'global', 'stream-global'),
+    mkTier(STREAM_LIMIT_PER_CLIENT, xffClientKey, 'stream-per-client'));
+  console.log(`[PhoeniX] task252 rate limits: /stream ${STREAM_LIMIT_PER_CLIENT}/min per client, ${STREAM_LIMIT_GLOBAL}/min global`);
+}
+if (DEBUG_LIMIT_PER_CLIENT > 0 || DEBUG_LIMIT_GLOBAL > 0) {
+  app.use('/debug',
+    mkTier(DEBUG_LIMIT_GLOBAL, () => 'global', 'debug-global'),
+    mkTier(DEBUG_LIMIT_PER_CLIENT, xffClientKey, 'debug-per-client'));
+  console.log(`[PhoeniX] task252 rate limits: /debug ${DEBUG_LIMIT_PER_CLIENT}/min per client, ${DEBUG_LIMIT_GLOBAL}/min global`);
+}
+
+// ──────────── r19 audit fix (F4/F6): ACCOUNT API rate limits ────────────
+// The account family had ZERO limits: a leaked install UUID allowed
+// unlimited password guesses (the v2 verify is a ~0.05ms sha256), and
+// /api/user allowed unbounded account creation (each call hashSyncs bcrypt
+// cost-10 — a ~20-request burst stalled the whole 0.1-CPU instance).
+// Keyed on xffClientKey like every other tier (r15 doctrine).
+const ACCOUNT_LIMIT_PER_CLIENT = envNum(process.env.ACCOUNT_API_RATE_LIMIT_PER_CLIENT, 30);
+const ACCOUNT_LIMIT_GLOBAL = envNum(process.env.ACCOUNT_API_RATE_LIMIT_GLOBAL, 240);
+const USER_CREATE_LIMIT_PER_CLIENT = envNum(process.env.USER_CREATE_RATE_LIMIT_PER_CLIENT, 10);
+const USER_CREATE_LIMIT_GLOBAL = envNum(process.env.USER_CREATE_RATE_LIMIT_GLOBAL, 30);
+// Task 335 (run-8 owner decision ① — /api/user ADDON_PASSWORD gate intent):
+// RULING: account CREATION stays public — it is the signup contract; the nine
+// sibling gates verify an EXISTING account's password, which creation cannot
+// have by construction, and an operator-password gate would break the
+// dashboard's create-account flow (client-side impact — declined per the
+// owner's standing condition). The helpful zero-impact residue is a global
+// DAILY ceiling: the per-minute tiers bound bursts, but 30/min sustained
+// still parks ~43k durable Turso rows/day (~2.8GB worst case) toward the
+// 5GB ceiling. Default 300/day ≈ 30× realistic signup volume; env-tunable,
+// 0 disables. In-memory rolling window (restart resets — same best-effort
+// class as every other tier).
+const USER_CREATE_DAILY_GLOBAL = envNum(process.env.USER_CREATE_DAILY_GLOBAL, 300);
+const SUBKEY_TEST_LIMIT_PER_CLIENT = envNum(process.env.SUBKEY_TEST_RATE_LIMIT_PER_CLIENT, 20);
+// run-5 hardening (residual "test-keys global tier"): the Test endpoint fans
+// out up to 5 upstream API calls per press and carried only a per-client
+// tier — a rotating-client sweep was uncapped process-wide. Same doctrine as
+// every other surface: global + per-client, ENV-tunable, 0 disables.
+const SUBKEY_TEST_LIMIT_GLOBAL = envNum(process.env.SUBKEY_TEST_RATE_LIMIT_GLOBAL, 60);
+const HINTS_LIMIT_PER_CLIENT = envNum(process.env.HINTS_RATE_LIMIT_PER_CLIENT, 30);
+// R14-21 (run-14 wave 4): doctrine parity — install-hints SELECTs the shared
+// account store per request, so it mounts the run-5 doctrine pair (global +
+// per-client, ENV-tunable, 0 disables) exactly like its sibling is-trusted
+// (TRUSTED_TIER_RATE_LIMIT_GLOBAL 600). 0 disables, matching the house rule.
+const HINTS_LIMIT_GLOBAL = envNum(process.env.HINTS_RATE_LIMIT_GLOBAL, 600);
+const accountTier = [mkTier(ACCOUNT_LIMIT_GLOBAL, () => 'global', 'account-global'), mkTier(ACCOUNT_LIMIT_PER_CLIENT, xffClientKey, 'account-per-client')];
+const userCreateTier = [mkTier(USER_CREATE_LIMIT_GLOBAL, () => 'global', 'user-create-global'), mkTier(USER_CREATE_LIMIT_PER_CLIENT, xffClientKey, 'user-create-per-client')];
+// ──────────── Task 398: PER-ACCOUNT LOGIN LOCKOUT (account protection) ────────────
+// The r19 rate-limit tiers key on the CLIENT (xffClientKey) + a global cap —
+// a distributed slow-drip against ONE victim uuid (rotating clients, ≤30/min
+// each) was structurally unthrottled per ACCOUNT. The verify is a ~0.05ms
+// sha256 — online guessing is cheap unless the ACCOUNT itself fights back.
+// Shape: 10 consecutive failed password verifies on one uuid → 15-minute
+// lock (env-tunable, 0 disables). The counter fires for EVERY uuid shape —
+// existing or not — and the locked response is the generic 429 rate-limit
+// shape, so the lock never becomes an existence oracle (a nonexistent uuid
+// 429s exactly like a real one). Success clears the counter; the lockout
+// window sliding-expires. Map bounded like every sibling bookkeeping map.
+const ACCOUNT_LOCKOUT_THRESHOLD = envNum(process.env.ACCOUNT_LOCKOUT_THRESHOLD, 10);
+const ACCOUNT_LOCKOUT_MS = envNum(process.env.ACCOUNT_LOCKOUT_MS, 15 * 60 * 1000);
+const loginFailures = new Map(); // lowercased uuid → { count, lockedUntil }
+function loginLockState(userUUID) {
+  if (!ACCOUNT_LOCKOUT_THRESHOLD || !ACCOUNT_LOCKOUT_MS) return { locked: false };
+  const key = String(userUUID || '').toLowerCase();
+  const rec = loginFailures.get(key);
+  if (!rec) return { locked: false };
+  if (rec.lockedUntil && rec.lockedUntil > Date.now()) {
+    return { locked: true, retryAfterSec: Math.ceil((rec.lockedUntil - Date.now()) / 1000) };
+  }
+  if (rec.lockedUntil) loginFailures.delete(key); // window slid past — fresh start
+  return { locked: false };
+}
+function recordLoginFailure(userUUID) {
+  if (!ACCOUNT_LOCKOUT_THRESHOLD || !ACCOUNT_LOCKOUT_MS) return;
+  const key = String(userUUID || '').toLowerCase();
+  if (!key) return;
+  if (loginFailures.size > 5000) { // bounded memory law (uploadHits shape)
+    const now = Date.now();
+    for (const [k, v] of loginFailures) { if (!v.lockedUntil || v.lockedUntil <= now) loginFailures.delete(k); }
+    if (loginFailures.size > 5000) loginFailures.clear();
+  }
+  const rec = loginFailures.get(key) || { count: 0, lockedUntil: 0 };
+  rec.count += 1;
+  if (rec.count >= ACCOUNT_LOCKOUT_THRESHOLD) { rec.lockedUntil = Date.now() + ACCOUNT_LOCKOUT_MS; rec.count = 0; }
+  loginFailures.set(key, rec);
+}
+function clearLoginFailures(userUUID) { loginFailures.delete(String(userUUID || '').toLowerCase()); }
+function loginLockGate429(res, lock) {
+  res.setHeader('Retry-After', String(lock.retryAfterSec || 60));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(429).json({ error: `Too many failed attempts — try again in ${Math.max(1, Math.ceil((lock.retryAfterSec || 60) / 60))} minute(s).` });
+}
+// Task 335: rolling-24h global creation ceiling (bounded memory: at most
+// USER_CREATE_DAILY_GLOBAL timestamps). Slots are reserved at gate-pass time
+// (a create that then errors consumes its slot — conservative and simple).
+const userCreateDaily = { stamps: [] };
+function userCreateDailyGate() {
+  const cap = USER_CREATE_DAILY_GLOBAL;
+  if (!cap) return { ok: true };
+  const now = Date.now();
+  const cutoff = now - 24 * 60 * 60 * 1000;
+  while (userCreateDaily.stamps.length && userCreateDaily.stamps[0] <= cutoff) userCreateDaily.stamps.shift();
+  if (userCreateDaily.stamps.length >= cap) {
+    const retryAfterSec = Math.max(60, Math.ceil((userCreateDaily.stamps[0] + 24 * 60 * 60 * 1000 - now) / 1000));
+    return { ok: false, retryAfterSec };
+  }
+  userCreateDaily.stamps.push(now);
+  return { ok: true, remaining: cap - userCreateDaily.stamps.length };
+}
+// r22 security-audit run-1 (confirmed high/medium): the remaining unthrottled
+// compute surfaces get the same tier doctrine. All ENV-tunable, 0 disables.
+const CONFIG_SID_WRITE_LIMIT_PER_CLIENT = envNum(process.env.CONFIG_SID_RATE_LIMIT_PER_CLIENT, 30);
+const CONFIG_SID_WRITE_LIMIT_GLOBAL = envNum(process.env.CONFIG_SID_RATE_LIMIT_GLOBAL, 240);
+const CONFIG_SID_READ_LIMIT_PER_CLIENT = envNum(process.env.CONFIG_SID_READ_RATE_LIMIT_PER_CLIENT, 60);
+const CONFIG_SID_READ_LIMIT_GLOBAL = envNum(process.env.CONFIG_SID_READ_RATE_LIMIT_GLOBAL, 600);
+const configSidWriteTier = [mkTier(CONFIG_SID_WRITE_LIMIT_GLOBAL, () => 'global', 'config-sid-write-global'), mkTier(CONFIG_SID_WRITE_LIMIT_PER_CLIENT, xffClientKey, 'config-sid-write-per-client')];
+const configSidReadTier = [mkTier(CONFIG_SID_READ_LIMIT_GLOBAL, () => 'global', 'config-sid-read-global'), mkTier(CONFIG_SID_READ_LIMIT_PER_CLIENT, xffClientKey, 'config-sid-read-per-client')];
+const FORMATTER_PREVIEW_LIMIT_PER_CLIENT = envNum(process.env.FORMATTER_PREVIEW_RATE_LIMIT_PER_CLIENT, 15);
+const FORMATTER_PREVIEW_LIMIT_GLOBAL = envNum(process.env.FORMATTER_PREVIEW_RATE_LIMIT_GLOBAL, 60);
+const formatterPreviewTier = [mkTier(FORMATTER_PREVIEW_LIMIT_GLOBAL, () => 'global', 'formatter-preview-global'), mkTier(FORMATTER_PREVIEW_LIMIT_PER_CLIENT, xffClientKey, 'formatter-preview-per-client')];
+const STATUS_REFRESH_LIMIT_PER_CLIENT = envNum(process.env.STATUS_REFRESH_RATE_LIMIT_PER_CLIENT, 6);
+const statusRefreshTier = mkTier(STATUS_REFRESH_LIMIT_PER_CLIENT, xffClientKey, 'status-refresh-per-client');
+// Task 351 (user: "remove this server storage option completely from the
+// account section"): the /api/storage/maintenance endpoint and its
+// storageMaintTier rate limits were removed together with the Account tab's
+// Server-storage card (the endpoint existed solely for that card's Run
+// VACUUM button). Storage upkeep itself stays internal: the boot full pass
+// and the 30-minute sweep pair (userStore.storageMaintenance) are unchanged,
+// and /api/status keeps its read-only db block.
+const SUBSURF_LIMIT_PER_CLIENT = envNum(process.env.SUBSURF_RATE_LIMIT_PER_CLIENT, 60);
+const SUBSURF_LIMIT_GLOBAL = envNum(process.env.SUBSURF_RATE_LIMIT_GLOBAL, 300);
+const UPLOADS_SERVE_LIMIT_PER_CLIENT = envNum(process.env.UPLOADS_SERVE_RATE_LIMIT_PER_CLIENT, 120);
+console.log(`[PhoeniX] r22 rate limits: config-sid ${CONFIG_SID_WRITE_LIMIT_PER_CLIENT}w/${CONFIG_SID_READ_LIMIT_PER_CLIENT}r per client, formatter-preview ${FORMATTER_PREVIEW_LIMIT_PER_CLIENT}/min, status-refresh ${STATUS_REFRESH_LIMIT_PER_CLIENT}/min, subsurf ${SUBSURF_LIMIT_PER_CLIENT}/min pc + ${SUBSURF_LIMIT_GLOBAL} global, uploads-serve ${UPLOADS_SERVE_LIMIT_PER_CLIENT}/min`);
+console.log(`[PhoeniX] r19 rate limits: account api ${ACCOUNT_LIMIT_PER_CLIENT}/min per client, ${ACCOUNT_LIMIT_GLOBAL}/min global; /api/user ${USER_CREATE_LIMIT_PER_CLIENT}/min per client, ${USER_CREATE_LIMIT_GLOBAL}/min global`);
+console.log(`[PhoeniX] task335 rate limits: /api/user daily global cap ${USER_CREATE_DAILY_GLOBAL}/24h (0 disables); egress connect-guard ${String(process.env.EGRESS_CONNECT_GUARD || '1') === '0' ? 'OFF' : 'ON'}; subtitle fp anon-namespace armed`);
+// r22 security-audit run-1 (confirmed medium: subtitles-surfaces-missing-rate-tiers):
+// /stream carries global+per-client tiers; the subtitle surfaces — 8-provider
+// search fan-out per /subtitles request, unbounded in-flight jobs per forged
+// /subtitle-file ref — carried none. Same doctrine, mounted before the route
+// definitions (prefix mounts never cross-match: '/subtitles' does not match
+// '/subtitle-file').
+if (SUBSURF_LIMIT_PER_CLIENT > 0 || SUBSURF_LIMIT_GLOBAL > 0) {
+  app.use('/subtitle-file',
+    mkTier(SUBSURF_LIMIT_GLOBAL, () => 'global', 'subtitle-file-global'),
+    mkTier(SUBSURF_LIMIT_PER_CLIENT, xffClientKey, 'subtitle-file-per-client'));
+  app.use('/subtitles',
+    mkTier(SUBSURF_LIMIT_GLOBAL, () => 'global', 'subtitles-global'),
+    mkTier(SUBSURF_LIMIT_PER_CLIENT, xffClientKey, 'subtitles-per-client'));
+  console.log(`[PhoeniX] r22 mounts: /subtitles + /subtitle-file tiers armed`);
+}
+
+// ──────────── run-6 security-audit fix (confirmed medium: /dl untiered) ────────
+// The play-time resolver is the heaviest unauthenticated surface in the code
+// (hub re-walk ~10 fetches, videasy 2x18s scrape races
+// to ~54s + a race that abandons-but-does-not-cancel engine work). The ares
+// precedent gave a 12s race a scoped 30/min per-client tier — /dl gets the
+// same doctrine. 30/min per client is ~30x the real player rate (one /dl per
+// play); 300/min global caps the 0.1-CPU instance. ENV-tunable, 0 disables.
+// Mounted BEFORE the /dl route registration (prefix-mount order matters).
+const DL_LIMIT_PER_CLIENT = envNum(process.env.DL_RATE_LIMIT_PER_CLIENT, 30);
+const DL_LIMIT_GLOBAL = envNum(process.env.DL_RATE_LIMIT_GLOBAL, 300);
+if (DL_LIMIT_PER_CLIENT > 0 || DL_LIMIT_GLOBAL > 0) {
+  app.use('/dl',
+    mkTier(DL_LIMIT_GLOBAL, () => 'global', 'dl-global'),
+    mkTier(DL_LIMIT_PER_CLIENT, xffClientKey, 'dl-per-client'));
+  console.log(`[PhoeniX] run-6 rate limits: /dl ${DL_LIMIT_PER_CLIENT}/min per client, ${DL_LIMIT_GLOBAL}/min global`);
+}
 
 // ============== MANIFEST ==============
 app.get('/manifest.json', (req, res) => {
-  const hostUrl = `https://${req.headers.host}`;
+  // Task 241: the manifest FETCH is the ADD/re-install gesture — stamp which
+  // install (main account or config version) the app just (re)installed so a
+  // plain login right after it can activate THAT version (the durable marker
+  // may still name an older activation). Memory-only, never on the critical
+  // path, mirrors the Task 232 install-hit stamping above.
+  try {
+    if (req.versionInstall) userStore.noteManifestHit(req.versionInstall.uuid, req.versionInstall.versionId);
+    else if (req.accountUUID) userStore.noteManifestHit(req.accountUUID, userStore.HINT_MAIN);
+  } catch { /* best-effort */ }
+  // Task 195: .origin (never .href) — href carries a trailing slash which
+  // birthed the https://host//public/logo.png class of dead URLs.
+  const hostUrl = hostUrlFromReq(req).origin;
   // Task 130: STABLE MANIFEST (pengu-style auto sync). The manifest used to
   // vary per config — the description carried a live config fingerprint and
   // the subtitles resource was toggled by subtitles_disabled. Every setting
@@ -228,11 +1724,90 @@ app.get('/manifest.json', (req, res) => {
   res.setHeader('Content-Type', 'application/json');
   res.setHeader('Cache-Control', 'public, max-age=600');
   const description = 'Stream movies, series and anime in HD.';
+  // Task 231 (direct user order, superseding Task 230's one-identity alias):
+  // config-version installs are SEPARATE addons — a stamped req.versionInstall
+  // (set by versionInstallMiddleware after resolving the account's version
+  // entry) advertises a distinct addon id `community.phoenix.addon.<versionId>`
+  // and the version label as the display name, so Stremio/Nuvio keep the
+  // version side by side with the main install instead of answering "That
+  // addon is already installed". The id rides the version's STABLE id (not
+  // its label slug), so renames never change addon identity; the label rename
+  // only changes the advertised name (one honest manifest-update prompt per
+  // rename). The main account install and every alias fallback keep the one
+  // main identity below.
+  const vi = req.versionInstall || null;
+  const manifestId = vi ? `community.phoenix.addon.${vi.versionId}` : 'community.phoenix.addon';
+  // Task 233 (user: "Don't show version 1.8.3 and aio/movies series. Only
+  // show naming in PhoeniX aio like wise"): the Task 232 naming experiment
+  // ("PhoeniX · <label>" + semver build metadata "1.8.3+movies-series") read
+  // as clutter in Stremio/Nuvio — the app renders the manifest version under
+  // the name, so the +suffix showed on every card. Version addons now read
+  // exactly "PhoeniX <label>" with the PLAIN version string; the description
+  // alone says what the addon runs. Rename keeps being the one honest
+  // manifest update (Task 130 doctrine) — only the advertised name changes.
+  const manifestName = vi && vi.label ? `${ADDON_NAME} ${vi.label}` : ADDON_NAME;
+  // Task 232: version installs say WHAT they are (the version's own saved
+  // settings, gear → main dashboard) instead of the generic description.
+  const manifestDescription = vi && vi.label
+    ? `Runs the "${vi.label}" saved settings of your ${ADDON_NAME} addon. The gear button opens your main ${ADDON_NAME} dashboard.`
+    : description;
+  const manifestVersion = VERSION;
+  // Task 193/195: configURL advertisement — for ACCOUNT installs
+  // (req.accountUUID set by segmentConfigMiddleware from the /stremio/<uuid>/
+  // form, or by versionInstallMiddleware for version installs — Task 231)
+  // the Configure (gear) button opens the dashboard at
+  // /stremio/<uuid>/configure, which auto-opens the Load Saved Configuration
+  // dialog with this install's UUID locked in and only the password asked
+  // (same-to-same with the reference flow). Task 231: a version addon's gear
+  // opens the MAIN account dashboard — the user's explicit contract ("gear
+  // icon opens the main configuration ui with same main uuid login").
+  // IMPORTANT (Task 233 reality check): addons installed BEFORE the Task 232
+  // deploy carry the OLD plain configURL in their stored manifest — their
+  // gear has no version identity until the app re-fetches the manifest (one
+  // "update available") or the addon is removed and re-added from its card
+  // link. No server-side bridge can recover the identity: the old URL simply
+  // does not carry it. Generic installs keep the canonical dashboard.
+  // Task 232 (user: "if i copy for movies and series and then make it activate
+  // movies and series version config"): the version addon's gear link carries
+  // ?version=<versionId>, and the dashboard auto-activates THAT version's
+  // saved config after the main-UUID login — copy M&S → gear shows M&S
+  // settings, copy AIO → AIO settings, each under the one main uuid.
+  // Task 238: the link ALSO carries &label=<slug> — a version deleted and
+  // re-created under the same name gets a NEW stable id, so an addon
+  // installed before the re-create holds a DEAD ?version= id and its gear
+  // silently degraded to the plain login restore (the "opened test, got aio"
+  // report). The dashboard resolves id → label → param-as-label-slug; the
+  // label rides along so the re-created version still matches by name.
+  const configUuid = req.accountUUID || null;
+  const labelSlug = vi && vi.label ? versionLabelSlugOf(vi.label) : '';
+  const configVersionParam = vi && configUuid
+    ? `?version=${encodeURIComponent(vi.versionId)}${labelSlug ? `&label=${encodeURIComponent(labelSlug)}` : ''}`
+    : '';
+  // Task 244: the PROTOCOL endpoint advertisement. The manifest never carried
+  // a `url` field, so every client had to DERIVE the transport base from the
+  // install URL — and Nuvio-class derivations vary (pop-last-segment, origin
+  // fallbacks). Cinemeta and the protocol spec advertise `url` = the addon's
+  // own endpoint; clients that honor it (exactly the class that broke:
+  // origin-fallback derivers) now get the RIGHT base per install:
+  //   • version install → /stremio/<uuid>-<versionId>  (the version's own base)
+  //   • account install → /stremio/<uuid>
+  //   • generic         → the site root (unchanged de-facto behavior)
+  // Byte-stability (Task 130) holds: the field derives from the install URL
+  // itself, never from config state — each install's manifest is stable
+  // across re-fetches of that URL. One-time byte change → one honest
+  // "update available" per install (same class as the Task 231 configURL).
+  const manifestUrlField = vi && configUuid
+    ? `${hostUrl}/stremio/${configUuid}-${vi.versionId}`
+    : configUuid
+      ? `${hostUrl}/stremio/${configUuid}`
+      : hostUrl;
   res.json({
-    id: 'community.phoenix.addon',
-    version: VERSION,
-    name: ADDON_NAME,
-    description,
+    id: manifestId,
+    version: manifestVersion,
+    name: manifestName,
+    description: manifestDescription,
+    // Task 244: the endpoint advertisement (see manifestUrlField above).
+    url: manifestUrlField,
     logo: `${hostUrl}/public/logo.png?v=${VERSION}`,
     resources,
     types: ['movie', 'series'],
@@ -242,9 +1817,145 @@ app.get('/manifest.json', (req, res) => {
     // builds. Lets Stremio's native addon-configure work too, and marks the
     // addon configurable for configured installs.
     config: manifestConfigArray(),
+    // Task 193: explicit configURL — with configurable:true and no configURL,
+    // Stremio derives the configure location from the install URL itself
+    // (manifest.json → configure). Task 195: for ACCOUNT installs that
+    // derivation now lands on a UUID-scoped deep link — the Configure (gear)
+    // button opens the dashboard at /stremio/<uuid>/configure, which
+    // auto-opens the Load Saved Configuration dialog with this install's UUID
+    // locked in and only the password asked (same-to-same with the reference
+    // flow). Generic installs keep the canonical dashboard.
+    configURL: configUuid
+      ? `${hostUrl}/stremio/${configUuid}/configure${configVersionParam}`
+      : `${hostUrl}/configure`,
     behaviorHints: { configurable: true, configurationRequired: false },
   });
 });
+
+// Task 245: the CONFIG IDENTITY that scopes the resolver's in-flight dedup.
+// Store-backed installs (main account, config versions, embedded-with-sync)
+// carry req.configSyncId — the sid IS the identity. Legacy embedded/query
+// configs hash the normalized config so the same install still shares one
+// flight while different configs never cross.
+function configIdentityFor(req, normalizedConfig) {
+  if (req.configSyncId) return `sync:${req.configSyncId}`;
+  try {
+    const keys = Object.keys(normalizedConfig || {}).sort();
+    const stable = keys.map((k) => `${k}\u0000${String(normalizedConfig[k])}`).join('\u0001');
+    return `cfg:${createHash('sha1').update(stable).digest('hex').slice(0, 20)}`;
+  } catch { return 'cfg:unknown'; }
+}
+
+// ── Task 317: subtitle-config resilience for request forms that carry no
+// usable identity ──
+// Probe t317_form_probe (prod, 1.9.114) measured the failure class behind
+// the user's img_5241/5242 report ("configured secondary language is not
+// working no matter what i choose"): a /subtitles request that arrives
+// without a segment, without a store hit and without subtitle query keys
+// resolves primary=0/secondary=0/dual=0 — the engine then defaults to
+// en-only and EVERY dashboard change stays invisible to that install, no
+// matter how correct the engine is (the en+ko dual materialized fine when
+// the same probe sent explicit params). Two gaps, two cures:
+//   ① a request whose ONLY identity is ?sync_id=... never resolved the
+//     store (segmentConfigMiddleware reads the PATH segment only) — look it
+//     up now.
+//   ② a request with NO subtitle configuration anywhere inherits the
+//     SUBTITLE fields from the deployment's own most-recent account config
+//     (the operator's dashboard state). Scoped strictly to sub_* keys —
+//     source selection, qualities and formatters keep their own semantics
+//     (the Task 168 fail-open handles those). On this personal deployment a
+//     config-less request is the operator's own app speaking; "I configured
+//     Korean in my dashboard" must mean the generic install serves Korean.
+const SUB_CFG_KEYS = ['sub_langs_primary', 'sub_langs_secondary', 'sub_dual', 'sub_types',
+  'sub_hi', 'sub_platform', 'sub_era', 'subtitles_disabled',
+  'subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key'];
+// Task 318: deployment-level CREDENTIALS ride the same owner sync — the febbox
+// ui token powers Aether/2Peckle/cinecat-FEB for the WHOLE deployment (the
+// operator pastes it once in the dashboard; every install form inherits it).
+// Kept separate from SUB_CFG_KEYS so hasSubtitleConfig() (the "does this
+// request carry its own subtitle identity" gate) stays subtitle-scoped.
+const DEPLOY_CRED_KEYS = ['febbox_ui_token'];
+function hasSubtitleConfig(obj) {
+  return !!obj && Object.keys(obj).some((k) => SUB_CFG_KEYS.includes(k));
+}
+function ownerSubtitleConfig() {
+  try {
+    const entries = configSync.listEntries() || [];
+    let best = null;
+    for (const entry of entries) {
+      if (!entry || !isAccountSegmentSid(entry.sid)) continue;
+      const cfg = entry.config;
+      if (!cfg || typeof cfg !== 'object') continue;
+      if (!best || (Number(entry.updatedAt) || 0) > (Number(best.updatedAt) || 0)) best = entry;
+    }
+    return best ? best.config : null;
+  } catch { return null; }
+}
+function resolveSubtitleConfigFallback(req, rawAddonConfig) {
+  let cfg = rawAddonConfig || {};
+  let src = req.configSyncHit ? 'store' : (Object.keys(cfg).length ? 'query' : 'none');
+  // ① query-borne sync_id → store lookup. Task 318: this no longer requires
+  //    an otherwise-empty config — an install whose echo carries BOTH its own
+  //    sid AND stale settings is STILL store-anchored (the sid is the install's
+  //    identity; the store snapshot is its home; Task 133 semantics). This is
+  //    the first half of "settings sync": a dashboard save to that sid reaches
+  //    the install on its very next request instead of never.
+  //    R14-01 (run-14, HIGH): the ACCOUNT segment (u<32hex>) is REFUSED here —
+  //    it rides the PUBLIC install URL, so a query-borne account sid let any
+  //    holder adopt the victim's ACCOUNT store config (provider API keys'
+  //    quotas + source selection) on /stream, /subtitles, /debug/source —
+  //    every other account door refuses isAccountSegmentSid; this branch was
+  //    the one door without the refusal. Account-shaped sids resolve NOTHING
+  //    through this path (the account's own installs keep riding the PATH
+  //    segment middleware, which is the canonical install door by design).
+  if (!req.configSyncHit && !req.configSyncId
+    && typeof req.query.sync_id === 'string' && req.query.sync_id.trim()) {
+    try {
+      const sid = configSync.normaliseSid(req.query.sync_id.trim());
+      if (sid && isAccountSegmentSid(sid)) {
+        src = 'account-sid-refused'; // R14-01: fail-closed, config-less
+      } else {
+        const stored = sid ? configSync.getConfig(sid) : null;
+        if (stored && typeof stored === 'object') {
+          cfg = { ...stored };
+          req.configSyncId = sid;
+          req.configSyncHit = true;
+          src = 'query-sync-store';
+        }
+      }
+    } catch { /* store-less → keep the query config */ }
+  }
+  // ② Task 318 (user: "make sure these settings and options also do sync"):
+  //    every NON-store-scoped request form (query echo, config-less) syncs to
+  //    the operator's CURRENT dashboard values — the dashboard is the live
+  //    source of truth for subtitle prefs and deployment credentials. The old
+  //    owner-DEFAULT fill (additive, absent-only) let a stale install-time
+  //    query echo pin old subtitle languages forever: changing the dashboard
+  //    never reached that install (the exact "no matter what i choose" class).
+  //    Store-scoped requests keep Task 133/243 semantics untouched — a store
+  //    snapshot IS a config's own home and is never overridden here.
+  if (!req.configSyncHit) {
+    const owner = ownerSubtitleConfig();
+    if (owner) {
+      let touched = 0;
+      for (const k of [...SUB_CFG_KEYS, ...DEPLOY_CRED_KEYS]) {
+        const ov = owner[k];
+        if (ov === undefined || ov === '') continue;
+        if (cfg[k] !== ov) { cfg[k] = ov; touched++; }
+      }
+      // The sid rides along too (only when the request carries NO identity of
+      // its own): ref.k → tok→sid vault resolution then finds the owner's
+      // keys at materialization exactly like a real account install does.
+      if (!req.configSyncId && cfg.sync_id === undefined && typeof owner.sync_id === 'string' && owner.sync_id.trim()) {
+        cfg.sync_id = owner.sync_id.trim();
+      }
+      if (touched) {
+        src = src === 'none' ? 'owner-default' : `${src}+owner-sync`;
+      }
+    }
+  }
+  return { cfg, src };
+}
 
 // ============== STREAM ==============
 app.get('/stream/:type/:id.json', async (req, res) => {
@@ -266,9 +1977,16 @@ app.get('/stream/:type/:id.json', async (req, res) => {
   } catch (e) {
     return res.status(400).json({ error: e.message });
   }
+  // Task 243: a version-sid store miss that no owner map could heal — the
+  // version's saved snapshot is genuinely unreachable (deleted account,
+  // pre-map version). Honest empties: NEVER the all-sources fail-open that
+  // made a version addon serve the main config's movie sources.
+  if (req.versionGhost) {
+    return res.json({ streams: [] });
+  }
 
   const ctx = {
-    hostUrl: new URL(`https://${req.headers.host}`),
+    hostUrl: hostUrlFromReq(req),
     id: req.headers['x-request-id'] || '',
     ip: req.ip,
     config: { multi: 'on', en: 'on' },
@@ -297,45 +2015,107 @@ app.get('/stream/:type/:id.json', async (req, res) => {
   // schema snapshot (source_<every>=on for all 69 checkboxes) on every
   // request; letting any of that through would resurrect exactly the keys
   // a version switch dropped (the "sources don't turn off" bug).
-  const rawAddonConfig = req.configSyncHit
+  const rawAddonConfigBase = req.configSyncHit
     ? { ...(req.rawConfig || {}) }
     : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
+  // Task 317: subtitle-config resilience (see resolveSubtitleConfigFallback).
+  // Injects ONLY sub_* keys for request forms that carry no subtitle config
+  // — source selection and every other setting keep their own semantics.
+  const { cfg: rawAddonConfig, src: subCfgSrc } = resolveSubtitleConfigFallback(req, rawAddonConfigBase);
   const normalizedAddonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
   ctx.addonConfig = normalizedAddonConfig;
-
+  // Task 299: report this install's configured Load timeout to the source
+  // monitor — the status page's SCHEDULED probe cap adopts it (max(35s,
+  // configured)) so "Probe timed out" means "outside the user's own
+  // patience", never a fixed 35s constant that contradicts the configured
+  // value. Setter is a cheap value-guarded store; forced re-checks keep
+  // their 15s cap (sweep-speed contract).
+  if (normalizedAddonConfig.hasAny && normalizedAddonConfig.maxTimeoutSec != null) {
+    noteConfiguredBudgetSec(normalizedAddonConfig.maxTimeoutSec);
+  }
+  // Task 285 r17.2: the subtitle engine's search fingerprint namespaces by
+  // syncId — without this the /stream path searched under syncId '' while
+  // the /subtitles route searched under the install's real id: TWO upstream
+  // rounds for the same install (cold /stream rounds raced the fresh search
+  // inside the bounded subs wait and shipped partial subtitle sets, exactly
+  // the img_5173 class), and stream-materialized refs carried k:'' so keyed
+  // installs could not resolve their keys. Both paths now share ONE fp.
+  ctx.subSyncId = String(req.configSyncId || rawAddonConfig.sync_id || '');
+  // Task 266: seed the subtitle key vault for THIS install id — the
+  // /subtitle-file endpoint later resolves provider keys from here without
+  // ever carrying them in track URLs.
+  rememberSubKeys(req.configSyncId || rawAddonConfig.sync_id, rawAddonConfig);
+  // Task 245: scope the resolver's in-flight dedup to THIS config identity.
+  // Stremio requests the same title from EVERY installed addon at once
+  // (main account + each config version); an identity-less dedup served the
+  // first requester's card set to every other addon identity — versions
+  // showed the main config's sources (CineWave etc.) while Diagnose, run
+  // later in isolation, showed the correct version set.
+  ctx.configIdentity = configIdentityFor(req, normalizedAddonConfig);
   // Task 74: feed the idle cache keeper (records hot titles; no-op when disabled)
   recordUserRequest(type, id);
-  logger.log(`[${ADDON_NAME}] stream ${type} ${id}${req.query.sources ? ` (config sources: ${req.query.sources})` : ''}${normalizedAddonConfig.hasAny ? ' (addon config: on)' : ''}${req.configSyncId ? ` (sync ${req.configSyncId}: ${req.configSyncMiss ? 'store miss → bootstrap' : 'store hit'})` : ''}`);
+  logger.log(`[${ADDON_NAME}] stream ${type} ${logSafe(id)}${req.query.sources ? ` (ignored sources= echo: ${logSafe(String(req.query.sources).slice(0, 40))})` : ''}${normalizedAddonConfig.hasAny ? ' (addon config: on)' : ''}${req.configSyncId ? ` (sync ${req.configSyncId}: ${req.configSyncMiss ? 'store miss → bootstrap' : 'store hit'})` : ''}`);
 
-  // Task 94: source selection from the configure UI. Stremio appends the
-  // addon config params to EVERY resource request — arrives as
-  // /stream/...?sources=id1,id2 (pipe separators tolerated too). Fail-open
-  // contract: absent / empty / unknown-ids-only → full registry, so the
-  // legacy no-config install behaves byte-identically to before.
-  // Task 98: configured installs instead use source_<id>=on keys (the
-  // same-to-same UI's schema). The sources= param keeps precedence for
-  // compatibility with installs made through the Task 94 page.
+  // Task 94 (historical): source selection from the configure UI. Stremio
+  // appends the addon config params to EVERY resource request — the Task-94
+  // page emitted /stream/...?sources=id1,id2 and the player echoed that
+  // install-day snapshot back on every request forever.
+  // Task 98: the schema moved to source_<id>=on keys (the same-to-same UI's
+  // current contract). Task 133: on store hits the sources= param is stale
+  // client echo — the snapshot decides.
+  // Task 289 (user report "only 4 streams from 2 sources", screenshot
+  // img_5201): the legacy sources= param is now retired as a gate on ALL
+  // requests. Measured reproduction: a stale Task-94-era install whose
+  // player echoes sources=vixsrc,hindmovie produced EXACTLY the reported
+  // 4-card payload (HindMovie 1080p/720p/480p + VixSrc 1080p) for
+  // tt37287335 while the same prod round without the echo returns 120+
+  // cards from 40+ sources — the echo froze those installs to their
+  // install-day source set and no reconfiguration could widen it (the
+  // current UI never generates sources= URLs, so there is nothing to keep
+  // in precedence). Selection authority is unchanged: source_<id>=on keys
+  // (store snapshot on a sync hit, else query echo) with the fail-open
+  // default → full registry.
   let activeSources = sources;
-  // Task 133: on a store hit the legacy sources= param is stale client echo
-  // too (the current schema never advertises it) — the snapshot decides.
-  const selRaw = req.configSyncHit ? "" : String(req.query.sources || "").trim();
-  if (selRaw) {
-    const wanted = new Set(selRaw.split(/[|,]/).map(x => x.trim()).filter(Boolean));
-    const filtered = sources.filter(s => wanted.has(s.id));
-    if (filtered.length) activeSources = filtered;
-  } else if (Array.isArray(normalizedAddonConfig.sourceIds)) {
+  if (String(req.query.sources || "").trim()) {
+    // Task 321 (security audit run-1, confirmed-low stream-log-control-char-injection):
+    // request-derived values pass through logSafe() so %0A-class control
+    // characters can never split a log record into attacker-chosen lines.
+    logger.log(`[${ADDON_NAME}] legacy sources= echo ignored as a gate (Task 289): ${logSafe(String(req.query.sources).slice(0, 120))}`);
+  }
+  if (Array.isArray(normalizedAddonConfig.sourceIds)) {
     const wanted = new Set(normalizedAddonConfig.sourceIds);
     const filtered = sources.filter(s => wanted.has(s.id));
     if (filtered.length) activeSources = filtered;
   }
 
+  // r24 STATIC-CONTENT GATE (user order: "every source check with multiple
+  // movies/series/animes to confirm some doesn't have same specific content,
+  // before returning results"): the SourceMonitor fingerprints every probe's
+  // result set; a source that returned the SAME result set for two DIFFERENT
+  // probe titles is serving title-unrelated content (the measured Castle
+  // class) and is removed from THIS round before any scrape runs. The flag
+  // auto-clears the moment a later probe proves per-title variety again, so
+  // a recovered source rejoins without a restart. In-memory read — zero I/O
+  // on the hot path.
+  {
+    const monitorNow = getMonitorStatus();
+    const staticIds = new Set(Object.values(monitorNow.providers || {}).filter(p => p && p.staticContent).map(p => p.id));
+    if (staticIds.size) {
+      const unflagged = activeSources.filter(s => !staticIds.has(s.id));
+      if (unflagged.length && unflagged.length < activeSources.length) {
+        logger.log(`[${ADDON_NAME}] static-content gate: skipping ${activeSources.length - unflagged.length} flagged source(s) this round (${[...staticIds].join(',')})`);
+        activeSources = unflagged;
+      }
+    }
+  }
+
   try {
     const startTime = Date.now();
     let streams;
-    ({ streams } = await streamResolver.resolve(ctx, activeSources, type, parsedId));
+    const resolveResult = await streamResolver.resolve(ctx, activeSources, type, parsedId);
+    streams = resolveResult.streams;
     const duration = Date.now() - startTime;
-    logger.log(`[${ADDON_NAME}] ${type} ${id} → ${streams.length} streams in ${duration}ms`);
-
+    logger.log(`[${ADDON_NAME}] ${type} ${logSafe(id)} → ${streams.length} streams in ${duration}ms`);
     // Starved-response cache hint: when a response carries fewer streams than
     // the resolver had sources available, the request almost certainly hit the
     // global deadline before slow sources finished (cold start, free-tier CPU
@@ -354,7 +2134,9 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     // than the 72-source registry (20+ anime sources skipped by Task 69), so
     // the old `streams.length < sources.length` heuristic wrongly no-stored
     // converged responses.
-    const starved = streamResolver._lastResolveWasPartial === true;
+    // Task 245: the flag comes from the PER-RESOLVE result now (the instance
+    // field races under concurrent resolves of different configs).
+    const starved = resolveResult.partial === true;
     // Task 76: cap raised from 60s into the 2-3min range — 150s (2.5min,
     // midpoint). Worst-case URL age at play = ttl+2.5min (≈5.5min for the 3min
     // families, still around the measured movielinkbd rotation edge); re-opens
@@ -365,22 +2147,70 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     // actually delivered cards (atlantic 60s payloads → 30s, anikage 3min
     // tokens → 90s): a fixed 150s window served payload-expired cards for
     // "browse 60s then play" users — the reported "Atlantic shows an error".
-    const minTtlSec = Number.isFinite(streamResolver._lastMinTtlMs)
-      ? streamResolver._lastMinTtlMs / 1000 : Infinity;
-    const maxAgeSec = Number.isFinite(minTtlSec)
+    // Task 245: use the PER-RESOLVE returned minTtlMs — the instance field
+    // races when two configs resolve concurrently (a slower second resolve
+    // could stamp this response's Cache-Control with its own TTL).
+    const minTtlSec = Number.isFinite(resolveResult.minTtlMs)
+      ? resolveResult.minTtlMs / 1000 : Infinity;
+    let maxAgeSec = Number.isFinite(minTtlSec)
       ? Math.max(10, Math.min(150, Math.floor(minTtlSec / 2)))
       : 150;
-    res.setHeader('Cache-Control', starved ? 'no-store' : `public, max-age=${maxAgeSec}`);
+    // Task 166: SETTINGS-SYNC FRESHNESS. Sync-enabled installs resolve their
+    // config from the STORE under a fixed URL (the segment never changes), so
+    // a settings change cannot invalidate the player's URL-keyed cache — the
+    // app would keep serving the pre-change response for up to the full TTL,
+    // which reads as "the configure UI doesn't sync without reinstall".
+    // Two levers, both only on the sync-hit path:
+    //   • a just-written store entry (<90s) answers no-store — the window in
+    //     which the user changes a setting and immediately tests it always
+    //     re-fetches, so the new setting is seen on the very next open;
+    //   • otherwise the public TTL is capped at 45s for sync installs (the
+    //     150s ceiling would leave stale behavior for minutes after edits),
+    //     EXCEPT when the run was starved (partial results) — the pre-existing
+    //     starved guard keeps answering no-store there.
+    // Non-sync installs (legacy segments, query-only) keep the exact old TTLs.
+    if (req.configSyncHit) {
+      if (starved || configSync.lastWriteAgeMs(req.configSyncId) < 90_000) {
+        res.setHeader('Cache-Control', 'no-store');
+      } else {
+        maxAgeSec = Math.min(maxAgeSec, 45);
+        res.setHeader('Cache-Control', `public, max-age=${maxAgeSec}`);
+      }
+    } else {
+      res.setHeader('Cache-Control', starved ? 'no-store' : `public, max-age=${maxAgeSec}`);
+    }
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.json({ streams });
   } catch (err) {
-    logger.error(`[${ADDON_NAME}] Stream error: ${err.message}`);
+    // Task 285 r16: the message-only log left "Stream error: host is not
+    // defined" (a resolve-path ReferenceError) undiagnosable — the whole
+    // response degraded to honest-empty while cards were mid-flight. The
+    // stack names the throw site; never log request payloads.
+    // Task 321: the process-wide resolve semaphore (STREAM_RESOLVE_MAX_
+    // CONCURRENT) answers 429 + Retry-After when the bounded queue overflows —
+    // players render non-200 as "no streams", identical UX to honest-empty,
+    // but the caller is told to retry instead of silently caching an empty.
+    if (err && err.statusCode === 429) {
+      res.status(429);
+      res.setHeader('Retry-After', String(err.retryAfter || 10));
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ streams: [], error: 'busy' });
+    }
+    logger.error(`[${ADDON_NAME}] Stream error: ${err.message}\n${err.stack || '(no stack)'}`);
     res.json({ streams: [] });
   }
 });
 
 // ============== EXTRACT (lazy extraction) ==============
-app.get('/extract', async (req, res) => {
+// Task 321 (security audit run-1, confirmed-medium extract-subfix-relay-no-rate-tier):
+// this route performs a SERVER-SIDE extractor fetch chain on a caller-supplied
+// URL — unauthenticated compute that predates the run-5/run-6 tier doctrine and
+// never received a tier (verified: no 429/RateLimit headers). Same shape as
+// /api/proxy-config's mount: per-client + global, ENV-tunable, 0 disables.
+app.get('/extract',
+  mkTier(envNum(process.env.EXTRACT_RATE_LIMIT_GLOBAL, 120), () => 'global', 'extract-global'),
+  mkTier(envNum(process.env.EXTRACT_RATE_LIMIT_PER_CLIENT, 30), xffClientKey, 'extract-per-client'),
+  async (req, res) => {
   const rawUrl = req.query.url;
   const rawIndex = req.query.index;
 
@@ -394,13 +2224,23 @@ app.get('/extract', async (req, res) => {
   } catch {
     return res.status(400).json({ error: 'Invalid url parameter' });
   }
-
-  // SECURITY-001: public egress only — /extract used to fetch loopback /
-  // private / link-local URLs straight from the request parameter.
+  // r22 security-audit run-1 (confirmed medium: extract-entry-no-egress-guard):
+  // /extract was the ONLY relay without the entry egress check (/proxy,
+  // /range-proxy, /subfix and /debug/rawfetch all validate). Keyword-host
+  // extractors + attacker page-derived URLs could drive server-side fetches
+  // at private space with a reachability oracle. Pure check (no DNS), the
+  // same policy shape as every sibling relay's entry guard.
+  if (!isPublicHttpUrl(url)) {
+    return res.status(400).json({ error: 'Blocked: URL host is not a public address.' });
+  }
+  // Task 321 (run-1 needs_validation extract-entry-no-assertPublicDns-parity):
+  // the sibling relays ALSO run the DNS re-check at entry — restore the parity
+  // (rules.md egress doctrine: entry isPublicHttpUrl + assertPublicDns on every
+  // fetch sink). Cheap (one cached-ish lookup) and fail-closed.
   try {
-    await assertPublicHttpUrl(url);
-  } catch (e) {
-    return res.status(400).json({ error: e.message });
+    await assertPublicDns(url.hostname);
+  } catch {
+    return res.status(400).json({ error: 'Blocked: URL host resolves to a private address.' });
   }
 
   const index = parseInt(rawIndex);
@@ -409,7 +2249,7 @@ app.get('/extract', async (req, res) => {
   }
 
   const ctx = {
-    hostUrl: new URL(`https://${req.headers.host}`),
+    hostUrl: hostUrlFromReq(req),
     id: req.headers['x-request-id'] || '',
     ip: req.ip,
     config: {},
@@ -425,10 +2265,84 @@ app.get('/extract', async (req, res) => {
       return res.status(503).send('Service Unavailable');
     }
 
-    res.redirect(urlResult.url.href);
+    // run-5 security-audit hardening: the entry URL is isPublicHttpUrl-guarded
+    // (L1677) but the page-derived redirect target was relayed unvalidated —
+    // re-apply the same policy so a poisoned extractor result cannot 302 the
+    // victim's browser at a private/internal target.
+    // run-7 fix (functional, measured fail-closed): isPublicHttpUrl requires a
+    // URL object (.protocol/.hostname) — url.href is a STRING, so this guard
+    // refused EVERY successful extraction with 502 Bad target. Parse once.
+    let redirectTarget = null;
+    try { redirectTarget = urlResult.url instanceof URL ? urlResult.url : new URL(String(urlResult.url)); } catch { redirectTarget = null; }
+    if (!redirectTarget || !isPublicHttpUrl(redirectTarget)) {
+      logger.log(`[${ADDON_NAME}] extract: refusing non-public redirect target`);
+      return res.status(502).send('Bad target');
+    }
+
+    res.redirect(redirectTarget.href);
   } catch (err) {
     logger.error(`[${ADDON_NAME}] Extract error: ${err.message}`);
     res.status(504).send('Gateway Timeout');
+  }
+});
+
+// ============== PLAY-TIME RESOLVER (Task 150) ==============
+// Stable card endpoint for short-lived-token sources (4khdhub-family
+// hubcloud finals, videasy; stellar REMOVED 2026-10 — user request). Cards carry /dl/<base64url payload>
+// INSTEAD of the expiring upstream URL; at play time the payload is
+// re-resolved fresh and the player is 302'd to a brand-new direct URL or
+// to our /proxy (when the m3u8 tree needs Referer/Origin header injection
+// — iOS players never send custom headers, Task 60 precedent). This kills
+// the measured "list → play delay = [ffmpeg] HTTP error 403" class: no
+// matter how long Stremio caches the stream list client-side, the token
+// used at play is always seconds old.
+// Security: payloads decode to a whitelisted resolver key; the hub walker
+// only accepts hubcloud.*/drive/<id> LINK SHAPES at entry, and EVERY fetch
+// inside the resolver (playtimeResolve.js) rides the shared egress policy
+// (isPublicHttpUrl URL-object + assertPublicDns before any socket,
+// assertPublicFinalHop after every followed redirect) — the run-5
+// isPublicHttpUrl discipline on /extract, extended per-hop by run-6. The
+// route's own final-302 check below re-verifies the RESULT target, and the
+// route is tier-limited (run-6: DL_RATE_LIMIT_*). the videasy resolver only calls
+// our own scrapers with numeric ids. Everything timeout-bounded. no-store:
+// the 302 target is fresh by construction.
+app.get('/dl/:payload', async (req, res) => {
+  const { payload } = req.params;
+  let parsed;
+  try {
+    parsed = decodeDl(payload);
+  } catch (e) {
+    return res.status(400).send('Bad /dl payload');
+  }
+  const hostUrl = hostUrlFromReq(req);
+  const t0 = Date.now();
+  try {
+    const { location } = await resolveDl(parsed, { hostUrl });
+    // run-5 hardening parity: never relay a non-public redirect target
+    // (poisoned upstream result must not 302 the player at an internal host).
+    // isPublicHttpUrl takes a URL OBJECT — parse before testing (a string
+    // arg has no .protocol and would fail-closed every resolve).
+    let locUrl = null;
+    try { locUrl = new URL(location); } catch { }
+    if (!locUrl || !isPublicHttpUrl(locUrl)) {
+      // R14-18 (run-14 wave 4): request-derived values pass the Task-321
+      // logSafe C0 sanitizer — the payload's r is caller-minted and unsigned,
+      // so a raw LF could split/forge operator log lines (the /stream sites
+      // have had this bar since Task 321).
+      logger.log(`[${ADDON_NAME}] dl: refusing non-public redirect target (${logSafe(parsed.r)})`);
+      return res.status(502).send('Bad target');
+    }
+    logger.log(`[dl] ${logSafe(parsed.r)} resolved in ${Date.now() - t0}ms`);
+    res.set('Cache-Control', 'no-store');
+    res.set('Access-Control-Allow-Origin', '*');
+    return res.redirect(302, location);
+  } catch (err) {
+    logger.error(`[dl] ${logSafe(parsed.r)} resolve failed in ${Date.now() - t0}ms: ${logSafe(err.message)}`);
+    // run-6 fix (confirmed low, reflected-XSS class): the 502 body is FIXED
+    // text/plain — no attacker-controlled string (the old body interpolated
+    // err.message, and "unknown resolver <r>" carried the payload's r
+    // verbatim) and no text/html content-type on a CSP-less route.
+    return res.status(502).type('text/plain').send('Resolve failed');
   }
 });
 
@@ -450,8 +2364,8 @@ app.get('/proxy', async (req, res) => {
   res.on('close', () => playbackGate.end());
   const rawUrl = req.query.url;
   const rawReferer = req.query.referer;
-  // origin=: optional Origin header forwarded upstream (Stellar's workers CDNs
-  // reject playlist/segment requests without Origin: https://stellar.gdn).
+  // origin=: optional Origin header forwarded upstream (origin-gated CDN
+  // class — Atlantic payload gate still uses it).
   // Like referer=, it is ALSO propagated onto every rewritten m3u8 URL below
   // so the whole variant/segment tree authenticates identically. Additive:
   // absent for every pre-existing proxy consumer → byte-identical behavior.
@@ -462,7 +2376,7 @@ app.get('/proxy', async (req, res) => {
   // returns application/vnd.apple.mpegurl from /api?d=... endpoint).
   let forceHls = req.query.forceHls === '1';
   // hls=1: explicit "this URL is part of a proxied HLS tree" marker that
-  // rewriteM3u8Urls propagates onto rewritten child URLs (stellar-style
+  // rewriteM3u8Urls propagates onto rewritten child URLs (origin-gated-CDN style
   // origin-gated trees whose variant paths like cdn.reallyfast.ch/v/<token>
   // match NO urlIsM3u8 pattern and would otherwise be served raw, leaving
   // absolute segment URLs that the player then fetches without Origin → 403).
@@ -482,13 +2396,19 @@ app.get('/proxy', async (req, res) => {
     return res.status(400).send('Invalid url parameter');
   }
 
-  // SECURITY-001: public egress only. Every fetch below (buffered, stream,
-  // decrypt, HEAD, subtitle, fingerprint fallback) inherits this gate, and
-  // every redirect hop it controls is re-checked by gotFollowRedirectGuard.
+  // Task 252 security-audit run-1 (confirmed medium finding): the relay is an
+  // open video proxy BY DESIGN, but internal/loopback/link-local/file targets
+  // are NOT part of that design. Same policy as /api/proxy-config.
+  if (!isPublicHttpUrl(targetUrl)) {
+    return res.status(400).send('Only public http(s) URLs can be proxied');
+  }
   try {
-    await assertPublicHttpUrl(targetUrl);
-  } catch (e) {
-    return res.status(400).send(e.message.startsWith('egress-guard') ? e.message : 'Invalid url parameter');
+    await assertPublicDns(targetUrl.hostname);
+  } catch { return res.status(400).send('That host resolves to a private address and cannot be proxied'); }
+  // Task 394 (audit-cf-run1 hardening: proxy-self-path-recursion): a target
+  // pointing back at this deployment self-feeds the relay chain — refuse.
+  if (isSelfTargetHost(targetUrl.hostname, req)) {
+    return res.status(400).send('Proxied URLs cannot point back at this host');
   }
 
   logger.log(`[${ADDON_NAME}] proxy ${targetUrl.hostname}${targetUrl.pathname.slice(0, 50)}`);
@@ -524,6 +2444,28 @@ app.get('/proxy', async (req, res) => {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       'Accept': '*/*',
     };
+    // Task 308: nua=1 — omit User-Agent entirely. Measured mapple class
+    // (2026-10-21): <sub>.proxy2.jordanblackwell.bid sits behind a CF edge that
+    // 403s EVERY browser UA (any Referer/Origin) while UA-less requests with
+    // Referer https://mapple.fun/ get 200 #EXTM3U (tokens were valid — the
+    // hardcoded Chrome UA here was the sole 403 cause, all 12 mapple cards
+    // dead for everyone). nua=1 requests never send a UA on any path below.
+    const nua = req.query.nua === '1';
+    if (nua) delete proxyHeaders['User-Agent'];
+    // Task 308: set by the buffered path's UA-less fallback tier (tier 1 win) —
+    // makes the m3u8 rewrite stamp nua=1 onto every child so the whole tree
+    // stays UA-less instead of re-paying one 403 round-trip per node.
+    let ualessWin = false;
+    // Task 255: gofile store hosts (cold4/store-*.gofile.io/download/web/…)
+    // gate direct file bytes behind a valid `accountToken` cookie (302 → the
+    // /d/ page for cookie-less clients; measured: same request + cookie → 206
+    // file bytes). gofile stream cards ship as /proxy wraps with this param.
+    // GATED to *.gofile.io targets only — the relay must not become a generic
+    // cookie-forwarding oracle for arbitrary hosts (audit posture).
+    const cookieParam = String(req.query.cookie || '');
+    if (cookieParam && /(^|\.)gofile\.io$/i.test(targetUrl.hostname)) {
+      proxyHeaders['Cookie'] = cookieParam;
+    }
     if (rawReferer) proxyHeaders['Referer'] = rawReferer;
     if (rawOrigin) proxyHeaders['Origin'] = rawOrigin;
     // Pass through Range header for seeking. Some CDNs (workers.dev) require
@@ -570,15 +2512,31 @@ app.get('/proxy', async (req, res) => {
     // instead of the playlist. The source now validates cards with the full
     // browser header set (src/nuvio/atlantic.cjs HEADERS); the proxy must send
     // the SAME set at play time or validated cards still fail in the player.
+    // Task 153: match ANY workers.dev subdomain (parity with the scraper's
+    // Task 86 wrapArtemis rule — the workers subdomain rotates upstream, and a
+    // rotated host silently lost the header set → soft-decoy → mpv "Failed to
+    // recognize file format").
+    // Task 87: parity with the scraper's wrapArtemis transcode.cfd rule — the
+    // CURRENT Helios masters ride route.transcode.cfd (UA-only 403); without
+    // the match the proxy drops the browser header set, the decoy guard and
+    // the ares re-resolve eligibility for exactly the cards that need them.
     const atlHost = targetUrl.hostname.toLowerCase();
     const isAtlanticPayload = /(^|\.)totallyacdn\.org$/i.test(atlHost) ||
-                              atlHost === 'peraspera.nbsycfzrpa4.workers.dev';
+                              /(^|\.)transcode\.cfd$/i.test(atlHost) ||
+                              /(^|\.)hls\.lol$/i.test(atlHost) ||
+                              /\.workers\.dev$/i.test(atlHost);
+    // (Task 176 isStellarPayload discriminator REMOVED 2026-10 — stellar
+    // removed by user request; the whole h.plumbingservice.cc tarpit family
+    // died with the source. Atlantic's isAtlanticPayload discriminator stays.)
     if (isAtlanticPayload) {
       proxyHeaders['Accept-Language'] = 'en-US,en;q=0.9';
       proxyHeaders['Sec-Fetch-Dest'] = 'empty';
       proxyHeaders['Sec-Fetch-Mode'] = 'cors';
       proxyHeaders['Sec-Fetch-Site'] = 'cross-site';
     }
+    // Task 308: re-assert after the browser-header tiers (Netlio's
+    // HeaderGenerator Object.assign re-adds a UA) — nua=1 must win.
+    if (nua) delete proxyHeaders['User-Agent'];
 
     // Check if this is an HLS playlist by URL extension OR by content.
     // Some CDNs (Netlio, AniNeko) disguise HLS playlists with .txt
@@ -588,21 +2546,23 @@ app.get('/proxy', async (req, res) => {
     // MP4 streams (megg provider) — we need to check content-type to distinguish.
     // AniPriv8 uses /api/secure/pipeline/{token} for BOTH m3u8 playlists AND
     // MPEG-TS segments — detect by content (small = playlist, large = segment).
-    // ZXCStream Berkas uses *.berkasNN.workers.dev/?data=... for BOTH master
-    // m3u8 playlists AND variant playlists — detect by hostname pattern.
     const pathLower = targetUrl.pathname.toLowerCase();
-    const hostLower = targetUrl.hostname.toLowerCase();
     const urlIsM3u8 = pathLower.endsWith('.m3u8') ||
                       pathLower.includes('.m3u8') ||
                       pathLower.includes('/m3u8/') ||
                       pathLower.includes('/m3u8?') ||  // AniChan /api/watch/m3u8?sh=...
                       pathLower.includes('/playlist');  // goated cdn.reallyfast.xyz/playlist/, DesiFlix vixsrc.to/playlist/
-    const urlIsStream = pathLower.includes('/stream/');  // AniKage: could be HLS or MP4
-    const urlIsAniPriv8 = pathLower.includes('/api/secure/pipeline/');
-    // Berkas: *.berkas*.workers.dev — master m3u8 and variant playlists
-    const urlIsBerkas = hostLower.includes('berkas') && hostLower.endsWith('.workers.dev');
+    // R14-04 (run-14, medium: proxy-const-reassignment-dead-escape-hatch): both
+    // flags were `const` while the HEAD probes below REASSIGN them to fall
+    // through to streaming mode — in strict ESM that threw TypeError
+    // (Assignment to constant variable), the surrounding catch swallowed it,
+    // and the escape hatch was dead: every /stream/ + AniPriv8 shape
+    // buffer-capped at 12MB → >12MB MP4s (and aniPriv8 segments) answered 502
+    // at the buffered cap. `let` restores the skip-buffering path.
+    let urlIsStream = pathLower.includes('/stream/');  // AniKage: could be HLS or MP4
+    let urlIsAniPriv8 = pathLower.includes('/api/secure/pipeline/');
 
-    if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8 || urlIsBerkas) {
+    if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8 || req.query.subsan === '1') {
       // Buffer content to check if it's HLS and rewrite URLs.
       // For /stream/ paths, use a HEAD request first to check content-type —
       // if it's video/mp4, stream directly (avoid buffering large MP4 files).
@@ -612,8 +2572,9 @@ app.get('/proxy', async (req, res) => {
             headers: proxyHeaders,
             timeout: { request: 8000 },
             throwHttpErrors: false,
-            followRedirect: gotFollowRedirectGuard(),
+            followRedirect: true,
           });
+          await assertEgressFinalHop(headRes); // Task 253 run-2: post-redirect check
           const ct = (headRes.headers['content-type'] || '').toLowerCase();
           if (ct.includes('video/') || ct.includes('application/octet-stream')) {
             // It's a video file (MP4) — stream directly, skip HLS rewriting
@@ -631,8 +2592,9 @@ app.get('/proxy', async (req, res) => {
             headers: proxyHeaders,
             timeout: { request: 8000 },
             throwHttpErrors: false,
-            followRedirect: gotFollowRedirectGuard(),
+            followRedirect: true,
           });
+          await assertEgressFinalHop(headRes); // Task 253 run-2: post-redirect check
           const cl = parseInt(headRes.headers['content-length'] || '0');
           // Segments are typically > 500KB — stream directly, skip buffering
           if (cl > 500000) {
@@ -641,17 +2603,19 @@ app.get('/proxy', async (req, res) => {
         } catch { /* HEAD failed — try buffering (might be playlist) */ }
       }
 
-      // For forceHls (ambiguous URL): do a HEAD request first to check
-      // Content-Type. If it's a video file (MP4/MKV), skip buffering to
-      // avoid OOM on Render's 512MB tier.
-      if (forceHls) {
+      // Task 150: skip the HEAD for Animo too — cdn.4animo.xyz NEVER answers
+      // HEAD on /p?t= (tarpit — measured 3× on prod).
+      // (Task 176 stellar HEAD-skip arm REMOVED 2026-10 — source removed.)
+      const isAnimoCdn = targetUrl.hostname === 'cdn.4animo.xyz';
+      if (forceHls && !isAnimoCdn && !isAtlanticPayload) {
         try {
           const headRes = await gotScraping.head(targetUrl.href, {
             headers: proxyHeaders,
             timeout: { request: 8000 },
             throwHttpErrors: false,
-            followRedirect: gotFollowRedirectGuard(),
+            followRedirect: true,
           });
+          await assertEgressFinalHop(headRes); // Task 253 run-2: post-redirect check
           const ct = (headRes.headers['content-type'] || '').toLowerCase();
           if (ct.includes('video/') || ct.includes('application/octet-stream')) {
             // Video file — stream directly (skip buffering)
@@ -660,27 +2624,68 @@ app.get('/proxy', async (req, res) => {
         } catch { /* HEAD failed — try buffering (might be HLS) */ }
       }
 
-      if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8 || urlIsBerkas) {
+      if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8 || req.query.subsan === '1') {
         // Buffer content to check if it's HLS and rewrite URLs.
         // Use HTTP/1.1 (http2: false) to avoid "GOAWAY" errors from some
         // servers (e.g. vidlove) that close HTTP/2 connections aggressively.
         // Add 1 retry to handle transient GOAWAY errors.
         let m3u8Res, lastErr;
+        // Task 153: Atlantic payload masters — TWO upstream bypasses before
+        // the got-scraping path, both fed by ship-time work the scraper already
+        // did (measured 2026-10-01: the payload gateway 429-gates/tarpits
+        // got-scraping's TLS fingerprint from Render's IP 4/4 while the
+        // Fetcher's plain node https passed 6/6 on the same URLs):
+        //   1. validated-body stash — the scraper stashed the exact master/child
+        //      body it validated seconds ago; serve it with zero upstream I/O
+        //      (also covers the ~30-60s payload-rotation decoy window).
+        //   2. plain node TLS via the Fetcher — same client ship-time
+        //      validation used, which the gateway does not gate.
+        // got-scraping stays as the fallback for both.
+        // (Task 176 stellar bypass arm REMOVED 2026-10 — source removed.)
+        if (isAtlanticPayload) {
+          let atlMod = null;
+          try { atlMod = createRequire(import.meta.url)('./nuvio/atlantic.cjs'); } catch { }
+          const cachedBody = isAtlanticPayload ? (atlMod?.takeValidatedBody?.(targetUrl.href) || null) : null;
+          if (cachedBody) {
+            m3u8Res = { statusCode: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' }, body: Buffer.from(cachedBody, 'utf8') };
+            logger.log(`[${ADDON_NAME}] proxy atlantic validated-body handoff for ${targetUrl.hostname}`);
+          } else {
+            try {
+              // Task 167: rawBuffer — the payload gateway also serves AES-128
+              // keys and TS segments through the SAME m3u8-proxy.m3u8?data=
+              // URL shape; a utf8-decoded string destroys binary bodies.
+              const plain = await fetcher.fetchWithTimeout(null, targetUrl, { timeout: 15000, headers: proxyHeaders, rawBuffer: true });
+              m3u8Res = { statusCode: plain.status, headers: plain.headers || {}, body: Buffer.isBuffer(plain.data) ? plain.data : Buffer.from(String(plain.data || ''), 'utf8') };
+            } catch (e) {
+              lastErr = e; // fall through to got-scraping below
+            }
+          }
+        }
+        if (!m3u8Res) {
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            m3u8Res = await boundedGotGet(gotScraping, targetUrl.href, {
+            // Task 253 run-2: bounded buffered read (counting destroyer, 12MB
+            // cap in DECOMPRESSED bytes) replaces responseType:'buffer' — the
+            // old shape accumulated the full auto-decompressed body inside got
+            // before the route cap could run. Returns the final URL too, so
+            // the post-redirect egress check below can fire.
+            m3u8Res = await boundedGotBuffer(targetUrl.href, {
               headers: proxyHeaders,
               timeout: { request: 30000 },
               throwHttpErrors: false,
-              http2: false,
-              // Task 60: got's built-in retry (default 2× on 429/network errors)
-              // stacks 30s timeouts into 45s+ hangs on CF-gated payload workers
-              // (Atlantic peraspera class) — the handler's own fallbacks
-              // (GOAWAY retry below + fingerprint fetch + 5xx retry on streams)
-              // cover transients with bounded latency instead.
+              followRedirect: true,
+              // Task 167: BINARY bodies preserved — boundedGotBuffer counts raw
+              // bytes and never utf8-decodes (same rule as the old buffer mode;
+              // text is materialized only for playlists further below).
+              // Task 60: got's built-in retry stacks 30s timeouts into 45s+ hangs
+              // on CF-gated payload workers — the handler's own fallbacks cover
+              // transients with bounded latency instead.
               retry: { limit: 0 },
-            }, 32 * 1024 * 1024);
-            m3u8Res = { ...m3u8Res, body: m3u8Res.body.toString('utf8') };
+              // Task 150: cdn.4animo.xyz answers HTTP/2 in <1s — keep the
+              // proven shape for this host.
+              ...(isAnimoCdn ? {} : { http2: false }),
+            });
+            await assertEgressFinalHop(m3u8Res); // Task 253 run-2: post-redirect check
             break;
           } catch (e) {
             lastErr = e;
@@ -693,6 +2698,7 @@ app.get('/proxy', async (req, res) => {
           }
         }
         if (!m3u8Res) throw lastErr;
+        } // Task 153: end of `if (!m3u8Res)` — the got-scraping fallback block
 
         // Task 54 fix3 — FINGERPRINT FALLBACK: some CDN hosts in the vidking
         // family reject got-scraping's browser TLS/header fingerprint with 404
@@ -705,43 +2711,255 @@ app.get('/proxy', async (req, res) => {
         // behavior change for healthy upstreams.
         if (m3u8Res.statusCode >= 400) {
           const origStatus = m3u8Res.statusCode;
-          try {
-            const alt = await guardedFetch(targetUrl.href, {
-              headers: proxyHeaders,
-              signal: AbortSignal.timeout(15000),
-            });
-            if (alt.ok) {
-              const capped = await readCapped(alt, 2 * 1024 * 1024);
-              const text = capped.buf.toString('utf8');
-              m3u8Res = {
-                statusCode: alt.status,
-                headers: { get: (k) => alt.headers.get(k) },
-                body: text,
-              };
-              logger.log(`[${ADDON_NAME}] proxy fingerprint-fallback OK for ${targetUrl.hostname} (got-scraping got ${origStatus})`);
-            }
-          } catch { /* keep the got-scraping failure */ }
+          // Task 54 fix3: plain-fetch fingerprint tier (vidking family 404s
+          // got-scraping but 200s plain undici). Task 308: + one UA-LESS tier —
+          // the mapple class (measured 2026-10-21: <sub>.proxy2.jordanblackwell.bid
+          // CF edge 403s every browser UA with valid tokens; UA-less + the card's
+          // Referer = 200 #EXTM3U). Tiers run in order, first OK wins; the tier
+          // that wins with UA removed also flips ualessWin so the rewrite below
+          // stamps nua=1 onto every child (the whole tree stays UA-less instead
+          // of re-paying one 403 round-trip per node). Only reachable on the
+          // previously-broken path — zero behavior change for healthy upstreams.
+          const headerTiers = [proxyHeaders];
+          if (!nua && proxyHeaders['User-Agent']) {
+            const noUa = { ...proxyHeaders };
+            delete noUa['User-Agent'];
+            headerTiers.push(noUa);
+          }
+          for (let tier = 0; tier < headerTiers.length && m3u8Res.statusCode >= 400; tier++) {
+            try {
+              // Task 335: connect-time-guarded rung (see guardedFetch above).
+              const alt = await guardedFetch(targetUrl.href, {
+                headers: headerTiers[tier],
+                redirect: 'follow',
+                signal: AbortSignal.timeout(15000),
+              });
+              // Task 253 run-2: name check + DNS re-check of the FINAL host —
+              // a name-only check cannot see private redirect-hop resolutions.
+              await assertEgressFinalHop(alt);
+              if (alt.ok) {
+                // Task 167: arrayBuffer, not .text() — same binary-preservation
+                // rule as the primary fetch (key/segment URLs land here too).
+                // Task 253 run-2: bounded read (12MB counting destroyer) —
+                // alt.arrayBuffer() accumulated without any cap.
+                const reader = alt.body.getReader();
+                const abChunks = []; let abTotal = 0; let abOver = false;
+                for (;;) {
+                  const { done, value } = await reader.read();
+                  if (done) break;
+                  abTotal += value.byteLength;
+                  if (abTotal > PROXY_BUFFER_CAP) { abOver = true; try { await reader.cancel(); } catch {} break; }
+                  abChunks.push(Buffer.from(value));
+                }
+                if (abOver) throw Object.assign(new Error('EGRESS_PAYLOAD_TOO_LARGE'), { code: 'EGRESS_PAYLOAD_TOO_LARGE' });
+                const ab = Buffer.concat(abChunks);
+                m3u8Res = {
+                  statusCode: alt.status,
+                  headers: { get: (k) => alt.headers.get(k) },
+                  body: Buffer.from(ab),
+                };
+                if (tier === 1) ualessWin = true;
+                logger.log(`[${ADDON_NAME}] proxy ${tier === 0 ? 'fingerprint-fallback' : 'no-UA fallback'} OK for ${targetUrl.hostname} (got-scraping got ${origStatus})`);
+              }
+            } catch { /* keep the previous failure */ }
+          }
         }
         if (m3u8Res.statusCode >= 400) {
           logger.error(`[${ADDON_NAME}] proxy upstream ${m3u8Res.statusCode} for ${targetUrl.hostname}`);
+          // Task 153: play-time re-resolve for Atlantic payload masters — Stremio
+          // caches /stream lists for minutes while upstream rotates payloads
+          // every ~30-60s, so a cached card's URL is often already dead here.
+          // Mint a fresh payload via the scraper and hand the player the fresh
+          // card (bounded to one attempt by the ar=1 param the redirect adds).
+          if (isAtlanticPayload || req.query.ares === '1') {
+            // run-5 fix: the per-client ares tier now lives INSIDE atlanticReresolve
+            // (shared boundary) so the decoy/placeholder guard branches are gated
+            // too — the >=400 branch no longer checks it inline (a double check
+            // would burn two slots per legit self-heal).
+            const fresh = await atlanticReresolve(req);
+            if (fresh) return res.redirect(302, fresh);
+          }
           return res.status(m3u8Res.statusCode).send(`Upstream error: ${m3u8Res.statusCode}`);
         }
 
-        const body = m3u8Res.body;
-        const isHls = body.trimStart().startsWith('#EXTM3U');
+        // Task 167: unified raw-body handling. The buffered branch serves
+        // three content classes through one code path: playlist TEXT (rewrite
+        // + relay), and BINARY bodies (AES-128 keys, TS/fMP4 segments) whose
+        // URLs happen to match the m3u8/stream patterns. Text-decoding the
+        // binary class corrupted it (U+FFFD replacement); keep the bytes and
+        // materialize a string ONLY for playlist sniffing/rewriting.
+        // Task 252 security-audit run-1 (confirmed medium): this branch used
+        // to buffer upstream bodies with NO cap and then hold 3-4 copies
+        // (rawBody + sniff + rewritten string) — one large-body request could
+        // OOM the 512MB instance. Playlists and keys are KB-MB; 12MB is far
+        // above any real payload in this branch and refuses the rest with an
+        // honest 502 (the non-buffered streaming paths below remain for
+        // large media).
+        if (Buffer.isBuffer(m3u8Res.body) && m3u8Res.body.length > 12 * 1024 * 1024) {
+          logger.log(`[${ADDON_NAME}] proxy buffered body too large (${(m3u8Res.body.length / 1048576).toFixed(1)}MB) — refusing ${targetUrl.hostname}`);
+          return res.status(502).send('Upstream payload too large for the buffered proxy path');
+        }
+        const rawBody = Buffer.isBuffer(m3u8Res.body) ? m3u8Res.body : Buffer.from(String(m3u8Res.body ?? ''), 'utf8');
+        const sniffHead = rawBody.subarray(0, 256).toString('latin1');
+        const isHls = /^\uFEFF?\s*#EXTM3U/.test(sniffHead);
+        const body = isHls ? rawBody.toString('utf8') : null;
+
+        // Task 153 — DECOY/PLACEHOLDER GUARD for proxied HLS trees. Two play-time
+        // failure classes shipped non-media bytes to players (mpv: "Failed to
+        // recognize file format" / "unrecognized file format" — user-reported on
+        // Atlantic 4K):
+        //   (a) the payload worker answers 200 text/html (SPA shell) or 302s to
+        //       a trailer page when the payload rotated/expired — the old
+        //       forceHls relay passed that HTML to the player with 200;
+        //   (b) the tree itself flips to the Task 146 "disable Warp VPN" splash
+        //       (children under atlantic.st/test-video/) AFTER ship-time
+        //       validation validated the real tree.
+        // Never relay non-media bodies into an hls=1 tree: re-resolve once, else
+        // fail honestly (502) so the player shows a real error instead of a
+        // codec one. Non-HLS NON-HTML bodies keep the legacy relay below.
+        if (!isHls && (req.query.hls === '1' || isAtlanticPayload)) {
+          const respCt = String(m3u8Res.headers?.['content-type'] || m3u8Res.headers?.get?.('content-type') || '').toLowerCase();
+          const bodyHead = sniffHead.slice(0, 64);
+          const looksHtml = respCt.includes('text/html') || /^\s*<(!doctype|html|\?xml)/i.test(bodyHead);
+          // Task 87: the Helios "master.m3u8?q=<b64>" mode answers STALE/expired
+          // q-blobs with 200 application/json {"sources":{...}} (verified live on
+          // prod: ship-time validation got #EXTM3U, play-time refetch got JSON)
+          // — a JSON body relayed into an hls=1 tree is exactly the mpv
+          // "Failed to recognize file format" class, so it must re-resolve too.
+          // Scoped to Atlantic payload cards only (generic hls=1 trees from
+          // other sources may legitimately relay small non-HLS bodies).
+          const looksJson = isAtlanticPayload &&
+            (respCt.includes('json') || /^\s*\{/.test(bodyHead));
+          if (looksHtml || looksJson) {
+            logger.error(`[${ADDON_NAME}] proxy decoy guard: upstream served non-media (ct=${respCt || 'none'}${looksJson ? ' json' : ''}) for ${targetUrl.hostname}`);
+            const fresh = await atlanticReresolve(req);
+            if (fresh) return res.redirect(302, fresh);
+            return res.status(502).send('Upstream served non-media content (decoy)');
+          }
+          // run-6 security-audit fix (confirmed low: binary fall-through): an
+          // isAtlanticPayload tree answering an hls=1 request with raw binary
+          // TS (the splash itself) fell past this guard (html/json only) into
+          // the legacy relay — ship the splash to the player. The mpegts
+          // probe is the DOUBLE sync-byte 0x47 at 0 and 188 (a single 0x47 is
+          // ASCII 'G' and would false-positive on text bodies). Re-resolve
+          // like the decoy class instead of relaying.
+          if (isAtlanticPayload && req.query.hls === '1' &&
+              rawBody.length > 188 && rawBody[0] === 0x47 && rawBody[188] === 0x47) {
+            logger.error(`[${ADDON_NAME}] proxy binary-splash guard: raw TS body on an hls request for ${targetUrl.hostname}`);
+            const fresh = await atlanticReresolve(req);
+            if (fresh) return res.redirect(302, fresh);
+            return res.status(502).send('Upstream served non-media content (binary)');
+          }
+        }
+        // Task 287: the splash class ROTATED — decayed aphrodite/helios payload
+        // trees now serve real-FFmpeg-TS splash segments from
+        //   https://atlantic.st/edge-<hex>/a11/seg_v720_000.ts
+        // (the "don't use Cloudflare VPN / Brave browser" ad the user reports;
+        // the tree validates as perfectly-formed HLS — only the segment URL
+        // betrays it). Scan for the whole placeholder family: the old
+        // /test-video/ path, the new /edge-<hex>/ path, and ANY atlantic.st
+        // origin reference in a segment/URI position (real trees reference
+        // only the payload CDNs — transcode.cfd / totallyacdn / hls.lol /
+        // workers.dev — never the site origin).
+        // run-6 security-audit fix (confirmed low: encoded evasion): the
+        // splash also answers at PERCENT-ENCODED path spellings (upstream
+        // servers route %65dge-... to the same decoded path) — scan a decoded
+        // copy too (decodeURIComponent throws on malformed %, so try/catch;
+        // bounded to isAtlanticPayload trees so legit trees never change).
+        let bodyDecoded = body;
+        try { bodyDecoded = decodeURIComponent(body); } catch { }
+        if (isHls && isAtlanticPayload &&
+            (/atlantic\.st\/(?:edge-[0-9a-f]{6,}\/|test-video\/)/i.test(body) ||
+             /\/edge-[0-9a-f]{6,}\//i.test(body) ||
+             /atlantic\.st\/(?:edge-[0-9a-f]{6,}\/|test-video\/)/i.test(bodyDecoded) ||
+             /\/edge-[0-9a-f]{6,}\//i.test(bodyDecoded))) {
+          logger.error(`[${ADDON_NAME}] proxy placeholder guard: splash tree for ${targetUrl.hostname}`);
+          const fresh = await atlanticReresolve(req);
+          if (fresh) return res.redirect(302, fresh);
+          return res.status(502).send('Upstream served placeholder tree');
+        }
 
         if (isHls) {
           // It's an HLS playlist — rewrite relative URLs to absolute /proxy URLs
           // (origin= rides along so variant/segment fetches keep authenticating;
           // hls=1 marks children so variant playlists get the rewrite path too
-          // even when their URL shape matches no m3u8 pattern)
+          // even when their URL shape matches no m3u8 pattern).
+          // Task 150: hls=1 now propagates whenever the INCOMING request carried
+          // it — the old code only propagated it alongside origin=, so an
+          // hls=1 tree without origin (Animo: cdn.4animo.xyz /p?t= whose
+          // variant URLs match no m3u8 pattern) shipped RAW child URLs that
+          // the player then fetched from its own IP → the IP-bound token
+          // gate 400'd every variant/segment.
+          const hlsExtra = {};
+          if (rawOrigin) hlsExtra.origin = rawOrigin;
+          if (req.query.hls === '1') hlsExtra.hls = '1';
+          // Task 285 r20: propagate the subtitle-sanitize marker through the
+          // whole declared-subtitle subtree (media playlist → .vtt segments).
+          if (req.query.subsan === '1') hlsExtra.subsan = '1';
+          // Task 308: propagate the UA-less marker so variant/segment fetches
+          // never present a browser UA (mapple CF class — measured unlock),
+          // both for explicit nua=1 requests and for trees the UA-less
+          // fallback tier just rescued.
+          if (nua || ualessWin) hlsExtra.nua = '1';
+          // Task 287: Atlantic ares cards — propagate the play-time re-resolve
+          // eligibility onto every rewritten child. The payload-tree DECAY lives
+          // in the CHILDREN (the master stays a valid m3u8 while its child
+          // payloads flip to the atlantic.st/edge-<hex> splash), so the child
+          // fetch is where the placeholder guard fires — and without these
+          // params atlanticReresolve() bails (ares!=='1') leaving the player a
+          // bare 502. With them, the child-level catch 302s the player to a
+          // fresh card (ar=1 bounds the chain to one re-resolve).
+          if (req.query.ares === '1') {
+            hlsExtra.ares = '1';
+            if (req.query.aretry) hlsExtra.aretry = String(req.query.aretry);
+            if (req.query.ar) hlsExtra.ar = String(req.query.ar);
+          }
           const rewritten = rewriteM3u8Urls(body, targetUrl, rawReferer, req,
-            rawOrigin ? { origin: rawOrigin, hls: '1' } : undefined);
+            Object.keys(hlsExtra).length ? hlsExtra : undefined);
           res.status(200);
           res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
           res.setHeader('Content-Length', Buffer.byteLength(rewritten));
           res.send(rewritten);
           return;
+        }
+
+        // Task 285 r20 — DECLARED-SUBTITLE SANITIZATION (subsan=1 subtree).
+        // The rewrite marks #EXT-X-MEDIA TYPE=SUBTITLES URIs with subsan=1;
+        // this branch catches the two non-HLS payload classes of that subtree:
+        //   • single-file WebVTT/SRT subtitle tracks (URI ends .vtt/.srt —
+        //     matches no m3u8 pattern, previously streamed verbatim with the
+        //     upstream's watermark/garbage cue classes — the user's "random
+        //     strings in built in subtitles");
+        //   • WebVTT SEGMENT responses of a declared subtitle media playlist
+        //     (the playlist itself took the isHls rewrite above and stamped
+        //     subsan=1 onto every segment URI).
+        // Sanitizer = the Task-143 /subfix engine (format-tolerant block
+        // splitter; drops spam/empty cue blocks; renumbers SRT). Bounded by
+        // the same 12MB cap as the rest of this branch. Byte-identical
+        // passthrough for anything that is not recognizable subtitle text.
+        if (req.query.subsan === '1' && rawBody.length <= 12 * 1024 * 1024) {
+          const respCt2 = String(m3u8Res.headers?.['content-type'] || m3u8Res.headers?.get?.('content-type') || '').toLowerCase();
+          const textBody = rawBody.toString('utf8');
+          const looksVtt = /^\uFEFF?\s*(WEBVTT|RTMPtx)/i.test(textBody.slice(0, 200)) || respCt2.includes('text/vtt') || /\.(vtt)(\?|$)/i.test(targetUrl.pathname);
+          const looksSrt = /^\s*\d+\s*\r?\n\s*\d{1,2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(textBody.slice(0, 4000)) || /\.(srt)(\?|$)/i.test(targetUrl.pathname);
+          const isSubtitleText = (looksVtt || looksSrt) && !/^\s*<(!doctype|html|\?xml)/i.test(textBody.slice(0, 64));
+          if (isSubtitleText) {
+            try {
+              const { sanitizeSubtitle } = createRequire(import.meta.url)('./utils/subSanitize.cjs');
+              const sanitized = sanitizeSubtitle(textBody, targetUrl.href);
+              // sanitizeVtt/sanitizeSrt return { body, dropped } — extract the body.
+              const clean = typeof sanitized === 'string' ? sanitized : String(sanitized?.body ?? '');
+              logger.log(`[${ADDON_NAME}] proxy subsan ${targetUrl.hostname}${targetUrl.pathname.slice(0, 40)} ${rawBody.length}B → ${Buffer.byteLength(clean)}B`);
+              res.status(200);
+              res.setHeader('Content-Type', looksSrt && !looksVtt ? 'application/x-subrip; charset=utf-8' : 'text/vtt; charset=utf-8');
+              res.setHeader('Content-Length', Buffer.byteLength(clean));
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              res.send(clean);
+              return;
+            } catch (e) {
+              logger.error(`[${ADDON_NAME}] proxy subsan failed for ${targetUrl.hostname}: ${e?.message || e} — serving raw`);
+            }
+          }
         }
 
         // /stream/ path but not HLS — could be an MP4 or other video format.
@@ -751,11 +2969,16 @@ app.get('/proxy', async (req, res) => {
           const contentLength = parseInt(m3u8Res.headers['content-length'] || '0');
           if (contentLength > 0 && contentLength < 1024 * 1024) {
             // Small response — serve as-is (might be a redirect or error page)
+            // Task 167: raw buffer (byte-identical), not the utf8 string.
             res.status(200);
-            const ct = m3u8Res.headers['content-type'] || 'application/octet-stream';
+            let ct = m3u8Res.headers?.['content-type'] || 'application/octet-stream';
+            // run-5 fix: html-ish upstream body ships inert on this early-return
+            // exit too (the r22 streaming-path check never runs on this branch).
+            const neut = neutralizeHtmlRelay(ct);
+            if (neut) { ct = neut.contentType; res.setHeader('Content-Disposition', neut.disposition); }
             res.setHeader('Content-Type', ct);
-            res.setHeader('Content-Length', Buffer.byteLength(body));
-            res.send(body);
+            res.setHeader('Content-Length', rawBody.length);
+            res.send(rawBody);
             return;
           }
           // Large response — fall through to streaming mode
@@ -765,12 +2988,23 @@ app.get('/proxy', async (req, res) => {
         // doesn't start with #EXTM3U). Serve the buffered body directly.
         // HEAD already confirmed it's not a large video file (Content-Type
         // would have been video/* and forceHls would have been cleared).
+        // Task 167: relay the RAW BUFFER — this is the make-or-break relay
+        // for Atlantic Helios/Aphrodite trees (hls=1 children): AES-128 key
+        // URIs and every segment ride m3u8-pattern URLs, and a string relay
+        // here utf8-mangled them (measured: 16-byte key → 30 bytes starting
+        // EF BF BD = U+FFFD; TS segments lost the 0x47 sync class) → mpv
+        // "Error when loading first segment" exactly as user-reported.
         if (forceHls) {
           res.status(200);
-          const ct = m3u8Res.headers['content-type'] || 'application/octet-stream';
+          let ct = m3u8Res.headers?.['content-type'] || m3u8Res.headers?.get?.('content-type') || 'application/octet-stream';
+          // run-5 fix: html-ish upstream body ships inert on this early-return
+          // exit too (the decoy guard does not key on forceHls, so an attacker
+          // HTML host reaches this buffered relay with its own Content-Type).
+          const neut = neutralizeHtmlRelay(ct);
+          if (neut) { ct = neut.contentType; res.setHeader('Content-Disposition', neut.disposition); }
           res.setHeader('Content-Type', ct);
-          res.setHeader('Content-Length', Buffer.byteLength(body));
-          res.send(body);
+          res.setHeader('Content-Length', rawBody.length);
+          res.send(rawBody);
           return;
         }
       }
@@ -793,7 +3027,7 @@ app.get('/proxy', async (req, res) => {
         headers: proxyHeaders,
         timeout: { response: 20000, socket: 60000 },
         throwHttpErrors: false,
-        followRedirect: gotFollowRedirectGuard(),
+        followRedirect: true,
         isStream: true,
         http2: false,  // Avoid GOAWAY errors from HTTP/2 servers
       });
@@ -803,10 +3037,28 @@ app.get('/proxy', async (req, res) => {
 
     // Wait for the response headers
     const awaitResponse = (s) => new Promise((resolve, reject) => {
-      s.on('response', (resp) => resolve(resp));
-      s.on('error', (err) => reject(err));
-      // Timeout if no response in 15s
-      setTimeout(() => reject(new Error('proxy response timeout')), 15000);
+      let settled = false;
+      // Timeout if no response in 15s — cleared on settle so retry rounds
+      // don't stack dead 15s timers and a late fire can't hit a reused socket.
+      const t = setTimeout(() => { if (!settled) { settled = true; reject(new Error('proxy response timeout')); } }, 15000);
+      s.on('response', (resp) => {
+        if (settled) return;
+        // Task 253 run-2 (confirmed high: proxy-range-proxy-unauth-full-read-ssrf):
+        // the got stream branch followed redirects internally with NO final
+        // check — public->private 302 chains relayed the internal body. Name
+        // check + DNS re-check of the FINAL host; a refusal destroys the
+        // stream before any byte is piped to the player.
+        (async () => {
+          try {
+            await assertEgressFinalHop(resp);
+            if (!settled) { settled = true; clearTimeout(t); resolve(resp); }
+          } catch (e) {
+            try { s.destroy(); } catch {}
+            if (!settled) { settled = true; clearTimeout(t); reject(e); }
+          }
+        })();
+      });
+      s.on('error', (err) => { if (!settled) { settled = true; clearTimeout(t); reject(err); } });
     });
 
     let response;
@@ -823,7 +3075,32 @@ app.get('/proxy', async (req, res) => {
       }
     } catch (e) {
       try { stream.destroy(); } catch {}
+      // (Task 176 stellar tarpit-retry arm REMOVED 2026-10 — source removed.)
       throw e;
+    }
+
+    // Task 153: Atlantic payload segment/playlist fallback — the payload
+    // gateway 429-gates got-scraping's TLS fingerprint (see the buffered
+    // branch's plain-client path). When the streaming path still lands >=400
+    // for those hosts, retry once with plain undici fetch and pipe through
+    // UNBUFFERED (segments can be large — never buffer them on 512MB).
+    // (Task 176 stellar >=400 fallback arm REMOVED 2026-10 — source removed.)
+    if (isAtlanticPayload && response.statusCode >= 400) {
+      try { stream.destroy(); } catch {}
+      if (await proxyPlainFetchPipe(res, targetUrl, proxyHeaders, 'atlantic')) return;
+    }
+
+    // Task 308: mapple-class 403 on the STREAMING path — segments/MP4s whose
+    // URLs match no m3u8 pattern land here without nua=1 (cards stamped before
+    // the propagation existed, or first-level requests). Measured unlock:
+    // same request minus User-Agent (Referer/Origin kept) → 200. One UA-less
+    // plain-fetch retry, unbuffered pipe; generic — fires only on 403 with a
+    // UA still present, never for nua=1 requests (they never send a UA).
+    if (response.statusCode === 403 && !nua && proxyHeaders['User-Agent']) {
+      try { stream.destroy(); } catch {}
+      const noUaHeaders = { ...proxyHeaders };
+      delete noUaHeaders['User-Agent'];
+      if (await proxyPlainFetchPipe(res, targetUrl, noUaHeaders, 'nua 403-retry')) return;
     }
 
     if (response.statusCode >= 400) {
@@ -854,27 +3131,62 @@ app.get('/proxy', async (req, res) => {
       // salsa class). Order: got-scraping (CF bypass) → plain fetch → raw
       // stream passthrough (pre-Task-60 behavior; a working subtitle served
       // raw beats a 502).
+      // r14 wave-2 (R14-07): a body-cap refusal (EGRESS_PAYLOAD_TOO_LARGE) is a
+      // deterministic upstream property — no other rung can change it — so it
+      // must be TERMINAL instead of falling through and re-dialing the same
+      // oversized URL on the next rung (the run-13 'cap refusal routes into the
+      // uncapped rung' class; here the end of that chain was the unbounded raw
+      // passthrough).
+      let subTooLarge = false;
       let subText = null;
       try {
-        const subRes = await boundedGotGet(gotScraping, targetUrl.href, {
+        // Task 253 run-2: bounded buffered read + post-redirect final-hop check
+        const subRes = await boundedGotBuffer(targetUrl.href, {
           headers: proxyHeaders,
           timeout: { request: 20000 },
           throwHttpErrors: false,
+          followRedirect: true,
           http2: false,
-        }, 8 * 1024 * 1024);
+        });
+        await assertEgressFinalHop(subRes);
         if (subRes.statusCode < 400) subText = subRes.body.toString('utf8');
-      } catch { /* fall through to plain fetch */ }
+      } catch (e) {
+        if (e?.code === 'EGRESS_PAYLOAD_TOO_LARGE') subTooLarge = true;
+        /* else fall through to plain fetch */
+      }
       if (subText === null) {
         try {
+          // Task 335: connect-time-guarded rung (see guardedFetch above).
           const alt = await guardedFetch(targetUrl.href, {
             headers: proxyHeaders,
+            redirect: 'follow',
             signal: AbortSignal.timeout(15000),
           });
+          // Task 253 run-2: final-hop check (name + DNS) + bounded read
+          await assertEgressFinalHop(alt);
           if (alt.ok) {
-            const capped = await readCapped(alt, 8 * 1024 * 1024);
-            subText = capped.buf.toString('utf8');
+            const r2 = alt.body.getReader(); const c2 = []; let t2 = 0; let over2 = false;
+            for (;;) {
+              const { done, value } = await r2.read();
+              if (done) break;
+              t2 += value.byteLength;
+              if (t2 > PROXY_BUFFER_CAP) { over2 = true; try { await r2.cancel(); } catch {} break; }
+              c2.push(Buffer.from(value));
+            }
+            if (over2) throw Object.assign(new Error('EGRESS_PAYLOAD_TOO_LARGE'), { code: 'EGRESS_PAYLOAD_TOO_LARGE' });
+            subText = Buffer.concat(c2).toString('utf8');
           }
-        } catch { /* fall through to raw passthrough */ }
+        } catch (e) {
+          if (e?.code === 'EGRESS_PAYLOAD_TOO_LARGE') subTooLarge = true;
+          /* else fall through to raw passthrough */
+        }
+      }
+      // R14-07: terminal too-large — refuse honestly instead of herding the
+      // oversized body onto the raw passthrough stream rung (which would relay
+      // it verbatim; a >12MB "subtitle" is not a subtitle).
+      if (subTooLarge) {
+        logger.error(`[${ADDON_NAME}] proxy subtitle upstream body exceeds the ${PROXY_BUFFER_CAP} cap — refusing ${targetUrl.hostname}`);
+        return res.status(502).send('Upstream payload too large for the subtitle path');
       }
       if (subText !== null) {
         try {
@@ -899,13 +3211,16 @@ app.get('/proxy', async (req, res) => {
         // Task 143: per-phase timers — see the /proxy streamOnce comment.
         timeout: { response: 20000, socket: 60000 },
         throwHttpErrors: false,
-        followRedirect: gotFollowRedirectGuard(),
+        followRedirect: true,
         isStream: true,
         http2: false,
       });
       try {
         const rawResp = await new Promise((resolve, reject) => {
-          rawStream.on('response', (resp) => resolve(resp));
+          rawStream.on('response', (resp) => {
+            // Task 253 run-2: post-redirect final-hop egress check
+            assertEgressFinalHop(resp).then(() => resolve(resp)).catch((e) => { try { rawStream.destroy(); } catch {} reject(e); });
+          });
           rawStream.on('error', (err) => reject(err));
           setTimeout(() => reject(new Error('subtitle raw passthrough timeout')), 15000);
         });
@@ -915,7 +3230,21 @@ app.get('/proxy', async (req, res) => {
         }
         res.status(rawResp.statusCode);
         const rawCt = rawResp.headers['content-type'];
-        if (rawCt) res.setHeader('Content-Type', rawCt);
+        // run-8 security-audit fix (confirmed medium proxy-html-ct-relay-exits-unneutralized):
+        // this raw passthrough exit relayed the upstream Content-Type verbatim —
+        // a >12MB text/html body at an attacker .srt/.vtt URL herds the request
+        // onto this uncapped stream rung and served attacker HTML with an
+        // explicit text/html CT from this origin (nosniff inert vs explicit CT).
+        // Same shared neutralizer as the six existing exits — only html/xhtml
+        // CTs are rewritten; legit subtitle CTs (text/vtt, x-subrip, text/plain,
+        // application/octet-stream) pass untouched.
+        const rawNeutral = neutralizeHtmlRelay(rawCt);
+        if (rawNeutral) {
+          res.setHeader('Content-Type', rawNeutral.contentType);
+          res.setHeader('Content-Disposition', rawNeutral.disposition);
+        } else if (rawCt) {
+          res.setHeader('Content-Type', rawCt);
+        }
         rawStream.pipe(res);
         rawStream.on('error', () => { try { res.end(); } catch {} });
         return;
@@ -943,12 +3272,15 @@ app.get('/proxy', async (req, res) => {
       // Override Content-Type for .xls segments — don't pipe, send manually
       stream.destroy();
       try {
-        const bufRes = await boundedGotGet(gotScraping, targetUrl.href, {
+        // Task 253 run-2: bounded buffered read + post-redirect final-hop check
+        const bufRes = await boundedGotBuffer(targetUrl.href, {
           headers: proxyHeaders,
           timeout: { request: 30000 },
           throwHttpErrors: false,
+          followRedirect: true,
           http2: false,
-        }, 32 * 1024 * 1024);
+        });
+        await assertEgressFinalHop(bufRes);
         if (!res.headersSent) {
           res.status(200);
           res.removeHeader('Content-Type');
@@ -966,12 +3298,15 @@ app.get('/proxy', async (req, res) => {
     if (preCt.includes('text/html') && (preSegPath.includes('/content/') || preSegPath.endsWith('.html') || preSegPath.includes('page-'))) {
       stream.destroy();
       try {
-        const bufRes = await boundedGotGet(gotScraping, targetUrl.href, {
+        // Task 253 run-2: bounded buffered read + post-redirect final-hop check
+        const bufRes = await boundedGotBuffer(targetUrl.href, {
           headers: proxyHeaders,
           timeout: { request: 30000 },
           throwHttpErrors: false,
+          followRedirect: true,
           http2: false,
-        }, 32 * 1024 * 1024);
+        });
+        await assertEgressFinalHop(bufRes);
         if (!res.headersSent) {
           res.status(200);
           res.removeHeader('Content-Type');
@@ -1010,6 +3345,16 @@ app.get('/proxy', async (req, res) => {
     if (ct.includes('vnd.ms-excel') || ct.includes('application/vnd.ms-excel')) {
       res.removeHeader('Content-Type');
       res.setHeader('Content-Type', 'video/mp2t');
+    }
+    // r22 security-audit run-1 (confirmed medium: proxy-upstream-content-type-xss):
+    // any OTHER html/xhtml upstream response was relayed with its own CT —
+    // attacker HTML executed in this origin's browser context (no CSP on
+    // /proxy). The media-path rewrites above stay untouched; every remaining
+    // html-ish relay ships inert (octet-stream + attachment can never render).
+    const relayedCt = String(res.getHeader('Content-Type') || '').toLowerCase();
+    if (/text\/html|application\/xhtml/.test(relayedCt)) {
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', 'attachment; filename="download.bin"');
     }
 
     // Stream the body — pipe directly to avoid buffering in memory
@@ -1053,9 +3398,15 @@ app.get('/proxy', async (req, res) => {
 // all sports livestream…" into EVERY language of EVERY title — the direct
 // cause of the user's "subtitles show random words" report) and empty cue
 // blocks are fetched once, stripped, cached 6h and served clean. Text-only:
-// tiny payloads, aggressively cacheable. siteSubtitles.cjs rewrites granite /
-// natsuki / subtitlecat track URLs through this route.
-app.get('/subfix', async (req, res) => {
+// tiny payloads, aggressively cacheable. Callers today: sources that pre-wrap
+// their own subtitle URLs (Gogo, CineLite — CDN Referer needed) route their
+// tracks through this endpoint.
+app.get('/subfix',
+  // Task 321: same missing-tier finding as /extract — server-side fetch relay,
+  // now tiered with the identical doctrine shape (per-client + global, ENV-tunable).
+  mkTier(envNum(process.env.SUBFIX_RATE_LIMIT_GLOBAL, 120), () => 'global', 'subfix-global'),
+  mkTier(envNum(process.env.SUBFIX_RATE_LIMIT_PER_CLIENT, 30), xffClientKey, 'subfix-per-client'),
+  async (req, res) => {
   const rawUrl = req.query.url;
   if (!rawUrl) return res.status(400).send('Missing url parameter');
   let targetUrl;
@@ -1063,14 +3414,27 @@ app.get('/subfix', async (req, res) => {
   // Same-host guard: only allow http(s) upstreams (no file:, no self-feed loops
   // through /proxy itself — a /subfix?url=<…/subfix…> loop would recurse).
   if (!/^https?:$/.test(targetUrl.protocol)) return res.status(400).send('Unsupported protocol');
-  if (/\/subfix(\?|$)/.test(targetUrl.pathname)) return res.status(400).send('Refusing recursive subfix');
-  // SECURITY-001: public egress only — the scheme check alone still let a
-  // caller point /subfix at loopback / private / link-local addresses.
-  try {
-    await assertPublicHttpUrl(targetUrl);
-  } catch (e) {
-    return res.status(400).send(e.message);
-  }
+  // run-7 hardening: canonicalize like the /range-proxy sibling guard —
+  // express default routing maps /SUBFIX and /subfix/ onto this handler too.
+  // Task 394 (audit-cf-run1 hardening: subfix-percent-encoded-self-bypass):
+  // the raw pathname test missed the percent-encoded spelling —
+  // /subfix?url=https://host/%73ubfix routes HERE (express decodes the path
+  // before matching) while targetUrl.pathname is the RAW '/%73ubfix', which
+  // matches nothing — an unbounded self-feed loop. Decode once (malformed
+  // escapes keep the raw form) and test BOTH spellings, plus the Task-394
+  // self-host refusal below (the strongest form of the same law).
+  let decodedPathname = targetUrl.pathname;
+  try { decodedPathname = decodeURIComponent(targetUrl.pathname); } catch { /* raw */ }
+  if (/\/subfix(?:\/|\?|$)/i.test(targetUrl.pathname) || /\/subfix(?:\/|\?|$)/i.test(decodedPathname)) return res.status(400).send('Refusing recursive subfix');
+  // Task 253 run-2 (confirmed high: subfix-unauth-ssrf-full-read-no-egress-guard):
+  // /subfix relays the fetched body to the caller, so it enforces the SAME
+  // shared egress policy as /proxy — private/loopback/metadata targets refused
+  // at entry (the transports' final-URL checks live in subSanitize.cjs).
+  if (!isPublicHttpUrl(targetUrl)) return res.status(400).send('Only public http(s) URLs can be proxied');
+  try { await assertPublicDns(targetUrl.hostname); } catch { return res.status(400).send('That host resolves to a private address and cannot be proxied'); }
+  // Task 394 (audit-cf-run1 hardening: proxy-self-path-recursion): refuse
+  // targets pointing back at this deployment (the /subfix loop, dead).
+  if (isSelfTargetHost(targetUrl.hostname, req)) return res.status(400).send('Proxied URLs cannot point back at this host');
 
   const { fetchClean } = createRequire(import.meta.url)('./utils/subSanitize.cjs');
   try {
@@ -1078,15 +3442,23 @@ app.get('/subfix', async (req, res) => {
       referer: req.query.referer || undefined,
       origin: req.query.origin || undefined,
       fetcher,
-      ctx: { hostUrl: new URL(`https://${req.headers.host}`), id: req.headers['x-request-id'] || '', ip: req.ip },
+      ctx: { hostUrl: hostUrlFromReq(req), id: req.headers['x-request-id'] || '', ip: req.ip },
     });
     res.setHeader('Content-Type', out.ct);
     // Clean subtitle bodies are stable for hours — long public cache like the
     // stream JSON, but shorter than the 6h in-process TTL (deploy rotations).
-    res.setHeader('Cache-Control', 'public, max-age=1800');
+    // Task 177: only SUCCESS responses get the 30min player/CDN cache — the
+    // old code set the header before checking status, so an upstream 502 body
+    // was cached by the player/CDN for 30 minutes, keeping dead tracks dead
+    // far beyond the server-side (non-caching) failure window.
+    if (out.status === 200) res.setHeader('Cache-Control', 'public, max-age=1800');
+    else res.setHeader('Cache-Control', 'no-store');
     res.status(out.status).send(out.body);
   } catch (e) {
-    logger.error(`[${ADDON_NAME}] subfix error: ${e?.message || e}`);
+    // Task 178: message-only logging hid a "Invalid status code: undefined"
+    // class (Node http ServerResponse) — keep the top stack frames so the
+    // throwing line is visible in prod logs.
+    logger.error(`[${ADDON_NAME}] subfix error: ${e?.message || e} :: ${String(e?.stack || '').split('\n').slice(1, 4).join(' | ')}`);
     res.status(502).send('subfix failed');
   }
 });
@@ -1107,12 +3479,18 @@ app.get('/range-proxy', async (req, res) => {
     return res.status(400).send('Invalid url parameter');
   }
 
-  // SECURITY-001: public egress only — /range-proxy used to fetch any URL
-  // (the google-family 302 keeps working; it redirects to the same target).
+  // Task 252 security-audit run-1: same egress policy as /proxy — the Range
+  // relay must not reach private/loopback/link-local targets.
+  if (!isPublicHttpUrl(targetUrl)) {
+    return res.status(400).send('Only public http(s) URLs can be proxied');
+  }
   try {
-    await assertPublicHttpUrl(targetUrl);
-  } catch (e) {
-    return res.status(400).send(e.message);
+    await assertPublicDns(targetUrl.hostname);
+  } catch { return res.status(400).send('That host resolves to a private address and cannot be proxied'); }
+  // Task 394 (audit-cf-run1 hardening: proxy-self-path-recursion): refuse
+  // self-feeding range-proxy chains (same law as /proxy above).
+  if (isSelfTargetHost(targetUrl.hostname, req)) {
+    return res.status(400).send('Proxied URLs cannot point back at this host');
   }
 
   logger.log(`[${ADDON_NAME}] range-proxy ${targetUrl.hostname}${targetUrl.pathname.slice(0, 50)}`);
@@ -1133,6 +3511,37 @@ app.get('/range-proxy', async (req, res) => {
   if (/(^|\.)google(usercontent)?\.com$/i.test(targetUrl.hostname)) {
     logger.log(`[${ADDON_NAME}] range-proxy: google-family target — 302 to direct (datacenter stall bypass)`);
     return res.redirect(302, targetUrl.href);
+  }
+
+  // Task 285 (user: 'cinewave pixeldrain streams stuck on loading screen'):
+  // the pixeldrain bypass mirror (cdn.pixeldrain.eu.cc — what the Task 197
+  // StreamResolver wrappers ship) 302s to rotating cdnNN nodes that IGNORE
+  // Range and INTERMITTENTLY stall the HEADER phase against datacenter egress
+  // — GET and HEAD both hang 0-byte (reproduced 4x live 2026-10-15), so the
+  // in-handler node re-roll below still burns 3×15s and the deep-seek origin
+  // fallback proxies multi-GB files through Render. The official API
+  // (pixeldrain.com/api/file/<id>) honors Range (206 + Content-Range +
+  // video/matroska measured at full speed from a residential IP) — the exact
+  // contract of the proven google-family 302 above. 302 the player straight
+  // to the official API: prefer the card's own &fallback= when it IS the
+  // official-API form (host+path pinned, no open-redirect surface); otherwise
+  // derive it from the alphanumeric file id in the path. The official API
+  // itself is never re-redirected (loop guard); non-id-shaped paths fall
+  // through to the proxy machinery.
+  if (/(^|\.)pixeldrain\.(com|dev|eu\.cc)$/i.test(targetUrl.hostname)
+    && !(/^pixeldrain\.com$/i.test(targetUrl.hostname) && /^\/api\/file\//.test(targetUrl.pathname))) {
+    const fbRaw = typeof req.query.fallback === 'string' ? req.query.fallback : '';
+    const fbOfficial = /^https?:\/\/pixeldrain\.com\/api\/file\/[A-Za-z0-9]{5,}\/?$/i.exec(fbRaw);
+    // Same path forms the Task 197 pdBypassTarget map handles: /<id>, /u/<id>,
+    // /d/<id>, /api/file/<id>. /l/<list> and /zip/<id> (album forms) do NOT
+    // match a file id here — they fall through to the proxy honestly.
+    const pdId = /^\/(?:u\/|d\/|api\/file\/)?([A-Za-z0-9]{5,})(?:\/|$)/.exec(targetUrl.pathname);
+    const pdOfficialHref = fbOfficial ? fbOfficial[0]
+      : (pdId ? `https://pixeldrain.com/api/file/${pdId[1]}` : null);
+    if (pdOfficialHref) {
+      logger.log(`[${ADDON_NAME}] range-proxy: pixeldrain-family target ${targetUrl.hostname} — 302 to official API (bypass-node header stalls)`);
+      return res.redirect(302, pdOfficialHref);
+    }
   }
 
   try {
@@ -1201,47 +3610,119 @@ app.get('/range-proxy', async (req, res) => {
     let upstreamStream = null;
     let upstreamResp = null;
     const UPSTREAM_ATTEMPTS = 3;
-    for (let attempt = 1; attempt <= UPSTREAM_ATTEMPTS; attempt++) {
-      const stream = gotScraping.stream(targetUrl.href, {
-        headers: upstreamReqHeaders,
-        // Task 143: per-phase timers — `request` is a whole-request timer that
-        // includes the body (kills long transfers mid-stream at 60s);
-        // `response`+`socket` bound the header phase and stalls instead.
-        timeout: { response: 20000, socket: 60000 },
-        throwHttpErrors: false,
-        followRedirect: gotFollowRedirectGuard(),
-        isStream: true,
-        http2: false,  // HTTP/1.1 for better streaming compatibility
-      });
-      try {
-        const resp = await new Promise((resolve, reject) => {
-          stream.on('response', (r) => resolve(r));
-          stream.on('error', (err) => reject(err));
-          setTimeout(() => reject(new Error('range-proxy upstream timeout')), 15000);
-        });
-        if (resp.statusCode >= 500 && attempt < UPSTREAM_ATTEMPTS) {
-          logger.error(`[${ADDON_NAME}] range-proxy upstream ${resp.statusCode} (attempt ${attempt}/${UPSTREAM_ATTEMPTS}), retrying`);
-          try { stream.destroy(); } catch {}
-          await new Promise(r => setTimeout(r, 800));
-          continue;
-        }
-        upstreamStream = stream;
-        upstreamResp = resp;
-        break;
-      } catch (e) {
-        try { stream.destroy(); } catch {}
-        if (attempt < UPSTREAM_ATTEMPTS) {
-          logger.error(`[${ADDON_NAME}] range-proxy upstream connect failed (attempt ${attempt}/${UPSTREAM_ATTEMPTS}): ${e.message}, retrying`);
-          await new Promise(r => setTimeout(r, 800));
-          continue;
-        }
-        logger.error(`[${ADDON_NAME}] range-proxy upstream connection failed: ${e.message}`);
-        return res.status(502).send('Upstream connection failed');
+
+    // Task 197: optional secondary upstream — &fallback=<url>, set by the
+    // pixeldrain-bypass wrappers StreamResolver builds (Task 197). Reached
+    // only when the primary fails the way "infra down" fails: connect error
+    // after all retries, or a 5xx/403/429 status. A dead FILE (404/410) is
+    // passed through honestly — the file is gone on the origin too (verified:
+    // the bypass 404s deleted ids exactly like pixeldrain). Guard blocks
+    // self-feeding /range-proxy chains; the parameter adds no new trust
+    // surface (anyone could already point `url` at anything).
+    const fallbackRaw = typeof req.query.fallback === 'string' ? req.query.fallback : '';
+    // Task 253 run-2 (confirmed high: range-proxy-fallback-param-unauth-full-read-ssrf):
+    // the Task 197 fallback parameter rides the SAME shared egress policy as url=;
+    // recursion guard made case-insensitive + slash-tolerant (express normalizes
+    // /RANGE-PROXY and /range-proxy/ onto this handler).
+    let fallbackHref = null;
+    try {
+      const fUrl = fallbackRaw ? new URL(fallbackRaw) : null;
+      if (fUrl && isPublicHttpUrl(fUrl) && !/\/range-proxy\/?(\?|$)/i.test(fallbackRaw)
+          && !isSelfTargetHost(fUrl.hostname, req)) { // Task 394: self-feeding fallback chains refused too
+        await assertPublicDns(fUrl.hostname);
+        fallbackHref = fUrl.href;
       }
+    } catch { fallbackHref = null; }
+
+    async function acquireUpstream(href, allowPdFallback = true) {
+      for (let attempt = 1; attempt <= UPSTREAM_ATTEMPTS; attempt++) {
+        const stream = gotScraping.stream(href, {
+          headers: upstreamReqHeaders,
+          // Task 143: per-phase timers — `request` is a whole-request timer that
+          // includes the body (kills long transfers mid-stream at 60s);
+          // `response`+`socket` bound the header phase and stalls instead.
+          timeout: { response: 20000, socket: 60000 },
+          throwHttpErrors: false,
+          followRedirect: true,
+          isStream: true,
+          http2: false,  // HTTP/1.1 for better streaming compatibility
+        });
+        try {
+          const resp = await new Promise((resolve, reject) => {
+            stream.on('response', (r) => {
+              // Task 253 run-2: post-redirect final-hop egress check — got
+              // followed redirects internally with no destination check.
+              assertEgressFinalHop(r).then(() => resolve(r)).catch((e) => { try { stream.destroy(); } catch {} reject(e); });
+            });
+            stream.on('error', (err) => reject(err));
+            setTimeout(() => reject(new Error('range-proxy upstream timeout')), 15000);
+          });
+          if (resp.statusCode >= 500 && attempt < UPSTREAM_ATTEMPTS) {
+            logger.error(`[${ADDON_NAME}] range-proxy upstream ${resp.statusCode} (attempt ${attempt}/${UPSTREAM_ATTEMPTS}), retrying`);
+            try { stream.destroy(); } catch {}
+            await new Promise(r => setTimeout(r, 800));
+            continue;
+          }
+          // Task 197: the pixeldrain bypass CDN (cdn.pixeldrain.eu.cc) 302s to
+          // rotating cdnNN nodes whose Range support is INCONSISTENT — measured
+          // live 2026-10-06: the SAME node answered 200-full then 206 to
+          // identical Range GETs. A 200-full upstream forces the byte-skip
+          // path (≤24MB) or the connection-reset fallback (deep seek → linear
+          // playback). The 302 target re-rolls per request, so a short retry
+          // re-rolls the node — most attempts land a Range-honoring node and
+          // the player gets a true native 206 fast seek. On the LAST roll, a
+          // DEEP seek (beyond the skip budget, where the reset fallback would
+          // kill the seek) instead re-acquires from the &fallback origin —
+          // pixeldrain.com honors Range deterministically — making wrapper
+          // seek semantics deterministic in practice, not probabilistic.
+          if (hasRange && resp.statusCode === 200
+            && /(^|\.)pixeldrain\.eu\.cc$/i.test(targetUrl.hostname)) {
+            const clNow = parseInt(resp.headers['content-length'] || '0', 10) || 0;
+            const deepSeek = clNow > 0 && rangeStart > RANGE_SKIP_BUDGET;
+            if (attempt < UPSTREAM_ATTEMPTS) {
+              logger.log(`[${ADDON_NAME}] range-proxy: pixeldrain-bypass node ignored Range (attempt ${attempt}/${UPSTREAM_ATTEMPTS}${deepSeek ? ', deep seek' : ''}) — re-rolling node`);
+              try { stream.destroy(); } catch {}
+              await new Promise(r => setTimeout(r, 250));
+              continue;
+            }
+            if (deepSeek && allowPdFallback && fallbackHref) {
+              logger.log(`[${ADDON_NAME}] range-proxy: deep seek beyond skip budget on Range-ignoring bypass node — falling back to origin`);
+              try { stream.destroy(); } catch {}
+              return await acquireUpstream(fallbackHref, false);
+            }
+          }
+          return { stream, resp };
+        } catch (e) {
+          try { stream.destroy(); } catch {}
+          if (attempt < UPSTREAM_ATTEMPTS) {
+            logger.error(`[${ADDON_NAME}] range-proxy upstream connect failed (attempt ${attempt}/${UPSTREAM_ATTEMPTS}): ${e.message}, retrying`);
+            await new Promise(r => setTimeout(r, 800));
+            continue;
+          }
+          logger.error(`[${ADDON_NAME}] range-proxy upstream connection failed: ${e.message}`);
+          return null;
+        }
+      }
+      return null;
     }
-    if (!upstreamStream || !upstreamResp) {
+
+    let acquired = await acquireUpstream(targetUrl.href);
+    if (acquired && acquired.resp.statusCode >= 400
+      && (acquired.resp.statusCode >= 500 || acquired.resp.statusCode === 403 || acquired.resp.statusCode === 429)
+      && fallbackHref) {
+      logger.log(`[${ADDON_NAME}] range-proxy: primary upstream ${acquired.resp.statusCode} from ${targetUrl.hostname} — trying fallback`);
+      try { acquired.stream.destroy(); } catch {}
+      acquired = await acquireUpstream(fallbackHref);
+    }
+    if (!acquired && fallbackHref) {
+      logger.log(`[${ADDON_NAME}] range-proxy: primary upstream down (${targetUrl.hostname}) — trying fallback`);
+      acquired = await acquireUpstream(fallbackHref);
+    }
+    if (!acquired) {
       return res.status(502).send('Upstream connection failed');
     }
+    upstreamStream = acquired.stream;
+    upstreamResp = acquired.resp;
 
     if (upstreamResp.statusCode >= 400) {
       logger.error(`[${ADDON_NAME}] range-proxy upstream ${upstreamResp.statusCode}`);
@@ -1249,9 +3730,52 @@ app.get('/range-proxy', async (req, res) => {
       return res.status(upstreamResp.statusCode).send(`Upstream error: ${upstreamResp.statusCode}`);
     }
 
-    // Adopt size/type from the GET when HEAD failed (or disagreed)
+    // Task 285: HEAD short-circuit — Express routes HEAD onto this GET
+    // handler, and the old code piped the "body" until upstream EOF before
+    // Node's HEAD body-discard could finish the reply: any player/validator
+    // probing with HEAD waited out the whole transfer (measured: a 7GB file
+    // held HEAD open indefinitely). Mirror the header-phase facts and end
+    // immediately — never pipe for HEAD.
+    if (req.method === 'HEAD') {
+      const headCt = upstreamResp.headers['content-type'];
+      upstreamStream.destroy();
+      res.status(upstreamResp.statusCode);
+      // r22: html-ish HEAD probes ship inert too (same origin-render class).
+      if (headCt) {
+        if (/text\/html|application\/xhtml/i.test(headCt)) {
+          res.setHeader('Content-Type', 'application/octet-stream');
+          res.setHeader('Content-Disposition', 'attachment; filename="download.bin"');
+        } else {
+          res.setHeader('Content-Type', headCt);
+        }
+      }
+      res.setHeader('Accept-Ranges', 'bytes');
+      for (const h of ['content-length', 'content-range', 'content-disposition']) {
+        if (upstreamResp.headers[h]) res.setHeader(h, upstreamResp.headers[h]);
+      }
+      return res.end();
+    }
+
+    // Adopt size/type from the GET when HEAD failed (or disagreed).
+    // Task 197 FIX (latent): when the upstream HONORED the Range (206), its
+    // Content-Length is the PARTIAL length (e.g. 1000), not the file size —
+    // adopting it as totalSize made the bounds-finalize below fire a bogus
+    // `416 bytes */1000` on EVERY mid-file seek through a honoring upstream.
+    // The truth lives in the 206's Content-Range total; Content-Length is
+    // only the file size on a 200-full response.
+    const upstreamCR = /^(bytes\s+)?(\d+)-(\d+)\/(\d+)/i.exec(upstreamResp.headers['content-range'] || '');
     const upstreamCL = parseInt(upstreamResp.headers['content-length'] || '0', 10);
-    if (upstreamCL > 0 && (totalSize <= 0 || !hasRange)) totalSize = upstreamCL;
+    if (upstreamCR) {
+      totalSize = parseInt(upstreamCR[4], 10);
+    } else if (upstreamCL > 0 && (totalSize <= 0 || !hasRange)) {
+      totalSize = upstreamCL;
+    }
+    // Task 197 FIX (latent): on a no-Range request rangeEnd was initialized to
+    // MAX_SAFE_INTEGER (size unknown pre-acquisition) and never re-bounded
+    // after adoption — the 200 response shipped Content-Length: 9007199254740992.
+    if (!hasRange && totalSize > 0) {
+      rangeEnd = totalSize - 1;
+    }
     if (totalSize > 0 && hasRange) {
       // Finalize bounds now that size is known (covers deferred suffix ranges
       // and the rangeEnd=MAX_SAFE_INTEGER default)
@@ -1280,6 +3804,11 @@ app.get('/range-proxy', async (req, res) => {
       res.status(206);
       const ct2 = upstreamResp.headers['content-type'];
       if (ct2) contentType = ct2;
+      // r22: html-ish relay neutralized (see /proxy — origin-render class).
+      if (/text\/html|application\/xhtml/i.test(String(contentType))) {
+        contentType = 'application/octet-stream';
+        contentDisposition = contentDisposition || 'attachment; filename="download.bin"';
+      }
       res.setHeader('Content-Type', contentType);
       res.setHeader('Accept-Ranges', 'bytes');
       for (const h of ['content-length', 'content-range']) {
@@ -1322,6 +3851,11 @@ app.get('/range-proxy', async (req, res) => {
       res.status(200);
       const ct2 = upstreamResp.headers['content-type'];
       if (ct2) contentType = ct2;
+      // r22: html-ish relay neutralized (see /proxy — origin-render class).
+      if (/text\/html|application\/xhtml/i.test(String(contentType))) {
+        contentType = 'application/octet-stream';
+        contentDisposition = contentDisposition || 'attachment; filename="download.bin"';
+      }
       res.setHeader('Content-Type', contentType);
       if (contentDisposition) res.setHeader('Content-Disposition', contentDisposition);
       upstreamStream.pipe(res);
@@ -1333,6 +3867,13 @@ app.get('/range-proxy', async (req, res) => {
     // Use the upstream Content-Type if our HEAD didn't get it
     if (upstreamResp.headers['content-type']) {
       contentType = upstreamResp.headers['content-type'];
+    }
+    // run-5 fix: the final header block had no html-ish branch (unlike its three
+    // neutralized siblings) — the no-Range/shallow-Range path relayed upstream
+    // text/html with its own CT (origin-render class).
+    {
+      const neut = neutralizeHtmlRelay(contentType);
+      if (neut) { contentType = neut.contentType; contentDisposition = contentDisposition || neut.disposition; }
     }
 
     // Step 4: Set response headers
@@ -1448,7 +3989,10 @@ app.get('/range-proxy', async (req, res) => {
               http2: false,
             });
             const resp = await new Promise((resolve, reject) => {
-              retryStream.on('response', (r) => resolve(r));
+              retryStream.on('response', (r) => {
+                // Task 253 run-2: post-redirect final-hop egress check
+                assertEgressFinalHop(r).then(() => resolve(r)).catch((e2) => { try { retryStream.destroy(); } catch {} reject(e2); });
+              });
               retryStream.on('error', (e2) => reject(e2));
               setTimeout(() => reject(new Error('resume header timeout')), 15000);
             });
@@ -1488,250 +4032,135 @@ app.get('/range-proxy', async (req, res) => {
   }
 });
 
-// ============================================================================
-// /reanime-proxy — XOR-decryption proxy for ReAnime/FlixCloud streams
-// ============================================================================
-// ReAnime (reanime.to) returns HLS streams from FlixCloud CDN that are
-// XOR-encrypted:
-//   - m3u8 playlists: base64-encoded + XOR with 32-byte key
-//   - Segments: WebP/PNG fake headers + XOR with 16-byte key
-//
-// This proxy:
-//   1. Fetches the m3u8 from flixcloud.cc (via curl for CF bypass)
-//   2. Decrypts XOR-encrypted m3u8 content
-//   3. Rewrites segment URLs to route through this proxy
-//   4. Decrypts segment payloads (strips fake headers + XOR)
-//
-// URL formats:
-//   /reanime-proxy/playlist.m3u8?url=<encoded>&key=<base64-32-byte-key>
-//   /reanime-proxy/seg.ts?url=<encoded>
-//   /reanime-proxy/raw?url=<encoded>&key=<base64>
-// ============================================================================
-app.get('/reanime-proxy/*', async (req, res) => {
-  const rawUrl = req.query.url;
-  const keyB64 = req.query.key;
-
-  if (!rawUrl) {
-    return res.status(400).send('Missing url parameter');
-  }
-
-  let targetUrl;
-  try { targetUrl = new URL(rawUrl); }
-  catch { return res.status(400).send('Invalid url parameter'); }
-
-  // SECURITY-001/003: public http(s) egress only. The old code passed the raw
-  // string straight to curl (which accepts file://, gopher://, …) without a
-  // scheme check — an unauthenticated arbitrary-local-file-read primitive
-  // (file:///proc/self/environ of the curl child = the Node environment).
-  // The `--` separator below is defense-in-depth: the new URL() parse gate
-  // already rejects option-shaped strings, so argv injection was not a
-  // reachable class, but request data must never sit where an option could.
-  try {
-    await assertPublicHttpUrl(targetUrl);
-  } catch (e) {
-    return res.status(400).send(e.message);
-  }
-
-  // CORS headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', '*');
-
-  if (req.method === 'OPTIONS') {
-    return res.status(204).end();
-  }
-
-  const isHead = req.method === 'HEAD';
-  logger.log(`[${ADDON_NAME}] reanime-proxy ${targetUrl.hostname}${targetUrl.pathname.slice(0, 50)}`);
-
-  try {
-    // Fetch upstream via curl (CF bypass for flixcloud.cc)
-    const { execFileSync } = await import('child_process');
-    const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
-    const curlArgs = [
-      '-sL', '--max-time', '15',
-      '-H', `User-Agent: ${UA}`,
-      '-H', 'Referer: https://flixcloud.cc/',
-      '-H', 'Origin: https://flixcloud.cc',
-      '-H', 'Accept: */*',
-      '--',              // SECURITY-003: everything after `--` is a URL, never an option
-      targetUrl.href,    // normalized URL form (scheme-checked above)
-    ];
-
-    let body;
-    try {
-      body = execFileSync('curl', curlArgs, { maxBuffer: 50 * 1024 * 1024, timeout: 20000, encoding: 'buffer' });
-    } catch (e) {
-      return res.status(502).send(`Upstream fetch failed: ${e.message.slice(0, 80)}`);
-    }
-
-    if (!body || body.length === 0) {
-      return res.status(502).send('Empty upstream response');
-    }
-
-    // 16-byte XOR key for segment decryption — central registry (shared with
-    // nuvio/reanime.cjs; previously byte-identical duplicates in both files).
-    const SEGMENT_XOR_KEY = reanimeSegmentKey();
-
-    // 32-byte XOR key for m3u8 playlist decryption
-    let xorKey = null;
-    if (keyB64) {
-      try {
-        xorKey = Buffer.from(keyB64, 'base64');
-        if (xorKey.length !== 32) xorKey = null;
-      } catch { xorKey = null; }
-    }
-
-    const bodyStr = body.toString('utf8');
-    let plaintext;
-    let contentType;
-    let isSegment = false;
-    let isM3u8 = false;
-
-    // Detect content type by inspecting body bytes
-    if (body.length >= 12 && body[0] === 0x52 && body[1] === 0x49 && body[2] === 0x46 && body[3] === 0x46
-        && body[8] === 0x57 && body[9] === 0x45 && body[10] === 0x42 && body[11] === 0x50) {
-      // WebP disguised segment — strip 12-byte header, XOR with 16-byte key
-      const payload = body.slice(12);
-      plaintext = Buffer.alloc(payload.length);
-      for (let i = 0; i < payload.length; i++) plaintext[i] = payload[i] ^ SEGMENT_XOR_KEY[i % 16];
-      isSegment = true;
-      contentType = 'video/mp2t';
-    } else if (body.length >= 8 && body[0] === 0x89 && body[1] === 0x50 && body[2] === 0x4E && body[3] === 0x47
-               && body[4] === 0x0D && body[5] === 0x0A && body[6] === 0x1A && body[7] === 0x0A) {
-      // PNG disguised segment — strip 8-byte header, XOR with 16-byte key
-      const payload = body.slice(8);
-      plaintext = Buffer.alloc(payload.length);
-      for (let i = 0; i < payload.length; i++) plaintext[i] = payload[i] ^ SEGMENT_XOR_KEY[i % 16];
-      isSegment = true;
-      contentType = 'video/mp2t';
-    } else if (bodyStr.startsWith('#EXTM3U')) {
-      // Plain m3u8 (already decoded)
-      plaintext = body;
-      isM3u8 = true;
-      contentType = 'application/vnd.apple.mpegurl';
-    } else if (xorKey) {
-      // Encrypted m3u8 playlist (base64 + XOR with 32-byte key)
-      try {
-        const decoded = Buffer.from(bodyStr, 'base64');
-        plaintext = Buffer.alloc(decoded.length);
-        for (let i = 0; i < decoded.length; i++) plaintext[i] = decoded[i] ^ xorKey[i % xorKey.length];
-        if (plaintext.toString('utf8').startsWith('#EXTM3U')) {
-          isM3u8 = true;
-          contentType = 'application/vnd.apple.mpegurl';
-        } else {
-          plaintext = body;
-          contentType = 'application/octet-stream';
-        }
-      } catch {
-        plaintext = body;
-        contentType = 'application/octet-stream';
-      }
-    } else {
-      plaintext = body;
-      contentType = 'application/octet-stream';
-    }
-
-    // HEAD request — return headers only
-    if (isHead) {
-      res.status(200);
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('Content-Length', plaintext.length);
-      res.setHeader('Cache-Control', isSegment ? 'public, max-age=86400' : 'no-store');
-      return res.end();
-    }
-
-    // Segments — stream decrypted MPEG-TS directly
-    if (isSegment) {
-      res.status(200);
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('Content-Length', plaintext.length);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.setHeader('Accept-Ranges', 'bytes');
-      return res.end(plaintext);
-    }
-
-    // m3u8 playlists — rewrite URLs to route through this proxy
-    let rewritten = plaintext.toString('utf8');
-    if (isM3u8) {
-      const baseUrl = targetUrl;
-      const basePath = baseUrl.pathname.replace(/\/[^/]*$/, '/');
-      const baseOrigin = `${baseUrl.protocol}//${baseUrl.host}`;
-      // Task 41: req.protocol is 'http' on Render (TLS terminates at the edge
-      // proxy and app.set('trust proxy') is intentionally not enabled), which
-      // produced http:// children that Render 301-redirects to https — an
-      // extra round trip per segment and a cross-protocol redirect hop that
-      // some HLS readers fail to follow ("stuck on loading"). Honor
-      // X-Forwarded-Proto when present; falls back to req.protocol locally.
-      const reanimeProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || req.protocol;
-      const proxyBase = `${reanimeProto}://${req.get('host')}/reanime-proxy`;
-
-      const toAbsolute = (line) => {
-        if (line.startsWith('http://') || line.startsWith('https://')) return line;
-        if (line.startsWith('//')) return baseUrl.protocol + line;
-        if (line.startsWith('/')) return baseOrigin + line;
-        if (line.startsWith('../')) {
-          let p = basePath;
-          let rest = line;
-          while (rest.startsWith('../')) { p = p.replace(/[^/]*\/$/, ''); rest = rest.substring(3); }
-          return baseOrigin + p + rest;
-        }
-        return baseOrigin + basePath + line;
-      };
-
-      const toProxy = (absUrl) => {
-        // Task 146: the video variant's SEGMENTS no longer live on flixcloud —
-        // measured live (Demon Slayer S1E1): variant playlist on fetch8.flixcloud.cc
-        // (rewritten ✓) but every segment on lock97.stronghole.site/…/seg-N-f1-v1-a0.png
-        // → the old host-list returned them RAW → the device fetched
-        // stronghole directly → 403 Cloudflare HTML → "Empty segment" playback
-        // errors on every ReAnime card (with-referer measured 200 PNG segment;
-        // via our own /reanime-proxy/seg.ts measured 200 decrypted MPEG-TS).
-        // Match the rotation family + ANY media-extension URL so future CDN
-        // rotations can't un-rewrite the tree.
-        const mediaExt = /\.(m3u8|ts|png|webp|mp4|aac|jpg|jpeg)(\?|#|$)/i.test(absUrl);
-        if (absUrl.includes('flixcloud.cc') || absUrl.includes('atomic4cdn.top') || absUrl.includes('stronghole.site') || mediaExt) {
-          if (absUrl.endsWith('.webp') || absUrl.endsWith('.png')) {
-            return `${proxyBase}/seg.ts?url=${encodeURIComponent(absUrl)}&e=.ts`;
-          }
-          if (absUrl.endsWith('.m3u8')) {
-            return `${proxyBase}/playlist.m3u8?url=${encodeURIComponent(absUrl)}&key=${encodeURIComponent(keyB64 || '')}`;
-          }
-          return `${proxyBase}/raw?url=${encodeURIComponent(absUrl)}&key=${encodeURIComponent(keyB64 || '')}`;
-        }
-        return absUrl;
-      };
-
-      // Rewrite URI="..." attributes
-      rewritten = rewritten.replace(/(URI=")([^"]+)(")/g, (m, prefix, url, suffix) =>
-        prefix + toProxy(toAbsolute(url)) + suffix);
-
-      // Rewrite standalone URL lines
-      rewritten = rewritten.replace(/(^[^#\n].*$)/gm, (line) => {
-        if (!line.trim() || line.startsWith('#')) return line;
-        return toProxy(toAbsolute(line.trim()));
-      });
-
-      // Remove AES-128 KEY directives (segments are XOR-encrypted, not AES)
-      rewritten = rewritten.replace(/^#EXT-X-KEY:METHOD=AES-128.*$/gm, '');
-    }
-
-    res.status(200);
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Accept-Ranges', 'bytes');
-    res.end(rewritten);
-  } catch (err) {
-    logger.error(`[${ADDON_NAME}] reanime-proxy error: ${err.message}`);
-    if (!res.headersSent) res.status(502).send('ReAnime proxy error');
-    else try { res.end(); } catch {}
-  }
-});
+// (The /reanime-proxy XOR-decryption route REMOVED Task 264 with the ReAnime source;
+// the XOR key registry entry in site-secrets.cjs was removed with it.)
 
 // Rewrite relative URLs in an m3u8 playlist to absolute /proxy URLs.
 // This ensures the player fetches variant playlists and segments through
 // the proxy with the correct Referer — without it, relative URLs resolve
 // against the proxy URL itself and return 404.
+// ============== Task 153: ATLANTIC PLAY-TIME RE-RESOLVE ==============
+// Stremio caches /stream responses for minutes; Atlantic payload URLs rotate
+// upstream every ~30-60s (Task 79). A card clicked after that window is dead
+// no matter what ship-time validation did. When /proxy catches a dead/non-media
+// Atlantic payload fetch it re-runs the scraper HERE (fresh payload, validated,
+// stash-populated) and 302s the player to the fresh card. Players follow the
+// redirect on the master/playlist fetch. ares=1 marks eligible cards, aretry
+// carries "tmdb:type:season:episode", ar=1 (added below) bounds the chain.
+let _atlanticCjs = null;
+function getAtlanticCjs() {
+  if (_atlanticCjs) return _atlanticCjs;
+  try { _atlanticCjs = createRequire(import.meta.url)('./nuvio/atlantic.cjs'); } catch { _atlanticCjs = null; }
+  return _atlanticCjs;
+}
+
+// Task 176 helper — shared plain-undici pipe fallback for gated payload hosts
+// (Atlantic). Streams the upstream body through to the player
+// UNBUFFERED (segments can be large); returns true when the response was
+// handed off, false when the caller must keep its own error path.
+async function proxyPlainFetchPipe(res, targetUrl, headers, tag) {
+  try {
+    // Task 335: connect-time-guarded rung (see guardedFetch above).
+    const alt = await guardedFetch(targetUrl.href, { headers, redirect: 'follow', signal: AbortSignal.timeout(20000) });
+    // Task 265 (CF/security audit): name+DNS final-hop re-check. The old
+    // name-only check passed public-NAME→private-IP redirect hops (measured
+    // live on loopback: a public-shaped name resolving to 127.0.0.1 relayed
+    // the internal body) — the exact Task 253 run-2 class this pipe's
+    // siblings were already fixed for. On refusal, cancel the body so no
+    // internal byte reaches the player; the outer catch keeps the caller's
+    // standard error path.
+    try { await assertEgressFinalHop(alt); } catch (e) {
+      try { await alt.body?.cancel(); } catch {}
+      throw e;
+    }
+    if (alt.ok && alt.body) {
+      const { Readable } = await import('stream');
+      res.status(alt.status);
+      for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+        // run-8 security-audit fix (confirmed medium proxy-html-ct-relay-exits-unneutralized):
+        // this plain-fetch pipe forwarded the upstream content-type verbatim —
+        // the mapple 403-retry path funnels attacker text/html
+        // here. The shared neutralizer rewrites only html/xhtml CTs; media
+        // CTs (mp2t/mp4/m3u8) and subtitle CTs pass untouched.
+        if (h === 'content-type') {
+          const neutral = neutralizeHtmlRelay(alt.headers.get(h));
+          if (neutral) {
+            res.setHeader('Content-Type', neutral.contentType);
+            res.setHeader('Content-Disposition', neutral.disposition);
+            continue;
+          }
+        }
+        const v = alt.headers.get(h);
+        if (v) res.setHeader(h, v);
+      }
+      logger.log(`[${ADDON_NAME}] proxy ${tag} plain-fetch stream fallback OK for ${targetUrl.hostname}`);
+      Readable.fromWeb(alt.body).pipe(res);
+      return true;
+    }
+  } catch { /* caller falls through to its standard error response */ }
+  return false;
+}
+
+async function atlanticReresolve(req) {
+  try {
+    if (req.query.ar || req.query.ares !== '1') return null; // one retry only
+    const parts = String(req.query.aretry || '').split(':');
+    const tmdbId = parseInt(parts[0], 10);
+    if (!tmdbId) return null;
+    // run-5 security-audit fix (confirmed medium proxy-ares-reresolve-guard-paths-unthrottled):
+    // the run-4 per-client tier guarded only the >=400 branch (old L2091) while the
+    // decoy (2151) and placeholder (2170) guard branches called this function with NO
+    // limiter and /proxy has no route-level tier — a full ~12s upstream resolve per
+    // unauthenticated request, replayable across clients. The gate lives here at the
+    // shared boundary now so EVERY ares entry path caps out at the tier; legit decay
+    // self-heals (1-2 per playback) stay far under it, and 0 disables (run-4 contract).
+    if (!aresLimiter(req)) {
+      logger.log(`[${ADDON_NAME}] proxy atlantic re-resolve: per-client ares tier exhausted (run-5: gate applies to all entry paths)`);
+      return null;
+    }
+    const type = parts[1] === 'tv' ? 'tv' : 'movie';
+    const season = parseInt(parts[2], 10) || null;
+    const episode = parseInt(parts[3], 10) || null;
+    const mod = getAtlanticCjs();
+    if (!mod || typeof mod.getStreams !== 'function') return null;
+    // Task 358 / run-14 wave 5 (R14-NV proxy-host-face-2): raw forwardedProto
+    // || req.protocol + raw Host minted the atlantic re-resolve ctx hostUrl
+    // below the Task-321 bar — rides hostUrlFromReq now (scheme clamp + host pin).
+    const hostUrl = hostUrlFromReq(req).origin;
+    const preloaded = { title: '', year: '', imdbId: '', hostUrl, fetcher, ctx: {} };
+    const streams = await Promise.race([
+      Promise.resolve().then(() => mod.getStreams(tmdbId, type, season, episode, preloaded)),
+      new Promise(r => setTimeout(() => r(null), 12000)),
+    ]);
+    if (!Array.isArray(streams) || streams.length === 0) {
+      logger.log(`[${ADDON_NAME}] proxy atlantic re-resolve: 0 fresh cards`);
+      return null;
+    }
+    const url = streams[0]?.url;
+    if (!url || !/^https?:\/\//.test(url)) return null;
+    // Task 321 (security audit run-1, confirmed-low proxy-ares-reresolve-302-target-name-only):
+    // the 302 target is followed CLIENT-side by the victim's player, so a
+    // poisoned scraper result could aim it at loopback/RFC1918/link-local.
+    // The sibling exits (/extract 1854-class, /dl 1902-class) already re-validate
+    // with isPublicHttpUrl — apply the identical boundary here (returns null →
+    // the caller ships its 502 instead of the redirect).
+    try {
+      const locUrl = new URL(url);
+      if (!isPublicHttpUrl(locUrl)) {
+        logger.warn(`[${ADDON_NAME}] proxy atlantic re-resolve: fresh card target failed the public-URL boundary — dropped`);
+        return null;
+      }
+    } catch {
+      return null;
+    }
+    logger.log(`[${ADDON_NAME}] proxy atlantic re-resolve: ${streams.length} fresh cards → 302 player to best`);
+    return url + (url.includes('?') ? '&' : '?') + 'ar=1';
+  } catch (e) {
+    logger.error(`[${ADDON_NAME}] proxy atlantic re-resolve failed: ${e?.message || e}`);
+    return null;
+  }
+}
+
 function rewriteM3u8Urls(m3u8Text, baseUrl, referer, req, extraParams) {
   const lines = m3u8Text.split('\n');
   // Task 41: emit https:// children on TLS-terminating hosts (Render).
@@ -1741,9 +4170,14 @@ function rewriteM3u8Urls(m3u8Text, baseUrl, referer, req, extraParams) {
   // don't follow cross-protocol redirects inside a playlist tree (manifests
   // as "stuck on loading"). X-Forwarded-Proto is always set by Render;
   // absent locally → req.protocol fallback keeps dev behavior byte-identical.
-  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
-  const proxyProto = forwardedProto || req.protocol;
-  const proxyBase = `${proxyProto}://${req.get('host')}/proxy`;
+  // Task 358 / run-14 wave 5 (R14-NV proxy-host-face-1): this minting face
+  // predates the Task-321 bar and reflected raw client-controlled
+  // x-forwarded-proto + Host into EVERY rewritten /proxy child URL. It now
+  // rides hostUrlFromReq — scheme clamped to https|http and Host pinned to
+  // RENDER_EXTERNAL_URL when the deployment knows its origin (durable-cache
+  // re-serving rationale per the bar's doctrine). Honest traffic unchanged:
+  // same scheme/host byte-for-byte on Render.
+  const proxyBase = `${hostUrlFromReq(req).origin}/proxy`;
 
   // Optional decrypt-mode params (xor/strip/ct) propagated onto every
   // rewritten /proxy URL so variant playlists and segments decrypt too
@@ -1762,17 +4196,31 @@ function rewriteM3u8Urls(m3u8Text, baseUrl, referer, req, extraParams) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) {
       // Rewrite URI= inside #EXT-X-STREAM-INF, #EXT-X-I-FRAME-STREAM-INF,
-      // #EXT-X-MAP, and #EXT-X-MEDIA tags (all use URI="..." for variant/
-      // segment/audio/subtitle references)
+      // #EXT-X-MAP, #EXT-X-MEDIA (all use URI="..." for variant/segment/audio/
+      // subtitle references) — and Task 87: #EXT-X-KEY / #EXT-X-SESSION-KEY.
+      // The Atlantic Helios-era media playlists carry AES-128 keys on the SAME
+      // gated host as the segments (route.transcode.cfd — 403 to headerless
+      // requests); a key URI left unwrapped is fetched DIRECTLY by the player
+      // without Origin/Referer → 403 → playback dies mid-open while the
+      // master/segments all went through the proxy fine.
       if (trimmed.startsWith('#EXT-X-STREAM-INF') ||
           trimmed.startsWith('#EXT-X-I-FRAME-STREAM-INF') ||
           trimmed.startsWith('#EXT-X-MAP') ||
+          trimmed.startsWith('#EXT-X-KEY') ||
+          trimmed.startsWith('#EXT-X-SESSION-KEY') ||
           trimmed.startsWith('#EXT-X-MEDIA')) {
         return line.replace(/URI="([^"]+)"/g, (match, uri) => {
           const absoluteUrl = new URL(uri, baseUrl).href;
           const proxyUrl = new URL(proxyBase);
           proxyUrl.searchParams.set('url', absoluteUrl);
           if (referer) proxyUrl.searchParams.set('referer', referer);
+          // Task 285 r20 (user: "random strings in built in subtitles in
+          // streams"): subtitle tracks DECLARED by the source manifest
+          // (#EXT-X-MEDIA TYPE=SUBTITLES) ride the proxy verbatim — their
+          // WebVTT/SRT payloads carry the upstream's watermark/garbage cue
+          // classes untouched. Mark the whole subtitle subtree so the proxy
+          // sanitizes text payloads (see the subsan=1 branch in the handler).
+          if (/TYPE=SUBTITLES/i.test(trimmed)) proxyUrl.searchParams.set('subsan', '1');
           return `URI="${withExtra(proxyUrl).href}"`;
         });
       }
@@ -1795,6 +4243,10 @@ function rewriteM3u8Urls(m3u8Text, baseUrl, referer, req, extraParams) {
 // next user); keepalive.rootHits proves whether the monitor actually reaches
 // THIS deployment; cacheKeeper shows the idle-warm passes live.
 app.get('/health', (req, res) => {
+  // Task 396 (P3 hunt): live telemetry — no-store like every other live face
+  // (ETag-only responses have no heuristic freshness, but the header
+  // discipline is now uniform).
+  res.setHeader('Cache-Control', 'no-store');
   const mem = process.memoryUsage();
   res.json({
     status: 'ok',
@@ -1809,6 +4261,9 @@ app.get('/health', (req, res) => {
       heapTotal: +(mem.heapTotal / 1048576).toFixed(1),
     },
     keepalive: { rootHits, lastRootHitAt },
+    selfPing: SELF_PING_URL
+      ? { enabled: process.env.SELF_PING !== 'off', intervalMin: SELF_PING_INTERVAL_MS / 60000, count: selfPingCount, lastAt: lastSelfPingAt, lastStatus: lastSelfPingStatus }
+      : { enabled: false, reason: 'no RENDER_EXTERNAL_URL' },
     cacheKeeper: getCacheKeeperInfo(),
     egressWatch: getEgressWatchSummary(),
     sources: sources.map(s => s.id),
@@ -1817,6 +4272,17 @@ app.get('/health', (req, res) => {
 });
 
 // ============== DEBUG (diagnostic — safe, read-only) ==============
+// Task 394 (audit-cf-run1 hardening: debug-faces-cacheable): 7 of the 11
+// /debug faces answered WITHOUT Cache-Control — live telemetry (configsync
+// state, streamcache contents, egress IP) is per-instant and deployment-
+// private; a shared cache pinning one response is wrong on every axis. One
+// mounted middleware stamps no-store on EVERY /debug response (faces that
+// already set it just overwrite with the same value; statuses/ETags pass
+// through untouched).
+app.use('/debug', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 // Returns which proxy env vars are SET (boolean only — never exposes values).
 app.get('/debug/env', (req, res) => {
   res.json({
@@ -1827,8 +4293,128 @@ app.get('/debug/env', (req, res) => {
     HTTP_PROXY: !!process.env.HTTP_PROXY,
     TMDB_API_KEY: !!process.env.TMDB_API_KEY,
     FLARESOLVERR_ENDPOINT: !!process.env.FLARESOLVERR_ENDPOINT,
+    DATABASE_URL: !!process.env.DATABASE_URL,
     NODE_ENV: process.env.NODE_ENV || 'development',
   });
+});
+
+// Task 192: UUID-account store health — proves the DB integration is wired,
+// connected and serving (endpoint host + database name only, credentials and
+// connection strings are never echoed).
+app.get('/debug/userstore', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  // r19 audit fix (F15): health() carries the raw DB endpoint host, database
+  // name and lastError — infra disclosure to anonymous /debug callers. The
+  // route keeps the OPERATIONAL booleans (enabled, schema, counts) and strips
+  // the infra identifiers.
+  const h = await userStore.health();
+  const { endpointHost, database, lastError, ...safe } = h || {};
+  res.json({ ...safe, endpointHost: endpointHost ? '(redacted)' : null, database: database ? '(redacted)' : null, lastError: lastError ? String(lastError).slice(0, 60).replace(/[\w.+~-]+@[\w.-]+/, '@(redacted)') : lastError });
+});
+
+// Task 168: config-sync STORE introspection — answers "what does the user's
+// install actually resolve to?" without Render log access. Lists every store
+// entry (one per install/browser) with a SUMMARY of the saved snapshot: which
+// sources are enabled, the quality whitelist, per-source quality caps, and the
+// timeout. Read-only; sid is truncated (diagnostic correlation only); config
+// values are never dumped raw (formatter templates can be large).
+// (The /debug/multishows-trace route REMOVED Task 264 with the MultiShows source.)
+// Task 197: LONG-WINDOW FLUCTUATION HISTORY — the archiving hook for the
+// Task 197 monitor ring. Full per-source probe history (bounded to ~9-10
+// days at the background cadence) + stability summaries (uptime%, flips).
+// ?id=<sourceId> filters to one source. Read-only; triggers no probes.
+app.get('/debug/monitor-history', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const id = req.query.id ? String(req.query.id) : undefined;
+  const out = getMonitorHistory(id);
+  if (id && !out) return res.status(404).json({ error: `unknown source id: ${id}` });
+  res.json(out);
+});
+
+app.get('/debug/streamcache', (req, res) => {
+  // run-5 hardening: stats().lastError can carry libsql connect errors with the DB
+  // endpoint host — the exact r19 F15 class /debug/userstore redacts. Same shape.
+  const s = streamCacheStore.stats() || {};
+  const { lastError, ...safe } = s;
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ...safe, lastError: lastError ? String(lastError).slice(0, 60).replace(/[\w.+~-]+@[\w.-]+/, '@(redacted)') : lastError });
+});
+
+app.get('/debug/configsync', (req, res) => {
+  // R14-19 (run-14 wave 4): sibling parity — /debug/userstore, /debug/monitor-history
+  // and /debug/streamcache all send no-store on their deployment-wide store
+  // telemetry; this handler was the one /debug face without a directive (its
+  // rows are cross-install, so a retaining intermediary could re-serve stale
+  // entries after a delete-user purge).
+  res.setHeader('Cache-Control', 'no-store');
+  const stats = configSync.stats();
+  const list = configSync.listEntries ? configSync.listEntries() : [];
+  // Task 176: full=1 → include the saved formatter templates verbatim so a
+  // broken save can be replayed through the engine locally (diagnostic only).
+  const wantFull = req.query.full === '1';
+  // Task 252 security-audit run-1 (confirmed high): full=1 used to emit the
+  // FULL capability sid for EVERY entry of the global store to anonymous
+  // callers — the repo's own doctrine treats sids as secrets (Task 239).
+  // full=1 now requires the caller to ALREADY know the sid they want: either
+  // ?sid=<exact sid> or ?uuid=<account uuid> (its derived u<32hex> sid).
+  // Everyone else gets the truncated form only.
+  const fullSidFilter = wantFull
+    ? (req.query.sid ? String(req.query.sid) : null)
+    : null;
+  const fullUuidFilter = wantFull
+    ? (req.query.uuid && userStore.isUuid(String(req.query.uuid))
+        ? userStore.sidForUuid(String(req.query.uuid))
+        : null)
+    : null;
+  const fullAllowed = (sid) => {
+    const s = String(sid);
+    // Task 253 run-2 (confirmed low: debug-configsync-account-segment-unguarded):
+    // account rows never emit sidFull or formatter templates from this route,
+    // regardless of ?sid=/?uuid= possession — mirrors the Task 239 doctrine the
+    // raw store routes enforce (403) for the same entries.
+    if (isAccountSegmentSid(configSync.normaliseSid ? (configSync.normaliseSid(s) || s) : s)) return false;
+    return (fullSidFilter && s === fullSidFilter) || (fullUuidFilter && s === fullUuidFilter);
+  };
+  const rows = list.map(({ sid, updatedAt, config }) => {
+    const sourceOn = Object.entries(config)
+      .filter(([k, v]) => k.startsWith('source_') && (v === 'on' || v === '1' || v === true))
+      .map(([k]) => k.slice('source_'.length));
+    const resKeys = ['res_2160', 'res_1440', 'res_1080', 'res_720', 'res_480', 'res_360']
+      .filter((k) => config[k] != null)
+      .map((k) => `${k}=${config[k]}`);
+    const caps = Object.entries(config)
+      .filter(([k]) => k.startsWith('quality_limit_'))
+      .map(([k, v]) => `${k.slice('quality_limit_'.length)}=${v}`);
+    // Task 168: which fail-open injections WOULD this snapshot get?
+    const fresh = newSourcesForSnapshot(config, updatedAt);
+    return {
+      sid: `${String(sid).slice(0, 6)}…`,
+      // Task 225: full=1 also needs the FULL sid — the store-amendment path
+      // (GET /api/config/:sid → amend formatter → POST back) requires the
+      // exact key and the truncated form is useless for it. Task 252: only
+      // for a sid the caller can already prove (exact ?sid= or ?uuid= match).
+      ...(wantFull && fullAllowed(sid) && { sidFull: String(sid) }),
+      updatedAt: new Date(updatedAt).toISOString(),
+      ageMin: Math.round((Date.now() - updatedAt) / 60000),
+      sourceOnCount: sourceOn.length,
+      sourceOn: sourceOn.length > 40 ? `${sourceOn.slice(0, 40).join(',')}…` : sourceOn.join(','),
+      res: resKeys.join(' ') || '(none — no whitelist)',
+      qualityCaps: caps.join(' ') || '(none)',
+      maxTimeout: config.max_timeout ?? '(unset)',
+      subtitlesDisabled: config.subtitles_disabled ?? '(unset)',
+      disableDirect: config.disable_direct ?? '(unset)',
+      formatter: config.formatter_name ? 'yes' : 'no',
+      ...(wantFull && fullAllowed(sid) && {
+        // Task 383: UNCAPPED (unlimited-templates law) — this is a debug
+        // context read; slicing here would show a template that does not
+        // exist in the store and mislead diagnosis.
+        formatterName: config.formatter_name ? String(config.formatter_name) : null,
+        formatterDescription: config.formatter_description ? String(config.formatter_description) : null,
+      }),
+      newSourceFailOpen: fresh.length ? fresh : '(none)',
+    };
+  });
+  res.json({ ...stats, entries: rows });
 });
 
 // Task 49: universal-subtitle diagnostic — runs the SHARED subtitle module
@@ -1844,38 +4430,101 @@ app.get('/debug/subs', async (req, res) => {
     // digit-extract mangled tt0944947:1:1 into tmdb 944947 (diagnostics lied
     // about "no subs" for tt probes). Convert via the same module the resolver
     // uses so tt and tmdb probes return identical sets.
-    let tmdbId = 1396, season, episode;
+    // Task 178: (a) pass season/episode INTO the converter exactly like the
+    // resolver does — the old season-less call read movie_results for series;
+    // combined with the hard default 1396 below, a failed conversion silently
+    // probed BREAKING BAD's subtitle set for any other title (and its NotFound
+    // wrote the shared 10-min notFoundCache entry, zeroing real Frieren-class
+    // requests for 10 minutes). (b) conversion failure is now REPORTED, never
+    // silently substituted with an unrelated title. (c) imdbId is passed to
+    // fetchUnifiedSubs so the natsuki wrong-content guard engages for tt
+    // probes too (Task 62's own warning: unguarded debug calls can't check).
+    let tmdbId = null, season, episode, imdbIdOut = null, conversionError = null;
     if (/^tt\d+/i.test(rawId)) {
       const parts = rawId.split(':');
-      try {
-        const { getTmdbIdFromImdbId } = await import('./utils/tmdb.js');
-        const converted = await getTmdbIdFromImdbId(fetcher, { hostUrl: new URL(`https://${req.headers.host}`) }, { id: parts[0] });
-        if (converted?.id) tmdbId = converted.id;
-      } catch { /* keep default */ }
+      imdbIdOut = parts[0];
       season = parts[1] ? Number(parts[1]) : undefined;
       episode = parts[2] ? Number(parts[2]) : undefined;
+      try {
+        const { getTmdbIdFromImdbId } = await import('./utils/tmdb.js');
+        const converted = await getTmdbIdFromImdbId(fetcher, { hostUrl: hostUrlFromReq(req) }, { id: parts[0], season, episode });
+        if (converted?.id) tmdbId = converted.id;
+        else conversionError = 'converter returned no id';
+      } catch (e) {
+        conversionError = e?.message || String(e);
+      }
     } else {
       const m = rawId.match(/(\d+)(?::(\d+))?(?::(\d+))?/);
-      tmdbId = m ? Number(m[1]) : 1396;
+      tmdbId = m ? Number(m[1]) : null;
+      if (!tmdbId) conversionError = `unparseable id "${rawId}"`;
       season = m && m[2] ? Number(m[2]) : undefined;
       episode = m && m[3] ? Number(m[3]) : undefined;
     }
+    if (!tmdbId) {
+      return res.json({ id: rawId, type, season, episode, error: 'tmdb-conversion-failed', conversionError, hint: 'cannot probe granite/natsuki without the numeric TMDB id' });
+    }
     const t0 = Date.now();
-    const subs = await Promise.race([
-      fetchUnifiedSubs({ tmdbId, type, season, episode, hostUrl: new URL(`https://${req.headers.host}`), fetcher, ctx: { hostUrl: new URL(`https://${req.headers.host}`) } }),
+    // r19 audit fix: this endpoint called `fetchUnifiedSubs` — retired with
+    // the Task-266 universal layer, so /debug/subs answered
+    // {error:"fetchUnifiedSubs is not defined"} since r17. Rewired onto the
+    // LIVE engine with zero keys: the probe now isolates KEYLESS-layer
+    // reachability (granite/natsuki/subtitlecat/osub) exactly like the
+    // resolver's own zero-key path (keysDisabled keeps it keyless-only).
+    const engineOut = await Promise.race([
+      fetchProviderSubtitles(fetcher, { hostUrl: hostUrlFromReq(req) }, {
+        imdbId: imdbIdOut,
+        tmdbId,
+        type: type === 'series' ? 'series' : 'movie',
+        season,
+        episode,
+        hostUrl: hostUrlFromReq(req),
+        syncId: 'debug-subs',
+        primaryLangs: ['en'],
+        secondaryLangs: [],
+        dual: false,
+        keys: {},
+        keysDisabled: true,
+      }),
       new Promise(r => setTimeout(() => r(null), 20000)),
     ]);
+    const subs = engineOut ? engineOut.tracks : null;
+    const engineLogs = engineOut?.logs || [];
     const dt = Date.now() - t0;
+    // Task 285b: the old byProvider filtered track ids by the RETIRED gr-/nk-/
+    // sc- prefixes — the Task-266 engine pushes `phoenix-N` ids, so the
+    // breakdown answered 0/0/0 forever (diagnosability lie: /debug/subs
+    // looked dead while the keyless layer delivered). The track URL embeds
+    // the ref (decodeTrackRef) whose `p` IS the provider — count by that.
+    // NOTE trackUrlFor appends .vtt (the /subtitle-file route strips it) —
+    // the extraction must strip it too or decodeTrackRef answers null.
+    const refProviderOf = (u) => {
+      try {
+        const m = String(u || '').match(/\/subtitle-file\/([^/?#]+?)(?:\.vtt)?(?:[?#].*)?$/);
+        return m ? String(decodeTrackRef(m[1])?.p || 'unknown') : 'unknown';
+      } catch { return 'unknown'; }
+    };
+    const byProvider = {};
+    if (Array.isArray(subs)) {
+      for (const s of subs) {
+        const p = refProviderOf(s.url);
+        byProvider[p] = (byProvider[p] || 0) + 1;
+      }
+    }
     res.json({
-      tmdbId, type, season, episode,
+      tmdbId, imdbId: imdbIdOut, type, season, episode,
       durationMs: dt,
       timedOut: subs === null,
       count: Array.isArray(subs) ? subs.length : 0,
-      byProvider: {
-        granite: Array.isArray(subs) ? subs.filter(s => String(s.id).startsWith('gr-')).length : 0,
-        natsuki: Array.isArray(subs) ? subs.filter(s => String(s.id).startsWith('nk-')).length : 0,
-      },
-      sample: Array.isArray(subs) ? subs.slice(0, 6).map(s => ({ lang: s.lang, url: String(s.url).slice(0, 90) })) : [],
+      byProvider,
+      lastEngineLog: engineLogs.length ? String(engineLogs[engineLogs.length - 1]).slice(0, 160) : null,
+      sample: Array.isArray(subs) ? subs.slice(0, 6).map(s => ({
+        lang: s.lang,
+        langName: s.langName,
+        label: s.label,
+        dual: Boolean(s.dual),
+        provider: refProviderOf(s.url),
+        url: String(s.url).slice(0, 90),
+      })) : [],
     });
   } catch (e) {
     res.json({ error: e?.message || String(e) });
@@ -1886,9 +4535,16 @@ app.get('/debug/subs', async (req, res) => {
 // This is the SAME code path as /stream/:type/:id.json, so it captures
 // real-world behavior including concurrency, timeouts, and caching.
 // Usage: /debug/stream?type=movie&id=tmdb:155
-app.get('/debug/stream', debugResolveLimit, async (req, res) => {
+app.get('/debug/stream', async (req, res) => {
   const type = req.query.type || 'movie';
   const rawId = req.query.id || 'tmdb:155';
+  // Task 243: version-sid ghost — the debug telemetry must tell the same
+  // truth the /stream route serves (honest empties), never a fail-open
+  // "74 sources" reading for a snapshot that is genuinely unreachable.
+  if (req.versionGhost) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ streams: [], debug: { sourceCount: 0, ghost: true }, sourceCount: 0 });
+  }
 
   let parsedId;
   try {
@@ -1904,7 +4560,7 @@ app.get('/debug/stream', debugResolveLimit, async (req, res) => {
   }
 
   const ctx = {
-    hostUrl: new URL(`https://${req.headers.host}`),
+    hostUrl: hostUrlFromReq(req),
     id: req.headers['x-request-id'] || '',
     ip: req.ip,
     config: { multi: 'on', en: 'on' },
@@ -1916,19 +4572,58 @@ app.get('/debug/stream', debugResolveLimit, async (req, res) => {
   // with the env default budget and lied about what a configured install
   // actually experiences (its clientBudgetMs never matched the user's
   // Load timeout setting).
-  const rawAddonConfig = req.configSyncHit
-    ? { ...(req.rawConfig || {}) }
-    : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
+  // Task 317: the same subtitle-config resilience as /stream — a Diagnose
+  // press on a config-less install must see the SAME subtitle languages the
+  // app path resolves (owner-default), or debug telemetry lies about duals.
+  const rawAddonConfig = resolveSubtitleConfigFallback(
+    req,
+    req.configSyncHit ? { ...(req.rawConfig || {}) } : { ...configFromQuery(req.query), ...(req.rawConfig || {}) },
+  ).cfg;
   ctx.addonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
+  // Task 285 r17.2 (RESTORED — self-caught during Task 299): the subtitle
+  // engine's search fingerprint namespaces by syncId; dropping this line in
+  // the first Task-299 edit would have re-split the /debug/stream search
+  // fingerprint from the /stream one.
+  ctx.subSyncId = String(req.configSyncId || rawAddonConfig.sync_id || '');
+  // Task 299: same configured-patience report the real /stream route makes —
+  // a Diagnose press must tell the monitor (and read the resolver's) adopted
+  // ceiling exactly like the app path.
+  if (ctx.addonConfig.hasAny && ctx.addonConfig.maxTimeoutSec != null) {
+    noteConfiguredBudgetSec(ctx.addonConfig.maxTimeoutSec);
+  }
+  // Task 266: subtitle key vault seed — same contract as /stream.
+  rememberSubKeys(req.configSyncId || rawAddonConfig.sync_id, rawAddonConfig);
+  // Task 245: same config-identity scoping as the real /stream route — the
+  // debug resolve must never share an in-flight flight with a DIFFERENT
+  // config (a Diagnose press during an app round otherwise answered with
+  // the other config's cards).
+  ctx.configIdentity = configIdentityFor(req, ctx.addonConfig);
+
+  // Task 234: the SOURCE WHITELIST now applies here exactly like the real
+  // /stream route — the old debug path handed resolve() the FULL registry,
+  // so a version/sync install's probe ran (and cached!) every source the
+  // config had turned OFF. That lied to the timings (a 9-source anime-only
+  // version reported 74 sources) and polluted the shared per-title card
+  // cache with sources the install would never serve. Mirrors the /stream
+  // route's activeSources block (Task 98/133 semantics, fail-open kept).
+  let debugSources = sources;
+  if (Array.isArray(ctx.addonConfig.sourceIds)) {
+    const wanted = new Set(ctx.addonConfig.sourceIds);
+    const filtered = sources.filter(s => wanted.has(s.id));
+    if (filtered.length) debugSources = filtered;
+  }
 
   const t0 = Date.now();
   try {
     let streams;
-    ({ streams } = await streamResolver.resolve(ctx, sources, type, parsedId));
+    const resolveResult = await streamResolver.resolve(ctx, debugSources, type, parsedId);
+    streams = resolveResult.streams;
     const totalMs = Date.now() - t0;
 
-    // Get per-source timing data (stashed by _resolveInternal)
-    const timings = streamResolver._lastSourceTimings || [];
+    // Get per-source timing data — Task 245: the PER-RESOLVE returned array
+    // (the instance field races under concurrent resolves of different
+    // configs).
+    const timings = resolveResult.sourceTimings || streamResolver._lastSourceTimings || [];
 
     // Sort by duration descending (slowest first)
     const sortedTimings = [...timings].sort((a, b) => b.durationMs - a.durationMs);
@@ -1938,15 +4633,22 @@ app.get('/debug/stream', debugResolveLimit, async (req, res) => {
       id: rawId,
       totalMs,
       totalStreams: streams.length,
-      sourceCount: sources.length,
+      sourceCount: debugSources.length,
       // Client-budget telemetry — partial=true means the response was cut at
       // STREAM_CLIENT_BUDGET_MS with sources still resolving in background
       // (their results cache for the next request).
       // Task 61: report the RESOLVER's actual budget (stashed at resolve
       // time), not a stale local fallback — the old `|| 13000` echo lied
       // whenever the env var was unset (real budget 40s since Task 56).
-      partial: streamResolver._lastResolveWasPartial === true,
+      partial: resolveResult.partial === true,
       clientBudgetMs: streamResolver._clientBudgetMs || 40000,
+      // Task 391: post-race phase windows — the additive-phase budget
+      // overshoot class stays measurable from production.
+      postRacePhases: streamResolver._lastPostRacePhases || [],
+      // Task 299: the per-source race cap this resolve actually used — proves
+      // the configured Load timeout adoption (45s config → 45000 here, ≤35s
+      // configs and legacy installs stay at the 35000 original floor).
+      perSourceTimeoutMs: streamResolver._lastPerSourceTimeoutMs || 35000,
       // Task 69 early-ship telemetry — fired=true means the response shipped
       // before the budget because only ≤ maxRemaining stragglers were left.
       earlyShip: streamResolver._lastEarlyShip || null,
@@ -1967,6 +4669,12 @@ app.get('/debug/stream', debugResolveLimit, async (req, res) => {
         .map(s => ({ name: s.name, title: (s.title || '').slice(0, 100) })),
     });
   } catch (err) {
+    // Task 321: the sweep semaphore's 429 surfaces here too (shared resolve path).
+    if (err && err.statusCode === 429) {
+      res.status(429);
+      res.setHeader('Retry-After', String(err.retryAfter || 10));
+      return res.json({ error: 'busy', totalMs: Date.now() - t0 });
+    }
     return res.json({
       error: err.message,
       totalMs: Date.now() - t0,
@@ -1976,7 +4684,33 @@ app.get('/debug/stream', debugResolveLimit, async (req, res) => {
 
 // Tests a single source by id and returns its raw output + timing + errors.
 // Usage: /debug/source/:sourceId?type=movie&id=tmdb:1081003
-app.get('/debug/source/:sourceId', debugResolveLimit, async (req, res) => {
+
+// Task 216: request-scoped console capture. The capture wrapper is installed
+// ONCE at boot (never per request, never restored — nothing to race). Every
+// console call checks AsyncLocalStorage: inside a debug probe's context the
+// line lands in THAT probe's capture; every other request (concurrent /stream
+// traffic, health checks, a second probe) passes straight to the real
+// console. This kills the cross-request log pollution that made a katdrama
+// series probe ship another request's "Obsession.2026" movie lines (user
+// screenshot img_5078) and the concurrent-probe restore race.
+const debugLogStorage = new AsyncLocalStorage();
+(() => {
+  const origLog = console.log.bind(console);
+  const origError = console.error.bind(console);
+  const origWarn = console.warn.bind(console);
+  const capture = (prefix, orig) => (...a) => {
+    const store = debugLogStorage.getStore();
+    if (!store) return orig(...a);
+    const s = a.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
+    if (store.logs.length < 60) store.logs.push(prefix + s.slice(0, 220));
+    return orig(...a);
+  };
+  console.log = capture('', origLog);
+  console.error = capture('[err] ', origError);
+  console.warn = capture('[warn] ', origWarn);
+})();
+
+app.get('/debug/source/:sourceId', async (req, res) => {
   const { sourceId } = req.params;
   const type = req.query.type || 'movie';
   const rawId = req.query.id || 'tmdb:1081003';
@@ -2000,30 +4734,51 @@ app.get('/debug/source/:sourceId', debugResolveLimit, async (req, res) => {
   }
 
   const ctx = {
-    hostUrl: new URL(`https://${req.headers.host}`),
+    hostUrl: hostUrlFromReq(req),
     id: req.headers['x-request-id'] || '',
     ip: req.ip,
     config: { multi: 'on', en: 'on' },
   };
+  // Task 318: resolve the addon config EXACTLY like /stream + /debug/stream
+  // (rule 114d: a diagnostic probe must not lie about what the app path
+  // serves) — without this a /debug/source probe never saw the install's
+  // febbox_ui_token / source credentials and diagnosed a different source
+  // behavior than the player experiences (token-armed locally, starved here).
+  ctx.addonConfig = normalizeConfig(
+    resolveSubtitleConfigFallback(
+      req,
+      req.configSyncHit ? { ...(req.rawConfig || {}) } : { ...configFromQuery(req.query), ...(req.rawConfig || {}) },
+    ).cfg,
+    { allSourceIds: new Set(sources.map(s => s.id)) },
+  );
 
   // Task 38: capture the scraper's console output so zero-stream sources can
   // be diagnosed from production telemetry without Render log access.
+  // Task 216: the capture wrapper lives at module scope (installed once,
+  // never restored). This request only OPENS its own ALS context — lines
+  // emitted inside the probe's async chain (handleInternal + timers it
+  // scheduled, including background continuations caught by ?wait=N) land in
+  // `capturedLogs`; concurrent traffic and parallel probes never leak in and
+  // cannot clobber this capture (the old per-request console override leaked
+  // another request's lines into a katdrama probe — user screenshot img_5078
+  // — and raced its own restore against concurrent probes).
   const capturedLogs = [];
-  const origLog = console.log, origError = console.error, origWarn = console.warn;
-  console.log = (...a) => { const s = a.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '); if (capturedLogs.length < 60) capturedLogs.push(s.slice(0, 220)); origLog(...a); };
-  console.error = (...a) => { const s = a.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '); if (capturedLogs.length < 60) capturedLogs.push('[err] ' + s.slice(0, 220)); origError(...a); };
-  console.warn = (...a) => { const s = a.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '); if (capturedLogs.length < 60) capturedLogs.push('[warn] ' + s.slice(0, 220)); origWarn(...a); };
-  const restoreConsole = () => { console.log = origLog; console.error = origError; console.warn = origWarn; };
 
   const t0 = Date.now();
   try {
-    // Call handleInternal directly to bypass the cache
+    // Call handleInternal directly to bypass the cache, inside this probe's
+    // log context (Promise.race's timer runs outside the source's own logs)
     const results = await Promise.race([
-      source.handleInternal(ctx, type, parsedId),
+      debugLogStorage.run({ logs: capturedLogs }, () => source.handleInternal(ctx, type, parsedId)),
       new Promise(r => setTimeout(() => r({ __timeout: true }), 35000)),
     ]);
     const dt = Date.now() - t0;
-    restoreConsole();
+    // Task 175: ?wait=N — hold the console capture open N ms after the call
+    // resolves so background-continuation logs (a raced provider pass that
+    // keeps running, host-chain failure lines) land INSIDE the capture.
+    // Bounded 15s; diagnostic only.
+    const waitMs = Math.min(15000, Math.max(0, parseInt(req.query.wait, 10) || 0));
+    if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs));
     if (results?.__timeout) {
       return res.json({ source: sourceId, type, id: rawId, timedOut: true, durationMs: dt, logs: capturedLogs });
     }
@@ -2052,7 +4807,10 @@ app.get('/debug/source/:sourceId', debugResolveLimit, async (req, res) => {
     });
   } catch (e) {
     const dt = Date.now() - t0;
-    restoreConsole();
+    // Task 253 run-2 (confirmed low: debug-source-stack-trace-disclosure): no
+    // stack frames to anonymous callers — deployment paths stay server-side
+    // (the console-capture passthrough already logs them). Shape matches the
+    // sanitized sibling /debug catch paths; scripts parse error/logs/count only.
     return res.json({
       source: sourceId,
       type,
@@ -2060,7 +4818,6 @@ app.get('/debug/source/:sourceId', debugResolveLimit, async (req, res) => {
       durationMs: dt,
       logs: capturedLogs,
       error: e?.message || String(e),
-      stack: e?.stack?.split('\n').slice(0, 5),
     });
   }
 });
@@ -2069,8 +4826,11 @@ app.get('/debug/source/:sourceId', debugResolveLimit, async (req, res) => {
 // merges passive per-source outcomes (real request telemetry from
 // StreamResolver) with the Task 89 egress-watch probes. Triggers nothing.
 app.get('/status/data', (req, res) => {
+  // Task 396 (P3 hunt): live telemetry — no-store (same discipline as /health).
+  res.setHeader('Cache-Control', 'no-store');
   const telemetry = getSourceStatus();
   const watchSummary = getEgressWatchSummary();
+  const monitor = getMonitorStatus(); // Task 197: long-window stability per source
   const rows = sources.map(s => {
     const t = telemetry[s.id];
     const w = watchVerdictFor(s.id, watchSummary);
@@ -2085,6 +4845,8 @@ app.get('/status/data', (req, res) => {
       count: t?.count || 0, ms: t?.ms || 0, agoMs: t?.agoMs || 0,
       lastType: t?.type || '', totals: t?.totals || { ok: 0, zero: 0, err: 0 },
       recentOk: t?.recentOk || 0, recentN: t?.recentN || 0,
+      // Task 197: uptime% + flips over the retained probe-history ring
+      stability: monitor.providers[s.id]?.stability || null,
       note: w ? w.note : '',
     };
     return row;
@@ -2094,9 +4856,11 @@ app.get('/status/data', (req, res) => {
   res.json({
     generatedAt: new Date().toISOString(),
     server: {
-      ip: watchSummary.ip || null,
-      ipSince: watchSummary.ipSince || null,
-      ipChanges: watchSummary.ipChanges || 0,
+      // r22 security-audit run-1 (confirmed low: status-data-egress-ip-disclosure):
+      // the egress IP / rotation history / precise uptime were exposed to
+      // anonymous callers on a surface NO shipped UI consumes (status page +
+      // dashboard both read /api/status). Infrastructure telemetry stripped;
+      // the operational booleans stay.
       uptimeH: Math.round(process.uptime() / 360) / 10,
       watchEnabled: watchSummary.enabled !== false,
     },
@@ -2114,6 +4878,16 @@ app.get('/status/data', (req, res) => {
 app.get('/status', (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  // Task 253 run-2: frame-ancestors needs a response HEADER (ignored in meta
+  // policies); nosniff for good measure.
+  // Task 285 fix (user: status tab renders a full white page): 'none' also
+  // blocks the configure dashboard's OWN Status-tab embed
+  // (configure.js: <iframe src="/status">), so the tab showed an empty white
+  // box while "Open full page" worked. 'self' keeps the anti-framing posture
+  // against third-party/clickjacking sites while allowing the same-origin
+  // embed the dashboard ships with.
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.sendFile(join(__dirname, '..', 'public', 'status.html'));
 });
 
@@ -2125,53 +4899,358 @@ app.get('/status', (req, res) => {
 // Advertised in the manifest; a configured install with subtitles_disabled=on
 // never sees cards carry tracks (resolver skips the merge), so the toggle is
 // real end-to-end.
+//
+// Task 266 rewrite — the route now serves the OFFICIAL provider engine
+// (subsource / SubDL / wyzie / Jimaku official APIs, each gated by
+// its user-pasted API key from the install config; Task 270: OpenSubtitles
+// removed completely). The Task 201 sync
+// lessons carry over: tt→numeric TMDB conversion through the shared cached
+// converter (Jimaku searches by tmdb id), bounded race with the search cache
+// continuing in the background, and short cacheability for empty results so
+// an empty answer is never pinned. Config-driven language lists + dual mode
+// resolve exactly like /stream (segment > store > query).
 app.get('/subtitles/:type/:id.json', async (req, res) => {
   const { type, id } = req.params;
   if (type !== 'movie' && type !== 'series') return res.json({ subtitles: [] });
-  // Task 130: honor "Hide subtitles" here — the manifest advertises the
-  // subtitles resource unconditionally now (byte-stable manifest = no
-  // "install the new configuration" nag), so the toggle's behavior moved
-  // fully server-side: disabled configs get an empty list without any
-  // upstream work. Works for segment-path installs (rawConfig resolved by
-  // the middleware) and sync-store installs alike.
-  const rawDisabled = req.rawConfig?.subtitles_disabled;
-  if (rawDisabled === 'on' || rawDisabled === '1' || rawDisabled === 'true' || rawDisabled === true) {
-    res.setHeader('Cache-Control', 'public, max-age=600');
-    return res.json({ subtitles: [] });
-  }
+  // Task 243: version-sid ghost (unreachable saved snapshot) — honest
+  // empties, never the main config's subtitle behavior through a version addon.
+  if (req.versionGhost) { res.setHeader('Cache-Control', 'no-store'); return res.json({ subtitles: [] }); }
+  // Task 130/266 + r19 CHANGE (user): the Subtitles toggle is now the
+  // API-key-providers switch ONLY — it no longer short-circuits this route.
+  // The manifest still advertises the resource unconditionally (byte-stable
+  // manifest = no "install the new configuration" nag), and the toggle's
+  // scope is enforced inside the engine via keysDisabled: the four keyed
+  // providers (subsource/subdl/wyzie/jimaku) stay silent, while the keyless
+  // layers (granite/natsuki/subtitlecat/anonymous OpenSubtitles) answer on
+  // EVERY install regardless of the toggle.
   try {
     let parsedId;
     if (id.startsWith('tmdb:')) parsedId = TmdbId.fromString(id.replace('tmdb:', ''));
     else if (id.startsWith('tt')) parsedId = ImdbId.fromString(id);
     else return res.status(400).json({ error: `Unsupported ID: ${id}` });
 
-    const subs = await Promise.race([
-      fetchUnifiedSubs({
-        tmdbId: parsedId.id,
-        imdbId: /^tt\d+$/.test(String(parsedId.id)) ? parsedId.id : null,
+    // Task 201 ① heritage: resolve the NUMERIC TMDB id for tt requests
+    // (cached, in-flight deduped) — Jimaku searches by tmdb id and SubSource
+    // benefits too. Conversion failure degrades to imdbId-only.
+    let tmdbId = typeof parsedId.id === 'number' ? parsedId.id : null;
+    const imdbId = /^tt\d+$/i.test(String(parsedId.id)) ? String(parsedId.id) : null;
+    if (!tmdbId && imdbId) {
+      try {
+        const { getTmdbIdFromImdbId } = await import('./utils/tmdb.js');
+        const converted = await getTmdbIdFromImdbId(fetcher, { hostUrl: hostUrlFromReq(req) }, { id: imdbId, season: parsedId.season, episode: parsedId.episode });
+        if (converted?.id) tmdbId = converted.id;
+      } catch { /* converter miss → imdbId-only below */ }
+    }
+    if (!tmdbId && !imdbId) return res.json({ subtitles: [] });
+
+    // Task 266: config-driven provider search. Keys + language lists + dual
+    // come from the install's config (segment/store/query — same resolution
+    // contract as /stream). Absent keys → honest empty (external subtitle
+    // providers are key-gated by design; source-embedded tracks still ship
+    // on the stream cards themselves).
+    const rawAddonConfigBase = req.configSyncHit
+      ? { ...(req.rawConfig || {}) }
+      : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
+    // Task 317: subtitle-config resilience — a request with no identity at
+    // all (plain /subtitles/... from a generic install, or ?sync_id= echo)
+    // now resolves the store / the operator's subtitle defaults instead of
+    // silently searching en-only. See resolveSubtitleConfigFallback above.
+    const { cfg: rawAddonConfig, src: subCfgSrc } = resolveSubtitleConfigFallback(req, rawAddonConfigBase);
+    rememberSubKeys(req.configSyncId || rawAddonConfig.sync_id, rawAddonConfig);
+    const ac = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
+    const syncId = String(req.configSyncId || rawAddonConfig.sync_id || '');
+
+    const enginePromise = fetchProviderSubtitles(fetcher, { hostUrl: hostUrlFromReq(req) }, {
+        imdbId,
+        tmdbId,
         type,
         season: parsedId.season,
         episode: parsedId.episode,
-        hostUrl: new URL(`https://${req.headers.host}`),
-        fetcher,
-        ctx: { id: 'subs-route' },
-      }),
-      new Promise(resolve => setTimeout(() => resolve([]), 12_000)),
+        hostUrl: hostUrlFromReq(req),
+        syncId,
+        primaryLangs: ac.subPrimaryLangs || ['en'],
+        secondaryLangs: ac.subSecondaryLangs || [],
+        dual: Boolean(ac.subDual),
+        // Task 315: the /subtitles route has no card deadline attached — a
+        // bigger inline verify budget means a direct picker-open verifies
+        // nearly the whole set BEFORE the response ships (the /stream card
+        // path keeps its tight budget + the background upgrade). Sized to
+        // fit INSIDE the route's race window (see SUBS_RACE_MS below):
+        // searchers ≤4.5s + 9s verify ≈ 14s < 18s race with headroom for
+        // slow-file rounds (fix7: a 12s wall + 5s searchers measured 18.5s —
+        // the race expired and the picker shipped EMPTY).
+        verifyInlineBudgetMs: 9000,
+        // Task 315 picker doctrine: candidates whose probes stayed
+        // inconclusive (throttled/timeout) do NOT ship in the picker —
+        // a label nobody verified must not render (the user's screenshots
+        // were exactly that window). They reappear bg-verified within the
+        // minute. Cards keep them (content chips, shared-cache heal).
+        excludeThrottled: true,
+        // Task 267: subsource-reference preferences ride the same config.
+        subTypes: ac.subTypes,
+        subHi: ac.subHi,
+        keys: ac.subKeys || {},
+        // r19: the toggle gates ONLY the keyed providers (see the route-head
+        // comment). Resolved through normalizeConfig so boolean-true values
+        // AND legacy query-configured installs are honored exactly like the
+        // /stream path (the old raw-read asymmetry is gone).
+        keysDisabled: Boolean(ac.subtitlesDisabled),
+        storeLookup: (k) => {
+          try { return configSync.getConfig(configSync.normaliseSid(k)); } catch { return null; }
+        },
+      });
+    // r19 audit fix: the engine promise MUST have a catch before the race —
+    // when the race timer wins and the engine later rejects, an unobserved
+    // rejection would kill the process (no unhandledRejection handler could
+    // save the request either). The engine itself is allSettled-based; this
+    // is belt-and-braces against promise-construction bugs.
+    enginePromise.catch(() => ({ tracks: [], logs: [] }));
+    // Bounded race — the shared search cache (in-flight deduped) warms for
+    // the next picker open; never hold the response past the race window.
+    // Task 285 r14 (user: "fix dual subtitles perfect for all users"): the
+    // old 5.5s race amputated REAL searches on cold/contended rounds — each
+    // provider adapter is budgeted 4.5s (SEARCH_TIMEOUT_MS) and under 0.1-CPU
+    // merged contention a just-finishing 4.5s search crossed 5.5s wall time,
+    // so the picker answered EMPTY (raceTimeout=1 in the diagnostics header)
+    // while everything was configured correctly. 9s = the adapter budget +
+    // 2x contention headroom; a finished search lands in-picker instead of
+    // only in the cache for the NEXT open. Env hatch:
+    //   SUBTITLES_RACE_MS (the promise always continues and caches either way)
+    // Task 315: 9s → 18s — full-coverage content verification added an inline
+    // verify wall (route budget 12s) ON TOP of the adapter budgets; at 9s the
+    // race expired BEFORE a finished search on every oversized set (natsuki
+    // 107-row buckets) and the picker shipped EMPTY while the search went on
+    // to fill the cache — measured locally: Inception 85 tracks in-picker,
+    // Obsession 0 in-picker then 176 in cache. 18s = 4.5s searchers + 12s
+    // verify + contention headroom; cold-picker latency is one-time (6h
+    // cache), and the bg upgrade still completes whoever remains.
+    const SUBS_RACE_MS = Math.max(4000, parseInt(process.env.SUBTITLES_RACE_MS, 10) || 22_000);
+    const engineResult = await Promise.race([
+      enginePromise,
+      new Promise(resolve => setTimeout(() => resolve(null), SUBS_RACE_MS)),
     ]);
-    const out = (Array.isArray(subs) ? subs : [])
-      .slice(0, 48)
-      .map((s, i) => ({
-        id: `phoenix-${i}`,
-        lang: String(s?.lang || 'Unknown'),
-        ...(s?.url ? { url: s.url } : {}),
-      }))
+    // Task 282: the old shape destructured the race result directly — the
+    // race-timeout branch resolves null and `const { tracks } = null` threw a
+    // TypeError into the catch (same empty JSON, plus a scary error log on
+    // every expired race). Degrade to the honest empty explicitly instead.
+    const tracks = engineResult ? engineResult.tracks : null;
+    const list = Array.isArray(tracks) ? tracks : [];
+    // Task 278: 64 → 300 — per-language caps are GONE (user-ordered
+    // "unlimited for any selected language"); the engine ships ALL ranked
+    // candidates bounded only by MAX_SINGLE_TRACKS (250) + MAX_DUAL_TRACKS
+    // (24). The route slice must never be the thing that cuts a selected
+    // language's tracks.
+    // Task 285 r3 (img_5162): belt-and-braces — an engine track that somehow
+    // lacks both label and langName still gets a name derived from its own
+    // /subtitle-file ref payload (decodeTrackRef), so no response shape can
+    // ever hand the player a bare token filename as the track name.
+    const out = list
+      .slice(0, 300)
+      .map((s, i) => {
+        let label = String(s?.label || s?.langName || '');
+        let lang = String(s?.lang || '');
+        if ((!label || !lang) && s?.url) {
+          try {
+            const tok = /\/subtitle-file\/([A-Za-z0-9_-]+?)(?:\.vtt)?(?:[?#]|$)/i.exec(String(s.url));
+            const ref = tok ? decodeTrackRef(tok[1]) : null;
+            if (ref?.p === 'dual' && ref.a?.l && ref.b?.l) {
+              const na = SUB_LANG_BY_CODE[ref.a.l]?.name || ref.a.l;
+              const nb = SUB_LANG_BY_CODE[ref.b.l]?.name || ref.b.l;
+              if (!label) label = `Dual (${na} + ${nb})`;
+              if (!lang) lang = `${ref.a.l}+${ref.b.l}`;
+            } else if (ref?.l) {
+              if (!label) label = SUB_LANG_BY_CODE[ref.l]?.name || ref.l;
+              if (!lang) lang = String(ref.l);
+            }
+          } catch { /* fail-open: previous shape */ }
+        }
+        return {
+          id: String(s?.id || `phoenix-${i}`),
+          lang: lang || 'Unknown',
+          // Stremio renders `label` (when present and not http-prefixed) and
+          // falls back to languages.label(lang) then the URL filename — the
+          // img_5161 picker blob. langName is the human pair/name text.
+          ...(label ? { label } : {}),
+          ...(s?.url ? { url: s.url } : {}),
+          // Task 320: keep the engine's dual flag on the wire — Stremio and
+          // Nuvio ignore unknown fields, and e2e/probes read dual presence
+          // straight off the response instead of regex-matching labels.
+          ...(s?.dual ? { dual: true } : {}),
+        };
+      })
       .filter(s => s.url);
-    res.setHeader('Cache-Control', 'public, max-age=600');
+    // Task 285 r3: SELF-DIAGNOSTICS for the "secondary/dual subtitles not
+    // showing" class — the failure is invisible from outside (empty picker =
+    // zero candidates, zero keys, config lost, or race timeout all render the
+    // same). This header makes the WHY readable from any probe without
+    // exposing a single secret (counts only; key PRESENCE, never values).
+    try {
+      // run-5 fix: count the route's RESOLVED rawAddonConfig (store/query merge —
+      // the same object the engine's ac.subKeys came from). The old req.rawConfig
+      // read reported keys=0 on the pure-query path while the engine genuinely
+      // searched with the query's keys (probe-measured mismatch).
+      const rawCfg = rawAddonConfig || {};
+      const keyCount = ['subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key']
+        .filter((k) => typeof rawCfg[k] === 'string' && rawCfg[k].trim()).length;
+      const langsP = Array.isArray(ac.subPrimaryLangs) ? ac.subPrimaryLangs.length : 0;
+      const langsS = Array.isArray(ac.subSecondaryLangs) ? ac.subSecondaryLangs.length : 0;
+      const dualOn = Boolean(ac.subDual);
+      const raceTimedOut = engineResult ? 0 : 1;
+      const engineLogs = engineResult?.logs || [];
+      const lastLog = engineLogs.length ? engineLogs[engineLogs.length - 1] : '';
+      // Task 286: per-keyed-provider outcome summary — the old header only
+      // exposed the LAST engine log (the candidates/tracks summary), so a
+      // keyed provider answering 403 "not_authorized" (SubDL free-tier quota,
+      // measured live) or a cooled-down provider was invisible: keys=4 with
+      // zero keyed tracks and no why. kp= carries counts + the honest cause
+      // per provider (never key material).
+      // Task 401: the ship stage rides the same segment — /N singles
+      // shipped, +Ndual slots, Mms search wall — jimaku:12c/9s+2d/841ms
+      // reads "12 candidates → 9 singles + 2 dual slots shipped, 841ms".
+      const kp = Object.entries(engineResult?.perProvider || {})
+        .map(([pid, s]) => {
+          if (s?.authCooldownMin) return `${pid}:cool${s.authCooldownMin}m(${String(s.note || 'auth').replace(/[^a-z_0-9 ]/gi, '').slice(0, 24)})`;
+          if (s?.error) return `${pid}:ERR${String(s.error).replace(/[^a-z_0-9 ]/gi, '').slice(0, 24)}`;
+          const ship = `${Number(s?.shipped) || 0}s${Number(s?.shippedDual) ? `+${Number(s.shippedDual)}d` : ''}`;
+          const ms = Number.isFinite(s?.ms) ? `/${Math.round(s.ms)}ms` : '';
+          return `${pid}:${Number(s?.candidates) || 0}c/${ship}${ms}`;
+        })
+        .join(',');
+      // Task 401: greppable prod log for the jimaku SHIP stage — one line
+      // per picker round with the jimaku key armed (search outcome, ship
+      // outcome, latency, key state). Cool/absent key states log too so a
+      // silent provider is distinguishable from an unconfigured one.
+      const jimakuPp = engineResult?.perProvider?.jimaku;
+      const jimakuShip = engineResult?.shipByProvider?.jimaku;
+      if (jimakuPp || jimakuShip) {
+        const shipTxt = jimakuShip ? `${jimakuShip.singles}singles${jimakuShip.duals ? `+${jimakuShip.duals}dual` : ''}` : '0 shipped';
+        const msTxt = Number.isFinite(jimakuPp?.ms) ? ` ${Math.round(jimakuPp.ms)}ms` : '';
+        const stateTxt = jimakuPp?.authCooldownMin ? ` cooldown=${jimakuPp.authCooldownMin}m` : jimakuPp?.error ? ` error=${String(jimakuPp.error).slice(0, 40)}` : '';
+        logger.info(`[jimaku-ship] /subtitles: candidates=${Number(jimakuPp?.candidates) || 0} shipped=${shipTxt}${msTxt}${stateTxt} tracks=${out.length}`);
+      }
+      res.setHeader('X-Phoenix-Subs-Debug', [
+        `keys=${keyCount}`, `primary=${langsP}`, `secondary=${langsS}`, `dual=${dualOn ? 1 : 0}`,
+        `tracks=${out.length}`, `dualTracks=${out.filter((t) => String(t.lang || '').includes('+') || /dual/i.test(t.label || '')).length}`,
+        `raceTimeout=${raceTimedOut}`,
+        // Task 317: where the subtitle config came from — store / query /
+        // owner-default / query-sync-store / none. The "secondary never
+        // shows" class is a CONFIG-DELIVERY failure; this makes the delivery
+        // state readable from any probe.
+        subCfgSrc ? `cfgSrc=${subCfgSrc}` : null,
+        kp ? `kp=${kp}` : null,
+        // Task 320: how many candidates the verify wall left unread — the
+        // drain keeps probing them (labels upgrade within ~2 min); a picker
+        // that reads this>0 knows the served labels are still provisional.
+        Number.isFinite(engineResult?.unverified) && engineResult.unverified > 0 ? `unverified=${engineResult.unverified}` : null,
+        lastLog ? `last=${String(lastLog).replace(/[^\x20-\x7E]/g, ' ').slice(0, 100)}` : null,
+      ].filter(Boolean).join('; '));
+    } catch { /* diagnostics never break the response */ }
+    // Never pin an empty/timeout answer — a short TTL lets the warmed cache
+    // win the next request; rich sets stay cacheable 10min.
+    // Task 320: while the background drain still has unread candidates,
+    // serve max-age=75 instead of 600 — the drain upgrades the cached set
+    // (relabels PT/KO/AR out of the en bucket, collapses clones) within
+    // ~2-3 min of the first request, and the player's next fetch must see
+    // the corrected labels instead of pinning the provisional set for the
+    // full 10 minutes. Fully-verified (unverified=0) sets keep 600.
+    const unverifiedLeft = Math.max(0, Number(engineResult?.unverified) || 0);
+    res.setHeader('Cache-Control', `public, max-age=${out.length > 0 ? (unverifiedLeft > 0 ? 75 : 600) : 30}`);
     res.json({ subtitles: out });
   } catch (e) {
     logger.error(`[${ADDON_NAME}] subtitles error: ${e?.message || e}`);
     res.json({ subtitles: [] });
   }
+});
+
+// ─── Task 266: subtitle track materialization endpoint ───────────────────
+// Serves the engine's tracks: /subtitle-file/<base64url-ref>.vtt
+//   - ref = provider-specific download pointer (NO API keys ever embedded;
+//     keys resolve per-install from the vault/store via ref.k = sync id)
+//   - materialize = fetch (host-allowlisted, egress-guarded) → unzip →
+//     decode → sanitize → normalize → (dual: auto-align + merge) → VTT
+//   - 6h cache + in-flight dedupe; miss after a restart re-materializes.
+app.get('/subtitle-file/:ref', async (req, res) => {
+  const rawRef = String(req.params.ref || '').replace(/\.vtt$/i, '');
+  const ref = decodeTrackRef(rawRef);
+  // Task 285 r17: keyless granite refs materialize like any provider ref.
+  if (!ref || typeof ref.p !== 'string'
+    || (ref.p !== 'dual' && !SUB_PROVIDERS.some((p) => p.id === ref.p) && !KEYLESS_PROVIDER_IDS.includes(ref.p))) {
+    return res.status(400).send('bad subtitle ref');
+  }
+  try {
+    // Task 401: jimaku ship-stage instrumentation — the LAST unmeasured leg
+    // is the actual file serve. Successes used to log nothing (only failures
+    // carried a warn), so prod could not tell a healthy jimaku track from a
+    // dead picker row. Every jimaku ref (and every dual pair carrying a
+    // jimaku side) now logs bytes + wall time; failures keep their existing
+    // materializeTrack warn + X-Subtitle-Error header.
+    const isJimakuServe = ref.p === 'jimaku' || (ref.p === 'dual' && (ref.a?.p === 'jimaku' || ref.b?.p === 'jimaku'));
+    const serveT0 = isJimakuServe ? Date.now() : 0;
+    const vtt = await Promise.race([
+      materializeTrack(fetcher, { hostUrl: hostUrlFromReq(req) }, ref, {
+        logger,
+        storeLookup: (k) => {
+          try { return configSync.getConfig(configSync.normaliseSid(k)); } catch { return null; }
+        },
+      }).catch((e) => {
+        // r19 audit fix: the raced promise had NO catch — if the 12s timer
+        // won and materialization later rejected, the rejection was
+        // unobserved (process-kill class). Record the reason honestly.
+        try { subtitleFailReasons.set(encodeTrackRef(ref), String(e?.message || e).slice(0, 200)); } catch { /* diagnostics only */ }
+        return null;
+      }),
+      new Promise(resolve => setTimeout(() => resolve(null), 12_000)),
+    ]);
+    if (!vtt) {
+      if (isJimakuServe) logger.warn(`[jimaku-ship] materialize MISS (${subtitleFailReasons.get(encodeTrackRef(ref)) || 'timeout/empty'}) ${String(req.originalUrl || '').slice(0, 40)}`);
+      // r19 audit fix: a RACE-TIMEOUT null (and any transient miss) must not
+      // be pinned by CDNs for a minute — the next fetch may succeed once the
+      // in-flight search warms. 404 stays cacheable short for real misses;
+      // no-store would thrash players, so 5s is the compromise.
+      res.setHeader('Cache-Control', 'public, max-age=5');
+      // Diagnostic surface (no secrets — reason class only): materializeTrack
+      // logs the full detail; the header lets a prod probe of a failing track
+      // read WHY without server access (user report: tracks 404 with zero trail).
+      // Header values are latin-1 — strip everything outside printable ASCII
+      // (reason strings carry em dashes / typographic quotes).
+      const reason = subtitleFailReasons.get(encodeTrackRef(ref)) || 'materialization returned no content';
+      res.setHeader('X-Subtitle-Error', String(reason).replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'materialization failed');
+      return res.status(404).send('subtitle unavailable');
+    }
+    res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=21600');
+    if (isJimakuServe) logger.info(`[jimaku-ship] materialize ok bytes=${Buffer.byteLength(vtt, 'utf8')} ms=${Date.now() - serveT0}`);
+    res.send(vtt);
+  } catch (e) {
+    logger.error(`[${ADDON_NAME}] subtitle-file error: ${e?.message || e}`);
+    res.status(502).send('subtitle fetch failed');
+  }
+});
+
+// ─── Task 266: real-time provider key validation (configure UI Test) ─────
+app.post('/api/subtitles/test-keys', mkTier(SUBKEY_TEST_LIMIT_GLOBAL, () => 'global', 'subkey-test-global'), mkTier(SUBKEY_TEST_LIMIT_PER_CLIENT, xffClientKey, 'subkey-test-per-client'), async (req, res) => {
+  // Same same-origin/operator-token guard as /api/status/refresh — the test
+  // endpoint triggers up-to-5 upstream API calls per press and must not be
+  // scriptable cross-origin.
+  const origin = String(req.headers.origin || '');
+  const host = String(req.headers.host || '');
+  const originOk = origin && /^https?:\/\//i.test(origin) && new URL(origin).host === host;
+  const tokenOk = process.env.ADDON_PASSWORD && addonPasswordMatches(req.headers['x-phoenix-token']);
+  if (!originOk && !tokenOk) {
+    return res.status(403).json({ error: 'Key testing requires a same-origin browser request or the operator token.' });
+  }
+  const body = (req.body && typeof req.body === 'object') ? req.body : {};
+  const results = {};
+  const jobs = SUB_PROVIDERS.map(async (p) => {
+    const key = typeof body[p.id] === 'string' ? body[p.id].slice(0, 300) : '';
+    results[p.id] = key ? await testSubKey(fetcher, { hostUrl: hostUrlFromReq(req) }, p.id, key) : { provider: p.id, valid: false, message: 'No key provided', latencyMs: 0 };
+  });
+  await Promise.race([
+    Promise.all(jobs),
+    new Promise(resolve => setTimeout(resolve, 9000)),
+  ]);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ results, languages: SUB_LANGUAGES });
 });
 
 // Real-time source status — the payload the configure UI's per-source dots
@@ -2187,8 +5266,33 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
 // refresh button). Kicks a fast sequential sweep (short gaps, playback-
 // yielding); statuses update per-source as probes land — the UI keeps
 // polling /api/status while `sweeping` is true.
-app.post('/api/status/refresh', refreshLimit, (req, res) => {
+let lastForcedSweepOkAt = 0;
+app.post('/api/status/refresh', statusRefreshTier, (req, res) => {
+  // Task 252 security-audit run-1 (confirmed medium): the global same-origin
+  // guard passes Origin-less POSTs that merely set application/json, letting
+  // any scripted client force a ~72-source sequential probe sweep. Require a
+  // browser same-origin Origin, or the operator token (ADDON_PASSWORD) for
+  // headless/operator scripts.
+  const origin = String(req.headers.origin || '');
+  const host = String(req.headers.host || '');
+  const originOk = origin && /^https?:\/\//i.test(origin) && new URL(origin).host === host;
+  // Task 253 run-2 (confirmed low: addon-password-non-constant-time-compare):
+  // constant-time operator-secret compare (see addonPasswordMatches below).
+  const tokenOk = process.env.ADDON_PASSWORD && addonPasswordMatches(req.headers['x-phoenix-token']);
+  if (!originOk && !tokenOk) {
+    return res.status(403).json({ error: 'Refresh requires a same-origin browser request or the operator token.' });
+  }
+  // r22 security-audit run-1 (confirmed low: status-refresh-spoofable-origin):
+  // the Origin check is CSRF-only — Origin is attacker-settable outside
+  // browsers, so a loop could keep a forced sweep at 100% duty cycle.
+  // Single-flight bounds concurrency (SourceMonitor), this bounds DUTY: one
+  // accepted sweep per 3 minutes on top of the 6/min per-client tier.
+  const now = Date.now();
+  if (now - lastForcedSweepOkAt < 3 * 60 * 1000) {
+    return res.status(429).json({ error: 'A refresh sweep already ran recently — try again in a few minutes.' });
+  }
   const out = requestForcedSweep(sources, ANIME_ONLY_SOURCE_IDS);
+  if (out && out.started) lastForcedSweepOkAt = now;
   res.setHeader('Cache-Control', 'no-store');
   res.json(out);
 });
@@ -2201,38 +5305,16 @@ app.get('/api/status', (req, res) => {
   for (const s of sources) {
     const m = monitor.providers[s.id] || null;
     const t = telemetry[s.id] || null;
-    // merge: monitor verdict first (fresh, real probe); passive outcome can
-    // upgrade a not-yet-probed source and annotate response time / counts.
-    let status = m?.status || 'unknown';
-    let streamsFound = m?.totalStreamsFound || 0;
-    let responseTimeMs = m?.responseTimeMs || null;
-    let lastCheck = m?.lastCheck || null;
-    let error = m?.error || null;
-    if (t) {
-      if (status === 'unknown' && t.agoMs && t.agoMs < 3 * 60 * 60 * 1000) {
-        if (t.cls === 'delivering') { status = 'up'; lastCheck = new Date(Date.now() - t.agoMs).toISOString(); streamsFound = t.count; responseTimeMs = t.ms; }
-        else if (t.cls === 'issue') { status = 'down'; lastCheck = new Date(Date.now() - t.agoMs).toISOString(); error = error || 'Last real request failed'; }
-        // 'waiting' (responded, zero streams) does NOT upgrade to up — the
-        // monitor's own probe will classify it honestly; only annotate timing.
-        else if (t.cls === 'waiting') { lastCheck = lastCheck || new Date(Date.now() - t.agoMs).toISOString(); responseTimeMs = responseTimeMs || t.ms; }
-      }
-    }
-    // egress-watch verdicts override for the two actively-watched gates
+    // Task 359: the per-source merge moved to the SHARED pure function
+    // mergedProviderRow (SourceStatus.js) — the /api/status handler and the
+    // task359 fixtures test the exact same merge (one merge, one truth).
+    // New in the merge: real user-traffic evidence (lastRealDelivery,
+    // realTotals) rides every row, and a REAL delivery inside the 3h
+    // freshness window upgrades a probe-window down/zero to up + probeZero
+    // note (staticContent-flagged rows never upgrade; egress-watch override
+    // still reads the RAW monitor status, unchanged).
     const w = watchVerdictFor(s.id, watchSummary);
-    if (w) status = w.cls === 'delivering' ? 'up' : (m?.status === 'down' ? 'down' : status);
-    providers[s.id] = {
-      id: s.id,
-      name: s.label || s.id,
-      status,
-      lastCheck,
-      workingMovies: m?.workingMovies || [],
-      testedMovies: m?.testedMovies || [],
-      error,
-      totalStreamsFound: streamsFound,
-      responseTimeMs,
-      monitorError: m?.monitorError || null,
-      lastMonitorAttempt: m?.lastMonitorAttempt || null,
-    };
+    providers[s.id] = mergedProviderRow(s, m, t, w);
   }
   res.setHeader('Cache-Control', 'no-store');
   res.json({
@@ -2244,8 +5326,44 @@ app.get('/api/status', (req, res) => {
     // the configure UI's refresh button polls this to know when to stop.
     sweeping: monitor.sweeping,
     version: VERSION,
+    // r24 (user order: "run the console SQL in NEEDS-VALIDATION.md for a
+    // one-glance DB size"): the pragma_page_count/readout surfaced here.
+    // Refreshed on a 5-minute timer (see refreshDbBlockCache) so the 30s
+    // status polls never add per-poll round trips. Only metadata (bytes,
+    // row counts) — no user content, no emails, no config bodies.
+    db: dbBlockCache.value,
+    // Task 285b: whether the OWNER's env fallback keys are armed (the r18
+    // free SubDL/Wyzie underlay). Boolean PRESENCE per provider — never the
+    // key material — so the deployment owner can see at a glance whether the
+    // keyed layer actually contributes on zero-key installs (an unarmed
+    // underlay is invisible in every other surface: installs without pasted
+    // keys just silently search the keyless layer only).
+    subtitleEnvKeys: envProviderKeysArmed(),
   });
 });
+// r24: 5-minute cache for the /api/status db size block (see the route note).
+const dbBlockCache = { at: 0, value: null };
+async function refreshDbBlockCache() {
+  const now = Date.now();
+  if (dbBlockCache.value && now - dbBlockCache.at < 5 * 60 * 1000) return dbBlockCache.value;
+  const stats = await userStore.dbStats().catch(() => null);
+  const scRows = await streamCacheStore.rowsCount().catch(() => null);
+  dbBlockCache.value = {
+    bytes: stats?.bytes ?? null,
+    freeBytes: stats?.freeBytes ?? null,
+    pageSize: stats?.pageSize ?? null,
+    pages: stats?.pages ?? null,
+    uploadsBytes: stats?.uploadsBytes ?? null,
+    streamCacheRows: scRows ?? stats?.streamCacheRows ?? null,
+    streamCacheMaxRows: streamCacheStore.stats().maxRows ?? null,
+    tables: stats?.tables ?? {},
+    measuredAt: new Date().toISOString(),
+  };
+  dbBlockCache.at = now;
+  return dbBlockCache.value;
+}
+refreshDbBlockCache().catch(() => {});
+setInterval(() => { refreshDbBlockCache().catch(() => {}); }, 5 * 60 * 1000).unref();
 
 // Source registry for the configure UI — ids, labels, content types and the
 // curated display tags. The page's provider order + provider cards read this.
@@ -2282,324 +5400,1507 @@ app.get('/sources.json', (req, res) => {
 // buildName/buildTitle, so the pair renders the pre-UI format byte-exact.
 // Fully-empty templates still take the native endpoint path (a cleared
 // editor is a safe backstop, not a broken state).
-const FORMATTER_DEFAULTS = { name: '{stream.provider}', description: '{stream.fullTitle}' };
-// Editor-tab samples — mirrored on the reference page's preview-input richness
-// (service + filename + size + seeders + indexer + age + duration), so
-// templates that read those fields (Torrentio/TorBox/GDrive class) render
-// FULL cards instead of mostly-empty ones. stream.name/title stay native —
-// they feed the Default pass-through preview and the template path's
-// stream text (byte-exact with real cards).
-// Task 138: every sample also carries the Task 137 real-metadata fields
-// (bitDepth / specialTags / resolutionLabel / subSource / bandwidth) —
-// without them {stream.bitDepth} & co. rendered EMPTY in the editor preview
-// (the user's "new formatting tokens show nothing" report). Values mirror
-// what the real probe/parser produces for such streams; samples without a
-// given fact omit it so conditional rendering still demonstrates absence.
-const FORMATTER_SAMPLES = [
-  {
-    label: '4K Remux',
-    meta: { height: 2160, bytes: 51_611_776_512, folderSize: 51_611_776_512, sourceLabel: '4KHDHub', serverName: '10Gbps', countryCodes: ['en', 'hi'], format: 'mp4', title: 'Dune Part Two', year: '2024', sourceType: 'BluRay Remux', codec: 'HEVC', audioCodec: 'TrueHD', audioChannels: '5.1', hdr: 'DV,HDR10', releaseGroup: 'FRAM', filename: 'Dune.Part.Two.2024.2160p.BluRay.Remux.HEVC.DV.HDR10.TrueHD.5.1-GROUP.mkv', folderName: 'Dune.Part.Two.2024.2160p.BluRay.Remux.HEVC.DV.HDR10.TrueHD.5.1-GROUP', indexer: 'RARBG', seeders: 125, age: '10d', duration: 9_120_000, bitDepth: '10-bit', specialTags: 'IMAX', resolutionLabel: 'UHD', subSource: '10Gbps', bandwidth: 20_400_000 },
-    stream: { name: '🐦‍🔥 PhoeniX · 4K · 4KHDHub · 10Gbps', title: 'Dune Part Two · 2024 · HDR · DTS-HD MA 5.1 · 48.1 GB' },
-    service: { id: 'realdebrid', cached: true },
-    url: 'https://dl.example.com/Dune.Part.Two.2024.2160p.BluRay.Remux.HEVC.mkv', requestType: 'movie', requestId: 'tt15239678',
-  },
-  {
-    label: '1080p Web-DL',
-    meta: { height: 1080, bytes: 3_221_225_472, folderSize: 3_221_225_472, sourceLabel: 'HDHub4u', serverName: '', countryCodes: ['hi', 'en'], format: 'mp4', title: 'The Batman', year: '2022', sourceType: 'Web-DL', codec: 'AVC', audioCodec: 'DD+', audioChannels: '5.1', releaseGroup: 'HDHub4u', filename: 'The.Batman.2022.1080p.WEB-DL.DD5.1.H.264-HDHub4u.mp4', folderName: 'The.Batman.2022.1080p.WEB-DL.DD5.1.H.264-HDHub4u', indexer: 'RARBG', seeders: 42, age: '2d', duration: 10_800_000, bitDepth: '8-bit', resolutionLabel: 'FHD', bandwidth: 9_600_000 },
-    stream: { name: '🐦‍🔥 PhoeniX · 1080p · HDHub4u', title: 'The Batman · 2022 · WEB-DL · DD5.1 · 3.0 GB' },
-    service: { id: 'realdebrid', cached: true },
-    url: 'https://cdn.example/The.Batman.2022.1080p.WEB-DL.mp4', requestType: 'movie', requestId: 'tt1877830',
-  },
-  {
-    label: '1440p QHD',
-    meta: { height: 1440, bytes: 7_032_530_944, folderSize: 7_032_530_944, sourceLabel: 'VidLink', serverName: '', countryCodes: ['en'], format: 'hls', title: 'Interstellar', year: '2014', sourceType: 'Web-DL', codec: 'x264', hdr: 'HDR', audioCodec: 'AAC', audioChannels: '5.1', filename: 'Interstellar.2014.1440p.WEB-DL.AAC.H.264-GROUP.mkv', folderName: 'Interstellar.2014.1440p.WEB-DL.AAC.H.264-GROUP', duration: 10_200_000, bitDepth: '10-bit', bandwidth: 12_000_000 },
-    stream: { name: '🐦‍🔥 PhoeniX · 1440p · VidLink', title: 'Interstellar · 2014 · WEB-DL · 6.5 GB' },
-    url: 'https://addon.example/proxy?url=https%3A%2F%2Fcdn.example%2Finter.m3u8', requestType: 'movie', requestId: 'tt0816692',
-  },
-  {
-    label: 'HLS Anime',
-    meta: { height: 1080, bytes: 1_400_000_000, folderSize: 33_600_000_000, sourceLabel: 'HiAnime', serverName: 'MegaPlay', countryCodes: ['ja', 'en'], format: 'hls', title: 'Sousou no Frieren', sourceType: 'Web-DL', codec: 'HEVC', audioCodec: 'AAC', audioChannels: '2.0', filename: '[SubsPlease] Sousou.no.Frieren.S02E01.1080p.WEB-DL.AAC.HEVC-GROUP.mkv', folderName: '[SubsPlease] Sousou no Frieren (01-24) (1080p)', indexer: 'NyaaSi', seeders: 320, age: '6h', duration: 1_440_000, bitDepth: '10-bit', subSource: 'MegaPlay', bandwidth: 8_200_000 },
-    stream: { name: '🐦‍🔥 PhoeniX · 1080p · HiAnime · MegaPlay', title: 'Sousou no Frieren · S2E1 · Sub+Dub' },
-    service: { id: 'realdebrid', cached: true },
-    url: 'https://addon.example/proxy?url=https%3A%2F%2Fcdn.example%2Ffrieren.m3u8', requestType: 'series', requestId: 'tt209867:2:1',
-  },
-];
-
-// Task 101: scenario-driven preview — the configure UI can send fully
-// editable scenario inputs (AIOStreams-style "Preview" tab) instead of the
-// built-in samples. Every field is validated/coerced against exactly what
-// fieldsForStream reads; malformed entries are dropped, and if nothing valid
-// remains the built-in samples render (same fail-open contract as the engine).
-function previewString(value, cap) {
-  if (value == null) return '';
-  const out = String(value).trim();
-  return out.slice(0, cap);
-}
-function previewNumber(value) {
-  const n = Number(value);
-  return Number.isFinite(n) && n >= 0 ? n : 0;
-}
-function previewCodes(value) {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((c) => {
-      // Task 108: the UI's buildScenarioSample sends subtitle tracks as
-      // objects ({ lang: 'en' }) while legacy/built-in samples send plain
-      // strings. Stringifying the object produced "[object Object]", which
-      // the regex below discarded — so {stream.subtitles},
-      // {stream.subtitleEmojis}, {stream.uSmallSubtitleCodes} & friends were
-      // permanently empty in previews no matter what the user typed into
-      // "Subtitle languages". Unwrap both shapes.
-      if (c && typeof c === 'object') c = c.lang ?? c.code ?? c.id ?? '';
-      return previewString(c, 12).toLowerCase();
-    })
-    .filter((c) => c && /^[a-z][a-z-]{1,11}$/.test(c))
-    .slice(0, 8);
-}
-function previewBool(value) {
-  return typeof value === 'boolean' ? value : false;
-}
-function previewList(value, itemCap = 120, maxItems = 8) {
-  if (!Array.isArray(value)) return [];
-  return value
-    .map((v) => previewString(v, itemCap))
-    .filter(Boolean)
-    .slice(0, maxItems);
-}
-// Task 143: track[] scenario validation ({stream.audioTracks} /
-// {stream.subtitleTracks}) — same shape the engine's pvTrack keeps: registry
-// string fields capped, flag booleans strict, junk items dropped.
-const PREVIEW_TRACK_STRING_FIELDS = ['lang', 'title', 'codec', 'tag', 'channels'];
-const PREVIEW_TRACK_BOOL_FIELDS = ['default', 'forced', 'hearingImpaired', 'commentary', 'dub', 'original', 'visualImpaired'];
-function previewTrackList(value, maxItems = 16) {
-  if (!Array.isArray(value)) return undefined;
-  const items = [];
-  for (const raw of value.slice(0, maxItems)) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
-    const t = {};
-    for (const f of PREVIEW_TRACK_STRING_FIELDS) {
-      const s = previewString(raw[f], 80);
-      if (s) t[f] = s;
-    }
-    for (const f of PREVIEW_TRACK_BOOL_FIELDS) if (raw[f] === true) t[f] = true;
-    if (Object.keys(t).length) items.push(t);
-  }
-  return items.length ? items : undefined;
-}
-// Task 143: {user.*} scenario lists — the docs' configured-list surface
-// ("each the union of its preferred, required and included values").
-function previewUserLists(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const keys = ['languages', 'subtitles', 'resolutions', 'qualities', 'visualTags', 'audioTags', 'audioChannels', 'encodes', 'streamTypes', 'releaseGroups', 'keywords'];
-  const out = {};
-  for (const key of keys) {
-    const list = previewList(value[key], 80, 16);
-    if (list.length) out[key] = list;
-  }
-  return Object.keys(out).length ? out : undefined;
-}
-// Task 143: number[] scenario fields ({stream.seasons}/{stream.episodes}/…)
-function previewNumberList(value, maxItems = 16) {
-  if (!Array.isArray(value)) return undefined;
-  const items = value.map((v) => Number(v)).filter((n) => Number.isFinite(n)).map((n) => Math.floor(n));
-  return items.length ? items.slice(0, maxItems) : undefined;
-}
-// Preview display tidy — template groups whose fields are absent collapse to
-// empty strings but leave their surrounding newlines behind, so cards could
-// open with 2-3 BLANK lines (the "just gaps" look) or carry trailing blanks.
-// Real-card rendering is untouched; this only shapes preview text: strip
-// leading/trailing blank lines, collapse runs of blank lines to one.
-function tidyPreviewText(value) {
-  return String(value ?? '')
-    .replace(/^[\s\n]+/, '')
-    .replace(/[\s\n]+$/, '')
-    .replace(/(?:[ \t]*\n\s*\n)[ \t\n]*/g, '\n\n');
-}
-// Scenario stream types + services (mirrors utils/formatter.cjs SCENARIO_*)
-const PREVIEW_STREAM_TYPES = new Set([
-  'p2p', 'live', 'stremio-usenet', 'archive', 'usenet', 'debrid', 'http',
-  'external', 'youtube', 'error', 'statistic', 'info',
-]);
-const PREVIEW_SERVICES = new Set([
-  'realdebrid', 'alldebrid', 'premiumize', 'debridlink', 'torbox',
-  'easynews', 'offcloud', 'easydebrid',
-]);
-function normalisePreviewSample(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  const metaIn = typeof raw.meta === 'object' && raw.meta ? raw.meta : {};
-  const label = previewString(raw.label, 60) || 'Scenario';
-  const meta = {
-    height: Math.min(previewNumber(metaIn.height), 4320),
-    bytes: previewNumber(metaIn.bytes),
-    bandwidth: previewNumber(metaIn.bandwidth),
-    title: previewString(metaIn.title, 300),
-    sourceLabel: previewString(metaIn.sourceLabel, 60),
-    serverName: previewString(metaIn.serverName, 60),
-    streamingPlatform: previewString(metaIn.streamingPlatform, 60),
-    sourceType: previewString(metaIn.sourceType, 60),
-    format: previewString(metaIn.format, 12),
-    codec: previewString(metaIn.codec, 24),
-    audioCodec: previewString(metaIn.audioCodec, 24),
-    audioChannels: previewString(metaIn.audioChannels, 12),
-    hdr: previewString(metaIn.hdr, 60),
-    releaseGroup: previewString(metaIn.releaseGroup, 60),
-    countryCodes: previewCodes(metaIn.countryCodes),
-    subtitles: previewCodes(metaIn.subtitles).map((c) => ({ lang: c })),
-    // Task 103: scenario surface — every field the preview exposes flows to
-    // the engine; unknown/hostile values collapse to safe defaults.
-    filename: previewString(metaIn.filename, 300),
-    folderName: previewString(metaIn.folderName, 300),
-    folderSize: previewNumber(metaIn.folderSize),
-    indexer: previewString(metaIn.indexer, 120),
-    seeders: Math.floor(previewNumber(metaIn.seeders)),
-    age: previewString(metaIn.age, 24),
-    duration: previewNumber(metaIn.duration),
-    message: previewString(metaIn.message, 300),
-    infoHash: previewString(metaIn.infoHash, 64),
-    // Task 137: real-metadata tokens the engine now exposes — flow through
-    // the preview scenario surface the same way every other field does.
-    bitDepth: previewString(metaIn.bitDepth, 24),
-    specialTags: previewString(metaIn.specialTags, 120),
-    resolutionLabel: previewString(metaIn.resolutionLabel, 12),
-    subSource: previewString(metaIn.subSource, 60),
-    year: typeof metaIn.year === 'number' && Number.isFinite(metaIn.year) ? metaIn.year : previewString(metaIn.year, 20),
-    streamType: PREVIEW_STREAM_TYPES.has(metaIn.streamType) ? metaIn.streamType : '',
-    // boolean only when the client actually sent one — absent keeps the
-    // engine's URL-derived proxied detection (legacy built-in samples)
-    proxied: typeof metaIn.proxied === 'boolean' ? metaIn.proxied : undefined,
-    library: previewBool(metaIn.library),
-    private: previewBool(metaIn.private),
-    freeleech: previewBool(metaIn.freeleech),
-    preloading: previewBool(metaIn.preloading),
-    regexMatched: previewString(metaIn.regexMatched, 120),
-    rankedRegexMatched: previewList(metaIn.rankedRegexMatched),
-    regexScore: Math.floor(Number(metaIn.regexScore) || 0),
-    maxRegexScore: Math.floor(Number(metaIn.maxRegexScore) || 0),
-    seMatched: previewString(metaIn.seMatched, 120),
-    rseMatched: previewList(metaIn.rseMatched),
-    seScore: Math.floor(Number(metaIn.seScore) || 0),
-    maxSeScore: Math.floor(Number(metaIn.maxSeScore) || 0),
-    seadex: previewBool(metaIn.seadex),
-    seadexBest: previewBool(metaIn.seadexBest),
-    // Task 143: track[] scenario surface — the docs' ::where/::pluck/::each
-    // examples need probed-shape tracks; nothing here touches real cards.
-    audioTracks: previewTrackList(metaIn.audioTracks),
-    subtitleTracks: previewTrackList(metaIn.subtitleTracks),
-    // Task 143: docs Release / Season-Episode scenario surface
-    site: previewString(metaIn.site, 120),
-    country: previewString(metaIn.country, 40),
-    date: previewString(metaIn.date, 32),
-    episodeTitle: previewString(metaIn.episodeTitle, 200),
-    editions: previewList(metaIn.editions, 80),
-    edition: previewString(metaIn.edition, 80),
-    remastered: previewBool(metaIn.remastered),
-    regraded: previewBool(metaIn.regraded),
-    repack: previewBool(metaIn.repack),
-    proper: previewBool(metaIn.proper),
-    uncensored: previewBool(metaIn.uncensored),
-    unrated: previewBool(metaIn.unrated),
-    upscaled: previewBool(metaIn.upscaled),
-    hasChapters: previewBool(metaIn.hasChapters),
-    idMatched: previewBool(metaIn.idMatched),
-    seasonPack: previewBool(metaIn.seasonPack),
-    seasons: previewNumberList(metaIn.seasons),
-    formattedSeasons: previewString(metaIn.formattedSeasons, 40),
-    folderSeasons: previewNumberList(metaIn.folderSeasons),
-    formattedFolderSeasons: previewString(metaIn.formattedFolderSeasons, 40),
-    episodes: previewNumberList(metaIn.episodes),
-    formattedEpisodes: previewString(metaIn.formattedEpisodes, 40),
-    folderEpisodes: previewNumberList(metaIn.folderEpisodes),
-    formattedFolderEpisodes: previewString(metaIn.formattedFolderEpisodes, 40),
-    seasonEpisode: previewList(metaIn.seasonEpisode, 12),
-  };
-  const streamIn = typeof raw.stream === 'object' && raw.stream ? raw.stream : {};
-  const svcIn = typeof raw.service === 'object' && raw.service ? raw.service : null;
-  const addonIn = typeof raw.addon === 'object' && raw.addon ? raw.addon : {};
-  const mdIn = typeof raw.metadata === 'object' && raw.metadata ? raw.metadata : {};
-  const userIn = previewUserLists(raw.user);
-  const sample = {
-    label,
-    meta,
-    stream: {
-      name: previewString(streamIn.name, 300),
-      title: previewString(streamIn.title, 300),
-    },
-    url: previewString(raw.url, 2000),
-    requestType: raw.requestType === 'series' ? 'series' : 'movie',
-    requestId: previewString(raw.requestId, 60),
-    addonName: previewString(raw.addonName, 120),
-    service: svcIn && PREVIEW_SERVICES.has(previewString(svcIn.id, 40))
-      ? { id: previewString(svcIn.id, 40), cached: previewBool(svcIn.cached) }
-      : null,
-    addon: {
-      presetId: previewString(addonIn.presetId, 120),
-      manifestUrl: previewString(addonIn.manifestUrl, 2000),
-    },
-    // Task 143: docs user lists ride the scenario sample
-    user: userIn || null,
-    metadata: {
-      type: mdIn.type === 'series' ? 'series' : mdIn.type === 'movie' ? 'movie' : '',
-      isAnime: previewBool(mdIn.isAnime),
-      title: previewString(mdIn.title, 300),
-      titles: previewList(mdIn.titles),
-      year: Math.floor(Number(mdIn.year)) || 0,
-      yearEnd: Math.floor(Number(mdIn.yearEnd)) || 0,
-      season: mdIn.season != null && Number.isFinite(Number(mdIn.season)) ? Math.floor(Number(mdIn.season)) : null,
-      episode: mdIn.episode != null && Number.isFinite(Number(mdIn.episode)) ? Math.floor(Number(mdIn.episode)) : null,
-      episodeTitles: previewList(mdIn.episodeTitles, 200),
-      genres: previewList(mdIn.genres, 60),
-      runtime: Math.floor(Number(mdIn.runtime)) || 0,
-      episodeRuntime: Math.floor(Number(mdIn.episodeRuntime)) || 0,
-      absoluteEpisode: mdIn.absoluteEpisode != null && Number.isFinite(Number(mdIn.absoluteEpisode)) ? Math.floor(Number(mdIn.absoluteEpisode)) : null,
-      relativeAbsoluteEpisode: mdIn.relativeAbsoluteEpisode != null && Number.isFinite(Number(mdIn.relativeAbsoluteEpisode)) ? Math.floor(Number(mdIn.relativeAbsoluteEpisode)) : null,
-      originalLanguage: previewString(mdIn.originalLanguage, 40),
-      country: previewString(mdIn.country, 8),
-      latestSeason: Math.floor(Number(mdIn.latestSeason)) || 0,
-      daysSinceRelease: Math.floor(Number(mdIn.daysSinceRelease)) || 0,
-      daysSinceFirstAired: Math.floor(Number(mdIn.daysSinceFirstAired)) || 0,
-      daysSinceLastAired: Math.floor(Number(mdIn.daysSinceLastAired)) || 0,
-      hasNextEpisode: previewBool(mdIn.hasNextEpisode),
-      daysUntilNextEpisode: Math.floor(Number(mdIn.daysUntilNextEpisode)) || 0,
-      anilistId: Math.floor(Number(mdIn.anilistId)) || 0,
-      malId: Math.floor(Number(mdIn.malId)) || 0,
-      hasSeaDex: previewBool(mdIn.hasSeaDex),
-    },
-  };
-  // sanity: a sample with no display text at all would render empty cards
-  if (!sample.stream.name && !sample.stream.title && !sample.meta.title) return null;
-  // Task 138: the bitrate input documents "blank derives it from size and
-  // duration" — actually implement that fallback so {stream.bitrate} /
-  // {stream.bitrateMbps} render from the size+duration the user typed
-  // instead of silently staying empty. Duration is engine ms (values < 1000
-  // mean minutes per normaliseDuration); an explicit bandwidth (HLS manifest
-  // fact) always wins. Nothing here touches real cards.
-  if (!sample.meta.bandwidth && sample.meta.bytes > 0 && sample.meta.duration > 0) {
-    const seconds = sample.meta.duration < 1000 ? sample.meta.duration * 60 : sample.meta.duration / 1000;
-    if (seconds > 0) sample.meta.bandwidth = Math.round((sample.meta.bytes * 8) / seconds);
-  }
-  return sample;
-}
-
+const { FORMATTER_DEFAULTS, FORMATTER_SAMPLES, tidyPreviewText, normalisePreviewSample } = createRequire(import.meta.url)('./utils/formatterPreviewShared.cjs'); // Task 374: the preview samples, tidy and the sample normaliser moved verbatim to the shared module the browser bundle also ships
 // ──────────── Task 124: auto-sync config store API ────────────
 // The configure page POSTs the live config under a stable sync id on every
 // change; already-installed addons resolve the same id on every manifest/
 // stream/subtitles request (store > embedded bootstrap). The id is a random
 // per-browser capability — no auth beyond possessing the id.
-app.post('/api/config/:sid', configWriteLimit, (req, res) => {
-  const sid = req.params.sid;
-  const out = configSync.setConfig(sid, req.body);
-  if (!out.ok) return res.status(400).json(out);
-  res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, sid: out.sid, entries: configSync.stats().entries });
+// ──────────── Task 192: UUID credential accounts (AIOMetadata-parity) ────────────
+// Same-to-same port of AIOMetadata's per-user configuration account endpoints
+// (addon/lib/configApi.js): POST /api/config/save, POST /api/config/load/:userUUID,
+// PUT /api/config/update/:userUUID, GET /api/config/is-trusted/:uuid, GET
+// /api/config/addon-info. Passwords are bcrypt(12) hashes (SHA-256 legacy
+// verify kept, auto-migrated), every write embeds the md5-based configHash,
+// a successful save always trusts the UUID, and stale multi-device saves are
+// rejected with 409 CONFIG_CHANGED via baseVersion. The account's config is
+// bridged into the Task 124 sync-id store under the account's deterministic
+// 'u<uuid-without-dashes>' sid, so every device installed with the account's
+// /stremio/<uuid>/manifest.json URL picks changes up live (Task 130 machinery)
+// and the store rehydrates from the DB after any redeploy. SSO/session flows are
+// out of scope by design — UUID + password only. Registered BEFORE the generic
+// /api/config/:sid sync-store routes so '/save' is never captured as a sid.
+const ACCOUNT_ADDON_PASSWORD_SET = !!(process.env.ADDON_PASSWORD && process.env.ADDON_PASSWORD.length > 0);
+function accountInstallUrl(req, userUUID) {
+  // AIOMetadata installUrl.js buildInstallUrl() — HOST_NAME env wins, else the
+  // request's own host; always https (Render terminates TLS).
+  // Task 358 / run-14 wave 5 (R14-NV proxy-host-face-3): the request path
+  // minted from raw req.get('host') below the Task-321 bar — rides
+  // hostUrlFromReq now (Host pinned to RENDER_EXTERNAL_URL when set; scheme
+  // clamped; malformed Host shapes fall back to the pinned origin).
+  if (process.env.HOST_NAME) {
+    const base = process.env.HOST_NAME.startsWith('http') ? process.env.HOST_NAME : `https://${process.env.HOST_NAME}`;
+    return `${base}/stremio/${userUUID}/manifest.json`;
+  }
+  return `${hostUrlFromReq(req).origin}/stremio/${userUUID}/manifest.json`;
+}
+function accountNewerThanBase(req, stored) {
+  const base = Number(req.body?.baseVersion);
+  if (!Number.isFinite(base) || req.body?.force === true) return null;
+  const current = Number(stored?.configVersion) || 0;
+  return current > base ? current : null;
+}
+// ── Task 234: VERSION-CONFIG CONSISTENCY BRIDGE ──
+// The user's "test" version (anime-only) returned cinewave/4khdhub streams and
+// its gear landed on the aio config. Prod evidence: the account's DURABLE
+// library copy of the version held 74 sources while the version's own store
+// entry held the correct 9 — the two copies DIVERGED. Both consumers read a
+// different copy: versionInstallMiddleware's ABSENT-ONLY seed and the gear's
+// auto-activation read the account's local_versions copy (library), while
+// every live stream request reads the version's own store sid. The divergence
+// source was client-side (Task 234 fix in configure.js: "Save this change"
+// never persisted the library), but the server must also make the two copies
+// CONVERGE on every durable write so they can never silently disagree again:
+// whenever an account config lands (save / update / library-PUT), each
+// embedded version snapshot is ALSO written under the version's own store
+// sid. The library becomes the single source of truth and the store follows
+// it — gear activation, stream resolution and post-deploy seeds all see the
+// same bytes. Invalid ids / oversized configs are skipped silently
+// (setConfig's own validation answers those).
+//
+// Task 238 (live-repro'd poison loop, user: "still same issue… showing aio"):
+// the LOAD route used to run this bridge in full-overwrite mode too — but the
+// load is a READ (a login), and its library bytes can be STALER than the
+// version's own store entry (the store is what the addon actually serves and
+// what "Save this change" / the Task 235 follow POST directly). Every
+// gear→login then STOMPED a healthy store copy with the older library bytes
+// and the leak resurrected itself.
+//
+// Task 242: verified/unverified distinction resolves the flip-flop — writes
+// that proved the account password (VERIFIED) are the user's own durable
+// gestures and win by freshness; everything else (old clients, stale tabs,
+// anonymous copy gestures) is UNVERIFIED and re-aligns to the library embed
+// on every durable write and every version-URL hit. keepAllVerified (the
+// login/read path) never touches verified entries at all.
+// ── Task 285 r5: ACCOUNT-LEVEL SUBTITLE SETTINGS INHERIT FOR VERSION SNAPSHOTS ──
+// Implemented in src/utils/subtitleInherit.cjs (unit-testable seam) — see the
+// module header for the full two-eras contract. Every version-store write
+// path (bridgeVersionsIntoStore below, the version-install seed/align above)
+// wraps the snapshot with the account row's subtitle settings, so "all config
+// versions" serve the account's subtitle configuration exactly like the main
+// install does.
+const { withInheritedSubtitleSettings } = createRequire(import.meta.url)('./utils/subtitleInherit.cjs');
+
+// r23 security-audit run-1 NV (`version-entry-configless-skip`) — the
+// WRITE-side half of the fix. Every account-config write path (/save,
+// /update, /api/user) used to persist the client's local_versions VERBATIM,
+// so a legacy/foreign client could land a version row with NO config object
+// (the degenerate shape the version-install heal used to skip). The library
+// PUT already shaped entries server-side — that shaping is now ONE shared
+// helper used by ALL four write paths, so a config-less row can no longer be
+// created at all (the hit-path heal above stays as defense-in-depth for
+// rows that predate this). Identity for well-formed dashboard payloads.
+const LIB_VERSION_CAP = 20;
+// Task 386: formatter_active_id (the persisted applied-format marker) joins
+// the strip — version snapshots must never nest library state, exactly like
+// the client's own LIB_KEYS twin in configure.js.
+const LIB_KEYS = ['formatter_templates', 'local_versions', 'activated_version_id', 'formatter_active_id'];
+function normalizeLocalVersionsForEmbed(rawList) {
+  const list = Array.isArray(rawList) ? rawList : [];
+  return list.slice(-LIB_VERSION_CAP).map((v) => {
+    const cfg = (v && typeof v.config === 'object' && v.config) ? { ...v.config } : {};
+    for (const k of LIB_KEYS) delete cfg[k];
+    // run-7 audit fix (version-install-client-sid-account-store-overwrite):
+    // pin the version-id capability shape server-side — 'u'+32hex would name
+    // a victim's ACCOUNT sid in the shared sync store via the version-install
+    // seed. Legit dashboard ids are v<base36-ms><6 base36> — always in shape.
+    const rawId = String((v && v.id) || '');
+    const id = /^[a-z0-9][a-z0-9-]{0,47}$/.test(rawId) ? rawId : '';
+    return {
+      id,
+      label: String((v && v.label) || '').slice(0, 120),
+      createdAt: String((v && v.createdAt) || '').slice(0, 40) || new Date(0).toISOString(),
+      config: cfg,
+    };
+  }).filter((v) => v.id);
+}
+
+function bridgeVersionsIntoStore(config, { keepAllVerified = false, accountWrittenAt = 0, ownerUuid = null } = {}) {
+  try {
+    const versions = Array.isArray(config?.local_versions) ? config.local_versions : [];
+    for (const v of versions) {
+      if (!v) continue;
+      const sid = configSync.normaliseSid(v.id);
+      if (!sid) continue;
+      // Task 321 (security audit run-1, confirmed-high bridge-local-versions-
+      // foreign-sid-verified-store-write): the client-supplied version id is an
+      // ATTACKER-CHOSEN sid — without owner binding, a password-proven account
+      // write landed verified:true entries under (a) the victim's ACCOUNT sid
+      // (the /stremio/<uuid>/ serve path is a store HIT with no heal) and (b)
+      // the victim's version sids with NO owner stamp (the heal's ownerOk
+      // tolerance accepted the ownerless verified entry on freshness — poison
+      // survived a heal hit). The r22 owner stamp exists only on
+      // POST /api/config/:sid; the bridge is now bound to the same doctrine:
+      //   1. account-segment sids (u<32hex>) are NEVER writable through the
+      //      bridge (the raw doors 403 them — the bridge matches),
+      //   2. a sid durably owned by ANOTHER account is skipped entirely,
+      //   3. every accepted write is stamped with ownerUuid (same param shape
+      //      as the guarded door) so the heal only trusts owner-matching bytes.
+      if (isAccountSegmentSid(sid)) continue;
+      if (ownerUuid && userStore.isVersionSidForeignOwned(sid, ownerUuid)) continue;
+      // r23 (NV `version-entry-configless-skip`): config-less embeds no
+      // longer SKIP the bridge — {} IS the durable truth for such a version,
+      // so the store entry converges to inherited-empty exactly like any
+      // other durable write (the verified/keepAllVerified doctrine below is
+      // untouched).
+      // Task 243: stamp the durable sid → owner map FIRST (even when the
+      // entry below is left untouched) so an s-form request after a restart
+      // can rehydrate THIS version's real snapshot instead of failing open
+      // to the all-sources default (or dying to empties).
+      if (ownerUuid) { try { userStore.noteVersionSidOwner(sid, ownerUuid); } catch { /* best-effort */ } }
+      // Task 242: the account's embedded library snapshot IS the durable truth
+      // for its versions — every durable account write re-aligns the version's
+      // store entry to it. A store entry written WITH server-side account
+      // verification survives only when it is FRESHER than this account row
+      // (a just-landed armed save whose paired library PUT is still in
+      // flight — its bytes reach the library through that PUT anyway).
+      // keepAllVerified (the login/read path) additionally never touches a
+      // verified entry regardless of age — a login must never stomp the
+      // addon's own verified bytes (the Task 238 poison-loop guard, kept).
+      // Everything UNVERIFIED (old clients, stale tabs, anonymous copy
+      // gestures) is re-aligned right here — the sticky-poison class dies.
+      const entry = configSync.getEntry(sid);
+      if (entry) {
+        if (entry.verified) {
+          if (keepAllVerified) continue;
+          if (Number(entry.updatedAt) > Number(accountWrittenAt || 0)) continue;
+        }
+      }
+      // Task 285 r5: pre-subtitle-era snapshots inherit the ACCOUNT row's
+      // subtitle settings at the store-write path — a version addon can never
+      // again serve a subtitle-less config while the account holds keys/langs.
+      const vCfg = (v.config && typeof v.config === 'object') ? v.config : {};
+      // Task 321: the write carries the owner stamp (same shape as the guarded
+      // sid door) so the heal's ownerOk check binds first-claimed versions to
+      // THIS account — an ownerless verified entry can no longer defeat the heal.
+      configSync.setConfig(sid, { ...withInheritedSubtitleSettings(vCfg, config), sync_id: sid }, { verified: true, owner: ownerUuid || undefined });
+    }
+  } catch { /* best-effort consistency — never blocks the response */ }
+}
+function accountRejectStaleSave(res, newer) {
+  return res.status(409).json({
+    error: 'This configuration was changed in another tab or device after this page loaded.',
+    code: 'CONFIG_CHANGED',
+    configVersion: newer,
+  });
+}
+function accountStoreUnavailable(res) {
+  return res.status(503).json({ error: 'User accounts are unavailable (database not configured).' });
+}
+
+// Task 383 (user law: UNLIMITED name/description templates): the durable size
+// gate measures the COMPRESSED bytes — exactly what userStore gzip-encodes into
+// the Turso row — not the raw JSON. Dense template text (emoji, repeated token
+// scaffolding, long label blocks) compresses 10-50×, so a multi-megabyte
+// template pair lands far under the 512KB compressed ceiling (effectively
+// unlimited for text), while the run-5 abuse class (incompressible multi-MB
+// payloads filling the shared store) stays bounded at the same order it always
+// was. Replacing the three raw-64KB gates (run-5/run-8) — a raw gate at any
+// realistic size would either re-create the Task-382 truncation class or let
+// incompressible junk through; the compressed metric is the honest boundary.
+function durableConfigTooLarge(configObj) {
+  try {
+    return userStore.encodeConfigBlob(JSON.stringify(configObj)).length > userStore.MAX_DURABLE_CONFIG_BYTES;
+  } catch {
+    return true; // unstringifiable/uncompressible — refuse durably
+  }
+}
+function durableConfigTooLargeMsg() {
+  return `Config too large when stored (${Math.round(userStore.MAX_DURABLE_CONFIG_BYTES / 1024)}KB compressed limit) — reduce template or version-snapshot size.`;
+}
+
+// Task 285 r4: the save/update responses echo what the PERSISTED config
+// carries for subtitles (key COUNT + langs + dual — never key values). The
+// dashboard compares this echo against what it just sent and refuses to say
+// "saved" silently when the two disagree, and enumerates the landed state in
+// the success message — the user's img_5164/5165 report was exactly a save
+// that never landed (screen: 4 valid keys + dual ON; account row: all zero),
+// which the old bare success message could never surface.
+function subtitleStateOf(cfg) {
+  const keyFields = ['subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key'];
+  const landed = (Array.isArray(cfg?.local_versions) ? { ...cfg, local_versions: undefined } : cfg) || {};
+  const keys = keyFields.filter((k) => typeof landed[k] === 'string' && landed[k].trim());
+  const csv = (v) => String(v || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return {
+    keys: keys.length,
+    providers: keys.map((k) => k.replace(/_api_key$/, '')),
+    primary: csv(landed.sub_langs_primary),
+    secondary: csv(landed.sub_langs_secondary),
+    dual: landed.sub_dual === 'on' || landed.sub_dual === true,
+  };
+}
+
+app.post('/api/config/save', ...accountTier, async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object') {
+      return res.status(400).json({ error: 'Invalid request body. Expected JSON.' });
+    }
+    const { config, password, userUUID: existingUUID, addonPassword, securityEmail } = req.body;
+    if (!config) return res.status(400).json({ error: 'Configuration data is required' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    // Task 285 r13: OPTIONAL security email (user order: "don't make it
+    // required add as optional"). Validated only when provided; absent →
+    // null → the stored email is left untouched on re-saves.
+    const securityEmailNorm = securityEmail != null && String(securityEmail).trim()
+      ? userStore.normalizeSecurityEmail(securityEmail)
+      : null;
+    if (securityEmailNorm === false) {
+      return res.status(400).json({ error: 'Invalid security email format' });
+    }
+    if (ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPasswordMatches(addonPassword)) {
+        return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+      }
+    }
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+
+    // Use existing UUID if provided, otherwise generate a new one (AIOMetadata:
+    // saveConfig hashes the given password and upserts without a verify — the
+    // creation/re-save flow; updateConfig below is the verified path).
+    // Task 202: the v2 store's uuid column rejects malformed strings at the
+    // driver — validate here for a clean 400 instead of a 500.
+    if (existingUUID && !userStore.isUuid(existingUUID)) {
+      return res.status(400).json({ error: 'Invalid UUID format' });
+    }
+    const userUUID = existingUUID || userStore.generateUserUUID();
+    // Task 252 security-audit run-1 (confirmed high): a body-supplied UUID
+    // that ALREADY belongs to an account must not be overwritable/resettable
+    // without the current password — otherwise anyone holding a victim UUID
+    // (public in install URLs) permanently takes the account over. The
+    // dashboard's own flows are unaffected: createConfiguration only POSTs
+    // /save for NEW UUIDs; existing accounts go through /api/config/update
+    // (the verified path), and re-saves via /save send the account password.
+    // Task 337 (run-10, confirmed low account-password-verify-write-no-cas):
+    // capture the hash the verify proved — it becomes the durable write's CAS
+    // anchor so a concurrent credential reset can never be reverted below.
+    const saveLock = loginLockState(userUUID);
+    if (saveLock.locked) return loginLockGate429(res, saveLock);
+    const verifiedSaveHash = existingUUID ? await userStore.verifyPasswordGetHash(userUUID, password) : null;
+    if (existingUUID && !verifiedSaveHash) {
+      // Task 388 (P3 hunt): verifyPasswordGetHash returns null for BOTH a
+      // wrong password AND a missing row (e.g. the account was deleted via
+      // the Danger Zone) — the old message claimed the UUID "already belongs
+      // to an account" even when nothing exists to take over, a factually
+      // false refusal. The STATUS stays 403 for both shapes (the security
+      // audits' collapsed enumeration doctrine — a 404-vs-403 split here
+      // would hand UUID-probers a fresh existence oracle); the TEXT is now
+      // true for both cases.
+      recordLoginFailure(existingUUID);
+      return res.status(403).json({ error: 'This UUID cannot be saved over without the current account password — it either belongs to an account or the account no longer exists. Provide the CURRENT password, or save as a new configuration.' });
+    }
+    clearLoginFailures(userUUID); // Task 398: a proven password resets the lockout counter
+    // Task 200: hash and the stale-read are independent — run concurrently
+    // (the cost-10 hash is the single biggest chunk of this route's latency).
+    const [passwordHash, oldConfig] = await Promise.all([
+      userStore.hashPassword(password),
+      userStore.getUserConfig(userUUID).catch(() => null), // new config = no row
+    ]);
+    const newerInSave = accountNewerThanBase(req, oldConfig);
+    if (newerInSave) return accountRejectStaleSave(res, newerInSave);
+
+    const configWithTimestamp = { ...config, lastModified: Date.now() };
+    configWithTimestamp.configVersion = Date.now();
+    // run-5 security-audit fix, Task 383 revision: the gate is the COMPRESSED
+    // durable-row size (what Turso stores) instead of the raw JSON — unlimited
+    // text templates pass, incompressible fill stays bounded. See
+    // durableConfigTooLarge(). The setConfig-rejection honor below is unchanged.
+    if (durableConfigTooLarge(configWithTimestamp)) {
+      return res.status(413).json({ success: false, error: durableConfigTooLargeMsg() });
+    }
+    // r23: server-side library shaping (see normalizeLocalVersionsForEmbed) —
+    // a client can no longer persist a config-less version row here.
+    if (config.local_versions !== undefined) configWithTimestamp.local_versions = normalizeLocalVersionsForEmbed(config.local_versions);
+    const persistedConfig = await userStore.saveUserConfig(userUUID, passwordHash, configWithTimestamp, securityEmailNorm, verifiedSaveHash).catch((e) => { if (e?.code === 'SAVE_CAS_CONFLICT') { res.status(409).json({ error: 'Account credential changed during save — please retry.' }); return null; } throw e; });
+
+    // Task 234: embedded version snapshots ride along under their own sids —
+    // the library and the per-version store entries can never diverge.
+    // Task 242: VERIFIED (authed route) — these are the user's own bytes.
+    // run-5 fix: HONOR the setConfig rejection (the 64KB cap) instead of ignoring it.
+    {
+      const setOut = configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
+      if (setOut && setOut.ok === false) return res.status(413).json({ success: false, error: setOut.error || 'config too large' });
+    }
+    bridgeVersionsIntoStore(persistedConfig || configWithTimestamp, { accountWrittenAt: (persistedConfig || configWithTimestamp).configVersion || 0, ownerUuid: userUUID });
+
+    // Always trust the UUID after creation (AIOMetadata saveConfig).
+    await userStore.trustUUID(userUUID);
+
+    res.json({
+      success: true,
+      userUUID,
+      installUrl: accountInstallUrl(req, userUUID),
+      configVersion: persistedConfig?.configVersion ?? configWithTimestamp.configVersion,
+      subtitleState: subtitleStateOf(persistedConfig || configWithTimestamp),
+      message: existingUUID ? 'Configuration updated successfully' : 'Configuration saved successfully',
+    });
+  } catch (error) {
+    logger.error('Save config error:', error);
+    res.status(500).json({ error: 'Failed to save configuration' });
+  }
 });
 
-app.get('/api/config/:sid', configReadLimit, (req, res) => {
+app.post('/api/config/load/:userUUID', ...accountTier, async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    const { password, addonPassword } = req.body || {};
+    if (!userUUID) return res.status(400).json({ error: 'User UUID is required' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+
+    // Task 200: trust check and the password verify are independent reads —
+    // run concurrently instead of paying two sequential DB round trips.
+    // r21: the security-email read joins the SAME batch — it used to be a
+    // THIRD sequential Turso roundtrip in the response path, adding its full
+    // RTT to every login for a field most logins never look at.
+    const loginLock = loginLockState(userUUID);
+    if (loginLock.locked) return loginLockGate429(res, loginLock);
+    const [isTrusted, verified, securityEmailRow] = await Promise.all([
+      userStore.isUUIDTrusted(userUUID),
+      userStore.verifyUserGetConfigAndHash(userUUID, password),
+      userStore.getSecurityEmail(userUUID).catch(() => null),
+    ]);
+    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPasswordMatches(addonPassword)) {
+        return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+      }
+    }
+    if (!verified) { recordLoginFailure(userUUID); return res.status(401).json({ error: 'Invalid UUID or password' }); }
+    clearLoginFailures(userUUID);
+    const config = verified.config;
+
+    // If not already trusted and correct addon password was provided, trust this UUID
+    if (!isTrusted && addonPassword && addonPasswordMatches(addonPassword)) {
+      await userStore.trustUUID(userUUID);
+    }
+
+    // Task 200: transparent one-time cost downgrade for legacy cost-12 hashes
+    // (fire-and-forget — never adds login latency; every account gets
+    // permanently faster after this single login).
+    userStore.rehashDowngradeAsync(userUUID, password, verified.passwordHash);
+
+    // Bridge: the just-loaded account becomes live on this instance too.
+    // Task 234: the login path also warms each version's own store sid from
+    // the account's library — the gear's auto-activation and the version
+    // install seeds read exactly these bytes, so a fresh instance serves the
+    // version's real config on its very first request (no cold divergence).
+    // Task 242: the login is a natural heal gesture — absent entries seed and
+    // UNVERIFIED entries re-align to the library (the sticky-poison class);
+    // VERIFIED entries are never touched by a read (Task 238 guard kept).
+    // The account entry's store timestamp is pinned to the row's DURABLE
+    // configVersion — a login must never look fresher than the user's own
+    // verified version writes (whose paired library PUT may have failed).
+    configSync.setConfig(userStore.sidForUuid(userUUID), config, { updatedAt: Number(config?.configVersion) || null });
+    bridgeVersionsIntoStore(config, { keepAllVerified: true, accountWrittenAt: config?.configVersion || 0, ownerUuid: userUUID });
+
+    res.json({
+      success: true,
+      userUUID,
+      installUrl: accountInstallUrl(req, userUUID),
+      config,
+      // Task 285 r14: the account's stored security email rides along so the
+      // Account tab's Security Email field can show the CURRENT value (the
+      // signup dialog warned optional-skippers that no email was stored).
+      // r21: fetched in the parallel batch above (no extra RTT here).
+      securityEmail: securityEmailRow,
+      // Task 285 r5: the login response carries the server row's authoritative
+      // subtitle summary — the dashboard's rescue card compares the DEVICE's
+      // pre-login subtitle state against THIS (never a client-side
+      // reconstruction), so a row that silently lost its subtitle settings
+      // (the img_5164/5165 class) is detectable the moment the user signs in.
+      subtitleState: subtitleStateOf(config),
+    });
+  } catch (error) {
+    logger.error('Load config error:', error);
+    res.status(500).json({ error: 'Failed to load configuration' });
+  }
+});
+
+// ── r26: RECENT CHANGES SYNC (the Overview card's cross-device feed) ───────
+// POST /api/activity/:userUUID { password, push?: [{m,t}] }
+//   • auth mirrors /api/config/load — the account password, with the
+//     trusted-device bypass (a re-opened browser on a trusted machine syncs
+//     without retyping anything);
+//   • push rows are the client's local feed — UNIQUE(uuid,t,m) +
+//     INSERT OR IGNORE makes re-pushes idempotent, capped 40/account;
+//   • the response carries the MERGED top-8 feed: this account's settings
+//     entries + the addon's own provider events (stream-count shifts,
+//     health flips) written by the source monitor — which is exactly how
+//     entries sync across devices and how non-settings events reach the
+//     card. No config data flows through this route; messages are plain
+//     strings (≤200 chars) and timestamps.
+app.post('/api/activity/:userUUID', ...accountTier, async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    const { password, push } = req.body || {};
+    if (!userUUID || !userStore.isUuid(userUUID)) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    // Task 200 pattern: trust check and password verify are independent —
+    // one round trip each, run concurrently.
+    // Task 321 (security audit run-1, confirmed-low activity-route-trusted-uuid-
+    // skips-password-verify): trust must NEVER substitute for authentication on
+    // an account-scoped write — every /api/config/save account is trusted
+    // unconditionally, so the old `!isTrusted && !verified` gate let any
+    // uuid-holder read + inject the victim's feed with a junk password. The
+    // dashboard always sends the real password (activityCredRef), so requiring
+    // verification breaks nothing. Trust still waives the ADDON_PASSWORD second
+    // factor on /load /update /library /delete-user — this route now matches.
+    const activityLock = loginLockState(userUUID);
+    if (activityLock.locked) return loginLockGate429(res, activityLock);
+    const [isTrusted, verified] = await Promise.all([
+      userStore.isUUIDTrusted(userUUID),
+      userStore.verifyPassword(userUUID, password).catch(() => false),
+    ]);
+    if (!verified) { recordLoginFailure(userUUID); return res.status(401).json({ error: 'Invalid UUID or password' }); }
+    clearLoginFailures(userUUID);
+    let stored = 0;
+    if (Array.isArray(push) && push.length) {
+      stored = await userStore.activityAppend(userUUID, push, 'settings').catch(() => 0);
+    }
+    const entries = await userStore.activityFeed(userUUID, 8).catch(() => []);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, stored, entries, serverTime: Date.now() });
+  } catch (error) {
+    logger.error('Activity sync error:', error);
+    res.status(500).json({ error: 'Activity sync failed' });
+  }
+});
+
+// ── Task 285 r12: SAFE CREDENTIAL RESET (the forgot-password flow) ─────────
+// POST /api/credential/reset/verify { uuid, email } — Task 285 r13: the
+// USER-facing reset factor (user order verbatim: "users shall verify adding
+// same email address no password required for email address, just to
+// verify"). The email is the one OPTIONALLY added at signup below the
+// confirm-password box; the check is a plain match against the stored
+// security email — no password, no key.
+// r23 (security-audit run-1 NV `email-sole-reset-factor`, owner decision
+// executed): the wire carries exactly ONE failure shape. The old split
+// (404 unknown uuid / 409 no-email / 403 mismatch) differentially enumerated
+// uuid existence AND email-set state; the audit plan's fix — collapse the
+// classes — is implemented here verbatim. All no-go answers are now the
+// byte-identical 403 with the user's dictated mismatch text:
+//   200 { ok, uuid } — match, the reset may proceed
+//   403 "Email address not verified with your added security email address."
+//                    — unknown uuid / no email on file / WRONG email (the
+//     user's exact text — same bytes for every no-go class, zero oracle)
+//   400 validation / 429 throttled / 503 store down (no per-account info).
+// The store layer still reports the INTERNAL reason ('no-email' vs
+// 'mismatch') to the log only — diagnostics without a wire oracle. The
+// verify step stays UX gating only — /api/credential/reset RE-CHECKS the
+// email server-side, so a skipped verify can never bypass the match. The
+// separate pre-verify `known` lookup is gone with the 404 class — one less
+// sequential Turso roundtrip on this path.
+const CREDENTIAL_RESET_VERIFY_ERROR = 'Email address not verified with your added security email address.';
+app.post('/api/credential/reset/verify', async (req, res) => {
+  try {
+    // r15: real-client bucket (req.ip is the shared internal hop — see the
+    // throttle comment at credentialResetRateLimit).
+    const ip = xffClientKey(req);
+    if (!credentialResetRateLimit(ip)) {
+      logger.warn(`[credential-reset] verify rate limited ${ip}`);
+      return res.status(429).json({ error: 'Too many reset attempts — try again later.' });
+    }
+    const { uuid, email } = req.body || {};
+    if (!userStore.isUuid(String(uuid || ''))) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (typeof email !== 'string' || !email.trim()) {
+      return res.status(400).json({ error: 'email is required' });
+    }
+    if (userStore.normalizeSecurityEmail(email) === false) {
+      return res.status(400).json({ error: 'Invalid email format' });
+    }
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    // r23: NO existence pre-check, NO per-reason wire split — unknown uuid,
+    // no-email and mismatch all collapse into the identical 403 below. The
+    // internal reason is still logged for diagnostics (server-side only).
+    const verdict = await userStore.verifySecurityEmail(String(uuid).trim(), email);
+    if (verdict.ok) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ ok: true, uuid: String(uuid).trim() });
+    }
+    logger.warn(`[credential-reset] verify rejected (${verdict.reason}) for ${String(uuid).slice(0, 8)}… from ${ip}`);
+    return res.status(403).json({ error: CREDENTIAL_RESET_VERIFY_ERROR });
+  } catch (error) {
+    const msg = String(error?.message || error);
+    logger.error('Credential reset verify error:', msg.slice(0, 200));
+    return res.status(500).json({ error: 'Failed to verify the security email' });
+  }
+});
+
+// POST /api/credential/reset { uuid, newPassword, resetKey }.
+// Authorization: CREDENTIAL_RESET_KEY — a deployment-owner secret set in the
+// Render environment (the same trust boundary that owns SECRET_KEY). The
+// dashboard's login dialog exposes a "Forgot password?" dialog that posts
+// here; with the env var unset the endpoint answers 503 (feature disabled —
+// distinct from a 404 so a probe can tell "exists but off" from "no route").
+// Task 285 r13: the SECOND authorization factor is the account's own
+// SECURITY EMAIL — { uuid, newPassword, email } (no key). The email is
+// re-checked here server-side; the verify endpoint is UX gating only.
+// r23 (NV `email-sole-reset-factor`, owner decision): the email path
+// carries the SAME single failure shape as /verify — the old 409 no-email
+// class (an email-set-state oracle) collapsed into the unified 403.
+// Effects: the account's password changes in BOTH credential stores (compact
+// bcrypt + v2 49B hash) while its settings are preserved verbatim; every
+// previously minted install URL (old PHX1) stops authenticating immediately
+// (auth cache cleared); the response carries a fresh encryptedPassword + the
+// account's install URL so the owner can re-install right away. Audit-logged
+// WITHOUT any secret material.
+app.post('/api/credential/reset', async (req, res) => {
+  try {
+    if (!String(process.env.CREDENTIAL_RESET_KEY || '').trim() && !(req.body && req.body.email)) {
+      // Key-less email resets work regardless of the owner env; the 503 only
+      // gates the KEY path (owner authorization), not the user email path.
+      return res.status(503).json({ error: 'Credential reset is not configured on this deployment (set CREDENTIAL_RESET_KEY in the environment to enable it).' });
+    }
+    // r15: real-client bucket (see credentialResetRateLimit comment).
+    const ip = xffClientKey(req);
+    if (!credentialResetRateLimit(ip)) {
+      logger.warn(`[credential-reset] rate limited ${ip}`);
+      return res.status(429).json({ error: 'Too many reset attempts — try again later.' });
+    }
+    const { uuid, newPassword, resetKey, email } = req.body || {};
+    if (!userStore.isUuid(String(uuid || ''))) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (typeof newPassword !== 'string' || !newPassword.length || !newPassword.trim()) {
+      return res.status(400).json({ error: 'newPassword is required' });
+    }
+    if (newPassword.length > 256) {
+      return res.status(400).json({ error: 'newPassword too long (max 256 chars)' });
+    }
+    const hasKey = typeof resetKey === 'string' && !!resetKey.trim();
+    const hasEmail = typeof email === 'string' && !!email.trim();
+    if (!hasKey && !hasEmail) {
+      return res.status(400).json({ error: 'Either the security email or the reset key is required' });
+    }
+    if (hasEmail && userStore.normalizeSecurityEmail(email) === false) {
+      return res.status(400).json({ error: 'Invalid email format' });
+    }
+    if (hasKey) {
+      if (!credentialResetKeyMatches(resetKey)) {
+        logger.warn(`[credential-reset] invalid reset key from ${ip}`);
+        return res.status(403).json({ error: 'Invalid reset key.' });
+      }
+    } else {
+      if (!userStore.enabled()) return accountStoreUnavailable(res);
+      const verdict = await userStore.verifySecurityEmail(String(uuid).trim(), email);
+      if (!verdict.ok) {
+        // r23: unknown uuid / no-email / mismatch — one byte-identical 403
+        // (the internal reason rides the log, never the wire).
+        logger.warn(`[credential-reset] email reset rejected (${verdict.reason}) for ${String(uuid).slice(0, 8)}… from ${ip}`);
+        return res.status(403).json({ error: CREDENTIAL_RESET_VERIFY_ERROR });
+      }
+    }
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    const out = await userStore.resetAccountPassword(String(uuid).trim(), newPassword);
+    if (!out) return res.status(404).json({ error: 'No account found for that UUID' });
+    logger.warn(`[credential-reset] account ${out.uuid} password reset via ${hasKey ? 'reset key' : 'security email'} (ip ${ip}) — previous install URLs revoked`);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({
+      success: true,
+      uuid: out.uuid,
+      encryptedPassword: out.encryptedPassword,
+      installUrl: accountInstallUrl(req, out.uuid),
+      configVersion: Number(out.config?.configVersion) || null,
+    });
+  } catch (error) {
+    const msg = String(error?.message || error);
+    logger.error('Credential reset error:', msg.slice(0, 200));
+    if (/SECRET_KEY|bcrypt/.test(msg)) {
+      return res.status(503).json({ error: 'User accounts are unavailable (server encryption key not configured).' });
+    }
+    return res.status(500).json({ error: 'Failed to reset the password' });
+  }
+});
+
+app.put('/api/config/update/:userUUID', ...accountTier, async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    // Task 285 r13: securityEmail accepted here TOO — the signed-in save path
+    // is how EXISTING accounts (created before the feature) can add or correct
+    // their security email. Absent → the stored email is left untouched.
+    const { config, password, addonPassword, securityEmail } = req.body || {};
+    if (!userUUID) return res.status(400).json({ error: 'User UUID is required' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (!config) return res.status(400).json({ error: 'Configuration data is required' });
+    const securityEmailNorm = securityEmail != null && String(securityEmail).trim()
+      ? userStore.normalizeSecurityEmail(securityEmail)
+      : null;
+    if (securityEmailNorm === false) {
+      return res.status(400).json({ error: 'Invalid security email format' });
+    }
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+
+    // Task 200: verify + trust-read run concurrently; the verified hash is
+    // REUSED for the upsert instead of re-hashing the same password from
+    // scratch (measured 12-15s of pure bcrypt on the free tier — the dominant
+    // chunk of the old 18.6s save). Legacy SHA-256 hashes were already
+    // migrated to bcrypt inside the verify, so the reused hash is effective.
+    const updateLock = loginLockState(userUUID);
+    if (updateLock.locked) return loginLockGate429(res, updateLock);
+    const [verified, isTrusted] = await Promise.all([
+      userStore.verifyUserGetConfigAndHash(userUUID, password),
+      userStore.isUUIDTrusted(userUUID),
+    ]);
+    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPasswordMatches(addonPassword)) {
+        return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+      }
+    }
+    const existingConfig = verified?.config || null;
+    if (!existingConfig) { recordLoginFailure(userUUID); return res.status(401).json({ error: 'Invalid UUID or password' }); }
+    clearLoginFailures(userUUID);
+
+    // The verify already returned the stored config — reuse it for the
+    // stale-write check instead of a second DB round trip.
+    const newerInUpdate = accountNewerThanBase(req, existingConfig);
+    if (newerInUpdate) return accountRejectStaleSave(res, newerInUpdate);
+
+    // AIOMetadata: update uses a slightly higher timestamp so it is always
+    // distinct from a concurrent save's version.
+    const configWithTimestamp = { ...config, lastModified: Date.now(), configVersion: Date.now() + 1 };
+    // run-5 security-audit fix, Task 383 revision: same COMPRESSED durable-row
+    // gate + setConfig-rejection honor as /api/config/save.
+    if (durableConfigTooLarge(configWithTimestamp)) {
+      return res.status(413).json({ success: false, error: durableConfigTooLargeMsg() });
+    }
+    // r23: server-side library shaping (see normalizeLocalVersionsForEmbed) —
+    // a client can no longer persist a config-less version row here.
+    if (config.local_versions !== undefined) configWithTimestamp.local_versions = normalizeLocalVersionsForEmbed(config.local_versions);
+    // Task 337: CAS anchor = the hash this verify proved (run-10 no-cas fix).
+    const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, configWithTimestamp, securityEmailNorm, verified.passwordHash).catch((e) => { if (e?.code === 'SAVE_CAS_CONFLICT') { res.status(409).json({ error: 'Account credential changed during save — please retry.' }); return null; } throw e; });
+
+    // Task 200: cost downgrade for legacy cost-12 hashes — fired AFTER the
+    // upsert so the two writes can never race (the downgrade always wins).
+    userStore.rehashDowngradeAsync(userUUID, password, verified.passwordHash);
+
+    // Task 234: version snapshots embedded in the saved config bridge into
+    // their own store sids as VERIFIED writes (authed route).
+    configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
+    bridgeVersionsIntoStore(persistedConfig || configWithTimestamp, { accountWrittenAt: (persistedConfig || configWithTimestamp).configVersion || 0, ownerUuid: userUUID });
+
+    res.json({
+      success: true,
+      userUUID,
+      installUrl: accountInstallUrl(req, userUUID),
+      configVersion: persistedConfig?.configVersion ?? configWithTimestamp.configVersion,
+      subtitleState: subtitleStateOf(persistedConfig || configWithTimestamp),
+      message: 'Configuration updated successfully',
+    });
+  } catch (error) {
+    logger.error('Update config error:', error);
+    res.status(500).json({ error: 'Failed to update configuration' });
+  }
+});
+
+// ──────────── Task 285 r14: ACCOUNT SETTINGS — SECURITY EMAIL ───────────────
+// POST /api/account/security-email { uuid, password, securityEmail } — the
+// user ordered "a small Security Email field in the account settings area".
+// Dedicated lightweight write (the config-update path requires a full config
+// body and would publish the current draft — wrong tool for one field):
+//   • password verified via verifyUserGetConfigAndHash (the SAME gate every
+//     signed-in settings write uses; addon password respected like /update)
+//   • securityEmail absent/empty → the stored email is CLEARED (the field's
+//     UI contract: "leave empty and press Save to remove it")
+//   • a value is normalized (trim+lowercase+format-checked; malformed → 400)
+//   • responses: 200 { ok, securityEmail } / 400 validation / 401 bad
+//     credentials / 404 unknown / 429 throttled / 503 store down
+// Rate limited with the credential-reset throttle (same abuse shape: a
+// password-gated single-field write; honest 429 keeps probes cheap).
+app.post('/api/account/security-email', async (req, res) => {
+  try {
+    const { uuid, password, securityEmail, addonPassword } = req.body || {};
+    if (!uuid || !userStore.isUuid(uuid)) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (securityEmail != null && String(securityEmail).trim() !== '') {
+      if (userStore.normalizeSecurityEmail(securityEmail) === false) {
+        return res.status(400).json({ error: 'Invalid security email format' });
+      }
+    }
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    // r15: real-client bucket (see credentialResetRateLimit comment).
+    const ip = xffClientKey(req);
+    // credentialResetRateLimit polarity: TRUE = allowed (attempt recorded),
+    // FALSE = over the 10/15min window (the r12 reset/verify routes use
+    // `if (!credentialResetRateLimit(ip)) return 429`).
+    if (!credentialResetRateLimit(ip)) {
+      return res.status(429).json({ error: 'Too many attempts — try again in a few minutes.' });
+    }
+    const emailLock = loginLockState(uuid);
+    if (emailLock.locked) return loginLockGate429(res, emailLock);
+    const verified = await userStore.verifyUserGetConfigAndHash(uuid, password);
+    if (!verified) {
+      recordLoginFailure(uuid);
+      logger.warn(`[security-email] failed credential check uuid=${uuid.slice(0, 8)}…`);
+      return res.status(401).json({ error: 'Invalid UUID or password' });
+    }
+    clearLoginFailures(uuid);
+    // r22 security-audit run-1 (confirmed medium: security-email-missing-gate):
+    // the route's own comment claimed "addon password respected like /update"
+    // but the gate was never implemented — for UNTRUSTED accounts the addon
+    // password is the second factor, and this write re-arms the email reset
+    // path (set-email → self-reset → owner lockout). Parity restored.
+    if (userStore.isUUIDTrusted) {
+      const isTrusted = await userStore.isUUIDTrusted(uuid);
+      if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+        if (!addonPasswordMatches(addonPassword)) {
+          return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+        }
+      }
+    }
+    const stored = await userStore.setSecurityEmail(uuid, securityEmail != null && String(securityEmail).trim() !== '' ? securityEmail : null);
+    logger.info(`[security-email] ${stored ? 'updated' : 'cleared'} for uuid=${uuid.slice(0, 8)}… (value never logged)`);
+    res.json({ success: true, uuid, securityEmail: stored });
+  } catch (error) {
+    const msg = String(error?.message || error);
+    logger.error('Security email error:', msg.slice(0, 200));
+    if (/invalid security email format/i.test(msg)) return res.status(400).json({ error: 'Invalid security email format' });
+    if (/SECRET_KEY|bcrypt/.test(msg)) return res.status(503).json({ error: 'User accounts are unavailable (server encryption key not configured).' });
+    res.status(500).json({ error: 'Failed to update the security email' });
+  }
+});
+
+// ──────────── Task 233: durable config-version library mutations ────────────
+// The user deleted a config version, reloaded the dashboard, and the version
+// was BACK ("i removed the movies series config version and reloaded the page
+// still showing"): persistVersions() is memory-only by Task 198 design — the
+// list only reached the server when the next full Save Configuration happened,
+// so Delete / Rename / Save-as-new silently evaporated on a reload+login.
+// SETTINGS edits keep the Task 196 contract (server touched ONLY by Save —
+// unsaved draft settings must never leak to installed addons). Library
+// STRUCTURE changes are different: the user's intent is immediate and the
+// payload never carries settings. This route verifies like /update, then
+// patches ONLY the library keys of the STORED config — the stored settings
+// bytes are preserved exactly, so a delete here can never publish a draft.
+//
+// Body: { password, addonPassword?, local_versions, activated_version_id }.
+// local_versions entries mirror buildConfig()'s embed shape
+// ({ id, label, createdAt, config }) with nested library keys stripped
+// server-side too (a version snapshot never nests libraries). The patched
+// config is bridged into configSync so version installs / gear resolution
+// (resolveAccountVersion reads the store's account entry) see the change
+// immediately, and configVersion bumps so other tabs' stale-save guard works.
+app.put('/api/config/library/:userUUID', ...accountTier, async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    const { password, addonPassword, local_versions, activated_version_id } = req.body || {};
+    if (!userUUID || !userStore.isUuid(userUUID)) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+
+    // Same verified-hash reuse as /update (no re-hash on this path either).
+    const libraryLock = loginLockState(userUUID);
+    if (libraryLock.locked) return loginLockGate429(res, libraryLock);
+    const [verified, isTrusted] = await Promise.all([
+      userStore.verifyUserGetConfigAndHash(userUUID, password),
+      userStore.isUUIDTrusted(userUUID),
+    ]);
+    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPasswordMatches(addonPassword)) {
+        return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+      }
+    }
+    const existingConfig = verified?.config || null;
+    if (!existingConfig) { recordLoginFailure(userUUID); return res.status(401).json({ error: 'Invalid UUID or password' }); }
+    clearLoginFailures(userUUID);
+
+    // r19 audit fix: stale-write guard — this route was LAST-WRITE-WINS,
+    // so two tabs/devices renaming or deleting versions silently clobbered
+    // each other (the settings paths 409 via accountNewerThanBase; the
+    // library structure did not). Clients that send baseVersion get the
+    // same protection; absent baseVersion = legacy client, unchanged.
+    const baseVersion = Number(req.body?.baseVersion);
+    if (Number.isFinite(baseVersion) && baseVersion > 0
+      && Number(existingConfig.configVersion) > baseVersion) {
+      return res.status(409).json({
+        error: 'This library changed in another session — reload and re-apply.',
+        configVersion: Number(existingConfig.configVersion) || null,
+      });
+    }
+
+    // Shape the library exactly like the dashboard's buildConfig() embed, with
+    // defensive caps and server-side library stripping (mirror sanitizeLibraries).
+    // r23: the shaping is the SHARED normalizeLocalVersionsForEmbed helper —
+    // identical semantics to the inline version it replaces (now also used by
+    // /save, /update and /api/user).
+    const versions = normalizeLocalVersionsForEmbed(local_versions);
+    const activated = (typeof activated_version_id === 'string' && activated_version_id && versions.some((v) => v.id === activated_version_id))
+      ? activated_version_id
+      : null;
+
+    const patched = { ...existingConfig, local_versions: versions, lastModified: Date.now(), configVersion: Date.now() + 1 };
+    if (activated) patched.activated_version_id = activated;
+    else delete patched.activated_version_id;
+    // run-8 security-audit fix, Task 383 revision: the third durable writer now
+    // shares the same COMPRESSED durable-row gate as /save and /update (see
+    // durableConfigTooLarge) — same contract, same message, same client
+    // semantics (configure.js has no 413 expectation here and fails soft).
+    if (durableConfigTooLarge(patched)) {
+      return res.status(413).json({ success: false, error: durableConfigTooLargeMsg() });
+    }
+    // Task 337: CAS anchor = the hash this verify proved (run-10 no-cas fix).
+    const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, patched, null, verified.passwordHash).catch((e) => { if (e?.code === 'SAVE_CAS_CONFLICT') { res.status(409).json({ success: false, error: 'Account credential changed during save — please retry.' }); return null; } throw e; });
+    userStore.rehashDowngradeAsync(userUUID, password, verified.passwordHash);
+
+    // Bridge: version installs resolve through the store's account entry.
+    // Task 234 (the root-cause fix for "test version returns cinewave/4khdhub
+    // streams + gear lands on aio"): the patched library is now ALSO the
+    // truth for each version's own store sid. Every durable library write
+    // (create / rename / delete / save-this-change / full Save) converges the
+    // per-version entries — the gear's auto-activation, the ABSENT-ONLY
+    // install seed and the live stream resolution all read the same bytes.
+    // Task 242: VERIFIED writes (authed route) — unverified store copies are
+    // re-aligned here, so a rename/delete/save-this-change also heals any
+    // poison an old client left under the version's sid.
+    // run-8 fix (library-put-durable-row-cap-missing): HONOR the setConfig
+    // rejection (the 64KB memory-store cap) instead of ignoring it, exactly
+    // like /save does.
+    {
+      const setOut = configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || patched);
+      if (setOut && setOut.ok === false) return res.status(413).json({ success: false, error: setOut.error || 'config too large' });
+    }
+    bridgeVersionsIntoStore(persistedConfig || patched, { accountWrittenAt: (persistedConfig || patched).configVersion || 0, ownerUuid: userUUID });
+
+    res.json({
+      success: true,
+      userUUID,
+      configVersion: persistedConfig?.configVersion ?? patched.configVersion,
+      message: 'Version library updated',
+    });
+  } catch (error) {
+    logger.error('Library update error:', error);
+    res.status(500).json({ error: 'Failed to update the version library' });
+  }
+});
+
+app.get('/api/config/is-trusted/:uuid',
+  // Task 321 (run-1 hardening): unauthenticated per-uuid SELECT on the shared
+  // account store carried no tier — mount the config-sid read tier shape.
+  mkTier(envNum(process.env.TRUSTED_TIER_RATE_LIMIT_GLOBAL, 600), () => 'global', 'trusted-global'),
+  mkTier(envNum(process.env.TRUSTED_TIER_RATE_LIMIT_PER_CLIENT, 60), xffClientKey, 'trusted-per-client'),
+  async (req, res) => {
+  try {
+    // R14-20 (run-14 wave 4): sibling parity — every identity GET sets no-store
+    // (/api/config/:sid, /api/manifest-config/:uuid, /api/install-hints/:uuid);
+    // the flag is time-varying (trustUUID after save, revoked on delete), so a
+    // retaining intermediary must never re-serve it. + the isUuid 400 shape
+    // gate the install-hints sibling applies (store layer already gates; this
+    // is the shape-parity rider).
+    res.setHeader('Cache-Control', 'no-store');
+    const { uuid } = req.params;
+    if (!uuid) return res.status(400).json({ error: 'UUID is required' });
+    if (!userStore.isUuid(uuid)) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    const trusted = await userStore.isUUIDTrusted(uuid);
+    // Task 404: the Addon-access card reads the account's current auth mode
+    // here too (same no-store identity-GET discipline — time-varying).
+    const addonProtected = await userStore.isAddonProtected(uuid);
+    res.json({ trusted, requiresAddonPassword: ACCOUNT_ADDON_PASSWORD_SET, addonProtected });
+  } catch (error) {
+    logger.error('isTrusted error:', error);
+    res.status(500).json({ error: 'Failed to check trust status' });
+  }
+});
+
+// ──────────── Task 404: ACCOUNT PROTECTION ROUTES ────────────
+// POST /api/account/addon-mode/:userUUID { password, addonPassword?, mode }
+// — the Addon-access card's switch. 'open' restores the pre-404 behavior
+// byte-for-byte (credential-free URL serves); 'protected' revokes every
+// credential-free door and leaves only the Task-211 authenticated form
+// (whose URL the response mints fresh: /stremio/<uuid>/<encryptedPassword>/
+// manifest.json — the same AES blob shape /api/user and /credential/reset
+// return, so the owner can copy-install immediately). Auth = the /update
+// shape exactly: real password (login-lock + recordLoginFailure parity),
+// second factor for untrusted accounts when ADDON_PASSWORD is set. Sync is
+// untouched by construction — the flag lives in users.addon_protected and
+// never enters config_data, the segment store or any snapshot.
+// POST /api/account/trust/revoke/:userUUID { password, addonPassword? }
+// — wires the store's untrustUUID (the hardening census's "untrustUUID
+// unwired" note): revoking re-arms the ADDON_PASSWORD second factor on
+// EVERY device (all nine gated routes). Trust re-grants on the next
+// password-proving write (the Task-200 doctrine — save/login always
+// trusts), so this is the "someone else had my password" recovery lever,
+// not a permanent ban. Same auth shape as the mode switch.
+function addonModeValidation(req, res, userUUID) {
+  if (!userUUID || !userStore.isUuid(userUUID)) { res.status(400).json({ error: 'Invalid UUID format' }); return null; }
+  const { password, addonPassword } = req.body || {};
+  if (!password) { res.status(400).json({ error: 'Password is required' }); return null; }
+  return { password, addonPassword };
+}
+
+app.post('/api/account/addon-mode/:userUUID', ...accountTier, async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    const creds = addonModeValidation(req, res, userUUID);
+    if (!creds) return;
+    const mode = req.body?.mode;
+    if (mode !== 'open' && mode !== 'protected') return res.status(400).json({ error: "mode must be 'open' or 'protected'" });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    const modeLock = loginLockState(userUUID);
+    if (modeLock.locked) return loginLockGate429(res, modeLock);
+    const [verified, isTrusted] = await Promise.all([
+      userStore.verifyUserGetConfigAndHash(userUUID, creds.password),
+      userStore.isUUIDTrusted(userUUID),
+    ]);
+    if (!verified) { recordLoginFailure(userUUID); return res.status(401).json({ error: 'Invalid UUID or password' }); }
+    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPasswordMatches(creds.addonPassword)) return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+    }
+    clearLoginFailures(userUUID);
+    await userStore.setAddonProtected(userUUID, mode === 'protected');
+    if (mode === 'protected') addonProtectedMem.add(userUUID.toLowerCase());
+    else addonProtectedMem.delete(userUUID.toLowerCase());
+    const payload = { success: true, mode, addonProtected: mode === 'protected', installUrl: accountInstallUrl(req, userUUID) };
+    if (mode === 'protected') {
+      // Mint the Task-211 authenticated URL fresh — the client never handles
+      // the plaintext twice; the AES blob rides exactly like /api/user's.
+      payload.protectedInstallUrl = `${hostUrlFromReq(req).origin}/stremio/${userUUID}/${userStore.encryptText(creds.password)}/manifest.json`;
+    }
+    logger.log(`[addon-mode] ${userUUID.slice(0, 8)}… → ${mode} (ip ${xffClientKey(req)})`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(payload);
+  } catch (error) {
+    const msg = String(error?.message || error);
+    logger.error('Addon mode error:', msg.slice(0, 200));
+    if (/SECRET_KEY|bcrypt|store unavailable/i.test(msg)) return accountStoreUnavailable(res);
+    res.status(500).json({ error: 'Failed to set the addon access mode' });
+  }
+});
+
+app.post('/api/account/trust/revoke/:userUUID', ...accountTier, async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    const creds = addonModeValidation(req, res, userUUID);
+    if (!creds) return;
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    const revokeLock = loginLockState(userUUID);
+    if (revokeLock.locked) return loginLockGate429(res, revokeLock);
+    const [verified, isTrusted] = await Promise.all([
+      userStore.verifyUserGetConfigAndHash(userUUID, creds.password),
+      userStore.isUUIDTrusted(userUUID),
+    ]);
+    if (!verified) { recordLoginFailure(userUUID); return res.status(401).json({ error: 'Invalid UUID or password' }); }
+    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPasswordMatches(creds.addonPassword)) return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+    }
+    clearLoginFailures(userUUID);
+    await userStore.untrustUUID(userUUID);
+    logger.log(`[trust] ${userUUID.slice(0, 8)}… trusted status revoked (ip ${xffClientKey(req)})`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, trusted: false, requiresAddonPassword: ACCOUNT_ADDON_PASSWORD_SET });
+  } catch (error) {
+    const msg = String(error?.message || error);
+    logger.error('Trust revoke error:', msg.slice(0, 200));
+    if (/SECRET_KEY|bcrypt|store unavailable/i.test(msg)) return accountStoreUnavailable(res);
+    res.status(500).json({ error: 'Failed to revoke the trusted status' });
+  }
+});
+
+// ──────────── Task 237: Danger Zone — PERMANENT ACCOUNT DELETION ────────────
+// DELETE /api/config/delete-user/:userUUID { password, addonPassword? }
+// aiometadata-parity (their addon.delete('/api/config/delete-user/:userUUID'))
+// with our store's machinery: the password is re-verified even though the
+// client is signed in (deleting is irreversible), the addon-password gate
+// follows the same untrusted rule as /update, and the deletion removes EVERY
+// stored byte of the account: user_configs (config + password),
+// trusted_uuids, install_hints, the sync-store entry under the account's own
+// sid AND every per-version sid the Task 234 bridge wrote (they are
+// enumerated from the stored config BEFORE the rows die). Freeing the row is
+// the user's explicit goal ("remove accounts from database also, so we can
+// have free space for other users"). Installed addons using this uuid
+// degrade to the unconfigured fail-open path — there is no account left to
+// serve, which is the point.
+app.delete('/api/config/delete-user/:userUUID', ...accountTier, async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    const { password, addonPassword } = req.body || {};
+    if (!userUUID || !userStore.isUuid(userUUID)) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+
+    // Same verified-verify as /update — a wrong password never deletes.
+    const deleteLock = loginLockState(userUUID);
+    if (deleteLock.locked) return loginLockGate429(res, deleteLock);
+    const [verified, isTrusted] = await Promise.all([
+      userStore.verifyUserGetConfigAndHash(userUUID, password),
+      userStore.isUUIDTrusted(userUUID),
+    ]);
+    if (!verified) { recordLoginFailure(userUUID); return res.status(404).json({ error: 'User not found' }); }
+    clearLoginFailures(userUUID);
+    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPasswordMatches(addonPassword)) {
+        return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+      }
+    }
+
+    // Enumerate the sync-store sids from the config BEFORE deletion: the
+    // account sid plus one per embedded config version (Task 234 bridge).
+    // Task 321 (security audit run-1, confirmed-medium delete-user-version-sid-
+    // syncstore-orphan): the FINAL config's local_versions under-enumerates —
+    // every earlier save bridged its then-current versions under their own
+    // sids, and removed/cap-evicted versions were never evicted from the store
+    // (stale snapshots carry REAL provider key values + febbox_ui_token and
+    // stay served to any sid holder). The DURABLE owner map records every sid
+    // this account ever bridged — enumerate it BEFORE deleteUserByUuid
+    // destroys the rows.
+    const sidsToPurge = [userStore.sidForUuid(userUUID)];
+    if (Array.isArray(verified.config?.local_versions)) {
+      for (const v of verified.config.local_versions) {
+        const sid = configSync.normaliseSid(v?.id);
+        if (sid && !sidsToPurge.includes(sid)) sidsToPurge.push(sid);
+      }
+    }
+    try {
+      for (const sid of await userStore.listVersionSidsForOwner(userUUID)) {
+        if (!sidsToPurge.includes(sid)) sidsToPurge.push(sid);
+      }
+    } catch { /* map enumeration below still covers the final-config sids */ }
+
+    await userStore.deleteUserByUuid(userUUID);
+    for (const sid of sidsToPurge) configSync.deleteConfig(sid);
+    logger.info(`[Delete User] Account ${userUUID} permanently deleted (${sidsToPurge.length} sync-store sids purged)`);
+    res.json({ success: true, message: 'User account and all associated data have been permanently deleted' });
+  } catch (error) {
+    logger.error('Delete user error:', error);
+    res.status(500).json({ error: 'Failed to delete user account' });
+  }
+});
+
+// ──────────── Task 401: INSTALL-URL ROTATION REMOVED ────────────────────────
+// The Task-398 rotation feature (the account/rotate-install POST route +
+// the store's uuid-rotation helper + the Danger Zone regenerate card)
+// is GONE per owner order: "Remove this regenerate install url completely
+// from the configuration ui page and our file, We don't need this." The
+// install UUID is once again a permanent bearer credential — the leak
+// response is the pre-398 one: delete the account (Danger Zone keeps Reset
+// to defaults + Permanently delete account). No stale route, store export,
+// UI state or dialog remains; the account lockout machinery (the ① half of
+// Task 398) is untouched and still guards every remaining password-verify
+// route.
+
+// ──────────── Task 237: Import-from-URL proxy fallback ──────────────────────
+// GET /api/proxy-config?url=<encoded> — the Import Configuration card fetches
+// the link from the BROWSER first (the reference engine's ladder); when CORS
+// or the network blocks it, this server-side fallback fetches the JSON
+// instead. Hardened like any public fetch shim:
+//   • http/https only, no credentials/cookies forwarded, no redirects into
+//     private space (redirects are followed manually and re-checked)
+//   • hostname-pattern blocklist (loopback / RFC1918 / link-local / UDS /
+//     .localhost / [::1] / IPv4-mapped IPv6), plus DNS resolution re-checked
+//     against the same ranges so a name→private-IP rebinding is refused
+//   • 15s to HEADERS (run-8: the body phase now carries its own deadline —
+//     see the reader loop below), 2MB cap, JSON-in-text-out, never cached
+app.get('/api/proxy-config',
+  // run-5 hardening (residual "/api/proxy-config tier"): the route performs a
+  // SERVER-SIDE fetch of an arbitrary (SSRF-guarded) URL — unauthenticated
+  // compute that carried no tier. Read-tier class (same shape as the
+  // config-sid read tier), ENV-tunable, 0 disables.
+  mkTier(envNum(process.env.PROXY_CONFIG_RATE_LIMIT_GLOBAL, 120), () => 'global', 'proxy-config-global'),
+  mkTier(envNum(process.env.PROXY_CONFIG_RATE_LIMIT_PER_CLIENT, 30), xffClientKey, 'proxy-config-per-client'),
+  async (req, res) => {
+  const raw = String(req.query.url || '');
+  let target;
+  try { target = new URL(raw); } catch { return res.status(400).json({ error: 'Invalid URL' }); }
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+    return res.status(400).json({ error: 'Only http(s) links are supported' });
+  }
+  // Task 253 run-2 (egress-guard-name-canonicalization-gap remediation): the
+  // inline PRIVATE_HOST_RE/expandIPv6/isPrivateHost duplicate is GONE — the
+  // shared ./utils/egress-guard.cjs import (top of file) is the single
+  // definition now, ending the drift risk between the two copies (the dup
+  // lacked the trailing-dot canonicalization + widened reserved-name/range
+  // lists the shared module received in this commit).
+  if (isPrivateHost(target.hostname)) {
+    return res.status(400).json({ error: 'That link points at a private address and cannot be fetched' });
+  }
+  const fetchWithGuard = async (u) => {
+    const dnsMod = await import('node:dns/promises');
+    try {
+      const addrs = await dnsMod.lookup(u.hostname, { all: true });
+      if (Array.isArray(addrs) && addrs.length && addrs.some((a) => isPrivateHost(a.address))) {
+        throw new Error('private');
+      }
+    } catch (e) {
+      if (e?.message === 'private') throw e;
+      /* DNS failure is the fetch's problem, not a security block */
+    }
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 15000);
+    try {
+      // Task 335: connect-time-guarded rung — proxy-config carries
+      // user-pasted URLs, the strongest attacker-control surface.
+      return await guardedFetch(u, { signal: ac.signal, redirect: 'manual', headers: { 'user-agent': 'PhoeniX-ConfigProxy/1.0', accept: 'application/json,text/plain;q=0.8,*/*;q=0.5' } });
+    } finally { clearTimeout(timer); }
+  };
+  // run-8 security-audit fix (confirmed low proxy-config-body-read-no-deadline):
+  // the 15s AbortController covered only the headers phase — it is cleared the
+  // moment fetch() settles, and the 2MB reader loop below had NO wall-clock
+  // deadline, so an attacker-controlled slow-drip upstream (≥1 byte per <300s,
+  // inside undici's idle backstop) pinned one inbound + one outbound socket
+  // per request indefinitely (~120 fresh pins/min at the global tier). Every
+  // sibling bounded sink ceilings the body phase (bounded-read.cjs request
+  // timeout + 5s wall, rawfetch 12s AbortSignal, subSanitize 8s AbortSignal).
+  // Same shape here: a total 25s deadline armed across fetch + body read.
+  const BODY_DEADLINE_MS = 25_000;
+  const bodyDeadline = setTimeout(() => { try { res.status(504).json({ error: 'That link took too long to respond' }); } catch {} }, BODY_DEADLINE_MS);
+  const routeStart = Date.now();
+  try {
+    let response = await fetchWithGuard(target);
+    // One manual redirect hop, re-guarded (a public URL must not bounce into
+    // private space — redirect:'manual' makes that visible instead of silent).
+    if (response.status >= 300 && response.status < 400) {
+      const loc = response.headers.get('location');
+      if (loc) {
+        const next = new URL(loc, target);
+        if (next.protocol !== 'http:' && next.protocol !== 'https:') throw new Error('bad redirect');
+        if (isPrivateHost(next.hostname)) throw new Error('private');
+        response = await fetchWithGuard(next);
+      }
+    }
+    if (!response.ok) return res.status(response.status === 404 ? 404 : 502).json({ error: `The link returned ${response.status}` });
+    // Task 253 run-2: bounded read — response.text() accumulated the whole
+    // (auto-decompressed) body BEFORE the post-hoc 2MB check could run.
+    const cfgReader = response.body.getReader();
+    const cfgChunks = []; let cfgTotal = 0; let cfgOver = false;
+    for (;;) {
+      // run-8 body-deadline: a drip upstream cannot outwait the 25s total
+      // deadline armed above — cancel the stream and 504 when it fires.
+      if (Date.now() - routeStart > BODY_DEADLINE_MS) { try { await cfgReader.cancel(); } catch {} return res.status(504).json({ error: 'That link took too long to respond' }); }
+      const { done, value } = await cfgReader.read();
+      if (done) break;
+      cfgTotal += value.byteLength;
+      if (cfgTotal > 2 * 1024 * 1024) { cfgOver = true; try { await cfgReader.cancel(); } catch {} break; }
+      cfgChunks.push(Buffer.from(value));
+    }
+    if (cfgOver) return res.status(413).json({ error: 'That link holds more than 2MB — not a configuration file' });
+    const text = Buffer.concat(cfgChunks).toString('utf8');
+    // JSON-in/text-out: the client applies the same parse+shape validation
+    // as a direct fetch, so no content-type sniffing is needed here.
+    res.set('Cache-Control', 'no-store');
+    res.set('Content-Type', 'application/json; charset=utf-8');
+    res.send(text);
+  } catch (error) {
+    if (error?.message === 'private') return res.status(400).json({ error: 'That link points at a private address and cannot be fetched' });
+    logger.error('proxy-config error:', error?.message || error);
+    res.status(502).json({ error: 'Could not fetch that link' });
+  } finally { clearTimeout(bodyDeadline); }
+});
+
+// ──────────── Task 232: install hints (which versions are in the app) ────────────
+// The Account tab's version cards badge the versions Stremio/Nuvio actually
+// use. There is no install callback in the protocol — the honest signal is
+// resource traffic on each install URL (manifest fetches, streams), which the
+// middleware stamps into userStore (memory + throttled DB persistence).
+// The uuid acts as the capability — exactly like the install URLs themselves;
+// the response carries only version ids and last-seen timestamps, nothing
+// about the configuration. Unknown uuid → empty object (never an error), so
+// the badge logic stays a pure absence check on the client.
+app.get('/api/install-hints/:uuid', mkTier(HINTS_LIMIT_GLOBAL, () => 'global', 'hints-global'), mkTier(HINTS_LIMIT_PER_CLIENT, xffClientKey, 'hints-per-client'), async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    if (!userStore.isUuid(uuid)) return res.status(400).json({ error: 'Invalid UUID format' });
+    const versions = await userStore.getInstallHints(uuid);
+    res.setHeader('Cache-Control', 'no-store');
+    // Task 241: the ADD-gesture (manifest fetch) timestamps, memory-only —
+    // the dashboard's plain-login activation prefers the version the app
+    // just (re)installed over the durable activated marker.
+    // Task 402: the Task-244 `trace` field is GONE (install activity removed
+    // end to end per owner order) — this endpoint answers versions+manifests
+    // only, and records nothing.
+    res.json({ success: true, versions, manifests: userStore.getManifestHints(uuid) });
+  } catch (error) {
+    logger.error('Install hints error:', error);
+    res.status(500).json({ error: 'Failed to load install hints' });
+  }
+});
+
+app.get('/api/config/addon-info', (req, res) => {
+  res.json({
+    success: true,
+    requiresAddonPassword: ACCOUNT_ADDON_PASSWORD_SET,
+    version: VERSION,
+  });
+});
+
+// ──────────── Task 211: compact user account creation (user-ordered spec) ────────────
+// POST /api/user { password, config } → { uuid, encryptedPassword }.
+//  • uuid = crypto.randomUUID() (v4), stored as TEXT PK in the minimal `users` table
+//  • password stored ONLY as a bcrypt cost-10 hash — no plaintext anywhere
+//  • config JSON stored AES-256-GCM-encrypted under SECRET_KEY
+//  • the returned encryptedPassword is the password itself AES-256-GCM'd —
+//    a URL-safe credential for /stremio/:uuid/:encryptedPassword/* installs
+app.post('/api/user', ...userCreateTier, async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object') {
+      return res.status(400).json({ error: 'Invalid request body. Expected JSON.' });
+    }
+    const { password, config, securityEmail } = req.body;
+    if (typeof password !== 'string' || !password.length || !password.trim()) {
+      return res.status(400).json({ error: 'password is required' });
+    }
+    if (password.length > 256) {
+      return res.status(400).json({ error: 'password too long (max 256 chars)' });
+    }
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+      return res.status(400).json({ error: 'config must be a JSON object' });
+    }
+    // Task 383 revision (was: the pre-existing raw 64KB create cap): same
+    // COMPRESSED durable-row gate as the other three durable writers —
+    // account creation with a dense multi-MB template pair must succeed.
+    if (durableConfigTooLarge(config)) {
+      return res.status(413).json({ error: durableConfigTooLargeMsg() });
+    }
+    // r23: server-side library shaping (see normalizeLocalVersionsForEmbed) —
+    // a client can no longer persist a config-less version row at creation.
+    const configForCreate = (config.local_versions !== undefined)
+      ? { ...config, local_versions: normalizeLocalVersionsForEmbed(config.local_versions) }
+      : config;
+    // Task 285 r13: OPTIONAL security email (same contract as /api/config/save
+    // — validated only when provided, absent → stored as null).
+    const securityEmailNorm = securityEmail != null && String(securityEmail).trim()
+      ? userStore.normalizeSecurityEmail(securityEmail)
+      : null;
+    if (securityEmailNorm === false) {
+      return res.status(400).json({ error: 'Invalid security email format' });
+    }
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    // Task 335: global daily creation ceiling (see USER_CREATE_DAILY_GLOBAL).
+    const dailyGate = userCreateDailyGate();
+    if (!dailyGate.ok) {
+      res.setHeader('Retry-After', String(dailyGate.retryAfterSec));
+      res.setHeader('Cache-Control', 'no-store');
+      logger.log(`[api/user] daily creation ceiling reached (${USER_CREATE_DAILY_GLOBAL}/24h) — 503`);
+      return res.status(503).json({ error: 'Account creation is temporarily capped. Please try again later.' });
+    }
+    const out = await userStore.createUserAccount(password, configForCreate, securityEmailNorm);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(out); // { uuid, encryptedPassword }
+  } catch (error) {
+    const msg = String(error?.message || error);
+    logger.error('POST /api/user error:', msg.slice(0, 200));
+    if (/SECRET_KEY|bcrypt/.test(msg)) {
+      return res.status(503).json({ error: 'User accounts are unavailable (server encryption key not configured).' });
+    }
+    return res.status(500).json({ error: 'Failed to create user' });
+  }
+});
+
+// Task 239 (broken object level authorization): the raw store routes are a
+// capability-token API for DEVICE and VERSION segments (h<hex>/z<b64>/s<id>/
+// v<id> — unguessable ids carried only by their owner's install URL). The
+// ACCOUNT segment (u<32-hex>, derived from the uuid that also rides install
+// URLs and screenshots) must never be readable or writable here: every
+// legitimate account read/write goes through the password-verified routes
+// (/api/config/load, /update, /library, /delete-user). Anyone holding the
+// raw account sid used to be able to overwrite the whole live account
+// config (installed addons would serve the attacker's bytes) — blocked.
+function isAccountSegmentSid(sid) {
+  return /^u[0-9a-f]{32}$/i.test(String(sid || ''));
+}
+// Task 321 (security audit run-1, confirmed-low config-sid-get-echo-misses-
+// febbox-ui-token-redaction): ONE shared protected-key vocabulary for BOTH
+// anonymous read surfaces — the sid read (redact-to-empty) and the manifest-
+// config export (delete) — so they can never drift apart again (the r22 fix
+// hardcoded four sub keys while Task 303 added febbox_ui_token; the verifier
+// broadened the gap: ANY export-vocabulary key echoed through the sid read).
+const PROTECTED_KEY_NAMES = new Set(['api_key', 'apikey', 'tmdb_api_key', 'gemini_api_key', 'tvdb_api_key', 'fanart_api_key', 'rpdb_api_key', 'topposter_api_key', 'mdblist_api_key', 'openrouter_api_key', 'trakt_token', 'trakt_token_id', 'simkl_token', 'simkl_token_id', 'anilist_token', 'anilist_token_id',
+  // Task 303 + r22: per-user third-party credentials persisted inside saved
+  // configs (febbox UI token rides version snapshots via the bridge).
+  'febbox_ui_token',
+  // run-6 security-audit fix (confirmed high/low): bare key/password/secret/
+  // credential names and camelCase token fields.
+  'key', 'password', 'passphrase', 'secret', 'credential', 'jwt', 'token', 'authtoken', 'accesstoken', 'refreshtoken']);
+const PROTECTED_KEY_FIELD_RE = /(_api_?key$)|(_token(_id)?$)|(^(auth|access|refresh)token$)/i;
+app.post('/api/config/:sid', ...configSidWriteTier, async (req, res) => {
+  const sid = req.params.sid;
+  if (isAccountSegmentSid(configSync.normaliseSid(sid) || sid)) {
+    return res.status(403).json({ ok: false, error: 'Account configurations are protected — use /api/config/update/<uuid> with the account password.' });
+  }
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    return res.status(400).json({ ok: false, error: 'config must be a JSON object' });
+  }
+  const body = req.body;
+  // run-5 security-audit fix (confirmed medium config-sid-verified-write-tzd-payloadsid):
+  // payloadSid was declared BELOW the auth block (old L5812) while the r22 owner
+  // lookup at L5794 read it — a TDZ ReferenceError on EVERY password-proved write
+  // on DB deployments, swallowed by the catch into a misleading 503 'User accounts
+  // are unavailable.'; the r22 cross-account 403 control was unreachable dead code.
+  // Declared here (before the auth block) both uses are after initialization.
+  const payloadSid = configSync.normaliseSid(sid) || sid;
+  // Task 242: OPTIONAL account verification. The dashboard's version saves
+  // (armed follow / Save this change / activation heal) send auth_uuid +
+  // auth_password; when both arrive, the password is PROVED server-side and
+  // the entry lands VERIFIED — a verified version entry is the user's own
+  // durable write and wins over the library embed until the account itself
+  // moves past it. Writes WITHOUT auth (old clients, stale tabs, anonymous
+  // seeding) land unverified and are re-aligned to the durable library embed
+  // by the version-install path on its next hit — an all-on POST on a
+  // 7-source version can no longer stick (the sticky-poison leak class).
+  let verified = false;
+  let verifiedOwner = null;
+  const authUuid = typeof body.auth_uuid === 'string' ? body.auth_uuid.trim() : '';
+  const authPassword = typeof body.auth_password === 'string' ? body.auth_password : '';
+  if (authUuid || authPassword) {
+    if (!authUuid || !authPassword || !userStore.isUuid(authUuid)) {
+      return res.status(401).json({ ok: false, error: 'Invalid account verification.' });
+    }
+    if (!userStore.enabled()) {
+      // No-DB boot (local dev / tests): there is no account store to verify
+      // against and no accounts to protect — the write lands verified so the
+      // dashboard's version saves behave exactly like production.
+      verified = true;
+    } else {
+      try {
+        const proved = await userStore.verifyUserGetConfigAndHash(authUuid, authPassword);
+        if (!proved) return res.status(401).json({ ok: false, error: 'Invalid account verification.' });
+        // r22 security-audit run-1 (confirmed high: cross-account-verified-store-write):
+        // proving ANY account must not grant verified authority over THIS sid.
+        // The owner map (Task 243) knows which account a version sid belongs
+        // to; a write under someone else's version sid is refused outright —
+        // otherwise the attacker's fresh verified:true entry would defeat the
+        // Task-242 heal (it trusts verified writes on freshness alone).
+        const sidOwner = await userStore.getVersionSidOwner(payloadSid).catch(() => null); // payloadSid hoisted above (run-5 TDZ fix)
+        if (sidOwner && sidOwner !== authUuid) {
+          return res.status(403).json({ ok: false, error: 'This configuration version belongs to another account.' });
+        }
+        verified = true;
+        verifiedOwner = authUuid;
+      } catch {
+        return res.status(503).json({ ok: false, error: 'User accounts are unavailable.' });
+      }
+    }
+  }
+  // Task 242: sync_id is FORCED to the sid — the entry must be self-consistent
+  // so the dashboard's WYSIWYG read accepts what the addon actually serves
+  // (a mismatched entry made the dashboard fall back to the library and SHOW
+  // healthy bytes while the addon served the divergent store copy).
+  const payload = { ...body };
+  delete payload.auth_uuid;
+  delete payload.auth_password;
+  payload.sync_id = payloadSid; // hoisted above the auth block (run-5 TDZ fix)
+  // r22: the verified write is STAMPED with the verifying uuid — the heal
+  // (versionInstallMiddleware) only trusts owner-matching verified entries.
+  // R14-22 (run-14 wave 4): the durable-owner refusal above is auth-gated —
+  // an UNVERIFIED write used to land under ANY version sid with no owner
+  // consult at all, while version ids are enumerated to any uuid holder by
+  // /api/install-hints and uuids ride public install URLs; the s-form /
+  // sync_id store-HIT serve faces re-align nothing (the Task-242 heal only
+  // covers canonical-form hits, account-save bridges and the s-form MISS
+  // arm), so a poisoned entry served byte-for-byte until the next canonical
+  // hit. Ownerless sids stay writable (Task-242 anonymous seeding); the
+  // store-outage .catch(()=>null) matches the verified arm's house pattern;
+  // device (h/s) sids are untouched; the gear-activation chain writes
+  // VERIFIED with auth fields and never reaches this arm.
+  if (!verified && isVersionSid(payloadSid)) {
+    const durableOwner = await userStore.getVersionSidOwner(payloadSid).catch(() => null);
+    if (durableOwner) {
+      return res.status(403).json({ ok: false, error: 'This configuration version belongs to another account.' });
+    }
+  }
+  const out = configSync.setConfig(sid, payload, { verified, owner: verifiedOwner });
+  if (!out.ok) return res.status(400).json(out);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, sid: out.sid, verified, entries: configSync.stats().entries });
+});
+
+app.get('/api/config/:sid', ...configSidReadTier, (req, res) => {
   const sid = configSync.normaliseSid(req.params.sid);
   if (!sid) return res.status(400).json({ ok: false, error: 'invalid sync id' });
+  if (isAccountSegmentSid(sid)) {
+    return res.status(403).json({ ok: false, error: 'Account configurations are protected — use /api/config/load/<uuid> with the account password.' });
+  }
   const config = configSync.getConfig(sid);
   if (!config) return res.status(404).json({ ok: false, error: 'unknown sync id' });
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, sid, config });
+  // r22 security-audit run-1 (confirmed medium: sid-holder-reads-api-keys):
+  // the inherited *_api_key VALUES rode version store entries and were
+  // echoed verbatim to any sid holder (install URLs are share artifacts and
+  // /api/install-hints enumerates version ids). The codebase's own doctrine
+  // is count-only echoes — key VALUES resolve server-side at materialization
+  // and the dashboard restores them via the password-verified account load.
+  // Task 321: the redaction now uses the shared PROTECTED_KEY vocabulary
+  // (febbox_ui_token + every export-class key) — redact-to-empty keeps the
+  // dashboard's shape expectations (count-only doctrine unchanged).
+  const redactKeyValues = (node) => {
+    if (!node || typeof node !== 'object') return node;
+    for (const k of Object.keys(node)) {
+      const kl = k.toLowerCase();
+      if ((PROTECTED_KEY_NAMES.has(kl) || PROTECTED_KEY_FIELD_RE.test(kl)) && node[k]) node[k] = '';
+      else if (node[k] && typeof node[k] === 'object') redactKeyValues(node[k]);
+    }
+    return node;
+  };
+  res.json({ ok: true, sid, config: redactKeyValues(JSON.parse(JSON.stringify(config))) });
+});
+
+// ──────────── r32: manifest-URL import bridge (user img 5211) ────────────
+// The Account tab's "Configuration URL" import accepts the addon's OWN
+// install URL (/stremio/<uuid>/manifest.json). That manifest is generated
+// FROM the stored account configuration, but it is not an importable shape —
+// the dashboard answered the paste with "Invalid configuration file format".
+// This bridge returns the SAME stored configuration in the client's export
+// file shape with every key-shaped field STRIPPED: the manifest URL is a
+// share artifact, so the r22 doctrine ("key VALUES resolve server-side; the
+// dashboard restores them via the password-verified account load") applies
+// unchanged. The importer's existing "API keys were not in the file" note
+// covers the stripped keys; settings/formats/versions import fully.
+app.get('/api/manifest-config/:uuid', ...configSidReadTier, async (req, res) => {
+  const uuid = String(req.params.uuid || '').toLowerCase();
+  if (!userStore.isUuid(uuid)) return res.status(400).json({ ok: false, error: 'invalid addon URL' });
+  const sid = configSync.normaliseSid(userStore.sidForUuid(uuid));
+  let config = sid ? configSync.getConfig(sid) : null;
+  if (!config) {
+    // Store miss → durable rehydrate (the manifest route's own ladder) so a
+    // fresh boot resolves the account exactly like its manifest would.
+    const rehydrated = await userStore.rehydrateIntoSyncStore(uuid).catch(() => null);
+    if (rehydrated && rehydrated.config) config = rehydrated.config;
+  }
+  const notFound = () => res.status(404).json({ ok: false, error: 'That addon URL has no stored configuration yet — press Save Configuration on its dashboard first.' });
+  if (!config || typeof config !== 'object') return notFound();
+  // Task 321: vocabulary hoisted to module scope (PROTECTED_KEY_NAMES /
+  // PROTECTED_KEY_FIELD_RE) — shared verbatim with the sid-read redaction.
+  const EXPORT_KEY_NAMES = PROTECTED_KEY_NAMES;
+  const EXPORT_KEY_FIELD_RE = PROTECTED_KEY_FIELD_RE;
+  // run-6 security-audit fix (confirmed high: array bail): the strip now
+  // walks ARRAYS transparently — local_versions[i].config version snapshots
+  // carry the account's real provider keys (buildConfig keeps v.config), and
+  // the old walker bailed on Array.isArray so every key inside the array
+  // survived the strip and shipped to any manifest-URL holder while the
+  // payload asserted apiKeysExcluded:true. Depth cap raised 4 -> 12 (the
+  // store's shape is acyclic and 64KB-bounded; owner-write routes accept
+  // arbitrary JSON with no nesting gate).
+  const stripKeys = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || depth > 12) return;
+    for (const k of Object.keys(node)) {
+      const kl = k.toLowerCase();
+      if (EXPORT_KEY_NAMES.has(kl) || EXPORT_KEY_FIELD_RE.test(kl)) { delete node[k]; continue; }
+      if (node[k] && typeof node[k] === 'object') stripKeys(node[k], depth + 1);
+    }
+  };
+  const clean = JSON.parse(JSON.stringify(config));
+  delete clean.sync_id; delete clean.syncId; // identity rides the session, not the file (export parity)
+  // run-6 security-audit fix (confirmed low: configHash oracle): the digest
+  // is md5 over the RAW stored config (key values included) — it must never
+  // ride the stripped share response (offline guess-verification oracle;
+  // also an export-parity gap: stableConfigJson omits these server-owned
+  // fields).
+  delete clean.configHash; delete clean.configVersion; delete clean.lastModified;
+  stripKeys(clean);
+  // Same shape contract as the client importer: a stored blob that carries no
+  // config-shaped fields is refused honestly (never a silent wipe draft).
+  const looksLikeConfig = Array.isArray(clean.local_versions)
+    || Array.isArray(clean.formatter_templates)
+    || typeof clean.formatter_name === 'string'
+    || Object.keys(clean).some((k) => k.startsWith('source_'));
+  if (!looksLikeConfig) return notFound();
+  const versions = Array.isArray(clean.local_versions) ? clean.local_versions.length : 0;
+  const templates = Array.isArray(clean.formatter_templates) ? clean.formatter_templates.length : 0;
+  const sourcesOn = Object.entries(clean).filter(([k, v]) => k.startsWith('source_') && (v === 'on' || v === true)).length;
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    version: VERSION,
+    exportedAt: new Date().toISOString(),
+    config: clean,
+    metadata: { app: 'phoenix', apiKeysExcluded: true, versions, templates, sourcesOn, fromManifestUrl: true },
+  });
 });
 
 // ──────────── Task 128: image-upload pipeline ────────────
@@ -2615,6 +6916,27 @@ const UPLOAD_DIR = join(__dirname, '..', 'public', 'uploads');
 const UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
 const UPLOAD_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 const uploadHits = new Map(); // ip -> [ms timestamps]
+// r23 (NV `storage-accumulation`): per-client DAILY durable-bytes counter —
+// keyed on the hardened xffClientKey, values { day: 'YYYY-MM-DD', bytes }.
+// Memory-only (resets on restart — the global DB-side budget is the durable
+// backstop); entries are overwritten in place when the UTC day rolls over.
+const durableDayBytes = new Map();
+// Task 321 (run-1 confirmed-low upload-global-day-budget-toctou): the global
+// daily durable cap is a read(SUM) → decide → INSERT sequence split across
+// awaits — concurrent distinct-client uploads all read the same stale SUM and
+// all persisted (verified with the real store: 2 concurrent saves under a
+// 3000B cap produced SUM 4000). Single-instance deployment (render.yaml), so
+// an in-process SYNCHRONOUS reservation (mirroring the per-client slot above)
+// closes the window: incremented before the await, decremented in a finally
+// after the save settles, reconciled against the DB SUM each request.
+let globalDayReservation = { day: '', bytes: 0 };
+function globalDayReserve(day, bytes) {
+  if (globalDayReservation.day !== day) globalDayReservation = { day, bytes: 0 };
+  globalDayReservation.bytes += bytes;
+}
+function globalDayRelease(day, bytes) {
+  if (globalDayReservation.day === day) globalDayReservation.bytes = Math.max(0, globalDayReservation.bytes - bytes);
+}
 function uploadSniff(buf) {
   if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
   if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
@@ -2622,13 +6944,29 @@ function uploadSniff(buf) {
   if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   return null;
 }
-app.post('/api/upload', uploadLimit, express.raw({ type: '*/*', limit: '25mb' }), (req, res) => {
-  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
+// r22 security-audit run-1 (confirmed medium: upload-raw-buffer-before-limiter):
+// the 30/10min check ran INSIDE the handler — AFTER express.raw had already
+// buffered the whole 20MB body, so even 429'd requests paid the allocation
+// (~20-25 concurrent 20MB bodies ≈ transient 400-500MB on the 512MB tier).
+// The limiter is now middleware BEFORE the body parser.
+const uploadRateLimiter = (req, res, next) => {
+  const ip = xffClientKey(req);
   const now = Date.now();
   const hits = (uploadHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
   if (hits.length >= 30) return res.status(429).json({ ok: false, error: 'too many uploads from this IP — try again later' });
   hits.push(now);
+  // Task 321 (run-1 NV uploads-per-client-maps-unbounded-growth): every sibling
+  // bookkeeping map in this subsystem is size-capped — this one grew one entry
+  // per distinct client key for the process lifetime. Cap mirrors aresHits.
+  if (uploadHits.size > 4000) uploadHits.clear();
   uploadHits.set(ip, hits);
+  next();
+};
+app.post('/api/upload', uploadRateLimiter, express.raw({ type: '*/*', limit: '20mb' }), async (req, res) => {
+  // r19 audit fix (F8): the limiter keyed on the LEFTMOST XFF entry —
+  // attacker-chosen, rotation-bypassable (exactly the Task-254 class). The
+  // hardened xffClientKey walker (right-to-left, private/infra skipped) is
+  // the shared key now; the raw cap matches UPLOAD_MAX_BYTES (20mb).
   const buf = Buffer.isBuffer(req.body) ? req.body : null;
   if (!buf || !buf.length) return res.status(400).json({ ok: false, error: 'empty body — send the raw image bytes' });
   if (buf.length > UPLOAD_MAX_BYTES) return res.status(413).json({ ok: false, error: 'image is larger than 20 MB' });
@@ -2641,19 +6979,111 @@ app.post('/api/upload', uploadLimit, express.raw({ type: '*/*', limit: '25mb' })
   try {
     mkdirSync(UPLOAD_DIR, { recursive: true });
     writeFileSync(join(UPLOAD_DIR, name), buf);
-  } catch (err) {
-    return res.status(500).json({ ok: false, error: `write failed: ${err.message}` });
+  } catch {
+    // Task 321 (run-1 hardening): err.message embedded the absolute server
+    // path (UPLOAD_DIR + name) in the client response — return a generic
+    // message; the detail stays in the server log only.
+    logger.error(`[${ADDON_NAME}] upload disk write failed: ${UPLOAD_DIR}/${name}`);
+    return res.status(500).json({ ok: false, error: 'Upload storage is temporarily unavailable — try again later' });
   }
-  const hostUrl = `https://${req.headers.host}`;
-  res.json({ ok: true, url: `${hostUrl}/public/uploads/${name}`, bytes: buf.length, type: mime });
+  // Task 195: .origin — the old .href built https://host//public/uploads/...
+  // (double slash, 404 for any non-browser client).
+  const hostUrl = hostUrlFromReq(req).origin;
+  // Task 195: persist the bytes in the DB so the URL survives redeploys; the
+  // disk write above is only the fast local cache. DB failure degrades to
+  // the pre-195 behavior (disk copy works until the next deploy) and is
+  // reported honestly via `durable`.
+  // r23 security-audit run-1 (NV `storage-accumulation`, owner decision
+  // executed): the durable layer had NO aggregate cap — retention bounds age
+  // (UPLOAD_RETENTION_DAYS, default 14) but not volume, and the audit's
+  // worst case (30 uploads × 20MB every 10 min per client ≈ 864GB/day)
+  // would fill the Turso Free plan's 5GB total storage in minutes. Two
+  // DAILY durable budgets now bound it (UTC day, same format the
+  // created_at defaults produce):
+  //   • UPLOAD_DURABLE_PER_CLIENT_DAY_BYTES (default 8MB — r24 tightened
+  //     from 32MB; user order: "make it use extremely less storage") —
+  //     in-memory counter keyed on the hardened xffClientKey; resets on
+  //     restart (a backstop, not a security boundary — the global cap below
+  //     survives).
+  //   • UPLOAD_DURABLE_GLOBAL_DAY_BYTES (default 32MB — r24 tightened from
+  //     128MB) — the DB's own SUM(bytes) for today (uploads_created_at_idx
+  //     keeps the read bounded; the route is rate-limited so the extra
+  //     query is never a load lever). Survives restarts because the DATA is
+  //     the counter.
+  //   Steady-state worst case = 14 × 32MB ≈ 448MB ≈ 9% of the Free plan's
+  //   5GB — and the r24 vacuum cadence keeps freed pages OUT of the billed
+  //   file. Over budget → the save is SKIPPED (never a 5xx): the file still
+  //   serves from the instance disk and the response honestly reports
+  //   durable:false + a durableNote. 0 disables a budget.
+  let durable = false;
+  let durableNote;
+  {
+    const intEnv = (v, dflt) => { const n = parseInt(v ?? '', 10); return Number.isFinite(n) && n >= 0 ? n : dflt; };
+    // Task 322: global day budget tightened 32MB → 12MB (user: "make sure
+    // extremely less storage usages") — the durable uploads layer now also
+    // carries a HARD 48MB total cap + 7-day retention (userStore side), so
+    // the steady-state worst case is ~48MB instead of the r24-era 448MB.
+    // Task 325 (user: "DB takes too much storage for only 1 user"): both
+    // daily budgets tightened (per-client 8MB → 2MB, global 12MB → 3MB) to
+    // match the userStore side's new 6MB total cap + 3-day retention — the
+    // durable layer's true worst case drops to ≈6MB. Over-budget uploads
+    // still serve from the instance disk with durable:false (unchanged UX).
+    const perClientCap = intEnv(process.env.UPLOAD_DURABLE_PER_CLIENT_DAY_BYTES, 2 * 1024 * 1024);
+    const globalCap = intEnv(process.env.UPLOAD_DURABLE_GLOBAL_DAY_BYTES, 3 * 1024 * 1024);
+    const today = new Date().toISOString().slice(0, 10);
+    if (perClientCap > 0) {
+      const client = xffClientKey(req);
+      let slot = durableDayBytes.get(client);
+      if (!slot || slot.day !== today) { slot = { day: today, bytes: 0 }; if (durableDayBytes.size > 4000) durableDayBytes.clear(); durableDayBytes.set(client, slot); }
+      if (slot.bytes + buf.length > perClientCap) {
+        durableNote = 'daily durable storage budget reached for this client — file served from the instance disk only';
+      } else {
+        slot.bytes += buf.length;
+      }
+    }
+    if (!durableNote && globalCap > 0 && userStore.enabled()) {
+      const dayStart = `${today} 00:00:00`;
+      // Task 321: reserve SYNCHRONOUSLY before the awaited SUM read so
+      // concurrent requests serialize their admissions; the SUM stays as the
+      // durable reconciliation (restarts reset the reservation — the DB SUM
+      // remains the durable backstop). Admission invariant: durable-committed
+      // bytes (SUM) + all in-flight reservations (including THIS request)
+      // must stay within the cap; a refusal releases this reservation.
+      globalDayReserve(today, buf.length);
+      let used = null;
+      try { used = await userStore.uploadsDayBytes(dayStart); } catch { used = null; }
+      const reservedNow = (globalDayReservation.day === today ? globalDayReservation.bytes : 0);
+      if (used != null && used + reservedNow > globalCap) {
+        globalDayRelease(today, buf.length);
+        durableNote = 'daily durable storage budget reached for this deployment — file served from the instance disk only';
+      }
+    }
+    if (!durableNote) {
+      try { await userStore.saveUpload(name, mime, buf); durable = true; }
+      catch { durableNote = 'durable store unavailable — file served from the instance disk only'; }
+      // Task 321: a failed save never consumed durable budget — release the
+      // reservation so a flaky store does not burn the daily window.
+      if (!durable) globalDayRelease(today, buf.length);
+    }
+  }
+  res.json({ ok: true, url: `${hostUrl}/public/uploads/${name}`, bytes: buf.length, type: mime, durable, ...(durableNote ? { durableNote } : {}) });
 });
 app.get('/upload', (req, res) => {
+  // Task 396 (P3 hunt): no-store parity — /configure, / and /status serve
+  // HTML no-store; /upload was the last cacheable HTML face (sendFile emits
+  // Last-Modified + ETag, so a returning browser could heuristically run the
+  // PREVIOUS upload.html after a deploy).
+  res.setHeader('Cache-Control', 'no-store');
   res.sendFile(join(__dirname, '..', 'public', 'upload.html'));
 });
 
-app.post('/api/formatter-preview', (req, res) => {
-  const nameTemplate = typeof req.body?.name === 'string' ? req.body.name.slice(0, 20000) : '';
-  const descriptionTemplate = typeof req.body?.description === 'string' ? req.body.description.slice(0, 20000) : '';
+app.post('/api/formatter-preview', formatterPreviewTier, (req, res) => {
+  // Task 383: UNCAPPED incoming templates (unlimited-templates law) — a
+  // preview of a huge template must render what will actually SHIP; slicing
+  // here showed a different render than the saved pair. Size is bounded by
+  // the body parser (4mb) and the engine's own render-length guard.
+  const nameTemplate = typeof req.body?.name === 'string' ? req.body.name : '';
+  const descriptionTemplate = typeof req.body?.description === 'string' ? req.body.description : '';
   let source = FORMATTER_SAMPLES;
   if (Array.isArray(req.body?.samples)) {
     const cleaned = req.body.samples.slice(0, 8).map(normalisePreviewSample).filter(Boolean);
@@ -2683,7 +7113,10 @@ app.post('/api/formatter-preview', (req, res) => {
       title: StreamResolver.prototype.buildTitle.call(null, urlResult),
     };
   };
-  if (!nameTemplate.trim() && !descriptionTemplate.trim()) {
+  if ((!nameTemplate.trim() && !descriptionTemplate.trim()) || isLegacyDefaultFormatterPair(nameTemplate, descriptionTemplate)) {
+    // Task 382: empty = the Default state (native cards); the old engine's
+    // pass-through pair migrates to the same native path — byte-mirrored by
+    // the bundle's renderTemplates (task374 differential owns the equality).
     return res.json({
       ok: true,
       samples: source.map((sample) => {
@@ -2704,20 +7137,16 @@ app.post('/api/formatter-preview', (req, res) => {
   }
   const samples = source.map((sample) => {
     try {
-      // the real resolver passes the NATIVE builders' output as stream text —
-      // mirror that here so every template (incl. the Default pair) previews
-      // exactly what a real card would show
-      let streamText = sample.stream;
-      try {
-        const native = nativeText(sample);
-        if (native.name) streamText = { ...streamText, name: native.name };
-        if (native.title) streamText = { ...streamText, title: native.title };
-      } catch { /* keep sample strings */ }
-      const formatted = formatter.formatStream({
+      // Task 382: the REAL AIOStreams engine renders the template path —
+      // the sample's meta becomes the reference's ParsedStream (the same
+      // adapter the resolver runs), so the preview is byte-identical to what
+      // real cards render. Engine error markers render INLINE (the same
+      // docs behaviour the reference shows) so a broken token is visible
+      // instead of the card silently falling back to the native format.
+      const formatted = aioFormatter.formatCard({
         nameTemplate,
         descriptionTemplate,
         meta: sample.meta,
-        stream: streamText,
         addonName: sample.addonName || ADDON_NAME,
         url: sample.url,
         requestType: sample.requestType,
@@ -2726,10 +7155,6 @@ app.post('/api/formatter-preview', (req, res) => {
         addon: sample.addon,
         metadata: sample.metadata,
         user: sample.user,
-        // Task 143: docs behaviour — engine error markers render INLINE in
-        // the preview so the user can see exactly which token broke, instead
-        // of the card silently falling back to the built-in format.
-        inlineErrors: true,
       });
       return { label: sample.label, name: tidyPreviewText(formatted.name), description: tidyPreviewText(formatted.description), error: null };
     } catch (e) {
@@ -2737,6 +7162,32 @@ app.post('/api/formatter-preview', (req, res) => {
     }
   });
   res.json({ ok: true, samples, defaults: FORMATTER_DEFAULTS });
+});
+
+// Task 369→382 REVISION: the normalisation REWRITE is gone with the old
+// engine. The REAL AIOStreams engine is now this addon's formatter, so any
+// template that works there works here byte-identically — an export needs no
+// rewriting. This endpoint now VALIDATES the pair with the reference parser
+// (validateTemplate diagnostics) and returns it UNCHANGED; the client still
+// receives {ok, name, description} so the export flow keeps working.
+app.post('/api/formatter-normalize', formatterPreviewTier, (req, res) => {
+  // Task 383: UNCAPPED (unlimited-templates law) — validate exactly the bytes
+  // that will ship; slicing here validated a different template than the one
+  // the user exports.
+  const name = typeof req.body?.name === 'string' ? req.body.name : '';
+  const description = typeof req.body?.description === 'string' ? req.body.description : '';
+  if (!name.trim() && !description.trim()) {
+    return res.status(400).json({ ok: false, error: 'both templates are empty' });
+  }
+  try {
+    const diagnostics = [
+      ...aioFormatter.validateTemplate(name).map((d) => ({ template: 'name', ...d })),
+      ...aioFormatter.validateTemplate(description).map((d) => ({ template: 'description', ...d })),
+    ];
+    return res.json({ ok: true, name, description, diagnostics });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 200) });
+  }
 });
 
 // ──────────── Task 98: configure + status pages (see public/*.js|css) ────────────
@@ -2755,9 +7206,7 @@ app.post('/api/formatter-preview', (req, res) => {
 // /api/status, /api/formatter-preview. No donation UI, no external service
 // references anywhere in the page.
 app.get('/configure', (req, res) => {
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  res.sendFile(join(__dirname, '..', 'public', 'configure.html'));
+  sendConfigureHtml(res); // Task 354: content-busted assets
 });
 
 // Task 89: egress watch telemetry — rolling probe history for the upstream-gated
@@ -2765,6 +7214,14 @@ app.get('/configure', (req, res) => {
 app.get('/debug/egresswatch', (req, res) => {
   res.json(getEgressWatchInfo());
 });
+
+// (The /debug/mlbwatch route REMOVED Task 264 with the movielinkbd source.)
+
+// Task 254: the /debug/xffowner instrument lived here for ONE deploy cycle
+// (7e27fba) to settle the run-2 needs_validation edge fact — measured APPEND
+// (spoof survives leftmost: '6.6.6.6,47.57.242.119, 172.68.175.47,
+// 10.24.242.28'), confirmed medium, xffClientKey re-keyed rightmost-non-infra
+// (same commit). Instrument REMOVED — no header-echo surface on the addon.
 
 // Task 96: seekGate verdict state — which google-family targets probed
 // 'seekable' (206, cards upgraded to direct) vs 'linear' (200, cards stay
@@ -2788,45 +7245,79 @@ app.get('/debug/seekgate', (req, res) => {
 // needed Range-probe answers from PROD vantage (403-vs-206 classes differ by
 // egress IP), and r.text() on an 18GB video would OOM the instance. The read
 // cap makes probing video URLs safe.
-app.get('/debug/rawfetch', rawfetchLimit, async (req, res) => {
+app.get('/debug/rawfetch', async (req, res) => {
   const rawUrl = req.query.url;
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
     return res.status(400).json({ error: 'query param url required (http/https)' });
   }
+  // Task 252 security-audit run-1 (confirmed medium): this diagnostic is an
+  // unauthenticated fetch oracle — constrain it to the shared egress policy,
+  // GET/HEAD only, and make the body cap DEFAULT-ON (the opt-in cap let the
+  // default r.text() buffer unbounded upstream bodies).
+  let targetUrl;
+  try { targetUrl = new URL(rawUrl); } catch { return res.status(400).json({ error: 'Invalid URL' }); }
+  if (!isPublicHttpUrl(targetUrl)) {
+    return res.status(400).json({ error: 'Only public http(s) URLs can be fetched' });
+  }
+  try {
+    await assertPublicDns(targetUrl.hostname);
+  } catch { return res.status(400).json({ error: 'That host resolves to a private address and cannot be fetched' }); }
   const method = String(req.query.method || 'GET').toUpperCase();
-  const httpMethod = ['GET', 'POST', 'HEAD'].includes(method) ? method : 'GET';
+  if (method !== 'GET' && method !== 'HEAD') {
+    return res.status(400).json({ error: 'Only GET/HEAD methods are allowed' });
+  }
   const body = req.query.body;
   const ct = req.query.ct;
   const rangeHeader = req.query.range && /^bytes=\d+-\d*$/i.test(String(req.query.range)) ? String(req.query.range) : null;
-  // SECURITY-002: the read is ALWAYS capped (default 64KB) — the old
-  // `maxbytes`-absent path did `r.text()` on whatever the URL served, so one
-  // request could stream a multi-GB body into memory and OOM the instance.
-  const maxBytes = Math.max(1, Math.min(parseInt(req.query.maxbytes, 10) || 65536, 65536));
+  // Task 252: cap is now default-ON at 64KiB; maxbytes can lower it further.
+  // Task 253 run-2 (confirmed medium: debug-rawfetch-unauth-ssrf-oracle-unbounded-buffer):
+  // clamp BOTH ends — 'maxbytes=-1' previously skipped the capped reader and
+  // fell through to unbounded r.text() (the exact defect run-1 removed).
+  const parsedMaxBytes = parseInt(req.query.maxbytes, 10);
+  const maxBytes = Math.min(Number.isFinite(parsedMaxBytes) && parsedMaxBytes > 0 ? parsedMaxBytes : 65536, 65536);
   const extraHeaders = {};
   if (ct) extraHeaders['Content-Type'] = ct;
   if (req.query.origin) extraHeaders['Origin'] = req.query.origin;
   if (req.query.referer) extraHeaders['Referer'] = req.query.referer;
   if (rangeHeader) extraHeaders['Range'] = rangeHeader;
-  // SECURITY-001: public egress only — this endpoint used to fetch loopback /
-  // private / link-local URLs verbatim and return status + a body preview.
-  let targetUrl;
-  try {
-    targetUrl = await assertPublicHttpUrl(rawUrl);
-  } catch (e) {
-    return res.status(400).json({ error: e.message });
-  }
   const t0 = Date.now();
   try {
-    const r = await guardedFetch(targetUrl, {
-      method: httpMethod,
-      ...(httpMethod !== 'GET' && httpMethod !== 'HEAD' && body ? { body } : {}),
+    // Task 335: connect-time-guarded rung — /debug/rawfetch fetches
+    // operator-pasted URLs through the guarded dispatcher.
+    const r = await guardedFetch(rawUrl, {
+      method: method === 'GET' ? 'GET' : method,
+      ...(method !== 'GET' && body ? { body } : {}),
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'Accept': 'text/html,*/*', ...extraHeaders },
       signal: AbortSignal.timeout(12000),
-    }, { maxRedirects: req.query.noredirect ? 0 : 5 });
-    const cappedRead = await readCapped(r, maxBytes);
-    // Task 96: capped read — at most maxBytes, then the body stream is
-    // cancelled so an 18GB upstream can never be buffered (SECURITY-002).
-    const text = cappedRead.buf.toString('latin1');
+      redirect: req.query.noredirect ? 'manual' : 'follow',
+    });
+    // Task 265 (CF/security audit): name+DNS final-hop re-check — the
+    // name-only check was MEASURED passing a public-name→loopback redirect
+    // and relaying the internal body (bounded local proof, 7576 bytes of
+    // internal manifest returned through httpbin/redirect-to). Same primitive
+    // as every other relay branch (Task 253 run-2 class).
+    await assertEgressFinalHop(r);
+    // Task 96: capped read — stream at most maxBytes, then cancel the body so
+    // an 18GB upstream can never be buffered.
+    let text = '';
+    if (maxBytes > 0 && r.body) {
+      const reader = r.body.getReader();
+      let got = 0;
+      try {
+        while (got < maxBytes) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          text += Buffer.from(value).toString('latin1', 0, Math.min(value.length, maxBytes - got));
+          got += value.length;
+        }
+      } catch {}
+      // reader.cancel() also cancels the underlying stream — do NOT also
+      // call r.body.cancel(): it rejects (stream locked) as an UNHANDLED
+      // promise rejection, and sync try/catch cannot catch it.
+      try { await reader.cancel(); } catch {}
+    } else {
+      text = await r.text();
+    }
     return res.json({
       url: rawUrl,
       ok: r.ok,
@@ -2850,7 +7341,6 @@ app.get('/debug/rawfetch', rawfetchLimit, async (req, res) => {
   }
 });
 
-
 // ============== LANDING PAGE ==============
 app.get('/', (req, res) => {
   // Task 74: keepalive probe counter — makes UptimeRobot pings observable.
@@ -2858,17 +7348,75 @@ app.get('/', (req, res) => {
   lastRootHitAt = new Date().toISOString();
   // Task 98: the configure dashboard IS the landing page now (same-to-same
   // with the reference addon). Keepalive counters stay untouched.
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  res.sendFile(join(__dirname, '..', 'public', 'configure.html'));
+  sendConfigureHtml(res); // Task 354: content-busted assets
 });
 
 // ============== START ==============
+// r19 audit fix (F14): terminal error middleware — unexpected throws
+// (malformed JSON bodies, middleware bugs) used to hit Express's default
+// HTML handler. A JSON 500 with a generic message keeps every client shape
+// consistent and never leaks internals. Must be the LAST app.use.
+app.use((err, req, res, _next) => {
+  // Body-parser errors get their honest status (400-class); everything
+  // else is a generic 500.
+  const status = err?.type === 'entity.parse.failed' || err?.type === 'entity.too.large' ? (err.status || 400) : 500;
+  try { logger.error(`[unhandled] ${req.method} ${req.originalUrl?.slice(0, 120)}: ${err?.message || err}`); } catch { /* logging never throws */ }
+  if (res.headersSent) { try { res.end(); } catch { /* socket gone */ } return; }
+  // Task 384: the too-large refusal names the ACTUAL limit and the fix —
+  // the opaque "request entity too large" was exactly what the user's sync
+  // failure looked like from the dashboard.
+  const message = status === 500 ? 'Internal server error'
+    : err?.type === 'entity.too.large'
+      ? `Config too large to upload (${err.limit ? Math.round(Number(err.limit) / 1048576) + 'MB request limit' : 'request limit exceeded'}) — shorten templates or trim config-version snapshots.`
+    : (err?.message || 'Bad request');
+  res.status(status).json({ error: message });
+});
+// r19 audit fix (subtitle-audit F3): a rejected promise with no observer
+// (e.g. an engine job that rejects after its route's race timer already
+// resolved) terminates Node ≥15 by default. Log-and-continue — the worst
+// case is one degraded request, not a dead server.
+process.on('unhandledRejection', (reason) => {
+  try { logger.error(`[unhandledRejection] ${reason?.stack || reason?.message || reason}`); } catch { /* never throws */ }
+});
 app.listen(PORT, HOST, () => {
   logger.log(`[${ADDON_NAME}] listening on http://${HOST}:${PORT}`);
   logger.log(`[${ADDON_NAME}] manifest: http://${HOST}:${PORT}/manifest.json`);
   logger.log(`[${ADDON_NAME}] Sources: ${sources.length} (${sources.map(s => s.id).join(', ')})`);
   logger.log(`[${ADDON_NAME}] Extractors: ${extractors.length} (${extractors.map(e => e.id).join(', ')})`);
+  // r21 anti-hibernate self-ping: first ping 60s after boot (covers the
+  // deploy-followed-by-silence case), then every 10 minutes — Render's idle
+  // detector needs 15 quiet minutes, so hibernation can never begin.
+  if (process.env.SELF_PING !== 'off' && SELF_PING_URL) {
+    logger.log(`[${ADDON_NAME}] self-ping armed: ${SELF_PING_URL}/manifest.json every 10 min (anti-hibernate)`);
+    const firstPing = setTimeout(() => { selfPingOnce('first'); }, 60 * 1000);
+    firstPing.unref?.();
+    const pingTimer = setInterval(() => { selfPingOnce('interval'); }, SELF_PING_INTERVAL_MS);
+    pingTimer.unref?.();
+  }
+  // Task 225: warm the persistent stream-cache pool (DB) AT BOOT — the
+  // TLS handshake + schema check cost ~2-3s cold, which blew the first
+  // resolve's hydration window on every post-restart open. Fire-and-forget:
+  // a DB outage changes nothing (fail-open store). This is a ONE-connection
+  // keepalive, not a prewarm of upstream sources (the Task 54 no-prewarm
+  // user contract stands — no origin TLS warmup happens here).
+  streamCacheStore.warm();
+  // Task 318: sync-store boot warmup — the configSync store persists to /tmp
+  // (ephemeral on Render), so EVERY deploy started with an empty store and
+  // the owner-default subtitle/credential sync stayed dead until the
+  // operator's first dashboard login re-seeded it. Rehydrate the durable
+  // account configs into the store at boot (same verified Task-242
+  // rehydrateIntoSyncStore path, durable configVersion timestamps,
+  // REHYDRATE budget). Fire-and-forget + bounded: a DB outage changes
+  // nothing (the pre-318 behavior is the honest fallback).
+  (async () => {
+    try {
+      const uuids = await userStore.listAccountUuids(200);
+      if (!uuids.length) return;
+      const results = await Promise.allSettled(uuids.map((u) => userStore.rehydrateIntoSyncStore(u)));
+      const healed = results.filter((r) => r.status === 'fulfilled' && r.value).length;
+      if (healed) logger.log(`[${ADDON_NAME}] sync-store boot warmup: ${healed}/${uuids.length} account configs rehydrated (owner-default sync live without a dashboard login)`);
+    } catch { /* fail-open — never blocks boot */ }
+  })();
   // Task 54: boot-time warmup REMOVED (user request, standing): the original
   // PhoeniX repo has no pre-warm. On the 0.1-CPU free tier the 50+ origin TLS
   // handshakes raced exactly the requests that follow a scale-from-zero boot
@@ -2904,11 +7452,47 @@ app.listen(PORT, HOST, () => {
     logger,
   });
 
+  // (Task 260 startMlbSolverWatch() REMOVED Task 264 — retired with the source.)
+
   // Task 98: real-time source status monitor — sequential background prober
   // (one source every ~25s, playback-yielding) feeding /api/status and the
   // configure UI's per-source dots. Starts 20s after boot; see the module's
   // safety rules. PHOENIX_SOURCE_MONITOR=0 disables.
+  // r26: the monitor's probe boundary is also where the Recent changes
+  // card's provider events are born — health flips and stream-count shifts
+  // land in the userStore activity ledger (global rows) so every signed-in
+  // device sees them. Strictly fire-and-forget: a ledger hiccup can never
+  // touch a probe or any request path.
+  setSourceEventSink((evt) => {
+    userStore.activityAppendGlobal(evt?.kind === 'streams' ? 'streams' : 'health', String(evt?.m || ''))
+      .catch(() => {});
+  });
+  // r34 (user img_5214): restore the last-known monitor snapshot BEFORE the
+  // first sweep so the Status surfaces open on real data instead of a wall of
+  // UNKNOWN/"Checking…" after every Render spin-down. Strictly fire-and-forget:
+  // a store hiccup degrades to the pre-r34 boot (empty store, honest UNKNOWNs).
+  // The first sweep starts at the +20s settle inside startSourceMonitor, so the
+  // restore usually lands before probing begins; a late restore only fills
+  // records no fresh probe has claimed yet (restore is never newer than truth).
+  import('./utils/monitorStore.cjs').then((m) => m.initialize())
+    .then((ok) => {
+      if (!ok) return null;
+      return restoreMonitorFromStore();
+    })
+    .then((r) => { if (r && r.restored) logger.log(`[${ADDON_NAME}] monitor snapshot restored: ${r.restored} sources (last-known states, honest timestamps)`); })
+    .catch(() => {});
   startSourceMonitor(sources, ANIME_ONLY_SOURCE_IDS);
+
+  // Task 211: bring the user store up WITH the server — the startup
+  // CREATE TABLE IF NOT EXISTS (user_configs / trusted_uuids / uploads /
+  // users) runs here, so a fresh database never meets a missing table.
+  // Fire-and-forget: a slow/unreachable database must never hold the boot.
+  userStore.initialize()
+    .then((ok) => logger.log(`[${ADDON_NAME}] userStore ${ok ? 'ready (schema ensured, users table created)' : 'unavailable — account endpoints degrade to 503 (see /debug/userstore)'}`))
+    .catch((e) => logger.log(`[${ADDON_NAME}] userStore init error: ${e?.message || e}`));
+  // Task 274: the one-shot copy scaffolding (Task 273) is removed —
+  // the store is Turso-only, starting clean and fresh per the
+  // user's order; no data migration runs on any boot.
 });
 
 process.on('SIGTERM', () => process.exit(0));

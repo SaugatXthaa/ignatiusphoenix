@@ -6,7 +6,7 @@ const mod = require_('./anisnatch.cjs');
 
 const res = await mod.getStreams({ title: "Frieren: Beyond Journey's End", year: 2023 }, 'tv', 1, 1);
 console.log('cards:', res.length);
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const seen = new Set();
 for (const s of res) {
   const u = String(s.url);

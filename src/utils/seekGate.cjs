@@ -38,11 +38,14 @@
 //      or delay one.
 //   2. 1KB-CAPPED READS (Task 95 OOM lesson) — the probe cancels the body
 //      after 1KB; an upstream that ignores Range can never stream GBs in.
-//   3. BOUNDED CONCURRENCY — max 6 probes in flight; per-URL single-flight.
+//   3. BOUNDED CONCURRENCY — max 12 probes in flight; per-URL single-flight.
 //   4. SELF-HEALING TTLs — 'linear' verdicts expire fast (30min) so a google
 //      behavior change is picked up; 'seekable' lives 6h (google tokens are
 //      long-lived; a stale seekable verdict degrades to 200-linear, which is
 //      today's behavior anyway — never to breakage).
+//   5. BOUNDED VERDICT CACHE (Task 177) — the google family mints per-token
+//      URLs (movielinkbd/cinefreak/uhdmovies), so verdict keys churn forever;
+//      the Map is capped like streamGate's (2048, clear-on-overflow).
 
 'use strict';
 
@@ -54,6 +57,7 @@ const TTL_LINEAR_MS = 30 * 60 * 1000;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const verdicts = new Map(); // inner url -> { state: 'seekable'|'linear', at }
+const VERDICTS_CAP = 2048;  // Task 177: same cap discipline as streamGate verdicts
 const inFlight = new Set();   // target urls being probed (single-flight)
 const promises = new Set();   // in-flight probe promises (pendingSettled)
 let inFlightCount = 0;
@@ -91,7 +95,10 @@ async function probe(targetHref) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), PROBE_TIMEOUT_MS);
   try {
-    const r = await fetch(targetHref, {
+    // Task 337 (run-10, confirmed low streamGate-probe-rungs): guarded probe
+    // (was plain fetch) — a refused/private target maps to the conservative
+    // 'linear' verdict through the existing error path (never throws).
+    const r = await guardedProbeFetch(targetHref, {
       headers: { 'User-Agent': UA, 'Accept': '*/*', 'Range': 'bytes=0-1023' },
       signal: ac.signal,
       redirect: 'follow',
@@ -135,7 +142,10 @@ function kick(cardHref) {
   inFlight.add(target);
   inFlightCount++;
   const p = probe(target)
-    .then(state => { verdicts.set(target, { state, at: Date.now() }); })
+    .then(state => {
+      if (verdicts.size >= VERDICTS_CAP) verdicts.clear(); // Task 177: bounded
+      verdicts.set(target, { state, at: Date.now() });
+    })
     .catch(() => {})
     .finally(() => { inFlight.delete(target); inFlightCount--; promises.delete(p); });
   promises.add(p);
@@ -172,5 +182,8 @@ function _setVerdict(cardHref, state) {
   const target = googleTargetOf(cardHref);
   if (target) verdicts.set(target, { state, at: Date.now() });
 }
+
+// Task 337: shared guarded-probe helper (see streamGate.cjs for the rationale).
+const { guardedProbeFetch } = require('./guardedProbe.cjs');
 
 module.exports = { googleTargetOf, kick, verdictSync, pendingCount, pendingSettled, _debug, _setVerdict };

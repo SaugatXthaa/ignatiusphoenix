@@ -16,6 +16,9 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { gotScraping } from 'got-scraping';
 import { HeaderGenerator } from 'header-generator';
+import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 390 (audit-cf-run1: got-tier AnimeGG): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const ANIMEGG_BASE = 'https://www.animegg.org';
 const ANILIST_GQL = 'https://graphql.anilist.co';
@@ -24,10 +27,12 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const hg = new HeaderGenerator({ browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'], locales: ['en-US', 'en'] });
 
 async function fetchText(url, referer) {
+  assertPublicProbeEntry(url);
   const res = await gotScraping.get(url, {
     headers: { ...hg.getHeaders({ httpVersion: '2' }), 'User-Agent': UA, 'Accept': 'text/html', ...(referer && { Referer: referer }) },
     timeout: { request: 12000 }, throwHttpErrors: false, http2: true,
   });
+  assertPublicFinalHopUrl(res && res.url);
   return res.statusCode === 200 ? res.body : null;
 }
 
@@ -43,11 +48,13 @@ async function resolveAniList(name) {
     }`;
   try {
     const { gotScraping } = await import('got-scraping');
+    assertPublicProbeEntry(ANILIST_GQL);
     const res = await gotScraping.post(ANILIST_GQL, {
       headers: { 'User-Agent': UA, 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ query, variables: { search: name } }),
       timeout: { request: 10000 }, throwHttpErrors: false,
     });
+    assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode === 200) {
       const data = JSON.parse(res.body);
       const media = data?.data?.Page?.media || [];
@@ -63,7 +70,7 @@ async function resolveAniList(name) {
       signal: AbortSignal.timeout(10000),
     });
     if (res.ok) {
-      const jikanData = await res.json();
+      const jikanData = await boundedFetchJson(res)
       const results = jikanData?.data || [];
       if (results.length > 0) {
         // Convert Jikan results to AniList-like shape (id: null — will use MAL ID)
@@ -86,7 +93,7 @@ async function resolveAniList(name) {
       signal: AbortSignal.timeout(10000),
     });
     if (res.ok) {
-      const kitsuData = await res.json();
+      const kitsuData = await boundedFetchJson(res)
       const results = kitsuData?.data || [];
       if (results.length > 0) {
         return results.map(r => ({

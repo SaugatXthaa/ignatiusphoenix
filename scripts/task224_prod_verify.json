@@ -1,0 +1,50 @@
+[
+  {
+    "name": "One Piece S1E1",
+    "id": "tmdb:37854:1:1",
+    "count": 2,
+    "cards": "[gogoanime] search \"One Piece\" → 10 article(s)",
+    "noMatch": null,
+    "firstTitle": null
+  },
+  {
+    "name": "One Piece S21E1095 (absolute)",
+    "id": "tmdb:37854:21:1095",
+    "count": 2,
+    "cards": "[gogoanime] search \"One Piece\" → 10 article(s)",
+    "noMatch": null,
+    "firstTitle": null
+  },
+  {
+    "name": "Demon Slayer S1E1",
+    "id": "tmdb:85937:1:1",
+    "count": 1,
+    "cards": "[gogoanime] search \"Demon Slayer: Kimetsu no Yaiba\" → 2 article(s)",
+    "noMatch": null,
+    "firstTitle": null
+  },
+  {
+    "name": "Demon Slayer S3E1 (cumulative=34)",
+    "id": "tmdb:85937:3:1",
+    "count": 0,
+    "cards": "[gogoanime] search \"Demon Slayer: Kimetsu no Yaiba\" → 2 article(s)",
+    "noMatch": "[gogoanime] Demon Slayer: Kimetsu no Yaiba S03E01 → 0 (no live rows on any candidate)",
+    "firstTitle": null
+  },
+  {
+    "name": "Frieren S2E1",
+    "id": "tmdb:209867:2:1",
+    "count": 2,
+    "cards": "[gogoanime] search \"Frieren: Beyond Journey's End\" → 0 article(s)",
+    "noMatch": "[gogoanime] search \"Frieren: Beyond Journey's End\" → 0 article(s)",
+    "firstTitle": null
+  },
+  {
+    "name": "MHA S8E1 (Final Season)",
+    "id": "tmdb:65930:8:1",
+    "count": 2,
+    "cards": "[gogoanime] search \"My Hero Academia\" → 0 article(s)",
+    "noMatch": "[gogoanime] search \"My Hero Academia\" → 0 article(s)",
+    "firstTitle": null
+  }
+]

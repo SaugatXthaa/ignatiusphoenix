@@ -39,6 +39,8 @@
 'use strict';
 
 const crypto = require('crypto');
+const { boundedFetchBytes, boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 
 const PROVIDER_NAME = 'CineJoy';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
@@ -73,7 +75,7 @@ async function getServers() {
       signal: AbortSignal.timeout(8000),
     });
     if (res.ok) {
-      const data = await res.json();
+      const data = await boundedFetchJson(res)
       const names = (data.servers || []).filter(function (s) { return s && s.name && s.status === 'ok'; }).map(function (s) { return s.name; });
       if (names.length > 0) {
         _serversCache = names;
@@ -106,7 +108,21 @@ async function downloadFreshWasm() {
     signal: AbortSignal.timeout(12000),
   });
   if (!res.ok) throw new Error('HTTP ' + res.status);
-  const buf = Buffer.from(await res.arrayBuffer());
+  const buf = await boundedFetchBytes(res);
+  // Task 321 (security audit run-1, scraper-layer.remote-wasm-exec-unpinned):
+  // full sha384 vendoring is IMPOSSIBLE for this protocol — measured fact (in-
+  // file comment above + audit re-verification): the server ROTATES the wasm
+  // key material (byte-different, same 67,222-byte size); a static pin would
+  // 404 every sealed request and kill the source. Honest containment instead:
+  // the URL is a code CONSTANT (never request-derived), the byte length is
+  // pinned to the protocol's fixed module size (±0 tolerance measured across
+  // rotations), the wasm magic is enforced, and oversize is refused BEFORE
+  // compile — a hostile upstream cannot inflate memory or smuggle a non-wasm
+  // payload through this path. Residual: whoever controls api.wing.st (the
+  // same authority this source's API depends on entirely) can still serve
+  // rotating-but-valid wasm; documented accepted risk, owner-visible.
+  if (buf.length !== 67222) throw new Error('wasm size drifted from the measured protocol constant (' + buf.length + 'B ≠ 67222B) — refusing compile');
+  if (!(buf[0] === 0x00 && buf[1] === 0x61 && buf[2] === 0x73 && buf[3] === 0x6d)) throw new Error('wasm magic missing — refusing compile');
   const mod = await WebAssembly.compile(buf);
   _wasmInstance = await WebAssembly.instantiate(mod, {});
   _wasmIsEmbedded = false;
@@ -252,7 +268,7 @@ async function getTMDBInfo(tmdbId, type) {
   try {
     const res = await fetch(url, { headers: { 'User-Agent': UA } });
     if (!res.ok) return null;
-    const d = await res.json();
+    const d = await boundedFetchJson(res)
     return {
       title: type === 'tv' ? d.name : d.title,
       tmdbId: tmdbId,
@@ -304,7 +320,7 @@ async function sealedPost(req) {
   if (!res.ok) {
     return { httpStatus: res.status };
   }
-  const responseBuf = Buffer.from(await res.arrayBuffer());
+  const responseBuf = await boundedFetchBytes(res);
   const decrypted = await decryptResponse(responseBuf, sealed);
   return { data: decrypted.data, status: decrypted.status };
 }
@@ -336,7 +352,9 @@ async function fetchFromServer(server, tmdbId, type, season, episode, tmdbInfo) 
 // doesn't actually have the content.
 async function validateStreamUrl(url, headers) {
   try {
-    const res = await fetch(url, {
+    // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier cinejoy): the probed URL comes from the decrypted
+    // upstream server body — guarded; EGRESS_PRIVATE → catch → false → the caller filters the stream out.
+    const res = await guardedProbeFetch(url, {
       method: 'GET',
       headers: { 
         'User-Agent': headers['User-Agent'] || UA, 
@@ -346,7 +364,7 @@ async function validateStreamUrl(url, headers) {
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return false;
-    const body = await res.text();
+    const body = await boundedFetchText(res)
     // HLS playlists start with #EXTM3U
     return body.trimStart().startsWith('#EXTM3U') || body.length > 0;
   } catch (e) {

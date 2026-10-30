@@ -4,7 +4,7 @@
 // (c) shipped canary + DEFINITIVE_MISS + 30min negative cache (2f214ea), verified on prod.
 // This round: confirm prod is on f84df71, catch any Render IP rotation SINCE Task 87, re-probe the
 // egress-class sources, check acer upstream limiter state, and one merged leak-scan round.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const PREV_IP = '74.220.48.71'; // Tasks 83/87
 
 const MOVIE1 = 'tmdb:693134';    // Dune: Part Two

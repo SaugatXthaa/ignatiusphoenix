@@ -7,7 +7,7 @@
 //  S4. health / manifest / configure page all 200
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const t = (label, cond, extra = '') => {
   if (cond) { pass++; console.log(`  PASS ${label}`); }

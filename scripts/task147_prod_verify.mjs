@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Task 147 prod verify — behavioral checks on the deployed instance.
 // WAIT-FOR-DEPLOY: pass --wait to poll /debug/env's version marker + bootAt.
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const WAIT = process.argv.includes('--wait');
 
 async function waitDeploy() {

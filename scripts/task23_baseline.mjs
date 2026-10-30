@@ -223,13 +223,17 @@ async function runChecks(child, logFile, bootLines) {
   //   memory.md §25 for the evidence trail)
   // Task 97: 66 → 67 — persianstremio RESTORED at user request (upstream
   //   vercel.app CF gate cleared; user confirms it works perfectly)
-  check('boot source count = 67', srcM && srcM[1] === '67', `got ${srcM?.[1]}`);
+  // Task 181/184: → 70 — movix wave-3 additions
+  // Task 185: 70 → 69 — duplicate '4khdhub' registration removed (same
+  //   shared scraper as fourkhdhubone; user-facing duplicate cards)
+  check('boot source count = 69', srcM && srcM[1] === '69', `got ${srcM?.[1]}`);
   // Task 25: 30 → 31 — VidZee extractor registered (ported file existed but
   // was never wired into createExtractors; vidzee source shipped 0 streams).
   // Task 28: 31 → 32 — MixDrop extractor (verhdlink mixdrop mirrors → direct MP4)
   // Task 30: 32 → 33 — VidSrcMe extractor (necro vidsrc.me chain unlock)
   // Task 92: 33 → 34 — UnlimPlay extractor (unlimplay.com aggregator, CineHDPlus delivery)
-  check('boot extractor count = 34', extM && extM[1] === '34', `got ${extM?.[1]}`);
+  // Task 181/184: → 39 — veev + wishonly + coflix + uqload + vidmoly wave-3 registrations
+  check('boot extractor count = 39', extM && extM[1] === '39', `got ${extM?.[1]}`);
 
   // removed-source leakage at registry level
   // Task 66: movieblast was RE-PORTED by design (orig parity, delivers) —
@@ -338,11 +342,18 @@ async function runChecks(child, logFile, bootLines) {
   let mdCount = md?.count ?? 0;
   if (mdCount < 3) { await new Promise(r => setTimeout(r, 10000)); const md2 = await getJson(`${base}/debug/source/moviesdrivev2?type=movie&id=tmdb:911430`, 45000); mdCount = Math.max(mdCount, md2?.count ?? 0); }
   check('moviesdrivev2 F1 >= 3 (Task 24 matcher guard)', mdCount >= 3, `count=${mdCount}`);
-  // vegamovies2 standing check: new Task 24 source must keep resolving
-  const vg = await getJson(`${base}/debug/source/vegamovies2?type=series&id=tmdb:108978:4:1`, 45000);
+  // vegamovies2 (Task 24 → Task 186 outage → Task 187 REVIVAL): fastdl.zip
+  // went NXDOMAIN (Task 186 outage class) — the site migrated new episodes to
+  // one.vegadrive.app tokens whose /d/<token>/pixeldrain 302 chain (skydrop
+  // referer) resolves to real pixeldrain files (verified 206 EBML). Guard now
+  // anchors on S4E5 — token-bearing episode, full 2160p/1080p/720p ladder.
+  // NOTE (measured): E1-E3 and MOVIE posts have no vegadrive tokens yet
+  // (only fastdl=dead / ZIP complete packs) → those ship honest zero until
+  // the site migrates them; do not "fix" the scraper for that.
+  const vg = await getJson(`${base}/debug/source/vegamovies2?type=series&id=tmdb:108978:4:5`, 45000);
   let vgCount = vg?.count ?? 0;
-  if (vgCount < 2) { await new Promise(r => setTimeout(r, 10000)); const vg2 = await getJson(`${base}/debug/source/vegamovies2?type=series&id=tmdb:108978:4:1`, 45000); vgCount = Math.max(vgCount, vg2?.count ?? 0); }
-  check('vegamovies2 Reacher S4E1 >= 2 (new source guard)', vgCount >= 2, `count=${vgCount}`);
+  if (vgCount < 3) { await new Promise(r => setTimeout(r, 10000)); const vg2 = await getJson(`${base}/debug/source/vegamovies2?type=series&id=tmdb:108978:4:5`, 45000); vgCount = Math.max(vgCount, vg2?.count ?? 0); }
+  check('vegamovies2 Reacher S4E5 >= 3 incl 4K (Task 187 vegadrive revival guard)', vgCount >= 3, `count=${vgCount}`);
   // Task 38 guards: greenmotors-era 4khdhub sources + revived CineFreak.
   // Each gets one retry to absorb transient upstream windows (negative-cache
   // class) without failing the suite.
@@ -350,10 +361,8 @@ async function runChecks(child, logFile, bootLines) {
   let kfCount = kf?.count ?? 0;
   if (kfCount < 3) { await new Promise(r => setTimeout(r, 8000)); const kf2 = await getJson(`${base}/debug/source/fourkhdhubone?type=movie&id=tmdb:27205`, 45000); kfCount = Math.max(kfCount, kf2?.count ?? 0); }
   check('fourkhdhubone Inception >= 3 (greenmotors decode guard)', kfCount >= 3, `count=${kfCount}`);
-  const kh = await getJson(`${base}/debug/source/4khdhub?type=movie&id=tmdb:27205`, 45000);
-  let khCount = kh?.count ?? 0;
-  if (khCount < 3) { await new Promise(r => setTimeout(r, 8000)); const kh2 = await getJson(`${base}/debug/source/4khdhub?type=movie&id=tmdb:27205`, 45000); khCount = Math.max(khCount, kh2?.count ?? 0); }
-  check('4khdhub Inception >= 3 (greenmotors decode guard)', khCount >= 3, `count=${khCount}`);
+  // Task 186: the separate '4khdhub' guard was REMOVED with the duplicate
+  // registration (Task 185) — fourkhdhubone above IS the 4khdhub source.
   const cf = await getJson(`${base}/debug/source/cinefreak?type=movie&id=tmdb:27205`, 60000);
   let cfCount = cf?.count ?? 0;
   if (cfCount < 2) { await new Promise(r => setTimeout(r, 8000)); const cf2 = await getJson(`${base}/debug/source/cinefreak?type=movie&id=tmdb:27205`, 60000); cfCount = Math.max(cfCount, cf2?.count ?? 0); }
@@ -429,9 +438,9 @@ async function runChecks(child, logFile, bootLines) {
   if (amCount < 2) {
     try { const g = await fetch('https://animotvslash.org/anime/frieren-beyond-journeys-end-season-2/', { signal: AbortSignal.timeout(12000) }); amGate = g.status === 403; } catch {}
   }
-  if (amCount >= 2) check('animotvslash Frieren S2E1 >= 2 (Task 28 guard)', true, `count=${amCount}`);
+  if (amCount >= 1) check('animotvslash Frieren S2E1 >= 1 (Task 28 guard; floor 2→1 Task 186 — site hosts a single link now, stable on sandbox+prod)', true, `count=${amCount}`);
   else if (amGate) console.log(`  [SKIP] animotvslash guard — upstream CF managed-challenge gate active (EXTERNAL, recovery auto-detects via this check) count=${amCount}`);
-  else check('animotvslash Frieren S2E1 >= 2 (Task 28 guard)', false, `count=${amCount}`);
+  else check('animotvslash Frieren S2E1 >= 1 (Task 28 guard; floor lowered Task 186)', false, `count=${amCount}`);
   // movielinkbd guard (Task 58 v2): movielinkbd.one/.pw RE — /search?q= +
   // mlbdInlinePlayerData JSON blob → direct cdn.dramalinkbd.tv/p/ MKV
   // (native Range, CORS *). Anchors on titles with per-episode files on the

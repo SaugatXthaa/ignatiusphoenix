@@ -69,9 +69,14 @@ export class CineWave extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
+    // r19 audit fix: name/year + imdb lookups are independent of each other
+    // once the tmdbId exists — they ran SEQUENTIALLY (3 round trips ≈ 0.5-1.5s
+    // of avoidable cold-title latency). Fan them out concurrently.
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
-    const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
-    const imdbId = await getImdbId(this.fetcher, ctx, tmdbId);
+    const [[name, year], imdbId] = await Promise.all([
+      getTmdbNameAndYear(this.fetcher, ctx, tmdbId),
+      getImdbId(this.fetcher, ctx, tmdbId),
+    ]);
 
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
 
@@ -139,6 +144,31 @@ export class CineWave extends Source {
 
           const nameTitle = `${stream.name || ''} ${stream.description || ''}`;
 
+          // Task 215: per-host SERVER name — {stream.server}/{stream.indexer}
+          // rendered VOID on every CineWave card (meta stamped only sourceLabel
+          // — verified live: /debug/source/cinewave rows carry nothing the
+          // formatter's server chain reads). The API layer knows the real CDN
+          // family per URL; map it the same way the DirectStream extractor's
+          // per-host server names do (Task 213), so both tokens render the
+          // actual server: Pixeldrain / R2 / FSL / FSLv2 / HubCDN — and any
+          // future host keeps a meaningful pretty-label instead of void.
+          let serverName = null;
+          try {
+            const h = new URL(url).hostname.toLowerCase();
+            if (/pixeldrain\./.test(h)) serverName = 'Pixeldrain';
+            else if (/(^|\.)r2\.dev$|r2\.cloudflarestorage\.com$/.test(h)) serverName = 'R2';
+            else if (/fileshub\./.test(h)) serverName = 'FSL';
+            else if (/files\.jiomovies\./.test(h)) serverName = 'FSLv2';
+            else if (/googleusercontent\.com$/.test(h)) serverName = 'HubCDN';
+            else {
+              const short = h.replace(/^www\./, '').split('.')[0];
+              if (short && short.length > 2 && !/^[a-f0-9]{12,}$/.test(short)) {
+                serverName = short.charAt(0).toUpperCase() + short.slice(1);
+              }
+            }
+          } catch { /* not a URL — leave serverName unset */ }
+
+
           // Filter out streams that clearly belong to a different movie.
           // Only apply filter when the stream text is long enough to contain
           // a movie title (not just "HdHub VM 1080p" which is a server label).
@@ -161,17 +191,24 @@ export class CineWave extends Source {
           // that differs from the TMDB year by more than 1, reject it.
           // This prevents "Eye for an Eye 2025" from matching "Eye for an Eye 2026"
           // (which is actually "Eye for an Eye 2", a different movie).
+          // r19 audit fix (P1): the guard was a NO-OP — `continue` below
+          // continued the INNER for-of over streamYears, so a mismatching year
+          // never skipped the stream (the comment promised behavior the code
+          // did not implement). Restructured: any mismatching year → bad flag
+          // → skip the stream.
           if (year) {
             const yearNum = parseInt(String(year), 10);
             // Find all 4-digit years (19xx or 20xx) in the stream text
             const streamYears = streamText.match(/\b(19\d{2}|20\d{2})\b/g) || [];
+            let yearMismatch = false;
             for (const sy of streamYears) {
               const syNum = parseInt(sy, 10);
-              if (Math.abs(syNum - yearNum) > 1) {
-                // Stream has a year that differs by more than 1 from TMDB year
-                // → it's likely a different movie with the same title
-                continue; // skip this stream
-              }
+              if (Math.abs(syNum - yearNum) > 1) { yearMismatch = true; break; }
+            }
+            if (yearMismatch) {
+              // Stream has a year that differs by more than 1 from TMDB year
+              // → it's likely a different movie with the same title — skip it.
+              continue;
             }
           }
 
@@ -203,11 +240,28 @@ export class CineWave extends Source {
               ...(fileSize && { bytes: fileSize }),
               sourceId: 'cinewave',
               sourceLabel: 'CineWave',
+              // Task 215 (part 2): the staged per-host serverName (Pixeldrain /
+              // R2 / FSL / FSLv2 / HubCDN — derived above from the stream URL
+              // the API layer already parsed) was computed but never STAMPED —
+              // the variable died at emit time, so {stream.server}/
+              // {stream.indexer} stayed void on every CineWave card (ground
+              // truth: /debug/source/cinewave rows carry nothing the chain
+              // reads). Wire it into meta; the formatter's junk-guarded chain
+              // renders it. Layer-2 embeds stay unstamped — their resolved
+              // extractors stamp richer per-server labels downstream.
+              ...(serverName && { serverName }),
             },
           });
         }
       }
-    } catch { /* HdHub API failed — continue to embed sources */ }
+    } catch (e) {
+      // r19 audit fix: the Layer-1 failure was FULLY silent — "cinewave only
+      // shows embed cards" was undiagnosable from logs. One warn line names
+      // the real cause; embeds continue as designed.
+      const msg = `cinewave Layer-1 HdHub API failed (${e?.message || e}) — falling back to embed sources`;
+      if (this.fetcher?.logger?.warn) this.fetcher.logger.warn(msg);
+      else console.warn(msg);
+    }
 
     // === Layer 2: Embed sources (fallback) ===
     // Only pass meta.vidking for MOVIES — the speedracelight API returns

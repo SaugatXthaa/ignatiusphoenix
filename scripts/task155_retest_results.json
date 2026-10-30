@@ -1,0 +1,165 @@
+{
+  "startedAt": "2026-10-02T05:04:02.066Z",
+  "liveness": {
+    "embed": {
+      "status": 200,
+      "bytes": 93075,
+      "isChallenge": false
+    },
+    "chunks": 28,
+    "_chunks": [
+      "/_next/static/chunks/1ih9z_l56apxx.js",
+      "/_next/static/chunks/2-urkx3cuhmdn.js",
+      "/_next/static/chunks/0l4vuujt-7ukn.js",
+      "/_next/static/chunks/2qg7vsfprrxhs.js",
+      "/_next/static/chunks/26g4tn5b226u5.js",
+      "/_next/static/chunks/turbopack-0im10rkso3ljd.js",
+      "/_next/static/chunks/33t46atd3n2zd.js",
+      "/_next/static/chunks/1nv4m0zs3ehxj.js",
+      "/_next/static/chunks/2l9ypq_lq7kdb.js",
+      "/_next/static/chunks/18237tnv3gmvt.js",
+      "/_next/static/chunks/2etf85qx3i922.js",
+      "/_next/static/chunks/1v7xe_vx-yioz.js",
+      "/_next/static/chunks/41fqq_4jtua9x.js",
+      "/_next/static/chunks/40_abjqh45yvo.js",
+      "/_next/static/chunks/1poz9bl8er6mw.js",
+      "/_next/static/chunks/1sfb8-9-2x_5y.js",
+      "/_next/static/chunks/1-jr1jnndjxnk.js",
+      "/_next/static/chunks/1g8vkhfvg3yxf.js",
+      "/_next/static/chunks/10u_vmwhdvj31.js",
+      "/_next/static/chunks/0-bx45a3m-qpp.js",
+      "/_next/static/chunks/208v_4as51lg4.js",
+      "/_next/static/chunks/0y_2zyhtuui4s.js",
+      "/_next/static/chunks/15v15u67356a7.js",
+      "/_next/static/chunks/3izy30sl_hpon.js",
+      "/_next/static/chunks/167mop9mezflk.js",
+      "/_next/static/chunks/2in1cj6p4ai5m.js",
+      "/_next/static/chunks/18sut4c4siuco.js",
+      "/_next/static/chunks/0cz1d0mv5g_q7.js"
+    ],
+    "requestToken": {
+      "status": 200,
+      "ms": 269,
+      "tok": "TOKEN_PRESENT"
+    }
+  },
+  "catalog": {
+    "chunksScanned": 28,
+    "serversFound": [
+      {
+        "id": "s10",
+        "name": "Bellatrix"
+      },
+      {
+        "id": "s2",
+        "name": "Rigel"
+      },
+      {
+        "id": "s24",
+        "name": "Spica"
+      },
+      {
+        "id": "s0",
+        "name": "Sirius"
+      },
+      {
+        "id": "s19",
+        "name": "Betelgeuse"
+      },
+      {
+        "id": "s13",
+        "name": "Arcturus"
+      },
+      {
+        "id": "s6",
+        "name": "Deneb"
+      },
+      {
+        "id": "s15",
+        "name": "Altair"
+      },
+      {
+        "id": "s7",
+        "name": "Antares"
+      },
+      {
+        "id": "s8",
+        "name": "Regulus"
+      },
+      {
+        "id": "s16",
+        "name": "Castor"
+      },
+      {
+        "id": "s1",
+        "name": "Polaris"
+      },
+      {
+        "id": "s3",
+        "name": "Pollux"
+      }
+    ],
+    "matchesBundled18": false,
+    "missingFromSite": [
+      "s25",
+      "s26",
+      "s4",
+      "s5",
+      "s12"
+    ],
+    "extraOnSite": []
+  },
+  "titles": {
+    "Inception": {
+      "auth": {
+        "requestToken": "ok @715ms",
+        "streamToken": "FAILED: playback-init HTTP 503"
+      },
+      "servers": {},
+      "hits": 0,
+      "playable": 0,
+      "notes": [
+        "PoW chain failed — aborting title"
+      ]
+    },
+    "Dune Part Two": {
+      "auth": {
+        "requestToken": "ok @1112ms",
+        "streamToken": "FAILED: playback-init HTTP 503"
+      },
+      "servers": {},
+      "hits": 0,
+      "playable": 0,
+      "notes": [
+        "PoW chain failed — aborting title"
+      ]
+    },
+    "Breaking Bad S1E1": {
+      "auth": {
+        "requestToken": "ok @750ms",
+        "streamToken": "FAILED: playback-init HTTP 503"
+      },
+      "servers": {},
+      "hits": 0,
+      "playable": 0,
+      "notes": [
+        "PoW chain failed — aborting title"
+      ]
+    }
+  },
+  "verdict": "DARK: zero hits across all titles",
+  "round2": {
+    "label": "Inception (retry)",
+    "auth": {
+      "requestToken": "ok @1034ms",
+      "streamToken": "FAILED: playback-init HTTP 503"
+    },
+    "servers": {},
+    "hits": 0,
+    "playable": 0,
+    "notes": [
+      "PoW chain failed — aborting title"
+    ]
+  },
+  "finishedAt": "2026-10-02T05:06:42.350Z"
+}

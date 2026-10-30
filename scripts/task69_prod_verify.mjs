@@ -1,7 +1,7 @@
 // Task 69: production verification — round convergence + latency on fresh
 // titles, compared against the pre-fix baseline (r1 0 / r2 22 / r3 41 / r4 70
 // / r5 76, every round 40-63s).
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 async function hit(path) {

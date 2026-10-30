@@ -1,0 +1,78 @@
+{
+  "startedAt": "2026-10-02T05:14:17.121Z",
+  "cycles": [
+    {
+      "cycle": 1,
+      "at": "2026-10-02T05:14:17.122Z",
+      "titles": [
+        {
+          "title": "Inception",
+          "at": "2026-10-02T05:14:17.122Z",
+          "requestToken": "ok",
+          "streamToken": "FAILED: playback-init HTTP 503"
+        },
+        {
+          "title": "Dune2",
+          "at": "2026-10-02T05:14:19.976Z",
+          "requestToken": "ok",
+          "streamToken": "FAILED: playback-init HTTP 503"
+        }
+      ]
+    },
+    {
+      "cycle": 2,
+      "at": "2026-10-02T05:24:21.958Z",
+      "titles": [
+        {
+          "title": "Inception",
+          "at": "2026-10-02T05:24:21.958Z",
+          "requestToken": "ok",
+          "streamToken": "FAILED: playback-init HTTP 503"
+        },
+        {
+          "title": "Dune2",
+          "at": "2026-10-02T05:24:24.520Z",
+          "requestToken": "ok",
+          "streamToken": "FAILED: playback-init HTTP 503"
+        }
+      ]
+    },
+    {
+      "cycle": 3,
+      "at": "2026-10-02T05:34:27.066Z",
+      "titles": [
+        {
+          "title": "Inception",
+          "at": "2026-10-02T05:34:27.066Z",
+          "requestToken": "ok",
+          "streamToken": "FAILED: playback-init HTTP 503"
+        },
+        {
+          "title": "Dune2",
+          "at": "2026-10-02T05:34:29.540Z",
+          "requestToken": "ok",
+          "streamToken": "FAILED: playback-init HTTP 503"
+        }
+      ]
+    },
+    {
+      "cycle": 4,
+      "at": "2026-10-02T05:44:31.390Z",
+      "titles": [
+        {
+          "title": "Inception",
+          "at": "2026-10-02T05:44:31.390Z",
+          "requestToken": "ok",
+          "streamToken": "FAILED: playback-init HTTP 503"
+        },
+        {
+          "title": "Dune2",
+          "at": "2026-10-02T05:44:34.124Z",
+          "requestToken": "ok",
+          "streamToken": "FAILED: playback-init HTTP 503"
+        }
+      ]
+    }
+  ],
+  "verdict": "VERIFICATION_STILL_DOWN"
+}

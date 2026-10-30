@@ -77,6 +77,8 @@ async function resolveAniListId(name, wantMovie) {
     const best = exact || valid[0] || null;
     if (best) result = { id: best.id, score: exact ? 100 : 60 };
   } catch (e) { /* AniList unreachable — title fallback in provider */ }
+  // Task 189: cap — read-side-only expiry left every queried title resident forever.
+  if (_anilistCache.size >= 300) _anilistCache.delete(_anilistCache.keys().next().value);
   _anilistCache.set(key, result);
   return result;
 }
@@ -136,9 +138,16 @@ export class AniSnatch extends Source {
     // from BOTH the sandbox and Render. The Referer-less probe here zeroed
     // every card on prod ("dropped 17/17") while the scraper's own probe
     // (Referer sent) passed. Probe with the card's own Referer + browser UA.
+    // Task 340 (security audit run-12 ①): this ship-probe is the 6th
+    // unguarded rung — it dialed UPSTREAM-ADOPTED stream URLs with plain
+    // fetch + redirect:'follow' and zero policy. It now rides
+    // guardedProbeFetch (entry + DNS + per-hop connect dispatcher + final
+    // hop): an EGRESS_PRIVATE refusal throws, the catch maps it to false
+    // (card dropped) — refusals fail closed, never "keep".
+    const { guardedProbeFetch } = require_('../utils/guardedProbe.cjs');
     const validateCard = async (streamUrl, referer) => {
       try {
-        const res = await fetch(streamUrl, {
+        const res = await guardedProbeFetch(streamUrl, {
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
             Accept: '*/*',
@@ -190,6 +199,18 @@ export class AniSnatch extends Source {
       // referer param — the same path that played at Task 120).
       ...(s.headers && Object.keys(s.headers).length > 0 && { headers: s.headers }),
       ...(Array.isArray(s.subtitles) && s.subtitles.length > 0 && { subtitles: s.subtitles }),
+      // Task 285c: the scraper's per-card audio language (_lang measured
+      // 'japanese' | 'english' | comma lists) — feed the audioTracks channel
+      // so buildStreamResults derives PER-CARD countryCodes (the "Audio: 🇯🇵
+      // Japanese" line) instead of every card inheriting the source-level
+      // [multi, ja, en] defaults. The post-loop meta.audioLang below stays
+      // for custom templates (StreamResolver never rendered it directly).
+      ...(s._lang && {
+        audioTracks: String(s._lang)
+          .split(',')
+          .map((t) => t.trim().replace(/(^|\s)\w/g, (c) => c.toUpperCase()))
+          .filter(Boolean),
+      }),
       directPreferred: true,
       _height: s._height,
       _lang: s._lang,

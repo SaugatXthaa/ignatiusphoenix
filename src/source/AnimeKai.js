@@ -12,7 +12,7 @@
 // animekai.at uses CF JS Detection — requires system curl for search/info fetch.
 // zokoanime.video is accessible via got-scraping.
 
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process'; // Task 253 run-2: dead execSync import removed (regression trap — every curl call is array-form execFileSync)
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
@@ -20,8 +20,12 @@ import { gotScraping } from 'got-scraping';
 import { HeaderGenerator } from 'header-generator';
 import * as cheerio from 'cheerio';
 import { OTAKU_XOR_KEY } from '../utils/site-secrets.cjs';
+import { boundedFetchJson, boundedFetchText } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+import { assertPublicProbeHop } from '../utils/guardedProbe.cjs';
 
-const BASE = 'https://animekai.at';
+// 2026-10-12 Task 254: animekai.at 301s → animekai.li (same site, verified:
+// root 200 + /browse works). zokoanime.video direct path unchanged.
+const BASE = 'https://animekai.li';
 const ZOKO = 'https://zokoanime.video';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const OBF_KEY = OTAKU_XOR_KEY; // central registry — env OTAKU_XOR_KEY overrides (site-secrets.cjs)
@@ -46,7 +50,7 @@ async function anilistSearchMalIds(search) {
       signal: AbortSignal.timeout(12000),
     });
     if (!res.ok) return [];
-    const j = await res.json();
+    const j = await boundedFetchJson(res)
     const media = j?.data?.Page?.media || [];
     return media.filter(m => m.idMal).map(m => ({
       malId: m.idMal,
@@ -118,7 +122,7 @@ async function zokoStream(malId, episode, category) {
       redirect: 'follow',
       signal: AbortSignal.timeout(12000),
     });
-    if (res.ok) return extract(await res.text());
+    if (res.ok) return extract(await boundedFetchText(res));
   } catch { /* fallthrough */ }
   return null;
 }
@@ -126,11 +130,21 @@ async function zokoStream(malId, episode, category) {
 const hg = new HeaderGenerator({ browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'], locales: ['en-US', 'en'] });
 
 // Use system curl for CF-protected pages (animekai.at has CF JS Detection)
-function curlGet(url, referer) {
+// Task 252 security-audit (CONFIRMED CRITICAL): the old shell-string form
+// `curl ... "${url}"` let upstream-derived URLs execute shell $( ) / break
+// out with " — /bin/sh runs INSIDE double quotes command substitution. The
+// execFileSync array form passes the URL as ONE argument, no shell involved.
+async function curlGet(url, referer) {
+  // Task 390 (audit-cf-run1: animekai-curlget-entry): entry egress policy
+  // (name + DNS) BEFORE curl dials; watch-page URLs carry upstream-derived
+  // slugs. Refusal → null via the existing catch (honest no-match fail).
   try {
-    const refHeader = referer ? ` -H "Referer: ${referer}"` : '';
-    return execSync(
-      `curl -sS -L --max-time 10 -A "${UA}"${refHeader} "${url}"`,
+    await assertPublicProbeHop(url);
+    // run-7 audit fix (scraper-curl-no-proto-pin parity): Task-265 proto pins
+    const args = ['-sS', '-L', '--max-time', '10', '--proto', '=http,https', '--proto-redir', '=http,https', '-A', UA];
+    if (referer) args.push('-H', `Referer: ${referer}`);
+    args.push('--', url); // Task 253 run-2: URL can never parse as a curl flag
+    return execFileSync('curl', args,
       { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, timeout: 12000 }
     );
   } catch { return null; }
@@ -310,7 +324,7 @@ export class AnimeKai extends Source {
     let results = [];
     let usedCandidate = '';
     for (const cand of candidates) {
-      let searchHtml = curlGet(`${BASE}/?s=${encodeURIComponent(cand)}`);
+      let searchHtml = await curlGet(`${BASE}/?s=${encodeURIComponent(cand)}`);
       let parsed = parseWatchLinks(searchHtml);
       if (!parsed.length) {
         searchHtml = await gotSearch(cand);
@@ -356,7 +370,7 @@ export class AnimeKai extends Source {
       || html?.match(/myanimelist\.net\/anime\/(\d+)\//)?.[1]
       || null;
     const watchUrl = `${BASE}/watch/${best.slug}/`;
-    let watchHtml = curlGet(watchUrl, `${BASE}/`);
+    let watchHtml = await curlGet(watchUrl, `${BASE}/`);
     let malId = extractMalId(watchHtml);
     if (!malId) {
       const gotHtml = await gotPage(watchUrl, `${BASE}/`);

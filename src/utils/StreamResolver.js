@@ -4,12 +4,26 @@ import bytes from 'bytes';
 import { Format } from '../types.js';
 import { getClosestResolution } from './resolution.js';
 import { flagFromCountryCode, languageFromCountryCode } from './language.js';
-import { SubtitleFetcher } from './SubtitleFetcher.js';
 import streamGate from './streamGate.cjs';
+// Task 371: the SAME release-name parser the real AIOStreams engine runs
+// (packages/core/src/parser/file.ts FileParser → getParsedFile wraps
+// @viren070/parse-torrent-title). Reference fields like {stream.seasons}/
+// {stream.episodes}/{stream.seasonPack}/{stream.year}/{stream.editions}/
+// {stream.proper}… are populated FROM this parse on their cards; ours were
+// registered but never stamped (the Task 371 token audit measured them
+// null on every real card). Running the identical package here gap-fills
+// meta.* so the formatter renders them — same tokens, same semantics.
+import { parseTorrentTitle as pttParse } from '@viren070/parse-torrent-title';
 // Task 96: seekGate — google-family targets get a 1KB-capped Range probe
 // (fire-and-forget, verdict-cached); 'seekable' verdicts upgrade the card to
 // the DIRECT url so the player gets google's native 206 (true fast seek).
 import seekGate from './seekGate.cjs';
+// Task 374: the native card builders moved VERBATIM to nativeCardBuilders.js
+// (pure string work, no instance state — the preview endpoint already called
+// them via .prototype.X.call(null)) so the browser preview bundle renders
+// the byte-identical native lines from the same source. Delegation keeps the
+// prototype methods (and every real-card call site) unchanged.
+import { buildNativeName, buildNativeTitle } from './nativeCardBuilders.js';
 // Task 54: playback-priority — background (post-budget) source starts yield
 // to /proxy + /range-proxy traffic so players never queue behind scraping.
 import playbackGate from './playbackGate.cjs';
@@ -19,94 +33,486 @@ import playbackGate from './playbackGate.cjs';
 // Runs BETWEEN enrichMeta's title parse and the display-height fallback so
 // REAL metadata wins over guesses; strictly fill-if-missing, fail-open.
 import { probeMissingMeta } from './metaProbe.js';
+// r14 wave-2 (R14-12): ship-boundary name policy for subtitle tracks — pure
+// sync (zero added latency), same primitive the Task-343 stream-URL ship gate
+// and the nuvioHelpers scraper→wrapper pass-through use.
+import { isPublicHttpUrl } from './egress-guard.cjs';
 // Task 90: passive per-source outcome recorder for the /status live page —
 // synchronous Map write of primitives, no I/O (see utils/SourceStatus.js).
-import { recordSourceOutcome } from './SourceStatus.js';
+// Task 225: + productiveSourceIds — the learned wave-0 read side.
+import { recordSourceOutcome, productiveSourceIds } from './SourceStatus.js';
+// Task 225: persistent per-source stream cache (Turso tier) — cross-restart
+// warm rounds. Fail-open everywhere; the resolve pipeline never notices.
+const streamCacheStore = createRequire(import.meta.url)('./streamCacheStore.cjs');
 import { createRequire } from 'module';
 
-// Task 49: unified subtitle providers — the atlantic.st site stack (granite
-// VTT + natsuki SRT), shared across ALL sources so movies, series, kdramas
-// and animes carry the same subtitle set on every card (user requirement).
+// ─── Task 321: PROCESS-WIDE FULL-SWEEP SEMAPHORE (security audit run-1) ────
+// Confirmed-high stream-sweeps-concurrent-resolves-unbounded: start-rate tiers
+// cannot bound in-flight sweeps (240/min × ~40s hold = ~160 stacked sweeps).
+// This module-level semaphore caps CONCURRENT full sweeps (sweeps = resolves
+// that actually scheduled uncached sources; hydrated re-opens never queue —
+// see the acquisition site inside _resolveInternal). Env hatches:
+//   STREAM_RESOLVE_MAX_CONCURRENT (default 2, 0 disables the cap),
+//   STREAM_RESOLVE_WAIT_MS (default 10000 bounded queue),
+//   STREAM_RESOLVE_SAFETY_RELEASE_MS (default 180000 wedged-slot escape).
+const SWEEP_MAX = Math.max(0, parseInt(process.env.STREAM_RESOLVE_MAX_CONCURRENT, 10) || 2);
+const SWEEP_WAIT_MS = Math.max(0, parseInt(process.env.STREAM_RESOLVE_WAIT_MS, 10) || 10000);
+const SWEEP_SAFETY_MS = Math.max(90_000, parseInt(process.env.STREAM_RESOLVE_SAFETY_RELEASE_MS, 10) || 180_000);
+let sweepActive = 0;
+const sweepWaiters = []; // { resolve, timer } — single-wake on release
+const sweepSettleCheckers = new Set(); // per-resolve "all chains settled" hooks
+
+async function acquireSweepSlot() {
+  if (SWEEP_MAX <= 0) return null; // env hatch: cap disabled
+  const deadline = Date.now() + SWEEP_WAIT_MS;
+  for (;;) {
+    if (sweepActive < SWEEP_MAX) { sweepActive++; return null; }
+    const left = deadline - Date.now();
+    if (left <= 0) {
+      const err = new Error('stream resolve concurrency limit reached — retry shortly');
+      err.statusCode = 429;
+      err.retryAfter = Math.max(1, Math.ceil(SWEEP_WAIT_MS / 1000));
+      return err;
+    }
+    // Single-wake bounded wait: the ONLY wake sources are a real release
+    // (sweepReleaseSlot pops one waiter) or this waiter's own deadline timer.
+    // No polling loop, no quiet() re-wait — the Task 177 spin class is
+    // structurally impossible here.
+    await new Promise((resolve) => {
+      const w = { resolve, timer: null };
+      w.timer = setTimeout(() => {
+        const i = sweepWaiters.indexOf(w);
+        if (i >= 0) sweepWaiters.splice(i, 1);
+        resolve();
+      }, left);
+      sweepWaiters.push(w);
+    });
+  }
+}
+
+function sweepReleaseSlot() {
+  if (sweepActive <= 0) return;
+  sweepActive--;
+  const w = sweepWaiters.shift();
+  if (w) { clearTimeout(w.timer); w.resolve(); }
+}
+
+// Belt-and-braces: a chain that never settles (wedged upstream socket outside
+// every timeout) must not leak the slot forever — force-release ALL held
+// slots and wake every waiter once, past the longest legitimate hold.
+let sweepSafetyTimer = null;
+function sweepArmSafetyRelease() {
+  if (sweepSafetyTimer) return;
+  sweepSafetyTimer = setTimeout(() => {
+    sweepSafetyTimer = null;
+    while (sweepActive > 0) sweepReleaseSlot();
+    sweepSettleCheckers.clear();
+  }, SWEEP_SAFETY_MS);
+  if (typeof sweepSafetyTimer.unref === 'function') sweepSafetyTimer.unref();
+}
+
+// Each resolve registers a checker; the per-chain settle hook below runs them.
+// The checker that observes its own resolve fully settled releases its slot
+// exactly once and removes itself.
+function sweepBindReleaseTo(checker) {
+  const wrapped = () => {
+    if (!checker()) return;
+    sweepSettleCheckers.delete(wrapped);
+    sweepReleaseSlot();
+  };
+  sweepSettleCheckers.add(wrapped);
+}
+function sweepOnChainSettled() {
+  for (const checker of [...sweepSettleCheckers]) checker();
+}
+
+// Task 266: official subtitle provider engine (subsource / SubDL / wyzie /
+// Jimaku / OpenSubtitles REST v1 — each gated by its user-pasted API key).
+// Replaces the retired scraper layers (siteSubtitles.cjs granite/natsuki/
+// subtitlecat + SubtitleFetcher.js anonymous XML-RPC): the same universal
+// layer contract (fetched ONCE per title in parallel with the source
+// resolves, merged into EVERY card from EVERY source), but source-provided
+// tracks (NikaStream/AniSuge/atlantic — they come WITH the stream) keep
+// priority and the provider set now comes from the configure UI.
 const require_ = createRequire(import.meta.url);
-const { fetchUnifiedSubs, mergeSubtitleTracks } = require_('./siteSubtitles.cjs');
+import { fetchProviderSubtitles, warmTracks, SUB_LANG_BY_CODE, decodeTrackRef } from './subtitleProviders.js';
+const { toSubfixUrl } = require_('./subSanitize.cjs');
+
+// Task 266: config → engine options. One place so the resolve call stays
+// tidy. Keys ride ctx.addonConfig.subKeys (normalized in addonConfig.cjs).
+function subtitleEngineOpts(ctx, id, type, hostUrl) {
+  const ac = ctx?.addonConfig;
+  const keys = ac?.subKeys || {};
+  // Task 285 r17: NO key gate here anymore — the engine carries a keyless
+  // universal layer (granite) since r17, so a zero-key install still gets
+  // secondary-language singles + dual pairs (img_5173 class). Keyed
+  // providers simply join on top when keys exist.
+  const season = typeof id === 'object' ? id.season : undefined;
+  const episode = typeof id === 'object' ? id.episode : undefined;
+  // Task 270 WIRING FIX: the Subtitle Type + Hearing Impairment settings
+  // never reached the engine on the /stream path (only /subtitles passed
+  // them) — the player-facing route silently ignored both. The /subtitles
+  // route passes the same ac fields; sanitize lives inside the engine.
+  // r19 (user): subtitlesDisabled is the API-key-providers switch — the
+  // keyless layers ignore it. It rides to the engine as keysDisabled.
+  return {
+    type,
+    season,
+    episode,
+    hostUrl,
+    syncId: ctx?.subSyncId || '',
+    primaryLangs: ac.subPrimaryLangs || ['en'],
+    secondaryLangs: ac.subSecondaryLangs || [],
+    dual: Boolean(ac.subDual),
+    subTypes: ac.subTypes,
+    subHi: ac.subHi,
+    keys,
+    keysDisabled: Boolean(ac?.subtitlesDisabled),
+  };
+}
 // Task 110: anime-only classification lives in the shared sourceRegistry
 // (seeded with this file's previous hardcoded set; future sources declaring
 // `animeOnly: true` self-register at boot — no edit needed here).
 const sourceRegistry = require_('./sourceRegistry.cjs');
-// Task 98: custom stream name/description template engine (configure UI's
-// "Custom formatter"). Only invoked when a configured install ships
-// formatter_name / formatter_description.
-const formatter = require_('./formatter.cjs');
-const ADDON_LABEL = process.env.ADDON_NAME || 'PhoeniX';
 
-// Extract a release name from a stream's meta + URL for OpenSubtitles
-// release-name matching. Returns "" if no recognizable release name found.
-//
-// Checks (in order of reliability):
-//   1. meta.filename (set by 4KHDHub, MoviesDrive, HubCloud sources)
-//   2. URL pathname last segment (if it looks like a real filename)
-//   3. meta.title (sometimes contains release info)
-//
-// Delegates the actual validation/sanitization to SubtitleFetcher's
-// sanitizeReleaseName logic via a simple regex check here — the full
-// validation happens in SubtitleFetcher.fetchByTmdbId().
-function extractReleaseNameFromStream(urlResult) {
-  if (!urlResult || !urlResult.url) return '';
-  const meta = urlResult.meta || {};
-
-  // 1. Try meta.filename first (most reliable — set by download sources)
-  if (meta.filename && typeof meta.filename === 'string') {
-    const cleaned = meta.filename.split('?')[0].split('#')[0].split('/').pop() || meta.filename;
-    // Quick sanity check — must contain year or quality marker
-    if (/(19|20)\d{2}|\b(1080|720|480|2160|4k)p?\b|S\d{1,2}E\d{1,2}/i.test(cleaned)) {
-      return cleaned;
-    }
-  }
-
-  // 2. Try URL pathname
-  const url = urlResult.url;
-  const pathSegments = url.pathname.split('/').filter(Boolean);
-  if (pathSegments.length > 0) {
-    const lastSegment = pathSegments[pathSegments.length - 1];
-    // Check if it looks like a release name (has dots/spaces + year/quality)
-    if (/(19|20)\d{2}|\b(1080|720|480|2160|4k)p?\b|S\d{1,2}E\d{1,2}/i.test(lastSegment)) {
-      // Don't return .m3u8 segment files — they're playlist indices, not releases
-      if (!/^index-|^master\.|^playlist\./i.test(lastSegment)) {
-        return lastSegment;
+// Task 151 (subtitle fix 4, was Task 201 opensubtitles-only gate): the
+// central relay rule for source-attached subtitle URLs. Measured live on
+// v1.9.127 (AoT S1E1 card set): sources attach RAW upstream files — febbox
+// and vidapi.cloud .srt (comma timestamps), extension-less relays, gzip —
+// served as text/plain|text/srt → Stremio's strict WebVTT parse zero-renders
+// 17/19 languages while the SAME title's movie path (materialized
+// /subtitle-file refs) is 100% WebVTT. Rule: any ABSOLUTE remote URL that
+// does NOT end .vtt (the measured-already-valid class: vdrk / dramahot CDNs
+// serve real WebVTT) is relayed through /subfix — which decompresses,
+// ad-strips (Task 143) and SRT→WebVTT converts (subSanitize Task 151) before
+// serving text/vtt. /proxy-wrapped subtitle URLs are unwrapped to the inner
+// upstream first (no proxy-in-subfix double relay). Addon-own routes
+// (/subtitle-file materialized refs, /subfix, /api/subsync) pass untouched.
+function wrapGatedSubs(tracks, ctx) {
+  if (!Array.isArray(tracks) || tracks.length === 0 || !ctx?.hostUrl) return tracks;
+  let baseOrigin = '';
+  try { baseOrigin = new URL(ctx.hostUrl).origin; } catch { /* relative-only tracks stay untouched below */ }
+  return tracks.map((t) => {
+    if (!t || typeof t.url !== 'string') return t;
+    try {
+      let u = t.url;
+      const resolved = new URL(u, baseOrigin || 'https://phoenix.invalid');
+      // Own-origin track: only a /proxy relay needs unwrapping — our
+      // normalizing routes (/subtitle-file, /subfix, /api/subsync) and any
+      // other addon-relative track pass untouched. Both attachment shapes
+      // are measured live: relative (/proxy?url=…) and absolute
+      // (https://host/proxy?url=…, AnikotoTV cards).
+      if (baseOrigin && resolved.origin === baseOrigin) {
+        if (!/^\/proxy$/.test(resolved.pathname)) return t;
+        const inner = resolved.searchParams.get('url');
+        if (!inner) return t;
+        u = inner;
       }
-    }
-    // Try second-to-last segment too (some CDNs put the filename there)
-    if (pathSegments.length > 1) {
-      const secondLast = pathSegments[pathSegments.length - 2];
-      if (/(19|20)\d{2}|\b(1080|720|480|2160|4k)p?\b|S\d{1,2}E\d{1,2}/i.test(secondLast)) {
-        if (!/^index-|^master\.|^playlist\./i.test(secondLast)) {
-          return secondLast;
+      const target = new URL(u);
+      if (!/^https?:$/.test(target.protocol)) return t;
+      if (/\.vtt$/i.test(target.pathname)) return t; // measured-valid class
+      return { ...t, url: toSubfixUrl(u, ctx.hostUrl) };
+    } catch { /* keep original */ }
+    return t;
+  });
+}
+// Task 266: per-card subtitle merge — source-provided tracks first (same
+// origin as the video = best sync), then the official provider tracks
+// (already deduped per language, dual tracks labeled "A + B (Dual)").
+// Dedupe key: base language code + url (a dual track and a single track for
+// the same language legitimately coexist). Capped at 48 (Stremio-tested).
+function mergeCardSubs(ownSubs, providerTracks, ctx) {
+  // r19 audit fix: malformed entries (null / primitives / non-objects in a
+  // source's meta.subtitles) used to throw INSIDE cardSub (t.label on null)
+  // — before r19 that killed the whole ship loop; now they are filtered
+  // here. url-coercion also happens FIRST so a garbage element can never
+  // mint a literal "undefined"-URL track (live-reproduced in the audit).
+  const isTrackObj = (t) => t && typeof t === 'object' && !Array.isArray(t);
+  const own = (Array.isArray(ownSubs) ? ownSubs : []).filter(isTrackObj);
+  const provider = (Array.isArray(providerTracks) ? providerTracks : []).filter(isTrackObj);
+  if (!own.length && !provider.length) return [];
+  const seen = new Set();
+  const out = [];
+  const push = (t) => {
+    if (!isTrackObj(t)) return;
+    const rawUrl = typeof t.url === 'string' ? t.url : String(t.url ?? '');
+    if (!rawUrl || rawUrl === 'undefined' || rawUrl === 'null') return;
+    // r14 wave-2 (R14-12, confirmed: subtitle URLs ship unasserted): this is
+    // the LAST merge before the tracks ship on the player-facing stream —
+    // every upstream-influenced path (scraper s.subtitles via the wrapper,
+    // source-provided meta.subtitles) converges here with no policy on the
+    // track URL. Name-policy assert (pure sync, no DNS = zero latency): only
+    // public http(s) absolute URLs ship to the player; anything else drops
+    // THAT track (fail-closed, same shape as the malformed-entry filter
+    // above) and never the card. The player fetching a track is a real
+    // boundary: the URL rides the user's device at play time.
+    try {
+      if (!isPublicHttpUrl(new URL(rawUrl))) return;
+    } catch { return; }
+    const track = { ...t, url: rawUrl };
+    const langKey = String(track.lang || track.langName || '').toLowerCase().split(/[^a-z]+/)[0] || '';
+    const key = `${langKey}|${rawUrl}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(track);
+  };
+  // User report 2026-10-15 (img_5161): the picker showed a RAW base64
+  // /subtitle-file URL as a track name. stremio-web's SubtitleVariant
+  // renders `hasValidLabel(track.label) ? track.label : languages.label(
+  // track.lang)` and useSubtitles' withFallbackLabels sets label =
+  // track.label || track.url — entries WITHOUT a label fall back to the
+  // URL, and mobile/desktop shells fall all the way to the filename. Every
+  // card entry therefore ships BOTH: `label` = human text (never
+  // http-prefixed) and `lang` = the ISO-ish code (stremio-web groups and
+  // resolves names from it). Provider tracks: lang=code, label=display.
+  // Source-provided tracks pass through with the same fills applied.
+  // Bare ISO-ish code? (2-3 letters + optional region/pair segment — NOT
+  // free text like "Chinese - Hong-Kong", which some anime sources attach
+  // as `lang`.) The engine's dual pair code 'en+tr' rides '+' not '-'.
+  // Task 285 r16 (live probe, 1.9.45 Inception cards): dexter ships TRUNCATED
+  // codes with a trailing separator and no region ('zh-', 'pt-') — the old
+  // regex required ≥1 alnum after the separator, so these fell through to
+  // the free-text branch and the picker rendered literal "zh-"/"pt-". The
+  // trailing `[+-]?` reclassifies them as codes; the human-candidate filter
+  // below then rejects them as labels and the canonical table names them
+  // (zh → Chinese, pt → Portuguese).
+  const BARE_CODE = /^[a-z]{2,3}(?:[+-][a-z0-9]{2,4})?[+-]?$/i;
+  // Source-attached codes the canonical table lacks (stremio CDN tracks:
+  // 'spn'/'zh-tw' measured live 2026-10-15) — bounded, display-only.
+  const SUB_CODE_FALLBACK = {
+    'zh-tw': 'Chinese (Taiwan)', 'zh-hk': 'Chinese (Hong Kong)', 'zh-cn': 'Chinese (Simplified)',
+    spn: 'Spanish', fre: 'French', ger: 'German', deu: 'German', fra: 'French', ita: 'Italian',
+    por: 'Portuguese', rus: 'Russian', jpn: 'Japanese', kor: 'Korean', ara: 'Arabic', nld: 'Dutch',
+    pol: 'Polish', tur: 'Turkish', swe: 'Swedish', dan: 'Danish', nor: 'Norwegian', fin: 'Finnish',
+    vie: 'Vietnamese', tha: 'Thai', ind: 'Indonesian', ces: 'Czech', ell: 'Greek', heb: 'Hebrew',
+    rum: 'Romanian', ukr: 'Ukrainian', hun: 'Hungarian', cze: 'Czech', may: 'Malay', hi: 'Hindi',
+  };
+  const humanOr = (v) => (typeof v === 'string' && v.trim() && !/^https?:/i.test(v.trim()) ? v.trim() : '');
+  const cardSub = (t, label, lang) => {
+  // A bare code (now including the dexter 'zh-'/'pt-' truncated class) is
+  // never a human label — it must resolve through the language tables.
+  const notBare = (v) => (v && !BARE_CODE.test(v) ? v : '');
+  const human = [label, t.label, t.name, t.langName]
+    .map(humanOr)
+    .map(notBare)
+    .find(Boolean)
+    // Free-text lang IS a human label ("Chinese - Hong-Kong") — use it.
+    || notBare(humanOr(t.lang))
+    || notBare(humanOr(lang));
+  const code = [lang, t.lang]
+    .map((v) => (typeof v === 'string' && BARE_CODE.test(v.trim()) ? v.trim() : ''))
+    .find(Boolean) || '';
+  // Truncated 'zh-'/'pt-' codes: the table lookup and the shipped `lang`
+  // both use the stripped form ('zh' → Chinese); the dual pair code
+  // 'en+tr' carries its separator INTERNALLY and is untouched.
+  const codeKey = code.replace(/[+-]+$/, '').toLowerCase();
+  // No human text anywhere → derive one from the canonical language map,
+  // then the measured straggler codes, then a prettified code — a URL
+  // filename must never be the only name (the img_5161 blob).
+  const derived = human
+    || (code ? SUB_LANG_BY_CODE[code]?.name || SUB_LANG_BY_CODE[codeKey]?.name || SUB_CODE_FALLBACK[codeKey] || '' : '')
+    || humanOr(codeKey ? codeKey.charAt(0).toUpperCase() + codeKey.slice(1) : '');
+    // Task 285 r3 (user img_5162, 2026-10-16): a track can still arrive with
+    // NO metadata at all — url only — and every fill above needs SOMETHING to
+    // read. When the url is OUR OWN /subtitle-file/<ref>.vtt the ref payload
+    // itself carries the language (ref.l single, ref.a.l+ref.b.l dual), so
+    // decode it and derive BOTH lang and label from it. This closes the raw
+    // picker-blob class for every shape no other fill can catch — including
+    // old track objects still riding in client caches that re-enter through
+    // any future merge path. Decode is bounded and fail-open: any surprise
+    // just falls through to the previous no-label behavior.
+    let tokenLang = null;
+    let tokenLabel = null;
+    if (!derived && !code) {
+      const tok = /\/subtitle-file\/([A-Za-z0-9_-]+?)(?:\.vtt)?(?:[?#]|$)/i.exec(String(t.url));
+      if (tok) {
+        const ref = decodeTrackRef(tok[1]);
+        if (ref && ref.p === 'dual') {
+          const la = typeof ref.a?.l === 'string' ? ref.a.l : '';
+          const lb = typeof ref.b?.l === 'string' ? ref.b.l : '';
+          const na = la ? SUB_LANG_BY_CODE[la]?.name : '';
+          const nb = lb ? SUB_LANG_BY_CODE[lb]?.name : '';
+          if (na && nb) { tokenLang = `${la}+${lb}`; tokenLabel = `Dual (${na} + ${nb})`; }
+        } else if (ref && typeof ref.l === 'string' && ref.l) {
+          const nm = SUB_LANG_BY_CODE[ref.l]?.name
+            || SUB_CODE_FALLBACK[String(ref.l).toLowerCase()]
+            || ref.l.charAt(0).toUpperCase() + ref.l.slice(1);
+          tokenLang = ref.l;
+          tokenLabel = nm;
         }
       }
     }
+    return {
+      ...t,
+      url: String(t.url),
+      // Truncated codes ship STRIPPED ('zh' not 'zh-') so the player's
+      // language grouping sees a real code; dual pair codes are untouched.
+      lang: (code && /[+-]$/.test(code) ? codeKey : code) || tokenLang || t.lang || '',
+      ...(derived || tokenLabel ? { label: derived || tokenLabel } : {}),
+    };
+  };
+  for (const t of own) push(cardSub(t, null, null));
+  for (const t of provider) push(cardSub({ id: t.id, url: t.url }, t.label || t.langName || t.lang, t.lang));
+  // r19 audit fix (final safety net): a track that survived EVERY fill above
+  // (url-only, foreign host, no code) still must not ship unlabeled — the
+  // player falls back to the URL (img_5161 class). Derive a bounded human
+  // label from the URL filename; literal 'undefined'/'null' labels are
+  // dropped wherever they came from.
+  for (let i = 0; i < out.length; i++) {
+    const t = out[i];
+    if (t.label != null && /^(undefined|null)$/i.test(String(t.label).trim())) delete t.label;
+    if (t.lang != null && /^(undefined|null)$/i.test(String(t.lang).trim())) t.lang = '';
+    if (t.label && String(t.label).trim()) continue;
+    let name = '';
+    try {
+      const file = String(new URL(t.url, 'https://x.invalid').pathname).split('/').pop() || '';
+      name = decodeURIComponent(file.replace(/\.(vtt|srt|sub|ass|ssa)(\.gz)?$/i, '')).replace(/[._-]+/g, ' ').trim().slice(0, 40);
+    } catch { /* keep empty */ }
+    out[i] = { ...t, ...(name && !/^https?:/i.test(name) ? { label: name } : { label: 'Subtitles' }) };
   }
-
-  // 3. Try meta.releaseName — Task 118: extractors stash the raw release /
-  //    page title here instead of clobbering meta.title. More reliable than
-  //    meta.title for release matching (it IS the release string).
-  if (meta.releaseName && typeof meta.releaseName === 'string') {
-    const rnMatch = meta.releaseName.match(/([A-Za-z0-9][A-Za-z0-9._\-\s]+?\b(?:19|20)\d{2}\b[A-Za-z0-9._\-\s]*\b(?:1080|720|480|2160|4k)p?\b[A-Za-z0-9._\-\s]*)/i);
-    if (rnMatch && rnMatch[1].length > 10 && rnMatch[1].length < 200) {
-      return rnMatch[1].trim();
-    }
-  }
-
-  // 4. Try meta.title — some sources embed release info in the title
-  if (meta.title && typeof meta.title === 'string') {
-    // Look for a pattern like "Movie.Title.2024.1080p.WEB-DL" in the title
-    const titleMatch = meta.title.match(/([A-Za-z0-9][A-Za-z0-9._\-\s]+?\b(?:19|20)\d{2}\b[A-Za-z0-9._\-\s]*\b(?:1080|720|480|2160|4k)p?\b[A-Za-z0-9._\-\s]*)/i);
-    if (titleMatch && titleMatch[1].length > 10 && titleMatch[1].length < 200) {
-      return titleMatch[1].trim();
-    }
-  }
-
-  return '';
+  return wrapGatedSubs(out.slice(0, 48), ctx);
 }
+
+// Task 382: the formatter is now the REAL AIOStreams engine (src/utils/aioformatter —
+// ported byte-identically, differential-proven against the reference repo).
+// The native card builders keep their own helpers (cardFormatHelpers.cjs).
+const cardHelpers = require_('./cardFormatHelpers.cjs');
+const { formatCard, toParsedStream, toFormatterContext, toUserData } = require_('./aioformatter/index.js');
+const ADDON_LABEL = process.env.ADDON_NAME || 'PhoeniX';
+
+// ─── Task 197: PixelDrain hotlink/speed-limit bypass ────────────────────────
+// Every major provider class (cinewave/uhdmovies/hdhub4u/4khdhub/movieshunt/
+// vegamovies/bollyflix/desiflix/moviesdrive/multishows/hubcloud…) funnels its
+// final card into pixeldrain.{com,dev}/u|api/file/<id>, and the PLAYER then
+// fetches pixeldrain DIRECTLY from its own IP — where anonymous hotlink
+// throttling (per-IP speed caps, file-level bandwidth captchas, Task 57)
+// shows up as buffering + "hotlink" errors.
+//
+// Fix: rewrite the SHIPPED url to the GameDrive bypass CDN
+// (https://cdn.pixeldrain.eu.cc/<id> — measured 2026-10-06: same file bytes,
+// no rate limit, ~40MB/s, CORS *, 404 on dead files) and wrap it in
+// /range-proxy, because the bypass nodes answer Range INCONSISTENTLY (same
+// node measured 200-full then 206 to identical Range GETs) — the wrapper's
+// Range translation makes seek semantics deterministic. The wrapper also
+// carries &fallback=<origin url> so /range-proxy self-heals to the origin
+// file if the third-party bypass CDN is ever down.
+//
+// Origin-side VALIDITY probes are untouched: sources run their own
+// pdVideoOk/pdAliveCached checks and the streamGate FILE_LEVEL gate above
+// runs on the ORIGIN url (zip/captcha/dead detection) BEFORE this rewrite —
+// only the player-facing URL changes.
+const PD_ORIGIN_HOST_RE = /(^|\.)pixeldrain\.(com|dev|net)$|^pixeldra\.in$/i;
+
+// Map a pixeldrain ORIGIN url to { origin, bypass } (null when not a
+// pixeldrain file). Handles every form seen in the wild:
+//   pixeldrain.com|dev|net|pixeldra.in  /u/<id>          (page-form link)
+//   pixeldrain.com|dev|net|pixeldra.in  /api/file/<id>   (direct download)
+//   pixeldrain.com|dev                  /d/<dir>/<name>  (folder file)
+//   pixeldrain.com|dev                  /l/<list>        (album → zip)
+// The origin is canonicalized to https://pixeldrain.com/api/file/<id> (the
+// bare api/file answers Content-Disposition: inline with identical 206/Range
+// support — Task 92), which also drops any ?download query.
+export function pdBypassTarget(url) {
+  try {
+    if (!PD_ORIGIN_HOST_RE.test(url.hostname)) return null;
+    let m = /^\/(?:u|api\/file)\/([A-Za-z0-9]+)\/?$/.exec(url.pathname);
+    if (m) {
+      return {
+        origin: new URL(`https://pixeldrain.com/api/file/${m[1]}`),
+        bypass: new URL(`https://cdn.pixeldrain.eu.cc/${m[1]}`),
+      };
+    }
+    m = /^\/d\/([^/]+)\/([^/]+)\/?$/.exec(url.pathname);
+    if (m) {
+      return {
+        origin: new URL(`https://pixeldrain.com/d/${m[1]}/${m[2]}`),
+        bypass: new URL(`https://cdn.pixeldrain.eu.cc/${m[1]}/${m[2]}`),
+      };
+    }
+    m = /^\/l\/([A-Za-z0-9]+)\/?$/.exec(url.pathname);
+    if (m) {
+      return {
+        origin: new URL(`https://pixeldrain.com/l/${m[1]}`),
+        bypass: new URL(`https://cdn.pixeldrain.eu.cc/zip/${m[1]}`),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+// ── Task 154: THE QUALITY-FIRST POOL CONTRACT (always-on, user requirement) ──
+// "Always prioritize 2160p in the pool for all the sources that support
+// 2160p; sources without 4K lead with their best tier (1080p → 480p) — the
+// highest quality first, for every source, every request."
+// These three pure comparators ARE that contract: resolve() and the
+// addon-config layer (provider order / Sort=Size) compose them, so every
+// shipped pool is quality-descending globally AND within each source.
+// Exported for the task154_unit contract guard — never inline new copies.
+export const qualityHeightOf = (r) => Number(r?.meta?.height) || 0;
+export const qualityBytesOf = (r) => Number(r?.meta?.bytes) || 0;
+export const qualityPriorityOf = (r) => Number(r?.meta?.priority) || 0;
+
+// Default pool comparator: errors sort to the FRONT (the build loop skips
+// them), external-URL cards stay at the very
+// end, then height desc → file size desc → source priority desc. Numeric
+// coercion defends against sources that set meta.height/bytes as strings
+// (NaN would silently break the tier ordering).
+export const qualityCompare = (a, b) => {
+  if (a?.error || b?.error) return a?.error ? -1 : 1;
+  if (a?.isExternal || b?.isExternal) return a?.isExternal ? 1 : -1;
+  const h = qualityHeightOf(b) - qualityHeightOf(a);
+  if (h !== 0) return h;
+  const bs = qualityBytesOf(b) - qualityBytesOf(a);
+  if (bs !== 0) return bs;
+  return qualityPriorityOf(b) - qualityPriorityOf(a);
+};
+
+// provider_order re-rank: the height tier ALWAYS leads — the user's provider
+// order only decides who leads WITHIN a tier (quality never yields to
+// provider rank). Unranked providers keep registry order after ranked ones.
+export const providerOrderCompare = (orderRank) => (a, b) => {
+  if (a?.error || b?.error) return a?.error ? -1 : 1;
+  const h = qualityHeightOf(b) - qualityHeightOf(a);
+  if (h !== 0) return h;
+  const ra = orderRank.has(a?.meta?.sourceId) ? orderRank.get(a?.meta?.sourceId) : Number.MAX_SAFE_INTEGER;
+  const rb = orderRank.has(b?.meta?.sourceId) ? orderRank.get(b?.meta?.sourceId) : Number.MAX_SAFE_INTEGER;
+  if (ra !== rb) return ra - rb;
+  return qualityPriorityOf(b) - qualityPriorityOf(a);
+};
+
+// Sort=Size re-rank: the height tier ALWAYS leads, then known-size cards by
+// bytes DESC; unknown-size cards (cannot be compared — fail-open contract)
+// keep priority order after them.
+export const sizeCompare = (a, b) => {
+  if (a?.error || b?.error) return a?.error ? -1 : 1;
+  if (a?.isExternal || b?.isExternal) return a?.isExternal ? 1 : -1;
+  const h = qualityHeightOf(b) - qualityHeightOf(a);
+  if (h !== 0) return h;
+  const ba = qualityBytesOf(a) || 0, bb = qualityBytesOf(b) || 0;
+  if (ba > 0 && bb > 0 && ba !== bb) return bb - ba;
+  if ((ba > 0) !== (bb > 0)) return ba > 0 ? -1 : 1;
+  return qualityPriorityOf(b) - qualityPriorityOf(a);
+};
+
+// Task 175: the "Filter non-seekable files" (disable_direct) predicate.
+// A card is dropped when the toggle is on and EITHER
+//   (a) it is an external player-page card (opens a web page, never plays
+//       inline — the historic isExternal class), OR
+//   (b) its seekGate verdict says the upstream answers 200-full-body — the
+//       player cannot Range-seek inside those (google drive finals behind
+//       /range-proxy: measured 200 + full body, Task 96). Cards with a
+//       'seekable' verdict stay: the build loop rewrites them to direct 206
+//       targets. No verdict → KEEP (fail-open; never drop what cannot be
+//       verified — same contract as the height/size filters).
+// Module-scope for the task175_unit contract guard — never inline new copies.
+export const disableDirectDrops = (disableDirect, urlResult) => {
+  if (!disableDirect) return false;
+  if (urlResult?.isExternal) return true;
+  if (!urlResult?.url) return false;
+  return seekGate.verdictSync(urlResult.url.href) === 'linear';
+};
 
 // Parse metadata from stream title and URL when the source doesn't provide it.
 // This enriches the display without modifying any source files or stream URLs.
@@ -123,6 +529,18 @@ function extractReleaseNameFromStream(urlResult) {
 //   - Size: 64.04GB, 17.5GB, etc.
 //   - Release Group: FraMeSToR, ROEN-Ionicboy (after ~ or -)
 // Exported for tests (test_audio_wiring.mjs) — additive, no behavior change.
+// Task 285b: guard for the trailing-bracket release-group parse — content that
+// is itself release metadata ([1080p], [DDP5.1], [Hindi], [Dual Audio], [ESub])
+// must never surface as a group name. Word-wise: a bracket counts as metadata
+// only when EVERY word it holds is a metadata token, so "YTS.GG - YTS.BZ"
+// (no word is a metadata token) passes while "[Hindi 5.1]" is denied.
+const RELEASE_TOKEN_RE = /^(?:\d{3,4}[pi]|4k|uhd|fhd|hd|hdr(?:10\+?)?|sdr|hlg|dv|dolby(?:\s?vision)?|web|dl|rip|bluray|blu|ray|bd(?:rip|remux)?|remux|hdrip|dvd(?:rip)?|br(?:rip)?|cam(?:rip)?|ts(?:rip)?|hevc|h\.?26[45]|x26[45]|av[1c]|aac(?:\d(?:\.\d)?)?|ac-?3(?:\d(?:\.\d)?)?|e-?ac-?3(?:\d(?:\.\d)?)?|dd(?:p|\+)?(?:\d(?:\.\d)?)?|dts(?:[-.\s]?(?:hd(?:[-.\s]?ma)?|x))?(?:\d(?:\.\d)?)?|truehd|atmos|opus|flac|pcm|mp3|\d(?:\.\d)?|10bit|8bit|60fps|multi|dual|audio|esubs?|subs?(?:bed)?|dub(?:bed)?|remastered|extended|uncut|uncensored|censored|proper|repack|imax|open|matte|hindi|english|tamil|telugu|malayalam|kannada|punjabi|bengali|marathi|gujarati|korean|japanese|chinese|mandarin|cantonese|spanish|french|german|italian|russian|arabic|turkish|org(?:inal)?|\d+(?:\.\d+)?\s?[gm]ib)$/i;
+function isReleaseMetadataText(s) {
+  const t = String(s || '').trim();
+  if (!t) return true;
+  return t.split(/\s+/).every((w) => RELEASE_TOKEN_RE.test(w));
+}
+
 export function enrichMeta(urlResult) {
   const meta = { ...urlResult.meta };
   // Task 118: parse BOTH the curated title and the raw release name —
@@ -172,6 +590,10 @@ export function enrichMeta(urlResult) {
   if (!meta.sourceType) {
     if (/bluRay\s*remux|remux/i.test(title)) meta.sourceType = 'BluRay Remux';
     else if (/bluRay|bluray|bdrip/i.test(title)) meta.sourceType = 'BluRay';
+    // Task 285b: BRRip is its own release class (BluRay re-encode; playimdb's
+    // api.php file_name carries it, e.g. "Inception.2010.1080p.BrRip.x264.YIFY")
+    // — not folded into BluRay, which would overstate the source.
+    else if (/br[-.\s]?rip/i.test(title)) meta.sourceType = 'BRRip';
     else if (/web\s*dl|web-dl|webdl/i.test(title)) meta.sourceType = 'WebDL';
     else if (/web\s*rip|webrip/i.test(title)) meta.sourceType = 'WebRip';
     else if (/hd\s*rip|hdrip/i.test(title)) meta.sourceType = 'HDRip';
@@ -195,7 +617,7 @@ export function enrichMeta(urlResult) {
     else if (urlLower.includes('.r2.dev') || urlLower.includes('.r2.cloudflarestorage.com')) meta.sourceType = 'WebDL';
     // streamraiwind.stream — HLS streaming rips (HDGharTV)
     else if (urlLower.includes('streamraiwind')) meta.sourceType = 'WebDL';
-    // Workers.dev proxy URLs — streaming rips (ZXCStream, Pantyflix)
+    // Workers.dev proxy URLs — streaming rips (Pantyflix)
     // Also catch proxy URLs that wrap workers.dev URLs
     else if ((urlLower.includes('.workers.dev') || urlLower.includes('devcorp.me')) && !urlLower.includes('/proxy?')) meta.sourceType = 'WebDL';
     else if (urlLower.includes('workers.dev') && urlLower.includes('/proxy?')) meta.sourceType = 'WebDL';
@@ -210,15 +632,31 @@ export function enrichMeta(urlResult) {
     if (/truehd/i.test(title)) meta.audioCodec = 'TrueHD';
     else if (/atmos/i.test(title)) meta.audioCodec = 'Atmos';
     else if (/dd\+|ddp|eac3/i.test(title)) meta.audioCodec = 'DD+';
-    else if (/\bdd\b|\bac3\b|dolby\s*digital\b/i.test(title)) meta.audioCodec = 'DD';
+    // Task 285c: "DD5.1" — the digit-adjacent DD form (Breaking Bad measured
+    // "WEB.DL.DD5.1.H.264"); \bdd\b alone never matched (D→5 no boundary).
+    else if (/\bdd\b|\bdd\d|\bac3\b|dolby\s*digital\b/i.test(title)) meta.audioCodec = 'DD';
+    // Task 285 (user: "audios quality … not getting or showing") — the
+    // premium/newer codec families the old ladder collapsed into generic DTS:
+    else if (/dts[-.\s]?hd(?:[-.\s]?ma)?/i.test(title)) meta.audioCodec = 'DTS-HD MA';
+    else if (/dts[-.\s]?x(?![a-z0-9])/i.test(title)) meta.audioCodec = 'DTS-X';
+    else if (/\bopus\b/i.test(title)) meta.audioCodec = 'Opus';
+    else if (/\bflac\b/i.test(title)) meta.audioCodec = 'FLAC';
+    else if (/\bl?pcm\b/i.test(title)) meta.audioCodec = 'PCM';
     else if (/\bdts\b/i.test(title)) meta.audioCodec = 'DTS';
-    else if (/\baac\b/i.test(title)) meta.audioCodec = 'AAC';
+    // Task 285b: digit-adjacent form "AAC5.1" — the trailing \b never matched
+    // (C→5 is word-char→word-char, no boundary), so the release-grammar form
+    // lost BOTH codec and channels. (?![a-z]) still rejects words like aachen.
+    else if (/\baac(?![a-z])/i.test(title)) meta.audioCodec = 'AAC';
   }
 
   // 5. Parse HDR info from title
   if (!meta.hdr) {
     if (/dolby\s*vision|\bdv\b/i.test(title)) meta.hdr = 'Dolby Vision';
     else if (/hdr10\+/i.test(title)) meta.hdr = 'HDR10+';
+    // Task 285: plain "HDR10" (the \bhdr\b guard never matched it — "1" is a
+    // word char) and HLG, the other broadcast HDR family.
+    else if (/hdr10/i.test(title)) meta.hdr = 'HDR10';
+    else if (/\bhlg\b/i.test(title)) meta.hdr = 'HLG';
     else if (/\bhdr\b/i.test(title)) meta.hdr = 'HDR';
   }
 
@@ -230,11 +668,13 @@ export function enrichMeta(urlResult) {
 
   // 7. Parse file size from title if not in meta
   if (!meta.bytes) {
-    // Match patterns like "6.7 GB", "900 MB", "1.2GB", "[410 MB]", "31.4GB"
-    const sizeMatch = title.match(/(\d+(?:\.\d+)?)\s*(GB|MB)/i);
+    // Match patterns like "6.7 GB", "900 MB", "1.2GB", "[410 MB]", "31.4GB",
+    // plus the KiB-style spellings release tools emit ("1.4 GiB", "800MiB").
+    const sizeMatch = title.match(/(\d+(?:\.\d+)?)\s*(Gi?B|Mi?B)\b/i);
     if (sizeMatch) {
       const val = parseFloat(sizeMatch[1]);
-      meta.bytes = sizeMatch[2].toUpperCase() === 'GB'
+      const unit = sizeMatch[2].toUpperCase();
+      meta.bytes = unit.startsWith('G')
         ? val * 1024 * 1024 * 1024
         : val * 1024 * 1024;
     }
@@ -252,12 +692,42 @@ export function enrichMeta(urlResult) {
       if (parenMatch) meta.releaseGroup = parenMatch[1];
     }
   }
+  // 8e. Task 285b: trailing bracket group from release filenames —
+  // "…AAC5.1-[YTS.GG - YTS.BZ].mp4" or "…[EVO]". Only the LAST bracket
+  // before the extension counts, and only when its content is not metadata
+  // grammar ([1080p]/[DDP5.1]/[Hindi 5.1] are tags, not groups).
+  if (!meta.releaseGroup) {
+    const bracketMatch = title.match(/\[([^\[\]]{2,40})\]\s*(?:\.[a-z0-9]{2,4})?\s*$/i);
+    if (bracketMatch && !isReleaseMetadataText(bracketMatch[1])) {
+      meta.releaseGroup = bracketMatch[1].trim();
+    }
+  }
+  // 8f. Task 285c: trailing dot/hyphen/paren-tail group from SPACE-form
+  // release basenames — the playimdb TV sweep measured all three shapes:
+  //   "…x264.YIFY.mp4" (dot form)         → YIFY
+  //   "…X265-Ralphy.mkv" (hyphen form)    → Ralphy
+  //   "…English - HONE).mkv" (last token  → HONE
+  //    inside a trailing metadata paren)
+  // Guards: letter start (rejects "H.264" → digit) and isReleaseMetadataText
+  // (rejects x264/WEB-DL/SDR/AAC trailing grammar so only real group names
+  // surface; 'dl'/'x264'/'sdr' are all RELEASE_TOKEN_RE tokens).
+  if (!meta.releaseGroup) {
+    const tailMatch = title.match(/[-.\s(]([A-Za-z][A-Za-z0-9]{1,24})\)?\s*\.[a-z0-9]{2,4}\s*$/i);
+    if (tailMatch && !isReleaseMetadataText(tailMatch[1])) {
+      meta.releaseGroup = tailMatch[1].trim();
+    }
+  }
 
   // 8a. Parse audio channels (5.1, 7.1, 2.0, etc.)
   if (!meta.audioChannels) {
     const chMatch = title.match(/\b(\d(?:\.\d)?)\s*(?:ch|channels?)\b/i)
       || title.match(/\b(\d(?:\.\d)?)\b(?=\s*(?:ddp|dd|truehd|dts|atmos|eac3|ac3))/i)
-      || title.match(/(?:ddp|dd|truehd|dts|atmos|eac3|ac3)\s*(\d(?:\.\d)?)/i);
+      // Task 285: the dot-separated release forms — "DTS-HD.MA.5.1",
+      // "DDP5.1", "EAC3 7.1" — the old ladder only caught a space-separated
+      // codec followed by the channel number.
+      // Task 285b: aac joins the dot-form alternation — "AAC5.1" (YTS-class
+      // release names) now parses its channels.
+      || title.match(/(?:ddp|dd|truehd|dts(?:[-.\s]?hd(?:[-.\s]?ma)?)?|dts[-.\s]?x|atmos|eac3|aac|ac3|opus|flac)[\s.\-+]*(\d(?:\.\d)?)\b/i);
     if (chMatch) meta.audioChannels = chMatch[1];
   }
 
@@ -295,6 +765,15 @@ export function enrichMeta(urlResult) {
     if (/\bSUBBED\b/i.test(title)) tags.push('SUBBED');
     if (/\bDUAL\b/i.test(title)) tags.push('DUAL');
     if (/\bMULTI\b/i.test(title)) tags.push('MULTI');
+    // Task 285 (user's explicit list): black-and-white, censored, remixed —
+    // plus the other edition/flags release names actually carry.
+    if (/black[.\s_-]*(?:and|&|n)[.\s_-]*white|\bb[&\/]w\b|\bbw\b/i.test(title)) tags.push('B&W');
+    if (/\bCENSORED\b/i.test(title)) tags.push('CENSORED');
+    if (/\bREMIX(?:ED)?\b/i.test(title)) tags.push('REMIXED');
+    if (/\bUPSCALE[D]?\b/i.test(title)) tags.push('UPSCALED');
+    if (/\bOPEN[.\s_-]?MATTE\b/i.test(title)) tags.push('Open Matte');
+    if (/\b60\s*FPS\b/i.test(title)) tags.push('60FPS');
+    if (/\bDUBBED\b|\bDUB\b/i.test(title)) tags.push('DUBBED');
     if (tags.length > 0) meta.specialTags = tags.join(', ');
   }
 
@@ -330,7 +809,109 @@ export function enrichMeta(urlResult) {
     if (/\bchinese\b|\bmandarin\b|\bchi\b/i.test(titleLower)) codes.add('zh');
     if (/\brussian\b|\brus\b/i.test(titleLower)) codes.add('ru');
     if (/\bgerman\b|\bger\b/i.test(titleLower)) codes.add('de');
+    // Task 285 (user: "multi languages metadata which they have but are not
+    // getting or showing") — release-name language tokens beyond the old
+    // 11. Tokens chosen to be word-boundary-safe (never "no" for Norwegian,
+    // "may" for Malay, "per" for Persian, "far" for Farsi).
+    if (/\bitalian\b|\bita\b/i.test(titleLower)) codes.add('it');
+    // Task 285c: "PT-BR" (AnimesDigital measured "[PT-BR DUB]" titles) —
+    // the \bpor\b form never matches the abbreviated country pair.
+    if (/\bportuguese\b|\bpor\b|\bbrazilian\b|\bpt[.\s_-]?br\b/i.test(titleLower)) codes.add('pt');
+    if (/\bdutch\b|\bnld\b|\bdut\b|\bflemish\b/i.test(titleLower)) codes.add('nl');
+    if (/\bpolish\b|\bpol\b/i.test(titleLower)) codes.add('pl');
+    if (/\bmalayalam\b|\bmal\b/i.test(titleLower)) codes.add('ml');
+    if (/\bkannada\b|\bkan\b/i.test(titleLower)) codes.add('kn');
+    if (/\bbengali\b|\bben\b|\bbangla\b/i.test(titleLower)) codes.add('bn');
+    if (/\bpunjabi\b|\bpan\b(?![.\s_&-]*scan)/i.test(titleLower)) codes.add('pa');
+    if (/\bmarathi\b|\bmar\b/i.test(titleLower)) codes.add('mr');
+    if (/\bnepali\b|\bnep\b/i.test(titleLower)) codes.add('ne');
+    if (/\burdu\b|\burd\b/i.test(titleLower)) codes.add('ur');
+    if (/\bthai\b|\btha\b/i.test(titleLower)) codes.add('th');
+    if (/\bvietnamese\b|\bvie\b/i.test(titleLower)) codes.add('vi');
+    if (/\bindonesian\b|\bbahasa\b/i.test(titleLower)) codes.add('id');
+    if (/\bmalay\b/i.test(titleLower)) codes.add('ms');
+    if (/\btagalog\b|\bfilipino\b|\bfil\b/i.test(titleLower)) codes.add('tl');
+    if (/\bturkish\b|\btur\b/i.test(titleLower)) codes.add('tr');
+    if (/\barabic\b|\bara\b/i.test(titleLower)) codes.add('ar');
+    if (/\bpersian\b|\bfarsi\b|\biranian\b/i.test(titleLower)) codes.add('fa');
+    if (/\bhebrew\b|\bheb\b/i.test(titleLower)) codes.add('he');
+    if (/\bukrainian\b|\bukr\b/i.test(titleLower)) codes.add('uk');
+    if (/\bczech\b|\bcze\b/i.test(titleLower)) codes.add('cs');
+    if (/\bhungarian\b|\bhun\b/i.test(titleLower)) codes.add('hu');
+    if (/\bgreek\b|\bell\b/i.test(titleLower)) codes.add('el');
+    if (/\bbulgarian\b|\bbul\b/i.test(titleLower)) codes.add('bg');
+    if (/\bromanian\b|\bron\b/i.test(titleLower)) codes.add('ro');
+    if (/\bswedish\b|\bswe\b/i.test(titleLower)) codes.add('sv');
+    if (/\bnorwegian\b|\bnor\b/i.test(titleLower)) codes.add('no');
+    if (/\bdanish\b|\bdan\b/i.test(titleLower)) codes.add('da');
+    if (/\bfinnish\b|\bfin\b/i.test(titleLower)) codes.add('fi');
+    if (/\blatino\b|\blatino\s*audio\b/i.test(titleLower)) codes.add('es');
     if (codes.size > 0) meta.countryCodes = [...codes];
+  }
+
+  // 10b. Task 285 — runtime (minutes) where the source stashes it (e.g.
+  // playimdb's "⏱️ 96 min" line). Enables the bitrate estimate below and
+  // {stream.duration} for custom templates when a source never set it.
+  // Task 302c — ordered shape ladder, most-specific first. First match
+  // wins and a hit that fails the range guard does NOT fall through to a
+  // looser shape (the same first-hit semantics the two-form version had):
+  //   1. h+m+s: "1h28m45s" "01h28m00s" "2h 05m 30 sec"
+  //   2. h+m, sep [. _-:]: "3h 2m" "1h58m" "2H05M" "1h.48m" "2h-48m"
+  //      "2h:48m" "2hrs 5mins" "1hr28min" "2 hours 30 minutes" "1 h 28 m"
+  //   3. H:MM:SS (MM/SS must be 2-digit): "1:28:00" "00:42:17" — duration
+  //      stamps some direct-file hosts bake into filenames
+  //   4. minutes: "96 min" "95mins" "104 minutes" "95m"
+  //   5. hour-only: "2h" "2hr" "2 hrs" "2 hours" — the trailing \b (kills
+  //      "H265"/"1H265" mid-word) plus the (?!\d{2}) lookahead (kills
+  //      "H.265", "1H 265", "2h 1080p", "2h 480p") keep codec junk out
+  //   6. hMM French style, no m token: "2h05" "2h55" "1h12" "2h 30"
+  // Guards: total 40..300 min (min-form keeps its 40..240 floor via the
+  // shape-4 total check), word boundaries everywhere so "60H265M",
+  // "5.1H265", "64kbps", "300MB"/"300 MB" never fabricate a runtime.
+  // Never fabricated when absent.
+  if (!meta.duration && !meta.durationMinutes) {
+    const shapes = [
+      [/\b(\d{1,2})\s*h(?:r|our)?s?[\s._:-]*(\d{1,2})\s*m(?:in(?:ute)?s?)?[\s.]*(\d{1,2})\s*s(?:ec(?:ond)?s?)?\b/i,
+        (g) => parseInt(g[1], 10) * 60 + parseInt(g[2], 10) + Math.round(parseInt(g[3], 10) / 60)],
+      [/\b(\d{1,2})\s*h(?:r|our)?s?[\s._:-]*(\d{1,2})\s*m(?:in(?:ute)?s?)?\b/i,
+        (g) => parseInt(g[1], 10) * 60 + parseInt(g[2], 10)],
+      [/\b(\d{1,2}):([0-5]\d):([0-5]\d)\b/,
+        (g) => parseInt(g[1], 10) * 60 + parseInt(g[2], 10) + Math.round(parseInt(g[3], 10) / 60)],
+      [/\b(\d{2,3})\s*m(?:in(?:ute)?s?)?\b/i,
+        (g) => parseInt(g[1], 10)],
+      [/\b(\d{1,2})\s*h(?:r|our)?s?\b(?![\s._-]?\d{2})/i,
+        (g) => parseInt(g[1], 10) * 60],
+      [/\b(\d{1,2})\s*h(?:r|our)?s?[\s.]*(\d{2})(?!\d)\b/i,
+        (g) => parseInt(g[1], 10) * 60 + parseInt(g[2], 10)],
+    ];
+    for (const [re, calc] of shapes) {
+      const mo = title.match(re);
+      if (!mo) continue;
+      const t = calc(mo);
+      if (t >= 40 && t <= 300) meta.durationMinutes = t;
+      break;
+    }
+  }
+
+  // 10c. Task 285 — bitrate estimate for direct files: real bytes + real
+  // runtime → honest "~X Mbps" (same ~ convention the manifest-bandwidth
+  // render uses). NEVER fabricated: needs BOTH a probed/parsed size and a
+  // parsed runtime; otherwise the field stays absent.
+  if (!meta.bandwidth && meta.bitrateEstimate == null && meta.bytes && meta.durationMinutes) {
+    meta.bitrateEstimate = Math.round((meta.bytes * 8) / (meta.durationMinutes * 60));
+  }
+
+  // 10d. Task 285c — EXPLICIT bitrate token in the stream's own title
+  // ("~1117kbps" — RiveStream PrimeVids cards, measured). Declared beats
+  // derived: set BEFORE the estimate so an upstream-declared figure wins
+  // over bytes÷runtime, and wins over nothing else. Range-guarded so
+  // audio-only bitrates (<100 kbps) and junk (≥100000) never surface.
+  if (!meta.bandwidth && meta.bitrateEstimate == null) {
+    const kbps = title.match(/~?\b(\d{3,5})\s*kbps\b/i);
+    if (kbps) {
+      const n = parseInt(kbps[1], 10);
+      if (n >= 100 && n <= 99999) meta.bitrateEstimate = n * 1000;
+    }
   }
 
   // 11. Parse sub-source name from URL hostname
@@ -341,10 +922,20 @@ export function enrichMeta(urlResult) {
   // Skip googleusercontent download hashes
   if (!meta.serverName && !meta.subSource) {
     try {
-      const hostname = new URL(url).hostname;
-      // Skip localhost/proxy URLs — they don't indicate the actual provider
-      if (hostname !== 'localhost' && !hostname.includes('127.0.0.1') &&
-          !urlLower.includes('/proxy?')) {
+      const parsedUrl = new URL(url);
+      const hostname = parsedUrl.hostname;
+      // Skip self-routed cards — the addon's own /proxy and /range-proxy
+      // wrappers. Task 185: the old substring guard (`/proxy?`) never matched
+      // `/range-proxy?`, so every card routed through the range-proxy wrapper
+      // derived its subSource from the ADDON'S OWN HOST (e.g.
+      // "Ignatiusphoenix-5zrn" from the Render subdomain) — user-facing
+      // Source lines rendered "MoviesDrive Ignatiusphoenix-5zrn" and
+      // "4KHDHub.one Ignatiusphoenix-5zrn" on the range-proxy fallback cards,
+      // making the SAME source look like a different provider with identical
+      // size/quality. Same pathname predicate as isAlreadyProxied below;
+      // host-agnostic (covers localhost, the Render host, custom domains).
+      const selfRouted = parsedUrl.pathname === '/proxy' || parsedUrl.pathname === '/range-proxy';
+      if (hostname !== 'localhost' && !hostname.includes('127.0.0.1') && !selfRouted) {
         const shortName = hostname.replace(/^www\./, '').split('.')[0];
         // Only use shortName if it's a meaningful provider name:
         // - Not a hash (hex strings longer than 12 chars)
@@ -361,12 +952,143 @@ export function enrichMeta(urlResult) {
         // Skip random 3-letter worker subdomains (e.g., abc., ger., cvb. from
         // hindmoviez workers.dev URLs) — these are random and not meaningful
         const isRandomWorker = /^[a-z]{3}$/i.test(shortName) && hostname.endsWith('.workers.dev');
+        // Task 370 (bug hunt): skip debrid-service short-name shapes — a
+        // subSource like 'Aio' (aio.example.com) / 'Nzb' / 'Trb' fed the
+        // NATIVE name line ("Source · Aio"), which AIOStreams' base parser
+        // runs parseServiceData over (getServiceRegexes knownNames) → our
+        // direct-http cards classified as DEBRID there. The formatter's
+        // server chain already junk-guards the same class; the native name
+        // and the wire stamp must agree. An honest void beats a false badge.
         if (shortName && shortName.length > 2 && !isHash && !isR2Bucket && !isGoogleHash && !isGeneric && !hasCdnInName && !isRandomWorker &&
+            !cardHelpers.isJunkServerToken(shortName) &&
             shortName.toLowerCase() !== meta.sourceLabel?.toLowerCase()) {
           meta.subSource = shortName.charAt(0).toUpperCase() + shortName.slice(1);
         }
       }
     } catch { /* not a valid URL */ }
+  }
+
+  // 12. Task 371 — REFERENCE-PARITY RELEASE-NAME PASS (the real engine's
+  // parsedFile family). AIOStreams populates {stream.seasons}, {stream.episodes},
+  // {stream.seasonPack}, {stream.year}, {stream.editions}/{stream.edition},
+  // {stream.proper}/{stream.repack}/{stream.unrated}/{stream.upscaled}/
+  // {stream.uncensored}, {stream.subbed}/{stream.dubbed}, {stream.site},
+  // {stream.network}, {stream.date}, {stream.country}, {stream.episodeTitle}
+  // from @viren070/parse-torrent-title over the release filename
+  // (packages/core/src/parser/file.ts). None of ours were ever stamped —
+  // the Task 371 token audit measured them null on every real card. Run the
+  // IDENTICAL package over the release text and GAP-FILL meta: an existing
+  // stamp always wins (sources know better), PTT fills only the voids.
+  // meta.title is NEVER taken from PTT (Task 118 contract: {stream.title} is
+  // the CLEANED page/curated title, {stream.releaseName} stays the raw text).
+  {
+    const releaseText = typeof meta.releaseName === 'string' && meta.releaseName.trim()
+      ? meta.releaseName.trim()
+      : (typeof meta.title === 'string' ? meta.title : '');
+    const pageTitle = (typeof meta.title === 'string' && meta.title.trim() && meta.title.trim() !== releaseText)
+      ? meta.title.trim() : '';
+    // Bounded work: two parses max per card (regex-scale, the reference runs
+    // one per card on every resolve). releaseName first (closest to their
+    // filename parse); the page title only fills fields the release name
+    // parse left empty (page titles often carry the season/episode tokens
+    // the download filename lost, e.g. "Show S01E05 Hindi 1080p").
+    let parsed = null;
+    let pageTitleParsed = null;
+    if (releaseText) { try { parsed = pttParse(releaseText.slice(0, 400)); } catch { parsed = null; } }
+    if (pageTitle) { try { pageTitleParsed = pttParse(pageTitle.slice(0, 400)); } catch { pageTitleParsed = null; } }
+    const pick = (key) => {
+      const fromRelease = parsed?.[key];
+      if (fromRelease !== undefined && fromRelease !== null && !(Array.isArray(fromRelease) && !fromRelease.length)) return fromRelease;
+      const fromTitle = pageTitleParsed?.[key];
+      if (fromTitle !== undefined && fromTitle !== null && !(Array.isArray(fromTitle) && !fromTitle.length)) return fromTitle;
+      return undefined;
+    };
+    // seasons/episodes — number[] (PTT expands ranges: E01-E12 → [1..12]).
+    // Only stamp when the parse actually found them (a movie parse finds
+    // neither — the fields stay absent for movies, the docs' contract).
+    if (meta.seasons == null) { const v = pick('seasons'); if (Array.isArray(v) && v.length) meta.seasons = v.map(Number).filter(Number.isFinite); }
+    if (meta.episodes == null) { const v = pick('episodes'); if (Array.isArray(v) && v.length) meta.episodes = v.map(Number).filter(Number.isFinite); }
+    // seasonPack — the reference's own formula (file.ts:175):
+    //   !!(seasons?.length && !episodes?.length)  +  applySeasonPackHeuristics'
+    //   episodes.length > 5 rule (a file listing 6+ episodes is a pack;
+    //   the folder-size rule has no folder analog here).
+    if (meta.seasonPack == null) {
+      const seasons = meta.seasons || parsed?.seasons || pageTitleParsed?.seasons;
+      const episodes = meta.episodes || parsed?.episodes || pageTitleParsed?.episodes;
+      meta.seasonPack = !!(seasons?.length && !episodes?.length)
+        || (Array.isArray(episodes) && episodes.length > 5);
+    }
+    // year — STRING (reference parity: parsedFile.year is a string, so string
+    // modifiers like ::replace('-20','-') work; Task 118's preview contract).
+    if (meta.year == null || meta.year === '') {
+      const v = pick('year');
+      if (v != null && v !== '') meta.year = String(v).slice(0, 20);
+    }
+    // release booleans — reference stamps ?? false; a FALSE stamp here keeps
+    // the formatter's 3-branch contract identical to their cards.
+    for (const key of ['proper', 'repack', 'uncensored', 'unrated', 'upscaled']) {
+      if (meta[key] == null) {
+        const v = pick(key);
+        if (typeof v === 'boolean') meta[key] = v;
+      }
+    }
+    // editions — string[] ("Remastered", "Extended Edition"); edition ≡ first.
+    if (meta.editions == null) {
+      const v = pick('editions');
+      if (Array.isArray(v) && v.length) {
+        meta.editions = v.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 80)).slice(0, 8);
+        if (meta.edition == null && meta.editions.length) meta.edition = meta.editions[0];
+      }
+    }
+    // subbed/dubbed — reference: parsedFile flags OR a non-empty parsed
+    // subtitles list; existing source stamps (isDub/hasSubtitles) win.
+    if (meta.subbed == null) {
+      const subbedFlag = parsed?.subbed ?? pageTitleParsed?.subbed;
+      const subbedList = parsed?.subtitles ?? pageTitleParsed?.subtitles;
+      if (subbedFlag != null || subbedList != null) meta.subbed = !!(subbedFlag || (Array.isArray(subbedList) && subbedList.length));
+    }
+    if (meta.dubbed == null) {
+      const dubbedFlag = parsed?.dubbed ?? pageTitleParsed?.dubbed;
+      if (dubbedFlag != null) meta.dubbed = !!dubbedFlag;
+    }
+    // network — release-name platform tags ("AMZN" → "Prime Video", "CR" →
+    // "Crunchyroll"); §8b's word-ladder already covered the prose spellings,
+    // PTT catches the tag forms. Gap-fill only.
+    if (!meta.streamingPlatform) {
+      const v = pick('network');
+      if (typeof v === 'string' && v.trim()) meta.streamingPlatform = v.trim().slice(0, 60);
+    }
+    // site — PTT's native site token now feeds the Task 370 channel directly;
+    // deriveReleaseSite stays as the formatter-side fallback for the cards
+    // whose text shapes PTT doesn't match.
+    if (!meta.site) {
+      const v = pick('site');
+      if (typeof v === 'string' && v.trim()) meta.site = v.trim().slice(0, 120);
+    }
+    // date/country/episodeTitle — PTT parses these from release names
+    // (docs: "Date extracted from filename" / "Country tag" / "Episode title").
+    for (const key of ['date', 'country', 'episodeTitle']) {
+      if (meta[key] == null || meta[key] === '') {
+        const v = pick(key);
+        if (typeof v === 'string' && v.trim()) meta[key] = v.trim().slice(0, key === 'episodeTitle' ? 200 : 40);
+      }
+    }
+    // audio languages — PTT emits lowercase codes ("ita" → "it"); our
+    // language channel is meta.countryCodes (§10 parses the same family).
+    if (!meta.countryCodes || !meta.countryCodes.length) {
+      const langs = parsed?.languages ?? pageTitleParsed?.languages;
+      if (Array.isArray(langs) && langs.length) {
+        const codes = langs.map((l) => String(l).toLowerCase().slice(0, 8)).filter(Boolean);
+        if (codes.length) meta.countryCodes = codes;
+      }
+    }
+    // Task 302 companion — the unit-EXPLICIT runtime channel. §10b derives
+    // minutes (durationMinutes); {stream.duration} renders SECONDS (docs),
+    // so stamp the seconds form when minutes are known. Source-stamped
+    // meta.duration keeps its raw value for the native pattern renderer.
+    if (meta.durationSeconds == null && meta.durationMinutes != null && Number(meta.durationMinutes) > 0) {
+      meta.durationSeconds = Math.round(Number(meta.durationMinutes) * 60);
+    }
   }
 
   urlResult.meta = meta;
@@ -433,6 +1155,36 @@ const WAVE1_SOURCE_ORDER = [
   // Light-productive starter → wave-0 light batch (unclassified sources
   // start wave-1 and structurally miss the budget on Render's 0.1 CPU).
   'devideosrc',
+  // Task 167: dexter.pw (Task 166) — light API source (isolated 4 cards
+  // @0.5-1.7s movies, 2 cards @0.7-13.7s anime incl SUB/DUB lanes, direct
+  // 4K CDN masters) left unclassified: merged sweeps measured queueMs
+  // 16.4s on Render's 0.1 CPU (68-source contention), so under the user's
+  // 15s client budget it could never deliver — bare /stream runs showed
+  // dexter=0 while /debug/source isolated runs passed every time, the
+  // exact anisnatch Task-120 starvation signature. Wave-0 light batch →
+  // first free slots, sub-2s work lands inside any budget.
+  'dexter',
+  // Task 209: animecube — light API chain (sitemap+RSC+registry+sources →
+  // signed Dailymotion/Rumble masters), measured ~2-4s isolated on sandbox.
+  // Unclassified sources start wave-1 and structurally miss the budget on
+  // Render's 0.1 CPU (the anisnatch Task-120 starvation signature).
+  'animecube',
+  // Task 314 fix3: cinecat positioned HERE — immediately after the light batch
+  // (2-4s starters that churn the 15 slots fast) and BEFORE the heavy medium
+  // group. fix2 initially placed it after hindmoviez (position 30/33): the
+  // heavy chains ahead of it (bollyflix 26-32s, uhdmovies 36s, desiflix 23-32s,
+  // hindmoviez 15s+) hold their slots, so under merged contention cinecat
+  // started at t≈15-20s and its budget-raised chain (engine 30s — slow legs
+  // now RETRY instead of fast-failing) settled past the 30s late-gate —
+  // /debug/stream echo: earlyShip {fired:false, late:true}, cinecat absent
+  // from the echo rows on AOT rounds while SOLO rounds delivered 1 card @7.2s.
+  // The Task 66 doctrine verbatim: "ORDER WITHIN WAVE 0 MATTERS — light
+  // sources (1-3s) must start first so slots churn and the next sources start
+  // early"; same lesson as anisnatch's Task 120 promotion (position ~35 →
+  // start t≈15-25s → missed every merged round). From this slot cinecat
+  // starts at t≈2-6s and settles 10-20s — inside the early-ship AND the
+  // late-gate windows on every round class measured.
+  'cinecat',       // 1-6 @7.3-8.3s solo prod (ZCDN 4K + Kyoto SUB/DUB payload-class)
   // Task 66: cinewave/watchseries/necro moved UP from the wave-0 tail.
   // The "heavy aggregator" label was wrong for cinewave — measured cold
   // 46 cards @1.5s isolated (its pixeldrain finals are instant HEADs; the
@@ -460,6 +1212,11 @@ const WAVE1_SOURCE_ORDER = [
   // them ~9-14s, INSIDE the 15s budget, for movies AND series (series
   // slots are held 9-15s by slow chains, so late positions never started).
   'moviesdrivev2', // 4 @6.5s fresh (8-hop chain) — original MoviesDrive 25s
+  // Task 209: katdrama — search→post→touchme/playlist→hub-page chain,
+  // measured 3.6-6s isolated (movies) on sandbox; hub/gdflix finals resolve
+  // via HubExtractor downstream. Same medium-group slot as moviesdrivev2:
+  // starting at ~2-4s lands it ~9-14s, inside the 15s client budget.
+  'katdrama',      // 1-3 @3.6-6s fresh (search+post+hub chain)
   'uhdmovies',     // 6.7s+ multi-hop — original UHDMOVIES 12s
   'movieshuntv2',  // 5 @10.1s (abhilinks→hubcloud/gdflix chains)
   // Task 70: wave-2 → wave-0 promotions for the user-named regression
@@ -481,18 +1238,20 @@ const WAVE1_SOURCE_ORDER = [
   'vixsrc',
   'peckle',
   // proven cold landers in production 15s races (must not regress)
-  '4khdhub',       // 6 @3.1s local fresh
+  // ('4khdhub' REMOVED Task 185 — it was the SAME shared scraper
+  // (src/nuvio/4khdhub_one.cjs) as fourkhdhubone since 4khdhub.link 301'd to
+  // 4khdhub.one: measured tt22084616 prod response = 15/15 IDENTICAL resource
+  // URLs from both registrations → user-facing duplicate cards
+  // "4KHDHub" + "4KHDHub.one" with same size/quality. fourkhdhubone — the
+  // scraper's owner — keeps delivering everything. Task 186: its label was
+  // renamed '4KHDHub.one' → '4KHDHub' per user request — A/B probe confirmed
+  // the removed and surviving registrations served IDENTICAL URL sets.)
   'fourkhdhubone', // 6
   'playimdb',      // 3 @1.6s local fresh
   'cineby',        // 11 @7.2s local fresh
   'hdhub4uv2',     // 6 @4.1s production isolated (user-reported source)
-  'acermovies',    // 3 @2.1s local fresh
   'hindmovie',     // 1 @4.4s
-  // Task 46: 4K-capable cold landers (both ship 2160p; movies + series)
-  // get wave-0 start priority per user requirement "prioritize up-to-4K
-  // sources" — cinefreak measured fresh 6 @3.3-4.6s (2160p after the
-  // 4K-first resolve fix); bollyflix MOVED UP to index 7 (Task 59).
-  'cinefreak',     // 6 @3.3-4.6s cold incl 2160p
+  // (cinefreak wave-0 entry REMOVED Task 264 — source removed: OAuth+Turnstile mint gate.)
   // Task 47: cinejoyaio FIXED (api.shegu.st→api.wing.st + rotated-wasm
   // refresh + payload contract) — now ~2s cold with Lisbon 2160p (4K) on
   // movies AND series ( Breaking Bad S1E1 verified), 3/3 cards probe
@@ -516,7 +1275,33 @@ const WAVE1_SOURCE_ORDER = [
   // cache could take them. Early start = the same fix pattern as
   // desiflix (Task 70) and cinewave (Task 66).
   'hindmoviez',    // 16 @15.3s isolated — chain too long for a late start
-  'primeshows',    // 6 @4.0s
+  // Task 314: cinecat PROMOTED to wave-0 — the flappy anime merged-round class,
+  // measured end to end on prod (ignatiusphoenix-r82q, v1.9.108/109): solo
+  // /debug/source rounds deliver 4/4 (7.3-8.3s, ZCDN 4K) but MERGED rounds cut
+  // with cinecat absent — as an UNCLASSIFIED source it started wave-1 behind
+  // ~25 scheduled sources (queueMs) and under 0.1-CPU contention was regularly
+  // among the ≤10 stragglers when the Task 69 early-ship fired at 20s
+  // (/debug/stream echo: earlyShip.fired=true, 73/77 settled, no cinecat row;
+  // battery rounds missed round A AND the immediate re-roll while the light
+  // JSON-only rounds passed 5/5). Wave-0 fixes all three layers at once: it
+  // starts FIRST (no queue time against its chain), the Task 70 gate now HOLDS
+  // the response until it settles (up to the 30s late-gate), and its
+  // budget raise (runner zcdn 15s / engine 30s / tokyo leg 24s, same task)
+  // keeps the chain itself inside the 35s per-source floor. Same measured
+  // class as hindmoviez above ("chain too long for a late start") and the
+  // anisnatch Task 120 starvation signature; user-named source (Task 310-313,
+  // 9 engines + 38 named embeds verified) and the addon's ZCDN 4K anime lane.
+  // Task 314 fix2: cinecat was promoted to wave-0 here (after hindmoviez) —
+  // MOVED UP to the post-light-batch slot (see fix3 comment at 'animecube'):
+  // the heavy medium group ahead of that slot starts cinecat too late under
+  // contention. The wave-0 promotion rationale stands unchanged: as an
+  // UNCLASSIFIED source it started wave-1 behind ~25 scheduled sources
+  // (queueMs) and was regularly among the ≤10 stragglers when the Task 69
+  // early-ship cut at 20s (/debug/stream echo: earlyShip.fired=true, 73/77
+  // settled, no cinecat row). Wave-0 = no queue time + the Task 70 gate holds
+  // the response until it settles; budget raise (runner zcdn 15s / engine 30s
+  // / tokyo leg 24s) keeps the chain inside the 35s per-source floor.
+  // (primeshows wave-0 entry REMOVED — source removed by user request.)
   // meinecloud REMOVED Task 126 (domain pivoted to "DeVideoSRC" — old flow dead)
   // raflix REMOVED Task 148 (Vercel 402 DEPLOYMENT_DISABLED)
   'videasy',       // 6 (proven cold lander, slower fresh)
@@ -527,24 +1312,23 @@ const WAVE1_SOURCE_ORDER = [
   // prod-verified zero-delivery via egress IP-class gates: purstream API 403s,
   // dahmer double-gated). castle stays (playable on prod).
   'castle',
-  // Task 112: nxsha RE-ADDED as a multi-server aggregator (34 servers / 16
-  // web_support; curl+got-scraping transport ladder, per-server sniff
-  // validation) — rides wave-0 with castle: its API+sniff chain measures
-  // ~15-22s cold, so an early start is required for the results to land
-  // in-budget (same pattern as desiflix/hindmoviez).
-  'nxsha',
+  // Task 112: nxsha was RE-ADDED as a multi-server aggregator riding wave-0
+  // (curl+got-scraping ladder, ~15-22s cold) — REMOVED 2026-10-26 (Task 360,
+  // user request): datacenter-egress CF wall on every transport; slot freed.
   // Task 120: anisnatch — same slow-aggregator class as nxsha (encrypted API
   // session + per-server /video/ + player resolution + probes ≈ 12-21s warm,
   // more cold): wave-0 slot required for in-budget landing; wave-1 start
   // measured zero in every merged round on prod (debug/source isolated 19
   // cards @2s vs merged 0 — pure scheduling starvation).
+  // (multishows wave-2 entry REMOVED Task 264 — source removed: Livewire/relay collapse.)
 ];
 const WAVE2_SOURCE_IDS = new Set([
   // measured 8-16s solo — partial cold landing, rest cached in background
   // (Task 53: movieshuntv2/moviesdrivev2/uhdmovies PROMOTED to wave-0 —
   // user-reported missing; see WAVE1_SOURCE_ORDER)
   'streamxtv',     // 4-5
-  'stellar', 'vegamovies2',   // uhdmovies: promoted (6.7s+ multi-hop, 4K group)
+  // (stellar wave-2 entry REMOVED 2026-10 — source removed by user request.)
+  'vegamovies2',   // uhdmovies: promoted (6.7s+ multi-hop, 4K group)
   // Task 59: desiflix promoted BACKGROUND_ONLY → wave 2 (medium). Its
   // manifest.desitvhub aggregation chain measures 23-32s — the restored
   // 40s client budget (Task 56) means it now lands IN-request on cold
@@ -554,12 +1338,17 @@ const WAVE2_SOURCE_IDS = new Set([
   // wave-2 starts land at ~25-40s on cold resolves and never finish.
   // nowhdtime REMOVED Task 96 (nhdapi gates Render egress — zero prod
   //   deliveries; source + provider deleted).
-  'hindmoviez', 'cinebyrocks', 'zxcstream',
+  // Task 177: duplicate 'hindmoviez' entry removed — it is ALREADY in
+  // WAVE1_SOURCE_ORDER above (Task 70 repromotion comment), and wave-0 wins
+  // waveOf(), so this WAVE2 entry was unreachable stale drift.
+  // (cinebyrocks wave-2 entry REMOVED — source removed by user request.)
   'imdbplay', 'framextv',
   // Task 70: 'vixsrc' and 'peckle' promoted to wave-0 (user-named class).
   // kmmovies REMOVED Task 96 (magiclinks CF-gates Render egress — zero prod
   //   deliveries since Task 86; source + provider deleted).
-  'vidzee', 'pantyflix',
+  'vidzee',
+  // (pantyflix wave-2 entry REMOVED 2026-10-26 — source removed by user
+  // request, Task 360: datacenter-egress CF/timeout gates.)
   // netlio REMOVED Task 126 (Watchout2025/api GitHub data provider wiped)
   'rivestream', 'cinehdplus',
   // Task 61: persianstremio promoted BACKGROUND_ONLY → wave 2 — same
@@ -579,15 +1368,21 @@ const WAVE2_SOURCE_IDS = new Set([
 const BACKGROUND_ONLY_SOURCE_IDS = new Set([
   // never land within the 15s budget (measured) or known-dead upstreams;
   // run last so their slots don't starve the race — results still cache
-  // (stellarrip was here — REMOVED 2026-09, dead upstream, user request)
+  // (stellarrip REMOVED 2026-10-26 — user request, Task 360: CF-gated entry
+  // from Render's datacenter egress on every transport; the PoW chain and
+  // its background slot are gone.)
   // cinejoyaio REMOVED Task 47: fixed upstream migration (api.wing.st),
   // measured ~2s cold with 2160p — promoted to wave-0 (WAVE1_SOURCE_ORDER)
   // desiflix REMOVED Task 59: promoted to wave-2 (measured 23-32s, lands
   // in-request under the 40s client budget)
   // persianstremio REMOVED Task 61: promoted to wave-2 (measured 21 cards
   // @11.3s isolated — inside the 40s budget, was invisible as background-only)
-  'videasyto',      // Playwright headless 30-60s
-  'verhdlink', 'movix',
+  // (videasyto wave-2 entry REMOVED — source removed by user request.)
+  // Task 177: stale 'movix' removed — the Movix class is deliberately dormant
+  // (upstream alive but embed hosts lack extractors; see
+  // scripts/task177_registration_audit.mjs DORMANT_CLASSES). A wave entry for
+  // an unregistered id can never match a live source.
+  'verhdlink',
 ]);
 export const ANIME_ONLY_SOURCE_IDS = sourceRegistry.ANIME_ONLY_SOURCE_IDS;
 // Task 69: anime-only sources are episode-scrapers — on MOVIE requests
@@ -631,11 +1426,31 @@ const animeOnMoviesMode = () => {
 // FIRST response, WITHOUT coupling to the wave-0 ship gate (wave0Ids is
 // untouched — a flapping upstream here delays scheduling order, never the
 // response itself).
-const PROMOTED_ANIME_SOURCES = new Set(['animo', 'anikage']);
+// Task 150: anipm joins the tier — ani.pm's 4-hop chain is ~1.5s cold
+// (search 0.3 + bootstrap 0.28 + session 0.28 + embed 0.23 + master
+// validate ~0.2, all live-measured), 1080p + 8-10 subs + dub per title,
+// productive on anime movies AND series. Same structural rationale as
+// animo: at wave 100 it queued behind ~39 settled sources on cold rounds.
+// Task 363: gogoanime joins the tier — the exact Task-144 class, proven
+// fresh on prod 1.9.159: /debug/source/gogoanime delivers 2 cards (sub+dub
+// blogger/googleusercontent rungs) @5.5s isolated while a cold /stream round
+// shipped 0 gogo cards in 43.6s (28 cards from other sources) — at wave 100
+// (anime-only, unclassified in every static table) it queues behind ~39
+// settled sources and misses the response budget. The Task-225 learned tier
+// can never rescue it either: the monitor calls handleInternal DIRECTLY
+// (SourceMonitor.js:537), so its deliveries never recordSourceOutcome —
+// never ships → never recorded productive → never boosted (chicken-and-egg).
+// Measured 5.5s cold fits the first freed slot; /dl-wrapped cards carry
+// session-minted googlevideo URLs re-resolved at play time.
+const PROMOTED_ANIME_SOURCES = new Set(['animo', 'anikage', 'anipm', 'gogoanime']);
 
 // Task 144: anime-movie verdict cache (tmdb numeric id → {verdict, ts}).
 const ANIME_MOVIE_VERDICT_TTL = 24 * 60 * 60 * 1000;
 const animeMovieVerdicts = new Map();
+// Task 371: catalogue metadata cache ({metadata.*} channel) — per content key,
+// 30min TTL (TMDB details are static per title; the episode extras ride along).
+const CATALOGUE_META_TTL = 30 * 60 * 1000;
+const catalogueMetaCache = new Map();
 
 // Task 91: honor each source's declared contentTypes. Series-only sources can
 // never deliver on movies (cinehdplus needs an episode for every one of its
@@ -675,7 +1490,7 @@ const waveOf = (sourceId, requestType, animeOnMovies = false) => {
 // behavior for existing callers, incl. the Cache-Keeper's 2-arg call). The
 // resolver passes the TMDB verdict for movie rounds; true schedules the
 // anime-only sources on a movie (animo/anikage at wave 50, the rest at 100).
-export function orderSourcesForRequest(sources, requestType, includeAnimeMovies = false) {
+export function orderSourcesForRequest(sources, requestType, includeAnimeMovies = false, productiveIds = null) {
   const mode = animeOnMoviesMode();
   const animeOnMovies = mode === 'always' || (mode === 'verdict' && includeAnimeMovies === true);
   const isScheduled = (source, type) =>
@@ -693,8 +1508,21 @@ export function orderSourcesForRequest(sources, requestType, includeAnimeMovies 
     if (BACKGROUND_ONLY_SOURCE_IDS.has(sourceId)) return 200;
     return 100; // unclassified future sources: medium — get a chance, never starve wave-0
   };
+  // Task 225 — LEARNED WAVE-0: sources that PROVED productive for this type
+  // within the last 24h start in the FIRST wave (tier -1, ahead of the
+  // static wave-0 list). The static tables stay the backbone (they encode
+  // measured per-source latencies); the learned tier only promotes the
+  // proven deliverers the static list placed in later waves (stellar,
+  // anichan, watchseries-class producers on the user's actual titles).
+  // Boosted sources NEVER join the wave-0 ship gate (that set is derived
+  // from WAVE1_SOURCE_ORDER only) — a flapping learned source can reorder
+  // slots, never delay the response. Callers without telemetry (cache-keeper
+  // warm passes, unit matrices) pass no set → byte-identical legacy order.
+  const boosted = (sourceId) => !!(productiveIds && productiveIds.has(sourceId)
+    && waveOf(sourceId, requestType) >= 100);
   return [...sources].sort(
-    (a, b) => waveOf(a.id, requestType) - waveOf(b.id, requestType)
+    (a, b) => (boosted(a.id) ? -1 : waveOf(a.id, requestType))
+            - (boosted(b.id) ? -1 : waveOf(b.id, requestType))
   ).filter(s => isScheduled(s, requestType));
 }
 
@@ -702,7 +1530,7 @@ export class StreamResolver {
   constructor(logger, extractorRegistry, fetcher) {
     this.logger = logger;
     this.extractorRegistry = extractorRegistry;
-    this.fetcher = fetcher; // used by SubtitleFetcher for TMDB → IMDB lookup
+    this.fetcher = fetcher; // used by the subtitle engine for TMDB → IMDB lookups
     // Dedupe concurrent stream requests — Stremio sends 2-3 duplicate
     // requests for the same content in parallel. Without dedup, each
     // request runs all 85 sources simultaneously (3×85=255 concurrent
@@ -710,6 +1538,116 @@ export class StreamResolver {
     // timeout/error. With dedup, the 2nd/3rd request waits for the 1st
     // to complete and reuses its result.
     this.inFlight = new Map();
+  }
+
+  // Task 371 — CATALOGUE METADATA CHANNEL ({metadata.*} family). The docs'
+  // metadata section carries "metadata about the content being requested"
+  // (title/year/genres/runtime/episode titles/dates). In the real AIOStreams
+  // engine these populate from the CONSUMING addon's own catalogue (Cinemeta);
+  // our resolver never fed the section on real cards, so every metadata.*
+  // token except the request-derived season/episode rendered absent — the
+  // live-card sweep measured 0/138. TMDB is our catalogue layer (the
+  // isAnimeTitle gate already rides it), so one bounded details fetch — raced
+  // with a 2.5s ceiling, cached per content, fail-open to absent — fills the
+  // same fields the reference fills from its catalogue. When OUR streams are
+  // consumed by AIOStreams itself, ITS engine overwrites metadata.* from
+  // Cinemeta — identical semantics both directions.
+  // anilistId/malId stay absent: the reference sources them from its AniList
+  // integration; we carry no AniList channel (documented divergence).
+  async catalogueMetadata(ctx, type, id) {
+    try {
+      const tmdbId = id && typeof id === 'object' ? id : null;
+      const key = `${type}|${(tmdbId && (tmdbId.id + (tmdbId.season ? `:S${tmdbId.season}:E${tmdbId.episode || 1}` : ''))) || tmdbId}`;
+      const cached = catalogueMetaCache.get(key);
+      if (cached && Date.now() - cached.ts < CATALOGUE_META_TTL) return cached.meta;
+      const { getTmdbId } = await import('./id.js');
+      const tmdb = await getTmdbId(this.fetcher, ctx, id);
+      const tmdbNum = Number(tmdb && tmdb.id);
+      if (!Number.isFinite(tmdbNum)) return null;
+      const { TMDB_PRIMARY } = await import('./site-secrets.cjs');
+      const base = type === 'series'
+        ? `https://api.themoviedb.org/3/tv/${tmdbNum}`
+        : `https://api.themoviedb.org/3/movie/${tmdbNum}`;
+      // Task 371: details + season fetches run CONCURRENTLY (the 2.5s race
+      // bound covers both; a sequential chain could miss the bound on the
+      // series round — sweep-measured).
+      const seasonP = (type === 'series' && tmdbId?.season && tmdbId?.episode)
+        ? this.fetcher.json(ctx, new URL(`${base}/season/${tmdbId.season}?api_key=${TMDB_PRIMARY}`)).catch(() => null)
+        : Promise.resolve(null);
+      const details = await this.fetcher.json(ctx, new URL(`${base}?api_key=${TMDB_PRIMARY}`));
+      if (!details || typeof details !== 'object') return null;
+      const daysSince = (iso) => {
+        if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return null;
+        const d = Date.parse(iso);
+        return Number.isFinite(d) ? Math.max(0, Math.floor((Date.now() - d) / 86_400_000)) : null;
+      };
+      const md = {
+        type,
+        title: type === 'series' ? details.name : details.title,
+        // the docs' titles = the content's title variants; the original
+        // title is the honest first variant when it differs.
+        titles: [...new Set([type === 'series' ? details.name : details.title,
+          details.original_title, details.original_name]
+          .filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim().slice(0, 200)))].slice(0, 4) || null,
+        year: Number(String((type === 'series' ? details.first_air_date : details.release_date) || '').slice(0, 4)) || null,
+        genres: Array.isArray(details.genres) ? details.genres.map((g) => String(g?.name || '').slice(0, 60)).filter(Boolean).slice(0, 10) : null,
+        originalLanguage: typeof details.original_language === 'string' ? details.original_language.slice(0, 8) : null,
+        country: (Array.isArray(details.origin_country) && details.origin_country[0])
+          || (Array.isArray(details.production_countries) && details.production_countries[0]?.iso_3166_1)
+          || null,
+        isAnime: Array.isArray(details.genres) && details.genres.some((g) => Number(g?.id) === 16)
+          && details.original_language === 'ja',
+        // season/episode keep the request-derived values (fieldsForStream
+        // computes them from the imdb id) — only series extras ride here.
+        season: null, episode: null,
+      };
+      if (type === 'series') {
+        md.yearEnd = Number(String(details.last_air_date || '').slice(0, 4)) || null;
+        md.episodeRuntime = (Array.isArray(details.episode_run_time) && details.episode_run_time[0]) || null;
+        md.latestSeason = Number.isFinite(details.number_of_seasons) ? details.number_of_seasons : null;
+        md.daysSinceFirstAired = daysSince(details.first_air_date);
+        md.daysSinceLastAired = daysSince(details.last_air_date);
+        md.hasNextEpisode = !!details.next_episode_to_air;
+        md.daysUntilNextEpisode = details.next_episode_to_air?.air_date
+          ? Math.max(0, Math.floor((Date.parse(details.next_episode_to_air.air_date) - Date.now()) / 86_400_000))
+          : null;
+        // episode title + absolute numbering for the requested episode —
+        // the season fetch already landed (kicked concurrently above).
+        if (tmdbId?.season && tmdbId?.episode) {
+          md.season = tmdbId.season;
+          md.episode = tmdbId.episode;
+          try {
+            const season = await seasonP;
+            const ep = Array.isArray(season?.episodes)
+              ? season.episodes.find((e) => Number(e?.episode_number) === Number(tmdbId.episode))
+              : null;
+            if (ep?.name) md.episodeTitles = [String(ep.name).slice(0, 200)];
+            // absolute = episodes of every prior season + this episode number;
+            // relativeAbsolute = TMDB's own absolute episode_number when present.
+            let prior = 0;
+            for (const s of (Array.isArray(details.seasons) ? details.seasons : [])) {
+              if (Number(s?.season_number) > 0 && Number(s?.season_number) < Number(tmdbId.season)) {
+                prior += Number(s?.episode_count) || 0;
+              }
+            }
+            md.absoluteEpisode = prior + Number(tmdbId.episode);
+            if (Number.isFinite(ep?.episode_number) && Number(ep.episode_number) !== Number(tmdbId.episode)) {
+              md.relativeAbsoluteEpisode = Number(ep.episode_number);
+            } else {
+              md.relativeAbsoluteEpisode = md.absoluteEpisode;
+            }
+          } catch { /* episode extras stay absent */ }
+        }
+      } else {
+        md.runtime = Number.isFinite(details.runtime) ? details.runtime : null;
+        md.daysSinceRelease = daysSince(details.release_date);
+      }
+      catalogueMetaCache.set(key, { meta: md, ts: Date.now() });
+      if (catalogueMetaCache.size > 500) catalogueMetaCache.clear();
+      return md;
+    } catch {
+      return null; // fail-open — the section renders exactly as today
+    }
   }
 
   // Task 144 — is this MOVIE anime? One TMDB /movie details call: Animation
@@ -748,8 +1686,25 @@ export class StreamResolver {
       return { streams: [{ name: 'PhoeniX', title: '⚠️ No sources found', externalUrl: ctx.hostUrl.href }] };
     }
 
-    // Dedup key: type + id + season + episode (so S1E1 and S2E1 don't collide)
-    const dedupKey = `${type}:${id.id || id}${id.season ? `:S${id.season}:E${id.episode || 1}` : ''}`;
+    // Task 245 — CONFIG-IDENTITY-SCOPED IN-FLIGHT DEDUP (the root cause of
+    // "all my config versions show the same/all sources, but diagnose is
+    // correct"). The key used to be type+id ONLY. Stremio fires stream
+    // requests for the SAME video to EVERY installed addon AT ONCE (main
+    // account + every config version), so with the old key every request
+    // after the first reused the FIRST request's in-flight promise: the
+    // AIO/main config's card set (CineWave etc.) was served to the
+    // "PhoeniX Test" addon identity — badged "PhoeniX Test" by the app —
+    // while Diagnose, pressed later when nothing was in flight, resolved
+    // fresh and showed the CORRECT version set. Every sequential probe
+    // suite passed; only real app concurrency collided. The key now carries
+    // the CONFIG IDENTITY (ctx.configIdentity — set by the stream/debug
+    // routes as sync:<sid> for store-backed installs or cfg:<hash> for
+    // legacy embedded ones): identical configs still share one flight,
+    // different configs NEVER share.
+    const configIdentity = ctx.configIdentity || 'legacy';
+    // Dedup key: config identity + type + id + season + episode (so S1E1 and
+    // S2E1 don't collide)
+    const dedupKey = `${configIdentity}:${type}:${id.id || id}${id.season ? `:S${id.season}:E${id.episode || 1}` : ''}`;
     const existing = this.inFlight.get(dedupKey);
     if (existing) {
       this.logger.info(`StreamResolver: dedup hit for ${dedupKey}, reusing in-flight request`);
@@ -776,20 +1731,21 @@ export class StreamResolver {
     const sourceTtlMap = new Map(sources.map(s => [s.id, Number(s.ttl) || Infinity]));
     this._lastSourceTtlMap = sourceTtlMap;
     this._lastMinTtlMs = Infinity;
+    // Task 245: per-resolve return values — the instance fields race when two
+    // configs resolve concurrently (the stream route read _lastMinTtlMs AFTER
+    // await, so a slower second resolve could stamp the first response's
+    // Cache-Control). The route now uses the RETURNED values; the instance
+    // stashes stay for legacy/debug readers.
+    let minTtlMs = Infinity;
+    let resolvePartial = false;
 
-    // Task 49: fire the unified subtitle fetch (granite + natsuki) IN PARALLEL
-    // with the source resolves — zero added latency. By the time sources
-    // settle (or the budget expires) the set is usually already resolved and
-    // cached (6h in-module cache), so EVERY response path — full, partial,
-    // cold, warm — attaches the same subtitle providers to every card.
-    // Task 62: granite+natsuki are TMDB-NUMERIC keyed. The raw Stremio id is
-    // IMDb ("tt...") and granite answers tt-strings with an empty set
-    // (verified live: /v1/tv/tt0903747/1/1 → 200 [], /v1/tv/1396/1/1 → 48
-    // tracks) — every Stremio-requested title silently lost its universal
-    // subs once natsuki's series path degraded. Convert the IMDb id to the
-    // numeric TMDB id once here (module-level cache shared with the source
-    // resolves) and pass BOTH ids: numeric for granite, imdb for the natsuki
-    // wrong-content guard.
+    // Task 266: fire the OFFICIAL provider subtitle search IN PARALLEL with
+    // the source resolves — the same universal-layer contract the retired
+    // granite+natsuki stack had (zero added latency, in-module caches), now
+    // driven by the configure UI: five official APIs, the install's API keys,
+    // primary/secondary language lists, dual-subtitle merge.
+    // tt→numeric TMDB conversion stays (shared cached converter): Jimaku
+    // searches by tmdb id and SubSource match quality benefits too.
     let subsTmdbId = typeof id === 'object' ? id.id : id;
     const subsImdbId = (typeof id === 'object' && /^tt\d+$/i.test(String(id.id || ''))) ? id.id : null;
     if (subsImdbId) {
@@ -797,28 +1753,45 @@ export class StreamResolver {
         const { getTmdbIdFromImdbId } = await import('./tmdb.js');
         const converted = await getTmdbIdFromImdbId(this.fetcher, ctx, { id: subsImdbId, season: id.season, episode: id.episode });
         if (converted && converted.id) subsTmdbId = converted.id;
-      } catch { /* no TMDB mapping — granite returns [] then; natsuki still queried with the imdb id */ }
+      } catch { /* no TMDB mapping — providers degrade to imdb-id search */ }
     }
     const subsState = { settled: false, value: [] };
-    // Task 98: a configured install can disable subtitles entirely
-    // (subtitles_disabled=on). Skip the upstream fetch AND the per-card merge;
-    // a pre-resolved promise keeps the wait machinery below intact.
-    const universalSubsWanted = !ctx.addonConfig?.subtitlesDisabled;
-    const unifiedSubsP = universalSubsWanted ? fetchUnifiedSubs({
-      tmdbId: subsTmdbId,
-      imdbId: subsImdbId,
-      type,
-      season: typeof id === 'object' ? id.season : undefined,
-      episode: typeof id === 'object' ? id.episode : undefined,
-      hostUrl: ctx.hostUrl,
-      // Task 49 production finding: route upstream calls through the addon's
-      // Fetcher (family:4, node-level timeout) — bare undici fetch hangs on
-      // Render storm windows past AbortSignal deadlines (DNS lookup class).
-      fetcher: this.fetcher,
-      ctx,
-    }) : Promise.resolve([]);
-    unifiedSubsP
-      .then(v => { subsState.settled = true; subsState.value = Array.isArray(v) ? v : []; })
+    // r19 (user): the engine ALWAYS runs — the subtitles toggle now gates
+    // only the four API-key providers (keysDisabled inside subOpts), so the
+    // keyless layers (granite/natsuki/subtitlecat/anonymous OpenSubtitles)
+    // answer on EVERY install, toggle on or off. Source-provided tracks
+    // merge regardless (they come WITH the stream, no config involved).
+    const subOpts = subtitleEngineOpts(ctx, id, type, ctx.hostUrl);
+    subOpts.imdbId = subsImdbId; subOpts.tmdbId = subsTmdbId;
+    const providerSubsP = fetchProviderSubtitles(this.fetcher, ctx, subOpts);
+    providerSubsP
+      .then((v) => {
+        subsState.settled = true;
+        subsState.value = Array.isArray(v?.tracks) ? v.tracks : [];
+        // Fire-and-forget warm: the player's first subtitle-file fetch then
+        // serves from the materialization cache with zero upstream latency.
+        warmTracks(this.fetcher, ctx, subsState.value, {
+          storeLookup: (k) => {
+            try { return require_('./configSync.cjs').getConfig(require_('./configSync.cjs').normaliseSid(k)); } catch { return null; }
+          },
+        });
+        if (Array.isArray(v?.logs) && v.logs.length) {
+          this.logger.info(`StreamResolver subs: ${v.logs[v.logs.length - 1]}`);
+        }
+        // Task 401: jimaku ship-stage line for /stream card rounds — the
+        // ship summary above names every provider that shipped, but a
+        // jimaku round with the key armed and ZERO shipped tracks must be
+        // loud too (the silent-provider class the /subtitles route already
+        // logs). Same shape as the route line so one grep catches both.
+        const jp = v?.perProvider?.jimaku;
+        const js = v?.shipByProvider?.jimaku;
+        if (jp || js) {
+          const shipTxt = js ? `${js.singles}singles${js.duals ? `+${js.duals}dual` : ''}` : '0 shipped';
+          const msTxt = Number.isFinite(jp?.ms) ? ` ${Math.round(jp.ms)}ms` : '';
+          const stateTxt = jp?.authCooldownMin ? ` cooldown=${jp.authCooldownMin}m` : jp?.error ? ` error=${String(jp.error).slice(0, 40)}` : '';
+          this.logger.info(`[jimaku-ship] /stream: candidates=${Number(jp?.candidates) || 0} shipped=${shipTxt}${msTxt}${stateTxt}`);
+        }
+      })
       .catch(() => { subsState.settled = true; subsState.value = []; });
 
     const streams = [];
@@ -841,15 +1814,39 @@ export class StreamResolver {
     // kept (opt-in only, no behavior change while unset):
     //   HTTP_STREAMING_TIMEOUT_MS_<SOURCE_ID>  (per source, wins)
     //   HTTP_STREAMING_TIMEOUT_MS              (global)
+    // Task 299 (user: "sources timing out … not adopting our configured
+    // timeouts"): the configured Load timeout (Playback tab, max_timeout)
+    // previously governed ONLY the response budget (CLIENT_BUDGET_MS) — the
+    // per-source race stayed at the fixed 35s original cap, so a source that
+    // needed 36-45s was killed ("source X timed out after 35000ms") even when
+    // the user explicitly configured 45s of patience. Measured live on prod
+    // with the user's own 45s install: the budget echoed 45000 while sources
+    // were still cut at 35s (imdbplay/animo unsettled at 37.2s,
+    // moviesdrivev2 dead at 34.8s with count 0). A configured budget ABOVE
+    // the original 35s now raises the per-source cap to match it — queue time
+    // still counts against the cap (Task 56 note below), and chains that
+    // finish after the hard-ship line land in the per-source caches for the
+    // next open exactly like every background-tail result ("Nothing is
+    // discarded", the UI's own contract). Configured budgets BELOW 35s keep
+    // the 35s floor (the response budget cuts earlier anyway; original-parity
+    // semantics for Speedy/Fast/Balanced installs). Env overrides are kept
+    // (opt-in only) and still WIN over the config:
+    //   HTTP_STREAMING_TIMEOUT_MS_<SOURCE_ID>  (per source, wins)
+    //   HTTP_STREAMING_TIMEOUT_MS              (global)
     const parseTimeoutOverride = (v) => {
       if (v == null || v === '') return null;
       const n = parseInt(v, 10);
       return Number.isFinite(n) && n > 0 ? n : null;
     };
+    const configuredSourceCeilingMs = ctx.addonConfig?.maxTimeoutSec != null
+      ? Math.max(SOURCE_TIMEOUT_MS, Math.round(ctx.addonConfig.maxTimeoutSec) * 1000)
+      : null;
+    this._lastPerSourceTimeoutMs = configuredSourceCeilingMs ?? SOURCE_TIMEOUT_MS;
     const sourceTimeoutMs = (sourceId) => {
       const envKey = 'HTTP_STREAMING_TIMEOUT_MS_' + String(sourceId).replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').toUpperCase();
       return parseTimeoutOverride(process.env[envKey])
           ?? parseTimeoutOverride(process.env.HTTP_STREAMING_TIMEOUT_MS)
+          ?? configuredSourceCeilingMs
           ?? SOURCE_TIMEOUT_MS;
     };
     // Limit concurrency to prevent CPU starvation on Render's free tier.
@@ -871,7 +1868,7 @@ export class StreamResolver {
     // free-tier deployments never see again (memory caches are per-instance,
     // so background-cached results were frequently lost on the next refresh —
     // the real root cause of "source shows nothing until refresh 4-5").
-    // Task 134: BUDGET-AWARE CONCURRENCY. Every in-flight chain burns sync
+        // Task 134: BUDGET-AWARE CONCURRENCY. Every in-flight chain burns sync
     // CPU (TLS handshakes, cheerio parsing, embed crypto) on the SAME event
     // loop the client-budget poll (250ms setInterval) lives on. Sandbox
     // evidence with a user-configured 5s budget and all 69 sources: the cut
@@ -880,6 +1877,13 @@ export class StreamResolver {
     // user configures a SHORT budget (≤10s), run fewer chains concurrently:
     // wave-0 deliverers start first either way, the loop stays responsive,
     // and the budget actually lands. Ops escape hatch: STREAM_MAX_CONCURRENT_SOURCES.
+    // Task 225: default stays 15 — sandbox A/B measured the bump 15→24 as a
+    // REGRESSION on CPU-bound hosts (2 vCPU sandbox / 0.1-CPU Render): 24-way
+    // TLS+parse oversubscription slowed every chain, the ship landed at
+    // 48.1s with FEWER cards (1 vs 6), and the budget poll itself starved
+    // past the hard-ship line. The starved-first-round class is fixed by the
+    // persistent card cache (loadBundle pre-resolve) + the learned wave-0,
+    // NOT by wider concurrency. The env hatch stays for host-specific tuning.
     const budgetSec = ctx.addonConfig?.maxTimeoutSec;
     const shortConfigBudget = budgetSec != null && budgetSec <= 10;
     const MAX_CONCURRENT_SOURCES = Math.max(1,
@@ -903,7 +1907,140 @@ export class StreamResolver {
         this.logger.info(`StreamResolver: ${typeof id === 'object' ? (id.id || id) : id} is an anime movie — anime-only sources scheduled (Task 144)`);
       }
     }
-    const sortedSources = orderSourcesForRequest(sources, type, includeAnimeMovies);
+    // Task 225 — PERSISTENT-CACHE HYDRATION + LEARNED WAVE-0.
+    // One batched Turso read loads every still-fresh EXTRACTED-CARD bundle for
+    // this title. Hydrated sources are PRE-RESOLVED: they skip the scrape AND
+    // the extraction (the slow half of the pipeline) and their cards ship in
+    // the first response — so the FIRST open after an idle window / restart /
+    // deploy behaves like the warm second round (the starved-4-cards One
+    // Piece class). The fetch starts HERE (concurrent with any pre-schedule
+    // work) and is awaited bounded just before the race begins.
+    // Fail-open: any error → resolve continues exactly as before.
+    // productiveSourceIds reads the passive telemetry Map (no I/O) — sources
+    // that delivered for this type within 24h start in the first wave.
+    const productive = productiveSourceIds(type);
+    // run-5 hardening (residual "streamCacheStore install-identity key"): the
+    // durable card cache is now SCOPED BY INSTALL IDENTITY. The key used to be
+    // content-only, so any anonymous /stream request (or a hostile config)
+    // could background-write card bundles that a DIFFERENT install (an account
+    // session) later hydrated and served — cross-identity cache poisoning.
+    // ctx.configIdentity is already the stream route's config-identity token
+    // (sync:<sid> | cfg:<hash>, Task 245) — the same scoping the in-flight
+    // dedupe uses. Bounded + normalized so a forged identity string can never
+    // blow the row key; legacy/anon keeps its own namespace.
+    const installScope = String(ctx.configIdentity || 'anon').replace(/[^a-zA-Z0-9:_-]/g, '').slice(0, 80) || 'anon';
+    const contentKey = `${installScope}|${id.id || id}${id.season ? `:S${id.season}:E${id.episode || 1}` : ''}`;
+    const hydrationP = ctx.config?.streamCacheDbOff
+      ? Promise.resolve(null)
+      : streamCacheStore.loadBundle(type, contentKey);
+    hydrationP.catch(() => null); // rejection guard — the await below re-catches
+    // Task 225 — WRITE-THROUGH: every source that returns non-empty EXTRACTED
+    // cards persists them into the Turso tier (debounced per title, one
+    // multi-row UPSERT). Fire-and-forget; errors swallowed in the store.
+    const preResolved = new Map(); // sourceId → hydrated cards (skips the race)
+    const dbWriteBuffer = new Map();
+    let dbFlushTimer = null;
+    const flushDbWrites = () => {
+      if (dbFlushTimer) { clearTimeout(dbFlushTimer); dbFlushTimer = null; }
+      if (!dbWriteBuffer.size) return;
+      const entries = [...dbWriteBuffer.values()];
+      dbWriteBuffer.clear();
+      streamCacheStore.saveEntries(type, contentKey, entries);
+    };
+    const queueDbWrite = (sourceId, cards) => {
+      if (!Array.isArray(cards) || !cards.length) return;
+      // Task 225: persistence TTL = the source's declared ttl capped at 6h —
+      // NOT the memory path's 15min cap. The DB tier exists for the
+      // first-open-hours-later scenario (the user's actual report); a 15min
+      // row expired before the next session and the round re-ran starved
+      // (measured on prod: deploy reset → rows stale → 4 cards again).
+      // Direct-file/HLS finals are stable for hours (Task 76: "direct file
+      // URLs, ≥1h-signed tokens"); fast-token families declare SHORT source
+      // ttl (anikage 3min, movielinkbd ~5min) and keep it via the min().
+      // Stale-good rows from a temporarily-broken source are acceptable:
+      // empties are never persisted (Task 70 lesson — never cache failures),
+      // and the next non-empty resolve overwrites.
+      const ttl = Math.min(sourceTtlMap.get(sourceId) || 6 * 60 * 60 * 1000, 6 * 60 * 60 * 1000);
+      dbWriteBuffer.set(sourceId, { sourceId, cards, ts: Date.now(), ttl });
+      if (!dbFlushTimer) {
+        dbFlushTimer = setTimeout(flushDbWrites, 3000);
+        if (dbFlushTimer.unref) dbFlushTimer.unref();
+      }
+      if (dbWriteBuffer.size >= 80) flushDbWrites();
+    };
+    const sortedSources = orderSourcesForRequest(sources, type, includeAnimeMovies, productive);
+    // Task 225 — PRE-RESOLVE: land the hydrated cards NOW (before any
+    // scheduling), bounded so a stalled DB never delays the race. Sources
+    // with fresh cards are excluded from the race entirely — they need no
+    // concurrency slot, no scrape, no extraction.
+    let preResolvedCount = 0;
+    let preResolvedCards = 0;
+    try {
+      // 2.5s bound: boot-time warm() (index.js) pays the Turso handshake, so
+      // this race normally lands in 200-400ms; the bound only matters when
+      // warm() lost the race itself (rare cold-boot + instant request).
+      const bundle = await Promise.race([
+        hydrationP,
+        new Promise(resolve => setTimeout(() => resolve(null), 2500)),
+      ]);
+      if (bundle && bundle.size) {
+        for (const s of sortedSources) {
+          const en = bundle.get(s.id);
+          if (en && Array.isArray(en.cards) && en.cards.length && Date.now() - en.ts < en.ttl) {
+            preResolved.set(s.id, en.cards);
+          }
+        }
+      }
+    } catch { /* fail-open */ }
+    for (const [sid, cards] of preResolved) {
+      urlResults.push(...cards);
+      // Same fire-and-forget gate kicks the live path does at push time —
+      // the restart wiped the verdict caches, so the gated families re-probe
+      // here (verdicts consulted at card-build; probes settle during it).
+      for (const r of cards) {
+        if (r?.url) {
+          const effHost = streamGate.gateHostOf(r.url.href);
+          if (effHost && streamGate.isGatedHost(effHost)) streamGate.kick(r.url.href);
+          seekGate.kick(r.url.href);
+        }
+      }
+      sourceTimings.push({ id: sid, status: 'ok', count: cards.length, durationMs: 0, queueMs: 0, cached: 'db' });
+      recordSourceOutcome(sid, type, 'ok', cards.length, 0);
+      preResolvedCount++;
+      preResolvedCards += cards.length;
+    }
+    if (preResolvedCount) {
+      this.logger.info(`StreamResolver: pre-resolved ${preResolvedCount} source(s) / ${preResolvedCards} cards from the persistent cache for ${contentKey}`);
+    }
+    const scheduledSources = sortedSources.filter(s => !preResolved.has(s.id));
+    // Task 321 (security audit run-1, confirmed-high stream-sweeps-concurrent-
+    // resolves-unbounded): the start-rate tiers on /stream + /debug/stream bound
+    // request STARTS, never in-flight sweeps — a caller rotating distinct ids
+    // stacks N concurrent full sweeps (N×15 chains, ~40s each) and the repo's
+    // own Task 134/225 measurements prove event-loop starvation at 15-24
+    // concurrent chains on the 0.1-CPU host. Fix: a PROCESS-WIDE full-sweep
+    // semaphore. Placement is deliberate:
+    //   • AFTER the hydration block and only when scheduledSources.length > 0 —
+    //     warm/hydrated re-opens (every source served from the persistent card
+    //     cache) never queue, so legit playback is untouched (verifier contract).
+    //   • WAIT bounded (STREAM_RESOLVE_WAIT_MS, default 10s — a legit cold open
+    //     already takes 20-45s, so ≤10s queueing is invisible to players), then
+    //     a 429-shaped error the stream routes translate to Retry-After.
+    //   • RELEASED when every scheduled chain settles (the settledCount ==
+    //     scheduledSources.length check inside the per-chain finally below) and
+    //     by a hard safety timer so a wedged chain can never leak the slot.
+    //   • Single-wake queue shape copied from the proven handleSource semaphore
+    //     (Task 177 lesson: never re-wait in a loop alongside quiet() polling).
+    if (scheduledSources.length > 0) {
+      const sweepErr = await acquireSweepSlot();
+      if (sweepErr) throw sweepErr;
+      // Safety release: the longest legitimate hold is budget (40s) + per-source
+      // timeout tail (35s) + queue slack; 3× that can only mean a wedged chain.
+      sweepArmSafetyRelease();
+      sweepBindReleaseTo(() => {
+        if (settledCount >= scheduledSources.length) sweepReleaseSlot();
+      });
+    }
     const skippedCount = sources.length - sortedSources.length;
     if (skippedCount > 0) {
       let animeSkipped = 0;
@@ -942,7 +2079,19 @@ export class StreamResolver {
     // and a tail still draining from the PREVIOUS title starved the next
     // title's resolve. The Task 54 playback gate is untouched — starts still
     // yield to /proxy + /range-proxy traffic — so playback stays protected.
-    const BACKGROUND_MAX_CONCURRENT = Math.max(1, parseInt(process.env.STREAM_BACKGROUND_MAX_CONCURRENT, 10) || 4);
+    // Task 391 (user: "only 3 sources cinewave, 4khdhub, 2peckle is
+    // returning streams for obsession movie" — MEASURED on prod: a cold
+    // round physically fits only the wave-0 deliverers inside a 45s budget
+    // (the full registry needs 60-90s of scrape work on 0.1 CPU), and the
+    // 4-way tail drained the ~50-source remainder in minutes-class — the
+    // user's refresh 15-30s later saw nothing new. Default 4 → 8 doubles
+    // the convergence rate so refresh 2 actually shows the broad set; the
+    // playback gate still serializes tail starts during active playback,
+    // and in-flight source work is shared (Source.handle inflightHandles),
+    // so a foreground resolve arriving mid-tail piggybacks instead of
+    // re-scraping. STREAM_BACKGROUND_MAX_CONCURRENT still wins as an
+    // explicit ops override.)
+    const BACKGROUND_MAX_CONCURRENT = Math.max(1, parseInt(process.env.STREAM_BACKGROUND_MAX_CONCURRENT, 10) || 8);
     const BACKGROUND_PLAYBACK_MAX_WAIT_MS = Math.max(10000, parseInt(process.env.STREAM_BACKGROUND_PLAYBACK_MAX_WAIT_MS, 10) || 45000);
     const effectiveCap = () => (budgetExpired ? Math.min(BACKGROUND_MAX_CONCURRENT, MAX_CONCURRENT_SOURCES) : MAX_CONCURRENT_SOURCES);
 
@@ -955,20 +2104,40 @@ export class StreamResolver {
     };
 
     const handleSource = async (source) => {
-      // Concurrency gate: wait if too many sources are already running
+      // Concurrency gate: wait if too many sources are already running.
+      // Task 177 REGRESSION FIX (post-budget burst) — and a lesson about the
+      // first attempt of this fix: the cap must be re-checked after waits, but
+      // NEVER in a loop that also re-waits on playbackGate.quiet(): quiet()
+      // resolves IMMEDIATELY when playback is already settled (first poll
+      // check, no sleep), so `loop { quiet(); continue; }` with a free slot
+      // and quiet playback spun an infinite microtask ping-pong that starved
+      // the event loop and wedged the whole instance (prod outage, measured:
+      // /health >15s timeouts until rollback of the pattern).
+      //
+      // Correct shape (this code): a proper semaphore. The ONLY wake source is
+      // a real completion (macrotask → no spin possible), and the bounded
+      // playback-quiet wait happens ONCE while HOLDING the reserved slot, so
+      // the cap bounds wake→run transitions and the Task 54 burst is
+      // structurally impossible:
+      //   1. acquireSlot(): re-checks effectiveCap() after every wake; when
+      //      the slot is free it is RESERVED (activeCount++) before returning.
+      //   2. post-budget sources then wait out active playback (bounded by
+      //      BACKGROUND_PLAYBACK_MAX_WAIT_MS) while holding that reservation —
+      //      the Task 54 ordering (slot → yield CPU to playback → first
+      //      fetch) is preserved, and extra woken waiters cannot slip past
+      //      the cap because every slot is reserved exactly once.
       const queueStart = Date.now();
-      if (activeCount >= effectiveCap()) {
+      for (;;) {
+        if (activeCount < effectiveCap()) { activeCount++; break; }
         await new Promise(resolve => waitQueue.push(resolve));
+        // re-check after the wake (the wake is a real completion's release)
       }
-      // Task 54: post-budget starts additionally wait out active playback
-      // (bounded). Holding this AFTER the slot wait keeps queue order stable:
-      // the released slot is taken by this source, which then yields the CPU
-      // to playback before firing its first upstream fetch.
       if (budgetExpired) {
+        // Task 54: post-budget starts yield the CPU to active playback before
+        // their first upstream fetch. Bounded; holding the reservation.
         await playbackGate.quiet(BACKGROUND_PLAYBACK_MAX_WAIT_MS);
       }
       const queueTime = Date.now() - queueStart;
-      activeCount++;
 
       const start = Date.now();
       let status = 'ok';
@@ -989,6 +2158,9 @@ export class StreamResolver {
         );
         const flatResults = sourceUrlResults.flat();
         urlResults.push(...flatResults);
+        // Task 225: persist the extracted cards for the NEXT instance lifetime
+        // (cross-restart warm rounds — hydrated sources skip scrape+extract).
+        if (status === 'ok') queueDbWrite(source.id, flatResults);
         // Task 42: fire-and-forget liveness probes for gated hosts
         // (pixeldrain files that are zips/decoys, vimeos.* 403-HTML fronts,
         // peakstorm/vidbolt dead-tree playlists, nexabloom/nhdapi html pages).
@@ -1068,10 +2240,32 @@ export class StreamResolver {
 
     // Track how many sources have fully settled (scrape + extractor stage).
     let settledCount = 0;
-    const allSourcePromises = sortedSources.map(s =>
-      handleSource(s).finally(() => {
+    // Task 171: the settle-event budget cut. The 250ms poll below is a TIMER
+    // — under merged contention (15 chains grinding TLS+cheerio on 0.1 CPU)
+    // libuv batches timer callbacks behind I/O and the cut fired up to
+    // +12-16s PAST the configured budget (prod: 45s config → 57.2s response,
+    // 40s config → 55.9s response), which reads to the player as a total
+    // timeout — the user's "movies/series time out, anime fine" (anime
+    // settles <6s, far from the starved window). Each source's finally runs
+    // as a promise job interleaved with that same I/O, so checking the
+    // budget HERE fires the cut an order of magnitude closer to the wire.
+    // raceFinish/raceSettled are assigned by the race promise below (null
+    // until then — a settle landing before the executor runs is a no-op; the
+    // poll still covers it).
+    let raceFinish = null;
+    let raceSettled = false;
+    const raceT0 = Date.now();
+    const allSourcePromises = scheduledSources.map(s =>
+      // Task 177: .catch(() => {}) hardening — handleSource covers its body in
+      // try/catch today, but any future throw in the pre-try prologue or in
+      // this finally block would be a process-killing unhandled rejection
+      // (Node ≥15 default). The finally side-effects below are
+      // rejection-independent (settledCount/wave0 bookkeeping must still run).
+      handleSource(s).catch(() => {}).finally(() => {
         settledCount++;
+        sweepOnChainSettled(); // Task 321: settle hook releases the sweep slot when the LAST chain lands
         if (wave0Ids.has(s.id)) wave0Settled++; // Task 70: gate early ship on wave-0 completion
+        evaluateShipGates(); // Task 300: EVERY gate is settle-driven now — hard-ship alone was (171b's original scope)
       })
     );
 
@@ -1106,27 +2300,132 @@ export class StreamResolver {
     // settles.
     const EARLY_SHIP_AFTER_MS = Math.max(0, parseInt(process.env.STREAM_EARLY_SHIP_AFTER_MS, 10) || 20000);
     const EARLY_SHIP_MAX_REMAINING = Math.max(0, parseInt(process.env.STREAM_EARLY_SHIP_MAX_REMAINING, 10) || 10);
-    const wave0Ids = new Set(sortedSources.filter(s => WAVE1_SOURCE_ORDER.includes(s.id)).map(s => s.id));
+    // Task 171: LATE early-ship. Production timing evidence (Oct 2026): on
+    // cold contended titles the wave-0 members (cinewave 40.5s, uhdmovies
+    // 35-38.5s, cinejoyaio 35.1s — all count=0 AT THE CUT, their cards only
+    // ever landing via the background tail) keep the Task 70 gate holding
+    // the response from 20s to the budget — where the budget cut ships
+    // WITHOUT them anyway. Holding buys nothing on those titles; it only
+    // makes the user stare 10-20s longer (or blow past the player's
+    // patience entirely → zero streams rendered). After
+    // STREAM_EARLY_SHIP_LATE_MS (30s) the gate stops binding: ship once
+    // ≤ EARLY_SHIP_MAX_REMAINING sources remain, wave-0 or not — identical
+    // tail/caching machinery to the budget cut, just without the extra
+    // wait. Warm resolves (allSettled fast path) and titles where wave-0
+    // finishes before 30s are untouched; STREAM_EARLY_SHIP_LATE_MS=0
+    // restores the strict gate.
+    const EARLY_SHIP_LATE_MS = Math.max(0, parseInt(process.env.STREAM_EARLY_SHIP_LATE_MS, 10) || 30000);
+    // Task 171b: HARD SHIP — the last-resort guarantee that the response
+    // honors the player's budget. Production evidence (Se7en cold, 40s
+    // budget): with ~25 sources still outstanding at 30s, the ≤10 guards
+    // blocked both early ships, sync HTML parsing (streamxtv/framextv
+    // 85-card pages) starved the 250ms poll, no source settled between
+    // 40-61s (second-wave chains all inside their 35s timeouts) — the cut
+    // fired at 61.4s and the player rendered nothing. After
+    // CLIENT_BUDGET_MS - STREAM_HARD_SHIP_RESERVE_MS (default 5s) the
+    // response ships NO MATTER how many sources are outstanding; the
+    // reserve absorbs the post-cut card build and moderate timer lag. The
+    // tail/caching machinery converges the full set for the next open.
+    // Task 390 (user, img_5312/5313: "our addon is timing out ... configured
+    // timeout is not working for addon" — MEASURED, not guessed): the FLAT
+    // 5s reserve silently DISABLED the hard-ship guarantee for the UI's own
+    // short Load-timeout options. Prod evidence (v1.9.186): a 5s budget has
+    // HARD_SHIP_MS = max(0, 5000-5000) = 0 → the `HARD_SHIP_MS > 0` guard
+    // never fires, so the ONLY remaining cut is the raw-budget gate, which
+    // under 0.1-CPU contention (the background tail of the PREVIOUS request
+    // still grinding) fired at +8.7s — the warm re-request measured 13.7s
+    // against a configured 5s. The user reads exactly that as "the timeout
+    // setting does nothing". FIX: the reserve SCALES with the budget
+    // (min(5000, ceil(budget/3)), floor 1200ms so the hard-ship line is
+    // always armed) — 5s → cut at 3.3s, 10s → 6.7s, 15s+ → budget-5s
+    // (byte-identical to the Task 171b contract for every budget ≥15s,
+    // where the flat reserve already fit). The post-cut windows are already
+    // budget-derived (subsWait = budget-1200-elapsed), so they shrink
+    // proportionally instead of eating a reserve that no longer exists.
+    // An explicitly set STREAM_HARD_SHIP_RESERVE_MS still wins as an
+    // absolute (ops escape hatch unchanged).
+    const budgetAwareReserveMs = Math.min(5000, Math.max(1200, Math.ceil(CLIENT_BUDGET_MS / 3)));
+    const HARD_SHIP_RESERVE_MS = Math.max(0, parseInt(process.env.STREAM_HARD_SHIP_RESERVE_MS, 10) || budgetAwareReserveMs);
+    const HARD_SHIP_MS = Math.max(1200, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);
+    const wave0Ids = new Set(scheduledSources.filter(s => WAVE1_SOURCE_ORDER.includes(s.id)).map(s => s.id));
     let wave0Settled = 0;
     let earlyShipFired = false;
-    const allSettled = await new Promise(resolve => {
-      const raceT0 = Date.now();
-      let done = false;
-      const finish = (v) => { if (!done) { done = true; clearInterval(poll); resolve(v); } };
-      const poll = setInterval(() => {
-        if (settledCount >= sortedSources.length) return finish(true);
-        const elapsed = Date.now() - raceT0;
-        if (elapsed >= CLIENT_BUDGET_MS) return finish(false);
-        if (EARLY_SHIP_AFTER_MS > 0 && elapsed >= EARLY_SHIP_AFTER_MS &&
-            (sortedSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING &&
-            wave0Settled >= wave0Ids.size) {
-          earlyShipFired = true;
-          this.logger.info(`StreamResolver: early ship at ${elapsed}ms — ${sortedSources.length - settledCount} stragglers (≤${EARLY_SHIP_MAX_REMAINING}) keep resolving in background`);
-          return finish(false);
+    let earlyShipLate = false;
+    // Task 300 (user: "House of the Dragon S01E1 still timeout, no streams"):
+    // UNIFIED SHIP-GATE EVALUATOR — the single owner of every ship decision.
+    // The 250ms poll below AND every source's settle event (finally) call
+    // this same function, so a gate fires on the FIRST evaluation where it
+    // opens, no matter how starved the timer is.
+    //
+    // Why: Task 171's settle-event doctrine ("checking the budget HERE fires
+    // the cut an order of magnitude closer to the wire") was implemented for
+    // the HARD-SHIP gate ONLY — the early-ship (20s), late early-ship (30s)
+    // and raw-budget gates lived exclusively in the 250ms setInterval poll.
+    // Measured on prod v1.9.85 (House of the Dragon S01E01, the user's 45s
+    // config, 74 sources): anisnatch settled at 32.9s with only 7 sources
+    // outstanding (≤10) — the late-early-ship gate was OPEN at that settle,
+    // but the starved poll never ticked between ~20s and 45s; the debug
+    // echo reported earlyShip {fired:false, late:false} while the response
+    // shipped at 47.8s — ~15s AFTER its own gate had opened. The player
+    // reads that class as a total timeout and renders nothing. Every gate
+    // now gets the settle-event treatment Task 171 gave the budget.
+    //
+    // Gate ORDER and thresholds below are the pinned Task 69/70/171/171b
+    // contract, byte-for-byte the poll's former body — this refactor adds
+    // no ship condition and removes none; it only adds CALLERS (the settle
+    // events) so the gates cannot be starved. The poll stays as the backstop
+    // for the zero-settles-in-the-window case (all chains mid-TLS).
+    // TDZ note: settles are async promise jobs — they can never run before
+    // this const initializes (the race executor + poll start synchronously
+    // right below, before any await yields).
+    const evaluateShipGates = () => {
+      if (raceSettled || !raceFinish) return;
+      if (settledCount >= scheduledSources.length) return raceFinish(true);
+      const elapsed = Date.now() - raceT0;
+      if (elapsed >= CLIENT_BUDGET_MS) return raceFinish(false);
+      if (EARLY_SHIP_AFTER_MS > 0 && elapsed >= EARLY_SHIP_AFTER_MS &&
+          (scheduledSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING &&
+          wave0Settled >= wave0Ids.size) {
+        earlyShipFired = true;
+        this.logger.info(`StreamResolver: early ship at ${elapsed}ms — ${scheduledSources.length - settledCount} stragglers (≤${EARLY_SHIP_MAX_REMAINING}) keep resolving in background`);
+        return raceFinish(false);
+      }
+      // Task 171: late early-ship — past EARLY_SHIP_LATE_MS the wave-0
+      // gate no longer binds (the stragglers were heading for the budget
+      // cut anyway; evidence in the EARLY_SHIP_LATE_MS comment).
+      // Task 391: the ≤10 straggler threshold is calibrated for the FULL
+      // registry but never opens for large configs — measured on prod
+      // (Spider-Man, 45s install, 74 sources): 15-25 chronically-slow
+      // sources ride their full 35-45s timeouts, so BOTH early ships were
+      // inert and EVERY round rode to the hard-ship line. Past the late
+      // window the threshold WIDENS +1s⁻¹ (+1 per elapsed second) so a
+      // round whose tail is provably chronic ships at ~30-38s instead of
+      // always 40s; the widened threshold never applies inside the first
+      // 30s, and the Task 70 wave-0 protection is untouched before the
+      // late window. The tail/caching machinery converges the rest for the
+      // next open (the documented "Nothing is discarded" contract).
+      if (EARLY_SHIP_LATE_MS > 0 && elapsed >= EARLY_SHIP_LATE_MS) {
+        const widenedMaxRemaining = EARLY_SHIP_MAX_REMAINING + Math.floor((elapsed - EARLY_SHIP_LATE_MS) / 1000);
+        if ((scheduledSources.length - settledCount) <= widenedMaxRemaining) {
+          earlyShipLate = true;
+          this.logger.info(`StreamResolver: late early-ship at ${elapsed}ms — ${scheduledSources.length - settledCount} stragglers (≤${widenedMaxRemaining}, widened from ${EARLY_SHIP_MAX_REMAINING}) keep resolving in background (wave-0 gate expired at ${EARLY_SHIP_LATE_MS}ms)`);
+          return raceFinish(false);
         }
-      }, 250);
+      }
+      // Task 171b: hard ship — the budget promise beats completeness.
+      if (HARD_SHIP_MS > 0 && elapsed >= HARD_SHIP_MS) {
+        earlyShipLate = true;
+        this.logger.info(`StreamResolver: hard ship at ${elapsed}ms — ${scheduledSources.length - settledCount} sources still outstanding, shipping partial to protect the player budget (${CLIENT_BUDGET_MS}ms)`);
+        return raceFinish(false);
+      }
+    };
+    const allSettled = await new Promise(resolve => {
+      let done = false;
+      const finish = (v) => { if (!done) { done = true; raceSettled = true; clearInterval(poll); resolve(v); } };
+      raceFinish = finish;
+      const poll = setInterval(evaluateShipGates, 250);
     });
-    this._lastEarlyShip = { fired: earlyShipFired, afterMs: EARLY_SHIP_AFTER_MS, maxRemaining: EARLY_SHIP_MAX_REMAINING };
+    this._lastEarlyShip = { fired: earlyShipFired, late: earlyShipLate, afterMs: EARLY_SHIP_AFTER_MS, maxRemaining: EARLY_SHIP_MAX_REMAINING };
 
     // Task 54: flip the background-tail switch the moment the budget expires —
     // queued sources now start at BACKGROUND_MAX_CONCURRENT and only between
@@ -1159,12 +2458,40 @@ export class StreamResolver {
           const cardTtl = Number(r.ttl) || Infinity;
           return Math.min(srcTtl, cardTtl);
         };
-        this._lastMinTtlMs = Math.min(...delivered.map(ttlOf));
+        minTtlMs = Math.min(...delivered.map(ttlOf));
+        this._lastMinTtlMs = minTtlMs;
       }
     } catch { /* telemetry only */ }
     if (!allSettled) {
-      this.logger.info(`StreamResolver: ${earlyShipFired ? 'early ship' : `client budget ${CLIENT_BUDGET_MS}ms hit`} (${settledCount}/${sortedSources.length} sources settled, ${urlResults.length} urlResults) — returning partial results; remaining sources complete in background and will be cached for the next request`);
+      this.logger.info(`StreamResolver: ${earlyShipFired ? 'early ship' : `client budget ${CLIENT_BUDGET_MS}ms hit`} (${settledCount}/${scheduledSources.length} scheduled sources settled${preResolvedCount ? `, +${preResolvedCount} pre-resolved` : ''}, ${urlResults.length} urlResults) — returning ${allSettled ? 'full' : 'partial'} results; remaining sources complete in background and will be cached for the next request`);
     }
+
+    // Task 391 (user: "Still timeout for 45sec for spider man" — MEASURED on
+    // prod v1.9.187, /debug/stream with the user's own 45s install shape:
+    // cold round answered at 44.5s and the WARM round at 48.9s — the
+    // configured Load timeout was EXCEEDED, not just reached). Root cause:
+    // the hard-ship cut protects the RACE, but SEVEN sequential bounded
+    // waits run AFTER it (gated-probe settle, metadata probes, two subtitle
+    // waits, the file-level verdict window, the formatter catalogue fetch,
+    // the in-loop verdict wait), and each sized itself against the FULL
+    // budget as if it were the only consumer (−800/−1200/−1500/−2000
+    // residues) — up to ~22.5s combined against a 5s hard-ship reserve, so
+    // under 0.1-CPU contention the additive phases pushed the response past
+    // the configured budget. ONE post-race deadline now owns every wait:
+    // each phase gets min(its own cap, deadline − now) and the sync assembly
+    // tail keeps a guaranteed floor. The response can no longer be pushed
+    // past the configured Load timeout by the additive post-race phases.
+    const POST_RACE_RESERVE_MS = Math.max(800, parseInt(process.env.STREAM_POST_RACE_RESERVE_MS, 10) || 2000);
+    const POST_RACE_DEADLINE_MS = resolveT0 + CLIENT_BUDGET_MS - POST_RACE_RESERVE_MS;
+    const postRacePhases = [];
+    const phaseWindow = (name, capMs) => {
+      const w = Math.max(0, Math.min(capMs, POST_RACE_DEADLINE_MS - Date.now()));
+      postRacePhases.push({ name, capMs, windowMs: w });
+      return w;
+    };
+    // Task 391: post-race phase windows ride to the /debug/stream echo so the
+    // additive-phase overshoot class stays measurable in production.
+    this._lastPostRacePhases = postRacePhases;
 
     // Task 42: give fire-and-forget gated-host probes a short settle window.
     // On cache-hit requests every source resolves instantly, so probes kicked
@@ -1172,9 +2499,15 @@ export class StreamResolver {
     // verdicts — gated-dead cards (vimeos 403-html, nexabloom, zips, dead
     // trees) would ship on EVERY warm request. Bounded: max 3s and never past
     // the client budget (the partial contract stays intact).
-    if (streamGate.pendingCount() > 0 || seekGate.pendingCount() > 0) {
-      const remainingBudget = CLIENT_BUDGET_MS - (Date.now() - resolveT0);
-      const waitMs = Math.max(0, Math.min(3000, remainingBudget - 1500));
+    // Task 225: PARTIAL ROUNDS SKIP THE WAIT ENTIRELY — the hard ship fired
+    // precisely to protect the player budget; spending up to 3s of its
+    // reserve on probe settling (then measuring +7-12s response overshoot
+    // on prod) traded the promise for a verdict cache that already has the
+    // next refresh to land. Cache-hit (allSettled) rounds keep the window.
+    if (allSettled && (streamGate.pendingCount() > 0 || seekGate.pendingCount() > 0)) {
+      // Task 391: the −1500 residue assumed this was the only post-race
+      // consumer; the shared deadline now owns the accounting.
+      const waitMs = phaseWindow('gatedProbeSettle', 3000);
       if (waitMs > 0) {
         await Promise.race([
           Promise.all([streamGate.pendingSettled(), seekGate.pendingSettled()]),
@@ -1184,8 +2517,13 @@ export class StreamResolver {
     }
 
     // Enrich metadata for all results (parse from title/URL — no source changes)
+    // r19 audit fix: one malformed result must not throw past this loop —
+    // the /stream catch would convert the WHOLE resolve into {streams:[]}
+    // (the r16 incident shape, structurally reachable again). Per-card
+    // isolation: a bad card is dropped, the other 100+ still ship.
     for (const r of urlResults) {
-      if (!r.error) enrichMeta(r);
+      if (r.error) continue;
+      try { enrichMeta(r); } catch (e) { this.logger.warn(`enrichMeta failed for a card (${e?.message || e}) — card dropped`); }
     }
 
     // Task 137: REAL metadata probe — bounded phase (≤3.5s inside the client
@@ -1195,7 +2533,20 @@ export class StreamResolver {
     // 1080p display fallback only fires for streams the probe could not
     // read, so every card shows REAL metadata when the source provides it.
     try {
-      const probeWindowMs = Math.min(3500, CLIENT_BUDGET_MS - (Date.now() - resolveT0) - 800);
+      // Task 225: partial rounds get a TIGHTER probe window — real metadata
+      // is additive, the budget promise is not. The old min(3500, …) let the
+      // probe eat up to 3.5s of the hard-ship reserve and measured +7-12s
+      // response overshoot on prod; partial now caps at 1.2s.
+      // Task 302: partial-round window 1200 → 1800. The 1.2s pin dates from
+      // the pre-Task-300 starved-ship-gate era (+7-12s overshoot measured
+      // then); with evaluateShipGates owning every ship decision the window
+      // is a plain additive phase still hard-guarded by the budget reserve
+      // (-800ms). The +0.6s buys ~2x probe completions on the COMMON case
+      // (partial rounds) — measured: only ~6 probes completed in 1.2s, so
+      // speeds/sizes landed on almost no cards per resolve.
+      // Task 391: the −800 residue assumed solo budget ownership; the shared
+      // post-race deadline (2000ms assembly floor) now bounds the window.
+      const probeWindowMs = phaseWindow('metaProbe', allSettled ? 3500 : 1800);
       await probeMissingMeta(urlResults, { windowMs: probeWindowMs });
     } catch { /* probes are strictly additive — never block the response */ }
     // The old 1c default (was inside enrichMeta): a display label for video
@@ -1211,165 +2562,19 @@ export class StreamResolver {
       }
     }
 
-    // ─── Universal Subtitle Injection ───────────────────────────────────
-    // For streams that DON'T have subtitles from their own source (most
-    // movie/TV sources — anime sources like NikaStream/AnimeSuge already
-    // return subtitles via meta.subtitles), fetch subtitles from
-    // OpenSubtitles by TMDB ID + season + episode.
-    //
-    // SYNC STRATEGY:
-    //   1. If a stream has a recognizable release name (from meta.filename
-    //      or the URL), query OpenSubtitles with `moviereleasename` →
-    //      subtitles match the EXACT release → perfect sync.
-    //   2. If no release name, fall back to IMDB-only search → subtitles
-    //      match the movie/show but may be for a different release →
-    //      quality scoring (FPS, encoding, rating) picks the best.
-    //   3. Source-provided subtitles (NikaStream, AnimeSuge, etc.) are
-    //      always preferred — they come from the same source as the video.
-    //
-    // This is BEST-EFFORT — if OpenSubtitles fails (timeout, rate limit,
-    // no result), streams are returned WITHOUT subtitles. Never breaks
-    // stream playback.
-    // Skip OpenSubtitles on the partial (budget-expired) path — subs are
-    // best-effort and the 9s lookup would blow the budget promise to the
-    // client. Also skip when everything settled LATE in the budget window
-    // (sandbox evidence: all-70 settled at ~14.9s → full path → +9s subs →
-    // 29s response, beyond client patience). Warm resolves that settle
-    // comfortably early still get the full subtitle injection.
-    if (allSettled && (Date.now() - resolveT0) < CLIENT_BUDGET_MS - 2000) {
-    // Task 53: the 9s OpenSubtitles races below used to run UNBOUNDED inside
-    // this block. Production evidence (Sep 2026): warm all-settled responses
-    // measured 19-22s — past Stremio's ~20s client patience — so the user saw
-    // "no streams" on refresh after refresh even though the sources had
-    // delivered. Subtitles are best-effort; the client budget is a promise.
-    // Bound the whole phase to the remaining budget (floor 500ms).
-    const SUBS_PHASE_DEADLINE_MS = Math.max(500, CLIENT_BUDGET_MS - 1500 - (Date.now() - resolveT0));
-    try {
-      // Identify streams that need OpenSubtitles fallback
-      const streamsNeedingSubs = urlResults.filter(r =>
-        !r.error && !r.meta?.subtitles && r.url && typeof r.url === 'object'
-      );
 
-      if (streamsNeedingSubs.length > 0) {
-        // Extract release names and group streams
-        // Key: releaseName (or "" for IMDB-only fallback)
-        // Value: array of urlResult objects
-        const groups = new Map();
-        for (const r of streamsNeedingSubs) {
-          const releaseName = extractReleaseNameFromStream(r);
-          const key = releaseName || '';
-          if (!groups.has(key)) groups.set(key, []);
-          groups.get(key).push(r);
-        }
-
-        // Cap the number of distinct release-name lookups to prevent
-        // OpenSubtitles API abuse. If there are more than 5 distinct
-        // release names, only the 5 most common are fetched; the rest
-        // fall back to IMDB-only (key="").
-        const MAX_RELEASE_LOOKUPS = 5;
-        const sortedGroups = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
-        const releaseGroups = sortedGroups.filter(([k]) => k !== '').slice(0, MAX_RELEASE_LOOKUPS);
-        const imdbOnlyGroup = groups.get('') || [];
-
-        // If we exceeded the cap, move excess release groups to IMDB-only
-        if (sortedGroups.filter(([k]) => k !== '').length > MAX_RELEASE_LOOKUPS) {
-          for (const [k, rs] of sortedGroups.filter(([k]) => k !== '').slice(MAX_RELEASE_LOOKUPS)) {
-            imdbOnlyGroup.push(...rs);
-          }
-        }
-
-        // Fetch subtitles for each group IN PARALLEL with a 9s global timeout.
-        // Each SubtitleFetcher call is cached, so repeated release names
-        // across different movies don't re-fetch.
-        const fetchTasks = [];
-
-        // IMDB-only fallback (no release name)
-        if (imdbOnlyGroup.length > 0) {
-          fetchTasks.push(
-            Promise.race([
-              SubtitleFetcher.fetchByTmdbId(
-                this.fetcher, ctx,
-                typeof id === 'object' ? id.id : id,
-                type,
-                typeof id === 'object' ? id.season : undefined,
-                typeof id === 'object' ? id.episode : undefined,
-              ),
-              new Promise(resolve => setTimeout(() => resolve([]), 9000)),
-            ]).then(subs => ({ key: '', subs: Array.isArray(subs) ? subs : [] }))
-          );
-        }
-
-        // Per-release-name lookups
-        for (const [releaseName] of releaseGroups) {
-          fetchTasks.push(
-            Promise.race([
-              SubtitleFetcher.fetchByTmdbId(
-                this.fetcher, ctx,
-                typeof id === 'object' ? id.id : id,
-                type,
-                typeof id === 'object' ? id.season : undefined,
-                typeof id === 'object' ? id.episode : undefined,
-                releaseName,
-              ),
-              new Promise(resolve => setTimeout(() => resolve([]), 9000)),
-            ]).then(subs => ({ key: releaseName, subs: Array.isArray(subs) ? subs : [] }))
-          );
-        }
-
-        // Task 53: race the whole lookup batch against the remaining client
-        // budget — on deadline, ship WITHOUT subs instead of overshooting the
-        // response past Stremio's patience. Deadline → empty batch; the attach
-        // loop below no-ops on it (every entry filtered by subs.length === 0).
-        const results = await Promise.race([
-          Promise.all(fetchTasks),
-          new Promise(resolve => setTimeout(() => resolve([]), SUBS_PHASE_DEADLINE_MS)),
-        ]);
-        if (!Array.isArray(results) || results.length === 0) {
-          this.logger.info(`StreamResolver: subtitle phase hit its ${SUBS_PHASE_DEADLINE_MS}ms deadline (or no subs) — shipping to protect the client budget`);
-        }
-
-        // Attach subtitles to each group
-        let totalAttached = 0;
-        for (const { key, subs } of results) {
-          if (subs.length === 0) continue;
-          const groupStreams = key === '' ? imdbOnlyGroup : (groups.get(key) || []);
-          for (const r of groupStreams) {
-            r.meta = r.meta || {};
-            r.meta.subtitles = subs;
-            totalAttached++;
-          }
-          const label = key ? `release "${key.slice(0, 30)}"` : 'IMDB fallback';
-          this.logger.info(`StreamResolver: ${subs.length} subs for ${label} → ${groupStreams.length} streams`);
-        }
-        if (totalAttached > 0) {
-          this.logger.info(`StreamResolver: subtitles attached to ${totalAttached}/${streamsNeedingSubs.length} streams`);
-        }
-      }
-    } catch (e) {
-      this.logger.warn(`StreamResolver: subtitle fetch failed — ${e?.message || e}`);
-    }
-    } // end if (allSettled && settled-early) — late-settled/partial responses skip the 9s subtitle lookup
-
-    // Sort (user requirement, Task 46): streams that support up-to-4K ALWAYS
-    // come first, then progressively lower qualities — for movies AND series
-    // (this comparator is type-agnostic). height desc (2160 → 1080 → 720 →
-    // 480 → unknown) → file size desc (HQ variants first within a tier) →
-    // source priority. Numeric coercion defends against any source that sets
-    // meta.height/meta.bytes as a string (NaN would silently break the tier
-    // ordering). Errors still sort to the front of the array (they are
-    // skipped by the build loop) and external-URL cards (zxcstream player
-    // page, sanctioned exception) stay at the very end.
-    const heightOf = (r) => Number(r.meta?.height) || 0;
-    const bytesOf = (r) => Number(r.meta?.bytes) || 0;
-    urlResults.sort((a, b) => {
-      if (a.error || b.error) return a.error ? -1 : 1;
-      if (a.isExternal || b.isExternal) return a.isExternal ? 1 : -1;
-      const h = heightOf(b) - heightOf(a);
-      if (h !== 0) return h;
-      const bs = bytesOf(b) - bytesOf(a);
-      if (bs !== 0) return bs;
-      return (Number(b.meta?.priority) || 0) - (Number(a.meta?.priority) || 0);
-    });
+    // Sort (user requirement, Task 46 + Task 154 always-on contract):
+    // streams that support up-to-4K ALWAYS come first, then progressively
+    // lower qualities — for movies AND series (qualityCompare is
+    // type-agnostic). height desc (2160 → 1080 → 720 → 480 → unknown) → file
+    // size desc (HQ variants first within a tier) → source priority. Errors
+    // still sort to the front of the array (they are skipped by the build
+    // loop) and external-URL cards (web player pages, sanctioned
+    // exception) stay at the very end. The comparator lives at module scope
+    // (qualityCompare) so the task154_unit guard tests the REAL code.
+    const heightOf = qualityHeightOf;
+    const bytesOf = qualityBytesOf;
+    urlResults.sort(qualityCompare);
 
     // ── Task 98: ADDON CONFIG layer ─────────────────────────────────────
     // ctx.addonConfig is the normalized user config (src/utils/addonConfig.cjs)
@@ -1407,11 +2612,13 @@ export class StreamResolver {
         const b = bytesOf(r);
         if (ac.minBytes != null && b > 0 && b < ac.minBytes) return false;
         if (ac.maxBytes != null && b > 0 && b > ac.maxBytes) return false;
-        // hide non-seekable: external player-page cards (zxcstream class) —
+        // hide non-seekable: external player-page cards (web player pages) —
         // they open a web page, not an inline stream, so a player cannot
-        // seek inside them. Everything else this addon ships is either a
-        // direct URL, a Range-capable /range-proxy wrap, or HLS.
-        if (ac.disableDirect && r.isExternal) return false;
+        // seek inside them — PLUS probed-linear cards (Task 175: upstream
+        // answered 200-full-body to the 1KB Range probe, the google drive
+        // finals class). Fail-open: no verdict → kept. The predicate is
+        // module-scope disableDirectDrops (task175_unit guard).
+        if (disableDirectDrops(ac.disableDirect, r)) return false;
         // per-source resolution caps
         if (ac.qualityCaps) {
           const sid = r.meta?.sourceId || '';
@@ -1430,15 +2637,7 @@ export class StreamResolver {
       // sort above already tiers by height; re-stabilize per tier so the
       // user's chosen provider order decides who leads within a tier).
       if (orderRank) {
-        urlResults.sort((a, b) => {
-          if (a.error || b.error) return a.error ? -1 : 1;
-          const h = heightOf(b) - heightOf(a);
-          if (h !== 0) return h;
-          const ra = orderRank.has(a.meta?.sourceId) ? orderRank.get(a.meta?.sourceId) : Number.MAX_SAFE_INTEGER;
-          const rb = orderRank.has(b.meta?.sourceId) ? orderRank.get(b.meta?.sourceId) : Number.MAX_SAFE_INTEGER;
-          if (ra !== rb) return ra - rb;
-          return (Number(b.meta?.priority) || 0) - (Number(a.meta?.priority) || 0);
-        });
+        urlResults.sort(providerOrderCompare(orderRank));
       }
 
       // sort_by=size: "biggest files first inside each group" (the configure
@@ -1447,16 +2646,7 @@ export class StreamResolver {
       // with a known size lead; unknown-size cards (cannot be compared —
       // fail-open contract) keep priority order after them.
       if (ac.sortBy === 'size') {
-        urlResults.sort((a, b) => {
-          if (a.error || b.error) return a.error ? -1 : 1;
-          if (a.isExternal || b.isExternal) return a.isExternal ? 1 : -1;
-          const h = heightOf(b) - heightOf(a);
-          if (h !== 0) return h;
-          const ba = bytesOf(a) || 0, bb = bytesOf(b) || 0;
-          if (ba > 0 && bb > 0 && ba !== bb) return bb - ba;
-          if ((ba > 0) !== (bb > 0)) return ba > 0 ? -1 : 1;
-          return (Number(b.meta?.priority) || 0) - (Number(a.meta?.priority) || 0);
-        });
+        urlResults.sort(sizeCompare);
       }
     }
 
@@ -1470,21 +2660,107 @@ export class StreamResolver {
     //   - partial path (budget expired) → 0 wait — ship whatever is ready so
     //     the client-budget contract (Task 36) stays intact.
     if (!subsState.settled && allSettled) {
-      // Task 53: the flat 3s wait could push the response past the client
-      // budget (3s + card build after a late settle). Bound it by remaining.
-      const unifiedWaitMs = Math.max(0, Math.min(3000, CLIENT_BUDGET_MS - 1200 - (Date.now() - resolveT0)));
-      if (unifiedWaitMs > 0) {
+      // Task 53/266: bounded wait — never push the response past the client
+      // budget; the underlying search continues and fills the shared cache.
+      // Task 391: the −1200 residue assumed solo budget ownership; the shared
+      // post-race deadline now owns the accounting.
+      const subsWaitMs = phaseWindow('subtitleWait', 3000);
+      if (subsWaitMs > 0) {
         await Promise.race([
-          unifiedSubsP.catch(() => []),
-          new Promise(resolve => setTimeout(resolve, unifiedWaitMs)),
+          providerSubsP.catch(() => ({ tracks: [] })),
+          new Promise(resolve => setTimeout(resolve, subsWaitMs)),
+        ]);
+      }
+    }
+    // Task 178/201: FAST-path subtitle wait. A cache-keeper-warmed resolve
+    // can ship in 2-6s — long before the parallel unified/OpenSubtitles
+    // fetches settle (they are fired at resolve start but take 6-15s cold;
+    // Task 201 tightened provider/guard deadlines). Measured on prod
+    // v1.4.15: 22 warm cards shipped with ZERO subtitle tracks while every
+    // provider was healthy. Give any still-pending subtitle promise a
+    // SHORT bounded wait (Task 201: 1.5s→4s cap, never past the client
+    // budget — the fetch now settles inside that window in most rounds, and
+    // warm cache hits settle instantly with 0 added latency): cold titles
+    // get their tracks on round 1 far more often, and the /subtitles
+    // resource (same shared cache key since Task 201) covers the rest.
+    if (!subsState.settled) {
+      // Task 391: the −2000 residue assumed solo budget ownership; the shared
+      // post-race deadline now owns the accounting.
+      const fastWaitMs = phaseWindow('subtitleFastWait', 4000);
+      if (fastWaitMs > 0) {
+        await Promise.race([
+          providerSubsP.catch(() => ({ tracks: [] })),
+          new Promise(resolve => setTimeout(resolve, fastWaitMs)),
         ]);
       }
     }
     const universalSubs = subsState.value;
 
+    // Task 256r2: bound-wait for FILE-LEVEL probe verdicts (R2 presigned
+    // keys, pixeldrain files) before the ship loop consults them. The old
+    // settle window ran only on allSettled rounds and the hdhub-family
+    // sources settle LATE — their R2 probes kicked seconds before the ship,
+    // the consult read 'unknown' → fail-open, and the FIRST (minting) round
+    // — the one Stremio caches for hours — shipped known-dead 404 keys
+    // (user img_5130/5131 on prod 1.9.1). File-level probes are cheap single
+    // ranged GETs, so awaiting them here is ~free and closes the hole on
+    // every round. Bounded hard (≤3.5s, never into the ship reserve);
+    // HLS tree gates keep their existing settle semantics — their multi-level
+    // chains are too slow to await inside the budget.
+    {
+      // Task 391: the −1500 residue assumed solo budget ownership; the shared
+      // post-race deadline now owns the accounting.
+      const gateWaitMs = phaseWindow('fileVerdictWindow', 3500);
+      if (gateWaitMs >= 400) {
+        const gateHrefs = [];
+        for (const r of urlResults) {
+          if (r?.error || !r?.url) continue;
+          gateHrefs.push(r.url.href);
+          try {
+            if (r.url.pathname === '/proxy' || r.url.pathname === '/range-proxy') {
+              const inner = r.url.searchParams.get('url');
+              if (inner) gateHrefs.push(inner);
+            }
+          } catch { /* card key only */ }
+        }
+        try {
+          await streamGate.ensureVerdicts(gateHrefs, gateWaitMs);
+        } catch { /* strictly additive — never block the response */ }
+      }
+    }
+
+    // Task 371: the {metadata.*} catalogue channel — when formatter templates
+    // are active, one bounded TMDB fetch (cached per content) lands BEFORE the
+    // card build so every card's formatStream receives the same catalogue
+    // bundle. Fail-open: on any error/timeout the section renders exactly as
+    // before (absent). The addon identity ({addon.presetId}/{addon.manifestUrl})
+    // rides the same wire — the reference populates both from its own addon
+    // context, ours never fed them (sweep: 0/138).
+    let catalogueMeta = null;
+    if (ac && ac.hasAny && (ac.formatterName || ac.formatterDescription)) {
+      // Task 391: the fixed 2.5s race cap assumed solo budget ownership; the
+      // shared post-race deadline now bounds it (0 window → skipped, renders
+      // exactly as before).
+      const catWindowMs = phaseWindow('formatterCatalogue', 2500);
+      if (catWindowMs > 0) {
+        try {
+          catalogueMeta = await Promise.race([
+            this.catalogueMetadata(ctx, type, id),
+            new Promise((r) => { const w = setTimeout(() => r(null), catWindowMs); if (w.unref) w.unref(); }),
+          ]);
+        } catch { /* absent metadata renders exactly as before */ }
+      }
+    }
+
     const seen = new Set();
+    // Task 256r2: one guaranteed verdict window per round (see consult below).
+    let gateSyncWaitDone = false;
     for (const urlResult of urlResults) {
-      if (urlResult.error) continue;
+    // r19 audit fix: per-card try/catch around the ENTIRE card-build body —
+    // a single malformed card (bad meta shape, weird URL object) used to
+    // throw past the loop and convert 40s of resolve work into an empty
+    // response. The card is skipped with a logged reason; the round ships.
+    try { if (urlResult.error) continue;
 
       // Filter out HubCloud CDN redirect URLs (pixel/gpdl/gpdl2.hubcloud.*).
       // These return HTML redirect pages (text/html) that redirect to dead
@@ -1492,6 +2768,30 @@ export class StreamResolver {
       // Only direct *.workers.dev, *.r2.dev, r2.cloudflarestorage.com, and
       // pixeldrain.dev URLs (which return actual video content) are kept.
       const filterHost = urlResult.url.hostname || '';
+      // Task 256r2: R2 SigV4 presigned URLs past their X-Amz-Expires window
+      // are unplayable by definition (R2 answers 403 to expired signatures).
+      // The hdhub-family backend caches presigns ACROSS API calls and serves
+      // them STALE — measured 2026-10-13: X-Amz-Date=20261012T140620Z +
+      // X-Amz-Expires=28800 (dead 7h earlier) shipped on a cold round and
+      // 404/403'd the player. Deterministic date math — no probe needed.
+      // Mirrors the per-source skip CineWave.js already had; the nuvio-family
+      // sources lack it. Only SigV4-shaped URLs are touched (pub-*.r2.dev
+      // ?token= links carry no X-Amz-Date and are unaffected).
+      if (/(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$/i.test(filterHost)) {
+        try {
+          const amzDate = urlResult.url.searchParams.get('X-Amz-Date');
+          const amzExpires = parseInt(urlResult.url.searchParams.get('X-Amz-Expires') || '0', 10);
+          if (amzDate && amzExpires > 0 && /^\d{8}T\d{6}Z$/.test(amzDate)) {
+            const signedMs = Date.parse(
+              `${amzDate.slice(0, 4)}-${amzDate.slice(4, 6)}-${amzDate.slice(6, 8)}` +
+              `T${amzDate.slice(9, 11)}:${amzDate.slice(11, 13)}:${amzDate.slice(13, 15)}Z`);
+            if (Number.isFinite(signedMs) && Date.now() > signedMs + amzExpires * 1000) {
+              this.logger.info(`StreamResolver: dropping expired-signature R2 card (X-Amz-Date=${amzDate} +${amzExpires}s)`);
+              continue;
+            }
+          }
+        } catch { /* unparseable — let the probe decide */ }
+      }
       if (/^(pixel|gpdl|gpdl2)\.hubcloud\.(cx|ist|net)$/.test(filterHost)) {
         continue;
       }
@@ -1510,10 +2810,58 @@ export class StreamResolver {
       // playlists, html-page "streams"). 'unknown' (probe pending/inconclusive)
       // ships as before — never block on probes. Gate on the EFFECTIVE host
       // (inner upstream for /proxy-wrapped cards).
+      // Task 256: the verdict cache is consulted under BOTH the card href and
+      // the INNER upstream href. Live-path kicks fire on the source's RAW
+      // result URLs (pre-extraction — e.g. the acek-cdn master.m3u8 before
+      // NuvioExtractor wraps it into /proxy?url=…), while urlResult here is
+      // the WRAPPED card; the old single-key consult read 'unknown' for every
+      // proxied card no matter what the raw-URL probe had landed, so locked-
+      // token hls2 trees (master 200 + segments 403 — the "stuck loading"
+      // class) could never be dropped. The pre-resolved (cache) path kicks
+      // wrapped hrefs and remains covered by the card-key consult.
       const effGateHost = streamGate.gateHostOf(urlResult.url.href);
-      if (effGateHost && streamGate.isGatedHost(effGateHost) && streamGate.verdict(urlResult.url.href) === 'dead') {
-        this.logger.info(`StreamResolver: dropping gated-dead card ${effGateHost}${urlResult.url.pathname.slice(0, 40)}`);
-        continue;
+      if (effGateHost && streamGate.isGatedHost(effGateHost)) {
+        let probeHref = null;
+        try {
+          const u = urlResult.url;
+          if (u.pathname === '/proxy' || u.pathname === '/range-proxy') {
+            const inner = u.searchParams.get('url');
+            if (inner) probeHref = inner;
+          }
+        } catch { /* keep card-key only */ }
+        // Task 256r2: GUARANTEED same-round verdict window for file-level
+        // cards. The pre-loop ensureVerdicts spends LEFTOVER budget — exactly
+        // zero on slow cold rounds that burn the client budget (measured on
+        // prod 1.9.2: 39.8s round → window <400ms → skipped → 9 dead R2 keys
+        // shipped on round 1). This wait is paid ONCE per round at the first
+        // still-unknown file-level card, bounded 3s, regardless of budget:
+        // shipping a guaranteed-404 card (which the player's client then
+        // caches for hours) is far worse than one +3s on a cold round.
+        const cardLevel = streamGate.isFileLevelHost(effGateHost);
+        const innerLevel = probeHref ? streamGate.isFileLevelHost(streamGate.gateHostOf(probeHref) || '') : false;
+        if (!gateSyncWaitDone && (cardLevel || innerLevel) &&
+            streamGate.verdict(urlResult.url.href) === 'unknown' &&
+            (!probeHref || streamGate.verdict(probeHref) === 'unknown')) {
+          gateSyncWaitDone = true;
+          const syncT0 = Date.now();
+          // Task 391: this wait was bounded 3s "regardless of budget" — the
+          // only post-race wait that could legally blow past the configured
+          // Load timeout (a dead-card guarantee does not outweigh the user's
+          // explicit timeout; the pre-loop fileVerdictWindow above already
+          // covers the common minting case, and the verdict cache covers the
+          // next round). The shared post-race deadline now bounds it too.
+          const inLoopWaitMs = phaseWindow('inLoopVerdictWait', 3000);
+          if (inLoopWaitMs >= 400) {
+            try {
+              await streamGate.ensureVerdicts([urlResult.url.href, probeHref].filter(Boolean), inLoopWaitMs);
+            } catch { /* strictly additive — never block the response */ }
+          }
+          this.logger.info(`StreamResolver: gate sync wait ${Date.now() - syncT0}ms (${effGateHost})`);
+        }
+        if (streamGate.verdict(urlResult.url.href) === 'dead' || (probeHref && streamGate.verdict(probeHref) === 'dead')) {
+          this.logger.info(`StreamResolver: dropping gated-dead card ${effGateHost}${urlResult.url.pathname.slice(0, 40)}`);
+          continue;
+        }
       }
 
       // Dedup by URL + sourceId — allows the same URL from different sources
@@ -1530,7 +2878,10 @@ export class StreamResolver {
       let finalMeta = urlResult.meta;
       // Task 96: `let` — the seekGate upgrade below flips it when a
       // range-proxy card is rewritten to its direct 206 target.
-      let isAlreadyProxied = finalUrl.href.includes('/proxy?') || finalUrl.href.includes('/range-proxy?');
+      let isAlreadyProxied = finalUrl.pathname === '/proxy' || finalUrl.pathname === '/range-proxy';
+      // (Task 177: pathname test, not href substring — an upstream URL whose
+      // own path/query merely CONTAINS '/proxy?' must not be mistaken for our
+      // wrapper, or it would skip the needsProxy/vidlink/seekGate branches.)
 
       // Task 92: pixeldrain "?download" → Content-Disposition: attachment
       // (measured live: the bare /api/file/{id} answers `inline` with identical
@@ -1538,8 +2889,54 @@ export class StreamResolver {
       // the hubcloud extractor now strips it at its own layer, this covers the
       // rest), and an attachment response turns Stremio Web / browsers into a
       // DOWNLOAD instead of playback. Central sanitize at card assembly.
-      if (!isAlreadyProxied && /(^|\.)pixeldrain\.(dev|com)$/i.test(finalUrl.hostname) && finalUrl.searchParams.has('download')) {
-        finalUrl = new URL(finalUrl.href.replace(/\?download=?(?:&|$)/, m => m.endsWith('&') ? '?' : ''));
+      // Task 177 REGRESSION FIX on the Task 92 sanitize: the regex only
+      // matched a BARE `?download` or `?download&…`, but the measured real-world
+      // form is `?download=1` (any value) — those cards shipped WITH the
+      // attachment disposition and downloaded instead of playing. Rebuild via
+      // searchParams.delete so `?download`, `?download=1`, `?download=true&x=y`
+      // all sanitize while other params survive byte-identically.
+      // r19 audit fix: the strip host-set now matches PD_ORIGIN_HOST_RE exactly
+      // (adds pixeldrain.net + pixeldra.in) — a .net/.in card that the bypass
+      // canonicalization failed to rewrite kept its attachment disposition and
+      // downloaded instead of playing.
+      if (!isAlreadyProxied && PD_ORIGIN_HOST_RE.test(finalUrl.hostname) && finalUrl.searchParams.has('download')) {
+        finalUrl = new URL(finalUrl.href);
+        finalUrl.searchParams.delete('download');
+      }
+
+      // Task 197: pixeldrain cards ship through the bypass CDN wrapped in
+      // /range-proxy (see the pdBypassTarget block comment above for the full
+      // rationale: hotlink throttling + buffering on the player-direct class,
+      // plus Range-inconsistent bypass nodes → deterministic wrapper). Runs
+      // AFTER the gate check above (origin verdicts still decide life/death)
+      // and BEFORE the seekGate block (seekGate is google-family-only —
+      // googleTargetOf() returns null for these wrappers so the upgrade can
+      // never strip them back to the flaky direct form). Also catches the
+      // defensive case of a pixeldrain url arriving pre-wrapped in /proxy —
+      // the range-proxy wrapper is strictly better (Range translation + the
+      // same fetch path + fallback param).
+      {
+        let pd = null;
+        if (finalUrl.pathname === '/proxy' || finalUrl.pathname === '/range-proxy') {
+          const inner = finalUrl.searchParams.get('url');
+          if (inner) {
+            try { pd = pdBypassTarget(new URL(inner)); } catch { pd = null; }
+          }
+        } else {
+          pd = pdBypassTarget(finalUrl);
+        }
+        if (pd) {
+          const wrap = new URL('/range-proxy', ctx.hostUrl);
+          wrap.searchParams.set('url', pd.bypass.href);
+          wrap.searchParams.set('fallback', pd.origin.href);
+          finalUrl = wrap;
+          isAlreadyProxied = true;
+          // The bypass CDN needs no Referer/UA hints; leaving source-set
+          // pixeldrain Referers (moviesdrive pd mirrors set one) on a wrapper
+          // card would only attach pointless proxyHeaders behaviorHints.
+          urlResult.requestHeaders = undefined;
+          this.logger.info(`StreamResolver: pixeldrain card routed via bypass CDN + range-proxy (Task 197 hotlink fix): ${pd.bypass.href}`);
+        }
       }
 
       // Task 96: SeekGate upgrade — when the google-family target behind a
@@ -1561,6 +2958,25 @@ export class StreamResolver {
           }
           this.logger.info(`StreamResolver: seekGate upgraded range-proxy card to direct 206 target (native seek): ${finalUrl.hostname}`);
         }
+      }
+
+      // Task 183: honest seekability label for the LINEAR google class.
+      // Re-measured 2026-10-05: video-downloads.googleusercontent.com (the
+      // moviesdrive/hubcloud GDrive final) still answers 200 + FULL body to
+      // every Range form (header, &range= param) — the player cannot seek
+      // inside those cards, and no proxy translation is possible from Render
+      // (google stalls datacenter bodies, Task 62). When the cached verdict
+      // says 'linear', flag meta.noSeek so buildTitle renders the existing
+      // '⚠️ no seek' tag (the HubCloud non-seekable convention) and formatter
+      // templates can read the same field. PURELY a label: nothing is dropped
+      // (the Task 175 disable_direct toggle owns dropping via the same
+      // verdict), the pixeldrain seekable siblings keep shipping alongside,
+      // and a future google behavior change flips the verdict to 'seekable'
+      // → the upgrade branch above rewrites the card and the tag disappears
+      // on its own. No verdict yet (cold probe) → no tag (fail-open, same
+      // contract as the Task 175 filter).
+      else if (isAlreadyProxied && finalUrl.pathname === '/range-proxy' && seekGate.verdictSync(finalUrl.href) === 'linear') {
+        urlResult.meta = { ...(urlResult.meta || {}), noSeek: true };
       }
 
 
@@ -1612,16 +3028,46 @@ export class StreamResolver {
         finalUrl = proxyUrl;
       }
 
-      // hakunaymatata.com (MovieBox CDN) returns 429 (Too Many Requests) when
-      // accessed without a Referer. If the source set requestHeaders with a
-      // Referer, route through /proxy WITH the Referer param so the proxy
-      // sends it. This avoids the 429 rate limit.
+      // Task 176: hakunaymatata Referer gate — MEASURED 2026-10-04: bcdnxw
+      // answers 429 headerless but 206 video/mp4 instantly with the source's
+      // Referer from a DATACENTER IP, so the gate is Referer-based, not
+      // IP-based. The old /proxy wrap here (added for the 429 era) routes
+      // every user through the addon's shared egress IP — which the CDN now
+      // rate-limits (429/426 measured on prod for BOTH moviebox and vidlink
+      // cards) — while the player's own IP + behaviorHints.proxyHeaders makes
+      // exactly the request the real site's browser makes. Ship direct with
+      // the source's requestHeaders (already on urlResult) — same measured
+      // contract as the workers.dev direct+proxyHeaders branch above.
       if (!isAlreadyProxied && hasProxyHeaders && /hakunaymatata/.test(finalUrl.hostname)) {
-        const proxyUrl = new URL('/proxy', ctx.hostUrl);
-        proxyUrl.searchParams.set('url', finalUrl.href);
-        const referer = urlResult.requestHeaders.Referer || urlResult.requestHeaders.referer || 'https://movie-box.co/';
-        proxyUrl.searchParams.set('referer', referer);
-        finalUrl = proxyUrl;
+        this.logger.info(`StreamResolver: hakunaymatata MP4 shipped direct+proxyHeaders (referer gate, Task 176): ${finalUrl.hostname}`);
+      }
+
+      // Task 153: VidLink's bcdn/hbcdn.hakunaymatata.com stopped accepting
+      // HEADERLESS requests — measured live 2026-10-01: a freshly-minted
+      // VidLink card answered 428 "Forbidden" from prod AND sandbox vantages,
+      // while Referer-bearing requests moved past the gate (the old "plays
+      // fine without proxy" assumption above is stale).
+      // Task 176: ship DIRECT + proxyHeaders{Referer: vidlink.pro} instead of
+      // the /proxy wrap — the shared addon egress IP is now 429-rate-limited
+      // by the CDN (measured on prod) while the player's own IP with the
+      // Referer rides past the same gate the moviebox branch above relies on.
+      // Task 177 REGRESSION FIX on the Task 176 branch: the original regex
+      // pinned the exact labels (bcdn|hbcdn), but the CDN rotates label
+      // suffixes — bcdnxw.hakunaymatata.com is measured shipping in prod
+      // (6 samples in task143/task62 audit captures) and the Task 176 commit
+      // message itself names bcdnxw as the gate-active host. A vidlink card
+      // landing on bcdnxw matched NEITHER this branch (label mismatch) NOR
+      // the moviebox branch above (VidLink sets no requestHeaders) → shipped
+      // bare headerless → the measured 429 → dead/loading cards. Any
+      // *.hakunaymatata.com subdomain now gets the Referer + browser UA
+      // (the moviebox branch 1750 already keys on the bare domain match).
+      if (!isAlreadyProxied && !hasProxyHeaders && /(^|\.)[a-z0-9-]*hakunaymatata\.com$/i.test(finalUrl.hostname)) {
+        urlResult.requestHeaders = {
+          ...(urlResult.requestHeaders || {}),
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'Referer': 'https://vidlink.pro/',
+        };
+        this.logger.info(`StreamResolver: vidlink hakunaymatata MP4 shipped direct+proxyHeaders (referer gate, Task 176/177): ${finalUrl.hostname}`);
       }
 
       // Task 98: custom name/description formatting + stream grouping.
@@ -1630,7 +3076,8 @@ export class StreamResolver {
       // source share a name); 'quality' → the resolution label (all cards of
       // one resolution share a name). The custom formatter templates, when
       // set, override name/description entirely (fields from urlResult.meta;
-      // engine never throws — see utils/formatter.cjs).
+      // a REAL engine throw fail-opens below — the formatter.cjs era is gone,
+      // this is the AIOStreams port in ./aioformatter).
       // Task 134: Stremio clusters cards by EXACT name equality, so grouping
       // must own the final name line: ① provider groups use the bare source
       // label (the old "Label · sub" form split one source into several
@@ -1653,24 +3100,45 @@ export class StreamResolver {
         }
         if (groupLabel) builtName = groupLabel;
         if (ac.formatterName || ac.formatterDescription) {
-          const formatted = formatter.formatStream({
-            nameTemplate: ac.formatterName,
-            descriptionTemplate: ac.formatterDescription,
-            meta,
-            stream: { name: builtName, title: builtTitle },
-            addonName: ADDON_LABEL,
-            // Task 100: full template context — config whitelist for {user.*},
-            // request identity for {metadata.*}, final URL for proxied/
-            // filename/container fields.
-            config: ac,
-            requestId: typeof id === 'object' ? (id.id || id) : id,
-            requestType: type,
-            requestSeason: typeof id === 'object' && id ? id.season : undefined,
-            requestEpisode: typeof id === 'object' && id ? id.episode : undefined,
-            url: finalUrl.href,
-          });
-          builtName = formatted.name;
-          builtTitle = formatted.description;
+          // Task 382: the REAL AIOStreams engine (src/utils/aioformatter —
+          // ported byte-identically from Viren070/AIOStreams, differential-
+          // proven). The card's meta becomes the reference's ParsedStream via
+          // toParsedStream; the templates render through CustomFormatter —
+          // the exact class the reference's createFormatter builds for a
+          // custom formatter. Unknown tokens / wrong-type modifiers render
+          // the reference's INLINE error markers (same-to-same error law);
+          // an engine throw fail-opens to the native text exactly like the
+          // reference's stream pipeline.
+          try {
+            const userData = toUserData({ config: ac, addonName: ADDON_LABEL });
+            const formatterContext = toFormatterContext(catalogueMeta || {}, {
+              userData,
+              addonName: ADDON_LABEL,
+              requestType: type,
+              requestId: typeof id === 'object' ? (id.id || id) : id,
+              requestSeason: typeof id === 'object' && id ? id.season : undefined,
+              requestEpisode: typeof id === 'object' && id ? id.episode : undefined,
+            });
+            const parsedStream = toParsedStream(meta, {
+              url: finalUrl.href,
+              addonName: ADDON_LABEL,
+              addon: {
+                name: ADDON_LABEL,
+                presetId: 'phoenix',
+                manifestUrl: `${ctx.hostUrl.origin}/manifest.json`,
+              },
+              config: ac,
+              serverIdentity: cardHelpers.deriveServerIdentity(meta, finalUrl.href),
+            });
+            const { CustomFormatter } = require_('./aioformatter/custom.js');
+            const formatted = new CustomFormatter(ac.formatterName || '', ac.formatterDescription || '', formatterContext).format(parsedStream);
+            builtName = formatted.name;
+            builtTitle = formatted.description;
+          } catch (e) {
+            // fail-open to the native card — same contract as the reference's
+            // stream pipeline when a formatter errors
+            this.logger?.warn?.(`StreamResolver: formatter fail-open: ${e?.message || e}`);
+          }
         }
         // Task 134: grouping owns the name line AFTER the formatter too —
         // a template that varies the name per card (anything not rendering
@@ -1679,6 +3147,11 @@ export class StreamResolver {
         if (groupLabel) builtName = groupLabel;
       }
 
+      // Task 370: ONE derivation for the wire stamp — the same value
+      // {stream.server} renders on our cards rides behaviorHints.indexer so
+      // AIOStreams' {stream.indexer} (its only structured string channel fed
+      // by an external addon) shows the server (FSL/Pixeldrain/Mega/…).
+      const wireServer = cardHelpers.deriveServerIdentity(urlResult.meta, finalUrl.href);
       const stream = {
         ...(urlResult.isExternal ? { externalUrl: finalUrl.href } : { url: finalUrl.href }),
         name: builtName,
@@ -1696,27 +3169,58 @@ export class StreamResolver {
             proxyHeaders: { request: urlResult.requestHeaders },
           }),
           ...(urlResult.meta?.bytes && { videoSize: urlResult.meta.bytes }),
+          // Task 370: the derived server identity rides behaviorHints.indexer
+          // — the ONE structured string channel AIOStreams reads from an
+          // external addon (parser/streams.ts getIndexer:
+          // stream.behaviorHints?.indexer first, description-emoji fallback
+          // second). {stream.indexer} inside AIOStreams then renders exactly
+          // what {stream.server} renders here (FSL / Pixeldrain / Mega /
+          // HubCloud / …), and the cross-addon export maps
+          // {stream.server}→{stream.indexer} so the owner's server line stays
+          // visible after import. Same derivation both surfaces
+          // (formatter.deriveServerIdentity) — no drift. Stremio ignores the
+          // extra key; AIOStreams' keyword matching may see it, which is the
+          // same class as its native indexer labels.
+          ...(wireServer && { indexer: wireServer }),
         },
         // Subtitles pass-through — Task 49: EVERY card from EVERY source gets
         // the same subtitle providers. Source-provided tracks (NikaStream,
         // AniSuge, atlantic) and the OpenSubtitles release-matched tracks
         // (meta.subtitles, attached above on the full path) keep priority;
-        // the universal granite+natsuki set (fetched in parallel at resolve
-        // start) fills in the rest — deduped by base language, capped at 48.
-        // Task 98: subtitles_disabled=on → no tracks at all (fetch skipped,
-        // merge skipped).
+        // the universal keyless layer (fetched in parallel at resolve start)
+        // fills in the rest — deduped by base language, capped at 48.
+        // r19 (user): subtitles_disabled NO LONGER gates this merge — the
+        // toggle only turns off the keyed provider search; keyless +
+        // source-provided tracks always ship.
         ...(() => {
-          if (ctx.addonConfig?.subtitlesDisabled) return {};
-          const merged = mergeSubtitleTracks(urlResult.meta?.subtitles, universalSubs);
+          const ownSubs = urlResult.meta?.subtitles;
+          const merged = mergeCardSubs(ownSubs, subsState.value, ctx);
           return merged.length > 0 ? { subtitles: merged } : {};
         })(),
       };
       streams.push(stream);
+    // r19: closes the per-card try — a throw inside the body drops THIS card
+    // and moves to the next urlResult instead of killing the whole resolve.
+    } catch (cardErr) {
+      this.logger.warn(`card build failed for ${urlResult?.url?.hostname || urlResult?.url?.href?.slice(0, 60) || 'a card'} (${cardErr?.message || cardErr}) — card dropped`);
+    }
     }
 
     this.logger.info(`Returning ${streams.length} streams`);
 
-    return { streams };
+    // Task 245: the response contract now carries the per-resolve telemetry
+    // (minTtlMs for the Cache-Control decision, sourceTimings for /debug/
+    // stream, partial for the starved-response cache hint) so concurrent
+    // resolves of different configs can never read each other's instance
+    // state. Instance stashes remain for backward compatibility.
+    resolvePartial = !allSettled;
+    this._lastResolveWasPartial = resolvePartial;
+    // run-5 hardening (residual "timer clear"): the write-through debounce
+    // timer no longer outlives the request that created it — the pending
+    // buffer flushes NOW (timer cleared first), so nothing depends on a
+    // later tick and a spin-down can't drop the tail writes.
+    try { flushDbWrites(); } catch { /* store is fail-open */ }
+    return { streams, minTtlMs, partial: resolvePartial, sourceTimings };
   }
 
   buildUrl(urlResult) {
@@ -1725,151 +3229,16 @@ export class StreamResolver {
   }
 
   buildName(urlResult) {
-    const meta = urlResult.meta || {};
-    const parts = ['🐦‍🔥 PhoeniX'];
-
-    // Quality label (phoenix emoji for all resolutions)
-    const height = meta.height;
-    if (height >= 2160) parts.push('4K');
-    else if (height >= 1440) parts.push('1440p');
-    else if (height >= 1080) parts.push('1080p');
-    else if (height >= 720) parts.push('720p');
-    else if (height >= 480) parts.push('480p');
-    else if (height > 0) parts.push(getClosestResolution(height));
-
-    // Source label + subsource (server name, provider, HubCloud server type, etc.)
-    if (meta.sourceLabel) {
-      // Use extractor label (e.g. "HubCloud (FSL)", "HubCloud (FSLv2)",
-      // "HubCloud (10Gbps)", "HubCloud (Download)") as subSource if available
-      // Prefer serverName (set by the source — e.g. "Orbit", "Valenox") over
-      // extractorLabel (set by the extractor — e.g. "Nuvio"). The source knows
-      // the specific server, while the extractor only knows the routing type.
-      const subSource = meta.serverName || meta.extractorLabel || meta.provider || meta.subSource;
-      if (subSource && subSource !== meta.sourceLabel) {
-        parts.push(`${meta.sourceLabel} · ${subSource}`);
-      } else {
-        parts.push(meta.sourceLabel);
-      }
-    }
-
-    // Download indicator for file-hosting sources
-    if (['4khdhub', 'moviesdrive'].includes(meta.sourceId)) {
-      parts.push('📥');
-    }
-
-    if (urlResult.isExternal) parts.push('⚠️ external');
-
-    return parts.join(' · ');
+    return buildNativeName(urlResult);
   }
 
   buildTitle(urlResult) {
-    const meta = urlResult.meta || {};
-    const titleLines = [];
-
-    // Line 1: Movie/show title (from source meta)
-    // Task 119: cleaned — the native/fail-open card must render the CONTENT
-    // title ("Inception (2010)"), never the raw release/page string
-    // ("Inception (2010) (4KHDHub 2160p) [12.4GB]", dotted filenames, site
-    // tags). Same cleaner the custom formatter's {stream.title} uses; the
-    // raw string stays reachable via meta.releaseName / {stream.releaseName}.
-    if (meta.title) titleLines.push(formatter.cleanReleaseTitle(meta.title) || meta.title);
-
-    // Line 2: Technical specs — Quality · SourceType · Codec · AudioCodec · HDR · BitDepth
-    const specs = [];
-
-    // Quality
-    const height = meta.height;
-    if (height >= 2160) specs.push('2160p');
-    else if (height >= 1440) specs.push('1440p');
-    else if (height >= 1080) specs.push('1080p');
-    else if (height >= 720) specs.push('720p');
-    else if (height >= 480) specs.push('480p');
-    else if (height > 0) specs.push(getClosestResolution(height));
-
-    // Source Type (BluRay Remux, WebDL, etc.)
-    if (meta.sourceType) specs.push(meta.sourceType);
-
-    // Video Codec (HEVC, AVC, AV1)
-    if (meta.codec) {
-      specs.push(meta.codec);
-    } else if (meta.codecs) {
-      const codecStr = meta.codecs;
-      if (codecStr.includes('avc1')) specs.push('AVC');
-      else if (codecStr.includes('hvc1') || codecStr.includes('hev1')) specs.push('HEVC');
-      else if (codecStr.includes('av01')) specs.push('AV1');
-    }
-
-    // Audio Codec (TrueHD, Atmos, DD+, DTS, etc.)
-    if (meta.audioCodec) specs.push(meta.audioCodec);
-
-    // Audio channels (5.1, 7.1, etc.) — show with audio codec
-    if (meta.audioChannels) specs.push(meta.audioChannels);
-
-    // HDR (Dolby Vision, HDR10+, HDR)
-    if (meta.hdr) specs.push(meta.hdr);
-
-    // Bit Depth (10-bit, 8-bit)
-    if (meta.bitDepth) specs.push(meta.bitDepth);
-
-    // Container/stream format
-    if (urlResult.format === Format.hls) specs.push('HLS');
-    else if (urlResult.format === Format.mp4) specs.push('MP4');
-
-    // Bitrate (if available from HLS manifest)
-    if (meta.bandwidth) {
-      const Mbps = (meta.bandwidth / 1000000).toFixed(1);
-      specs.push(`~${Mbps} Mbps`);
-    }
-
-    if (specs.length > 0) titleLines.push(specs.join(' · '));
-
-    // Line 3: File size
-    if (meta.bytes) titleLines.push(`💾 ${bytes.format(meta.bytes)}`);
-
-    // Line 4: Audio languages with flags (e.g. "Audio: 🇮🇳 Hindi, 🇺🇸 English").
-    // meta.countryCodes is the language-flag system: sources set it directly
-    // or via buildStreamResults from the API's audioTracks field, and
-    // flagFromCountryCode maps each code to its emoji. Deduped — sources
-    // that merge defaults with title-parsed languages used to double up.
-    if (meta.countryCodes && meta.countryCodes.length > 0) {
-      const langs = [...new Set(meta.countryCodes
-        .filter(cc => cc !== 'multi')
-        .map(cc => {
-          const lang = languageFromCountryCode(cc);
-          const flag = flagFromCountryCode(cc);
-          return lang && lang !== 'Multi' ? (flag ? `${flag} ${lang}` : lang) : '';
-        })
-        .filter(Boolean))];
-      if (langs.length > 0) {
-        titleLines.push(`Audio: ${langs.join(', ')}`);
-      }
-    }
-
-    // Line 5: Release group (if parsed from filename)
-    if (meta.releaseGroup) {
-      titleLines.push(`🏷️ ${meta.releaseGroup}`);
-    }
-
-    // Line 5b: Streaming platform + special tags
-    const extraTags = [];
-    if (meta.streamingPlatform) extraTags.push(meta.streamingPlatform);
-    if (meta.specialTags) extraTags.push(meta.specialTags);
-    if (meta.resolutionLabel) extraTags.push(meta.resolutionLabel);
-    // Task 118: the former "⚠️ no seek" title suffix (HubCloud non-seekable
-    // servers) became a flag so meta.title stays a clean display title.
-    if (meta.noSeek) extraTags.push('⚠️ no seek');
-    if (extraTags.length > 0) {
-      titleLines.push(`📌 ${extraTags.join(' · ')}`);
-    }
-
-    // Line 6: Source link
-    const sl = meta.sourceLabel;
-    if (sl && sl !== urlResult.label) {
-      titleLines.push(`🔗 ${urlResult.label} from ${sl}`);
-    } else {
-      titleLines.push(`🔗 ${urlResult.label}`);
-    }
-
-    return titleLines.join('\n');
+    return buildNativeTitle(urlResult);
   }
 }
+
+// Test-only hook: mergeCardSubs is the smallest complete unit of the per-card
+// subtitle merge (own passthrough + provider label/lang fills + dedupe +
+// 48 cap). Exported so the unit suite can drive it directly (same precedent
+// as SourceMonitor.probeSource).
+export { mergeCardSubs };

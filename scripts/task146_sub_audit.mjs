@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Task 146: subtitle content audit — download tracks from a prod card and
 // verify they belong to the requested title (Infinity Castle tt32820897).
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const id = process.argv[2] || 'tt32820897';
 const type = process.argv[3] || 'movie';
 

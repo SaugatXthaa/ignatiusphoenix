@@ -2,7 +2,7 @@
 // Task 142 — PROD verify: the user's imported formatter renders on prod
 // (editor preview path) with ZERO fail-open fallbacks, at v=132.
 import { readFileSync } from 'fs';
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 
 let pass = 0, fail = 0;
 const check = (label, ok, detail = '') => {

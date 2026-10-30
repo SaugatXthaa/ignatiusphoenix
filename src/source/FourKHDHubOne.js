@@ -1,7 +1,13 @@
 // src/source/FourKHDHubOne.js
-// 4khdhub.one — movies & TV series with HubCloud/HubDrive download links (up to 4K)
+// 4khdhub — movies & TV series with HubCloud/HubDrive download links (up to 4K)
 //
-// Separate from the existing FourKHDHub.js source (which uses 4khdhub.link).
+// Task 186: label renamed '4KHDHub.one' → '4KHDHub' (user request: after the
+// Task 185 removal of the duplicate '4khdhub' registration, the SURVIVING
+// source should carry the plain '4KHDHub' name; A/B probe proved the removed
+// and surviving registrations served IDENTICAL URL sets — same shared
+// scraper, same site). Internal id stays 'fourkhdhubone' (config-sync /
+// SOURCE_ADDED_AT contract stability). Upstream site remains 4khdhub.one.
+//
 // This source uses 4khdhub.one which has a different site structure.
 //
 // Flow:
@@ -73,7 +79,7 @@ export class FourKHDHubOne extends Source {
   constructor(fetcher) {
     super();
     this.id = 'fourkhdhubone';
-    this.label = '4KHDHub.one';
+    this.label = '4KHDHub';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
     this.baseUrl = 'https://4khdhub.one';
@@ -133,7 +139,7 @@ export class FourKHDHubOne extends Source {
       const qualityLabel = s.quality || (height ? `${height}p` : 'Download');
       const sizeLabel = s.size ? ` [${s.size}]` : '';
       const hostLabel = s.host || s.text?.replace('Download ', '') || '';
-      const displayTitle = `${title} (4KHDHub.one ${qualityLabel} ${hostLabel})${sizeLabel}`;
+      const displayTitle = `${title} (4KHDHub ${qualityLabel} ${hostLabel})${sizeLabel}`;
 
       results.push({
         url,

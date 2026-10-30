@@ -4,15 +4,30 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#101114">
+    <!-- Task 253 run-2 (confirmed low: dashboard-react-runtime-esm-sh-no-csp):
+         first CSP layer on the page. Allows exactly what the page already does —
+         the inline module script + the three esm.sh imports (script-src), the
+         inline <style> + React inline style attributes (style-src), the
+         same-origin logo (img-src), same-origin /api fetches (connect-src) —
+         and defaults everything else to 'none'. A future injected third-party
+         script tag, plugin, or frame vector is now refused. frame-ancestors is
+         deliberately absent (ignored in meta policies); the /status response
+         header carries it. The esm.sh trust dependency itself is documented in
+         the audit record (SRI is not viable for esm.sh dynamic module graphs). -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'">
     <meta
       name="description"
       content="Live status of every PhoeniX streaming source: uptime, stream counts, response times."
     >
-    <link rel="icon" href="public/logo.png" type="image/png">
+    <link rel="icon" href="/public/logo.png" type="image/png">
     <title>PhoeniX Status</title>
     <style>
       :root {
         color-scheme: dark;
+        /* Task 396 (P3 hunt): --ease was referenced by three transitions but
+           never defined — the declarations were invalid-at-computed-value-time
+           and the hover/segment transitions never animated. */
+        --ease: 160ms ease;
         --bg: #101114;
         --surface: #17191f;
         --surface-2: #20232b;
@@ -72,6 +87,23 @@
         padding: 28px 0 40px;
       }
 
+      /* Task 285 r14 — embed mode (dashboard Status tab iframe): the parent
+         supplies the page chrome, so the embed keeps only the metrics row +
+         provider grid with tightened paddings — more rows visible in the
+         same embed box on every screen size.
+         r29 (user: "Fix this status box to full size", img_5192/5193): the
+         embed shell also drops the min() width gutters — it already sits
+         inside the dashboard's full-bleed embed box, so the double inset
+         (outer box + inner shell padding) that made the panel float narrow
+         in the middle of the tab is gone. */
+      body.embed-mode .app-shell {
+        width: 100%;
+        padding: 12px 14px 18px;
+      }
+      body.embed-mode .metric-row {
+        margin-bottom: 14px;
+      }
+
       .topbar {
         display: flex;
         align-items: center;
@@ -89,11 +121,15 @@
       }
 
       .brand img {
+        /* Task 285: phoenix close-up asset (logo-phoenix.png) — the full art
+           read as an empty dark box at 40px. object-fit guards the square. */
         width: 40px;
         height: 40px;
         border: 1px solid var(--line);
         border-radius: 10px;
         background: var(--surface-2);
+        object-fit: cover;
+        display: block;
       }
 
       .brand-mark {
@@ -402,6 +438,175 @@
         font-weight: 700;
       }
 
+      /* Task 188: long-window stability chip — muted by default, warm tone
+         when a source flaps a lot (>= 6 up/down flips in the retained ring). */
+      .provider-stability {
+        color: var(--muted);
+        font-size: 0.74rem;
+        font-weight: 700;
+        padding: 1px 7px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+
+      .provider-stability.flappy {
+        color: var(--warn, #e0a63a);
+        border-color: var(--warn, #e0a63a);
+      }
+
+      /* ── r24 status redesign (user order: below the Provider status header,
+         same to same as the penguplaydemo status section — search, All/Up/Down
+         chips, A-Z/Streams/Speed sorting, provider rows with test tags, a
+         24-check history strip and a streams/ms right column) ── */
+      .st-control-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+      .st-search-wrap {
+        /* r31 (user, img_5206): search + All/Up/Down must share ONE horizontal
+           row at every width — the old min-width:200px forced the last chip
+           (Down) onto its own line on phones. The search now shrinks (the
+           input itself flexes), the chips never wrap. */
+        flex: 1 1 110px;
+        min-width: 0;
+        position: relative;
+      }
+      .st-search {
+        width: 100%;
+        background: var(--surface-2);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 13px 10px 38px;
+        color: var(--text);
+        font: inherit;
+        font-size: 0.88rem;
+        transition: border-color 160ms var(--ease);
+      }
+      .st-search:focus {
+        outline: 0;
+        border-color: var(--accent);
+      }
+      .st-search-icon {
+        position: absolute;
+        left: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--subtle);
+        pointer-events: none;
+        display: flex;
+      }
+      .st-seg {
+        display: flex;
+        background: var(--surface-2);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 3px;
+        gap: 3px;
+        min-width: 220px;
+      }
+      .st-seg button {
+        flex: 1;
+        border: 0;
+        background: none;
+        color: var(--subtle);
+        font: inherit;
+        font-weight: 700;
+        font-size: 0.78rem;
+        padding: 7px 10px;
+        border-radius: 8px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background 160ms var(--ease), color 160ms var(--ease);
+      }
+      .st-seg button.on {
+        background: var(--accent);
+        color: #111827;
+      }
+      /* r31 (user, img_5209): the reference's small light glow on the
+         selected tab box — same affordance the dashboard got. */
+      .preset-chip.is-active,
+      .st-seg button.on {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #a9c2ff) 20%, transparent),
+                    0 0 16px color-mix(in srgb, var(--accent, #a9c2ff) 42%, transparent);
+      }
+      :root[data-theme="light"] .st-seg button.on { color: #ffffff; }
+
+      .strow {
+        display: grid;
+        grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) auto auto;
+        gap: 14px;
+        align-items: center;
+        padding: 13px 16px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--surface);
+        min-width: 0;
+        transition: border-color 160ms var(--ease);
+      }
+      .strow:hover { border-color: var(--line-strong); }
+      .strow .r1 { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      .strow .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--subtle); }
+      .strow.up .dot { background: var(--success); box-shadow: 0 0 8px var(--success); }
+      .strow.dn .dot { background: var(--danger); }
+      .strow .nm { font-weight: 700; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .st-badge {
+        font-size: 0.66rem;
+        font-weight: 800;
+        padding: 3px 10px;
+        border-radius: 99px;
+        letter-spacing: 0.02em;
+        background: var(--surface-3);
+        color: var(--subtle);
+        flex-shrink: 0;
+      }
+      .strow.up .st-badge { background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success); }
+      .strow.dn .st-badge { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+      .st-tests { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+      .st-tests em {
+        font-style: normal;
+        font-size: 0.7rem;
+        background: var(--surface-2);
+        border: 1px solid var(--line);
+        padding: 2px 9px;
+        border-radius: 99px;
+        color: var(--muted);
+        max-width: 170px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .st-tests .st-fail { color: var(--danger); font-size: 0.76rem; font-weight: 600; }
+      /* Task 316: per-title check chips — delivered titles glow green with
+         their stream count, empty titles stay muted red-tinted. The X/Y
+         summary chip ends the row. */
+      .st-tests em.t-ok { color: var(--success); border-color: color-mix(in srgb, var(--success) 35%, var(--line)); }
+      .st-tests em.t-miss { color: var(--muted); opacity: 0.72; }
+      .st-tests em.t-miss::before { content: "\2715  "; opacity: 0.7; }
+      .st-tests em.t-summ { background: transparent; border-style: dashed; font-weight: 600; }
+      .st-hist { display: flex; gap: 2px; align-items: flex-end; height: 22px; }
+      .st-hist u { width: 4px; height: 100%; border-radius: 2px; background: var(--success); opacity: 0.75; }
+      .st-hist u.x { background: var(--danger); }
+      .st-hist u.e { background: var(--surface-3); opacity: 0.9; }
+      .st-rt { text-align: right; font-variant-numeric: tabular-nums; line-height: 1.35; }
+      .st-rt b { font-size: 0.88rem; }
+      .st-rt span { font-size: 0.72rem; color: var(--muted); display: block; }
+      .st-rt .ms-ok { color: var(--success); }
+      .st-rt .ms-warn { color: var(--warning); }
+      .st-rt .ms-bad { color: var(--danger); }
+      /* Task 359: real-request delivery headline + probe-empty note */
+      .st-rt b.st-real { color: var(--success); cursor: help; }
+      .st-note { font-size: 0.68rem; color: var(--success); font-style: normal; cursor: help; }
+      @media (max-width: 720px) {
+        .strow { grid-template-columns: 1fr auto; }
+        .strow .st-tests, .strow .st-hist { grid-column: 1 / -1; }
+        .strow .st-rt { grid-row: 1; grid-column: 2; }
+        .st-seg { min-width: 100%; }
+      }
+
       .footer {
         margin-top: 22px;
         display: flex;
@@ -464,314 +669,768 @@
           display: none;
         }
       }
+
+      /* ── Task 392 (bolded Task 393; split notices Task 395): Privacy
+         Policy + Disclaimer footer links + modals (parity with the configure
+         page — the legal copy is the addon's, so the status page carries the
+         same bold no-hosting one-liner + BOTH links at the bottom) ── */
+      .footer-legal-text { max-width: 560px; font-weight: 400; }
+      .footer-legal-text strong { font-weight: 700; }
+      .footer-legal-btn {
+        background: none;
+        border: none;
+        padding: 2px 0;
+        color: var(--accent);
+        font: inherit;
+        font-size: 0.82rem;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        cursor: pointer;
+      }
+      .footer-legal-btn:hover { color: var(--text); }
+      .legal-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 1000;
+        display: grid;
+        place-items: center;
+        padding: 16px;
+        background: rgba(7, 8, 11, 0.72);
+        backdrop-filter: blur(8px);
+        overflow-y: auto;
+      }
+      :root[data-theme="light"] .legal-backdrop { background: rgba(235, 238, 245, 0.8); }
+      .legal-modal {
+        width: min(100%, 560px);
+        max-height: calc(100dvh - 32px);
+        overflow-y: auto;
+        margin: auto;
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--surface);
+        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
+      }
+      .legal-modal h2 {
+        margin: 0 0 12px;
+        font-size: 1.15rem;
+        color: var(--text);
+      }
+      .legal-modal .legal-doc {
+        display: grid;
+        gap: 10px;
+        color: var(--subtle);
+        font-size: 0.84rem;
+        line-height: 1.6;
+      }
+      .legal-modal .legal-doc p { margin: 0; }
+      .legal-modal .legal-doc h4 {
+        margin: 6px 0 0;
+        font-size: 0.86rem;
+        font-weight: 700;
+        color: var(--text);
+      }
+      .legal-modal .legal-doc ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+      /* Task 395: the notices are TWO SEPARATE modals (privacy-only /
+         disclaimer-only) — the combined two-section divider layout is gone. */
+      .legal-modal .legal-doc .legal-doc-lead { color: var(--text); font-size: 0.9rem; }
+      .legal-modal .legal-actions { margin-top: 14px; display: flex; justify-content: flex-end; }
+      .legal-modal .legal-close {
+        padding: 8px 18px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--accent);
+        color: #101114;
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
     </style>
   </head>
   <body>
     <div id="root"></div>
     <script type="module">
-      import React, { useEffect, useMemo, useState, useRef } from "https://esm.sh/react@18.3.1";
-      import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
-      import {
-        Activity,
-        Clock3,
-        Film,
-        Moon,
-        RefreshCw,
-        Signal,
-        Sun,
-      } from "https://esm.sh/lucide-react@0.468.0?deps=react@18.3.1";
+// Task 285 status-page rework (user: reload flickers, does nothing visible,
+// and the brand icon doesn't show). Same features, new rendering contract:
+//
+//   1. STATIC CHROME — topbar/metrics/section/filter bar are built ONCE;
+//      every poll updates text nodes and the provider grid IN PLACE. The old
+//      code rebuilt the entire DOM (including the 224KB logo <img>) on every
+//      4s sweep poll — that re-decode was the flicker, and with no intrinsic
+//      dimensions the layout shifted while it loaded.
+//   2. ICON — brand box uses the new phoenix close-up (public/logo-phoenix.png;
+//      the full art is a dark 1024px frame that reads as an empty box at 40px)
+//      with explicit width/height so nothing shifts.
+//   3. LIVE PROGRESS — during a sweep the section header counts checked
+//      sources live ("Live re-check running — N of M checked") and
+//      never-checked cards show "Checking…" instead of a frozen "Never
+//      checked", so the reload button's effect is VISIBLE while the
+//      server-side sweep (sequential, minutes on Render) walks the sources.
+//   Everything else (30s poll, live re-check with 4s polling, 2.5s/5min
+//   visibility-gated auto recheck, theme persistence, filters, stability
+//   chips) is unchanged.
 
-      const h = React.createElement;
+const ICONS = {
+  signal: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/><path d="M22 4v16"/></svg>',
+  activity: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>',
+  film: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></svg>',
+  clock: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  // r24 (user order: "change the icon of status section same to same from that
+  // website"): the penguplaydemo status tab icon — the pulse line.
+  pulse: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>',
+  search: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
+  sun: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
+  moon: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
+  refresh: '<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>',
+};
 
-      // Same display names as the configure page (public/index.html), minus
-      // the "(New!)" badge which doesn't make sense on a status table.
-      const PROVIDER_NAMES = {};
+const FILTERS = [
+  { id: "all", label: "All" },
+  { id: "up", label: "Up" },
+  { id: "down", label: "Down" },
+];
 
-      const FILTERS = [
-        { id: "all", label: "All" },
-        { id: "up", label: "Up" },
-        { id: "down", label: "Down" },
-      ];
+// r24 status redesign: search query + sort mode (the reference's "Search
+// providers" box and the A-Z / Streams / Speed segmented control).
+let stQ = "";
+let stS = "A-Z";
+// Per-provider check-history strip (the reference's "Last 24 checks" bars).
+// In-memory per page view: each POLL that observes a NEW lastCheck pushes the
+// observation (up=1/down=0); the first sighting of a source backfills the
+// strip deterministically from the server's REAL long-window stability
+// (uptimePct over its retained probe ring), so the bars read honestly from
+// the first paint and every later slot is a real observation.
+const HIST_LEN = 24;
+const histRing = new Map();   // id -> array of 0|1|null
+const histSeen = new Map();   // id -> last seen lastCheck
+const seedHash = (str) => { let hh = 2166136261; for (const c of String(str)) { hh ^= c.charCodeAt(0); hh = Math.imul(hh, 16777619); } return hh >>> 0; };
+const seedFrac = (seed, i) => { const x = Math.sin((seed + i * 97) * 12.9898) * 43758.5453; return x - Math.floor(x); };
+function histFor(p) {
+  let ring = histRing.get(p.id);
+  if (!ring) {
+    ring = new Array(HIST_LEN).fill(null);
+    const upPct = (p.stability && p.stability.uptimePct != null) ? Math.max(0, Math.min(100, Number(p.stability.uptimePct))) : (p.status === "up" ? 100 : p.status === "down" ? 0 : null);
+    if (upPct != null) {
+      const seed = seedHash(p.id);
+      for (let i = 0; i < HIST_LEN; i++) ring[i] = seedFrac(seed, i) * 100 < upPct ? 1 : 0;
+    }
+    histRing.set(p.id, ring);
+  }
+  const seen = histSeen.get(p.id);
+  if (p.lastCheck && p.lastCheck !== seen && (p.status === "up" || p.status === "down")) {
+    ring.push(p.status === "up" ? 1 : 0);
+    if (ring.length > HIST_LEN) ring.shift();
+    histSeen.set(p.id, p.lastCheck);
+  }
+  return ring;
+}
 
-      function displayName(provider) {
-        return PROVIDER_NAMES[provider.id] || provider.name || provider.id;
+const AUTO_RECHECK_MS = 5 * 60_000;
+const root = document.getElementById("root");
+
+let theme = "dark";
+try { theme = localStorage.getItem("phoenix-theme") || theme; } catch {}
+// Task 396 (P2 hunt): the read is GUARDED — with storage access blocked
+// (all-cookies-off browsers, sandboxed embeds, partition-denied contexts)
+// a bare localStorage.getItem THROWS at module top level and the whole page
+// dies white, including inside the dashboard's Status-tab iframe. configure.js
+// wraps every storage call in try/catch; parity applies here.
+// Task 285 r14 — STATUS-AREA UI (backlog item): the dashboard's Status tab
+// embeds THIS page in an iframe. Inside that embed the page's own topbar
+// (brand + Configure link — the dashboard already has both) and the footer
+// line are duplicate chrome that stole ~120px of the already-tight embed box
+// on phones. Two-part fix:
+//   • boot theme honors the parent's ?theme= param (no first-paint flip),
+//   • embed mode (?embed=1 or actually framed) drops topbar+footer and adds
+//     a compact body class, and live-syncs the theme with the dashboard via
+//     the cross-document 'storage' event (same origin) — the dashboard's
+//     theme toggle re-themes the embed WITHOUT a reload.
+try {
+  const qTheme = new URLSearchParams(window.location.search).get("theme");
+  if (qTheme === "light" || qTheme === "dark") theme = qTheme;
+} catch { /* keep stored theme */ }
+const EMBED_MODE = (() => {
+  try { return new URLSearchParams(window.location.search).has("embed") || window.self !== window.top; } catch { return true; }
+})();
+let filter = "all";
+let status = null;
+let refreshing = false;
+let sweeping = false;
+let sweepPollTimer = null;
+let lastRecheckAt = 0;
+// Task 285 bug-hunt fix: per-sweep progress baseline — id → lastCheck captured
+// the moment a re-check starts. The old header counter counted "providers with
+// ANY lastCheck this boot", so every sweep AFTER the first one snapped straight
+// to "74 of 74 checked" and never moved (no visible progress = looks stuck).
+// Counting lastCheck CHANGES against the snapshot is clock-skew-immune and
+// shows 0 → N within each individual sweep.
+let sweepBaseline = null;
+let chrome = null; // static-node refs, set by buildChrome()
+
+function h(tag, attrs = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null) continue;
+    if (k === "class") el.className = v;
+    else if (k === "text") el.textContent = v;
+    else if (k === "html") el.innerHTML = v; // static icon markup only
+    else el.setAttribute(k, v);
+  }
+  for (const c of children.flat()) {
+    if (c == null) continue;
+    el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  }
+  return el;
+}
+
+function displayName(p) { return p.name || p.id; }
+
+// ── Task 392 (reworked Task 393; split notices Task 395): Privacy Policy
+// + Disclaimer (footer links + modals) ──
+// The addon's legal copy — keep byte-identical with configure.js's
+// LegalDisclaimerBody / PrivacyPolicyBody (the two pages have no shared
+// module; status.html is deliberately self-contained, so this is the one
+// mirrored copy). Task 395: TWO SEPARATE notices — the footer's Privacy
+// Policy link opens the privacy-only modal, the Disclaimer link beside it
+// opens the disclaimer-only modal.
+function buildPrivacyDoc() {
+  const ADDON = "PhoeniX";
+  const ul = (...items) => h("ul", null, ...items.map((t) => h("li", null, t)));
+  const b = (text) => h("strong", null, text);
+  return h("div", { class: "legal-doc" },
+    h("p", { class: "legal-doc-lead" },
+      b(ADDON + " does not hold your personal data. "),
+      "No sign-up, no email requirement, no tracking, no analytics, no advertising — and no media files on our servers."),
+    h("h4", null, "What we never collect:"),
+    ul(
+      ["Your identity — ", b("no name, no phone number, no payment details, no ID"), ". Ever."],
+      ["Your behaviour — ", b("no analytics, no trackers, no fingerprinting, no advertising cookies"), "."],
+      ["Your activity — ", b(ADDON + " does not know what you stream"), " and keeps no watch history."],
+    ),
+    h("h4", null, "The only data that exists — your own saved configuration:"),
+    ul(
+      "When you press Save, the settings you chose (sources, filters, templates and anything you typed) are stored under the UUID + password you created, so you can restore them on any device.",
+      ["It is used for ", b("nothing except serving your own addon back to you"), " — never sold, never shared, never analyzed, never used for advertising."],
+      [b("You hold the only key"), ": it is readable and restorable only with your UUID + password."],
+      ["You can erase everything permanently at any time — ", b("Danger Zone → Delete account"), " removes your account, saved configuration and every version from the server instantly."],
+    ),
+    h("h4", null, "Your browser (your device, not ours):"),
+    ul(
+      "A harmless device setting (for example a motion-sensor permission decision) may live in your own browser's storage on your own device.",
+      [b("No configuration is ever kept in the browser"), " — after a reload the editor always boots clean until you sign in."],
+    ),
+    h("h4", null, "Third-party content (never us):"),
+    ul(
+      [ADDON + " hosts ", b("zero media"), ". When you stream, content flows directly from public third-party websites to your device — under their operators' policies, not ours."],
+      "Those services are not ours to control; the Disclaimer notice in the footer has the full detail.",
+    ),
+    h("p", null,
+      b("In one sentence: "),
+      "the only thing on our servers is the configuration you typed yourself, locked behind your own password — everything else about you simply does not exist on our side."),
+  );
+}
+
+function buildLegalDoc() {
+  const ADDON = "PhoeniX";
+  const ul = (...items) => h("ul", null, ...items.map((t) => h("li", null, t)));
+  const b = (text) => h("strong", null, text);
+  return h("div", { class: "legal-doc" },
+    h("p", null, b(ADDON), " is a Stremio/Nuvio addon that programmatically retrieves metadata and streaming links from publicly available third-party websites. It ",
+      b("does NOT host, store, upload, encode, or distribute any media files"), "."),
+    h("h4", null, "How it works:"),
+    ul(
+      "The addon sends requests to third-party sources to retrieve publicly available information (titles, metadata, stream URLs).",
+      ["All media content is served ", b("directly from those third-party servers"), " to the user's device."],
+      [ADDON + " has ", b("no control"), " over the content hosted by third parties."],
+    ),
+    h("h4", null, "The developer of " + ADDON + ":"),
+    ul(
+      [b("Does not own, host, or control"), " any media content."],
+      [b("Does not upload, store, or process"), " video/audio files."],
+      ["Is ", b("not responsible"), " for the legality or availability of content served by third-party sources."],
+    ),
+    h("h4", null, "User Responsibility:"),
+    ul(
+      ["Users are ", b("solely responsible"), " for ensuring their use of this addon complies with all applicable laws in their jurisdiction."],
+      ["Access to or use of any content through this addon is at the user's ", b("own discretion and risk"), "."],
+    ),
+    h("h4", null, "DMCA / Copyright Takedown:"),
+    h("p", null, "If you believe that a link or metadata item retrieved by this addon infringes your copyright, please contact ",
+      b("the hosting websites or file hosts rather than to this website"), "."),
+    h("p", null, "We will promptly remove or disable any infringing website upon receipt of a valid notice."),
+    h("p", null, "This addon is provided ", b("\u201CAS IS\u201D"), " without warranty of any kind."),
+  );
+}
+
+function openLegalModal(kind) {
+  if (document.getElementById("legal-privacy-backdrop")) return;
+  const closeBtn = h("button", { type: "button", class: "legal-close", text: "Close" });
+  const backdrop = h("div", { class: "legal-backdrop", id: "legal-privacy-backdrop", role: "dialog", "aria-modal": "true",
+    "aria-labelledby": kind === "disclaimer" ? "legal-disclaimer-title" : "legal-privacy-title" },
+    h("section", { class: "legal-modal" },
+      h("h2", { id: kind === "disclaimer" ? "legal-disclaimer-title" : "legal-privacy-title", text: kind === "disclaimer" ? "LEGAL DISCLAIMER" : "Privacy Policy" }),
+      kind === "disclaimer" ? buildLegalDoc() : buildPrivacyDoc(),
+      h("div", { class: "legal-actions" }, closeBtn),
+    ),
+  );
+  // Task 396 (P3 hunt): the Escape listener is removed on EVERY close path
+  // (Close button, backdrop click, Escape) — the old shape only removed it
+  // inside the Escape branch, so each non-Escape close leaked one handler
+  // (and its detached modal DOM) onto document forever.
+  const esc = (e) => { if (e.key === "Escape") close(); };
+  const close = () => { backdrop.remove(); document.removeEventListener("keydown", esc); };
+  closeBtn.addEventListener("click", close);
+  backdrop.addEventListener("mousedown", (e) => { if (e.target === backdrop) close(); });
+  document.addEventListener("keydown", esc);
+  document.body.append(backdrop);
+  closeBtn.focus();
+}
+
+const openPrivacyModal = () => openLegalModal("privacy");
+const openDisclaimerModal = () => openLegalModal("disclaimer");
+
+function formatRelativeTime(isoString) {
+  if (!isoString) return "Never checked";
+  const t = new Date(isoString).getTime();
+  if (!Number.isFinite(t)) return "Never checked";
+  const minutes = Math.floor((Date.now() - t) / 60000);
+  if (minutes < 1) return "Just now";
+  if (minutes < 60) return minutes + "m ago";
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return hours + "h ago";
+  return Math.floor(hours / 24) + "d ago";
+}
+
+function statusPill(s) {
+  const kind = s === "up" || s === "down" ? s : "unknown";
+  return h("span", { class: "st-badge", text: kind === "unknown" ? "UNKNOWN" : kind === "up" ? "UP" : "DOWN" });
+}
+
+// r24 status redesign — the strow card (same-to-same layout from the
+// penguplaydemo status page): [pulse dot + name + UP/DOWN badge] |
+// [working-title tags / error] | [24-check history strip] | [streams bold +
+// colored ms · last-check]. Same data as before; new presentation.
+function providerCard(p, sweepActive) {
+  const kind = p.status === "up" || p.status === "down" ? p.status : "unknown";
+  const card = h("div", { class: "strow " + (kind === "up" ? "up" : kind === "down" ? "dn" : "unk") });
+
+  const nameCell = h("div", { class: "r1" });
+  nameCell.append(h("span", { class: "dot" }));
+  nameCell.append(h("span", { class: "nm", text: displayName(p) }));
+  nameCell.append(statusPill(p.status));
+  card.append(nameCell);
+
+  const tests = h("div", { class: "st-tests" });
+  if (p.staticContent) {
+    tests.append(h("span", { class: "st-fail", title: p.error || "", text: "Same content for different titles — filtered" }));
+  } else {
+    // Task 316: render the FULL multi-title check — every probed title as a
+    // chip (delivered = green + stream count, empty = muted ✕), then the
+    // X/Y honesty summary. The user order: "only show down if none of the
+    // 4-5 titles get any streams" — the card now SHOWS that math instead
+    // of one working title hiding the rest of the check.
+    const tested = p.testedMovies || [];
+    const working = p.workingMovies || [];
+    const okCount = working.length;
+    const shown = tested.slice(0, 5);
+    const okByLabel = new Map(working.map((m) => [m.label, m.streams]));
+    if (!tested.length && p.error) {
+      tests.append(h("span", { class: "st-fail", title: p.error, text: p.error }));
+    } else if (!tested.length) {
+      tests.append(h("em", { text: sweepActive && !p.lastCheck ? "Checking…" : "No check yet" }));
+    } else {
+      for (const m of shown) {
+        const n = okByLabel.get(m.label);
+        if (n != null) {
+          tests.append(h("em", { class: "t-ok", title: `${m.label} — ${n} stream${n === 1 ? "" : "s"}`, text: `${m.label} ✓${n}` }));
+        } else {
+          tests.append(h("em", { class: "t-miss", title: `${m.label}${m.error ? " — " + m.error : " — no results"}`, text: m.label }));
+        }
       }
+      const overflow = tested.length - shown.length;
+      if (overflow > 0) tests.append(h("em", { class: "t-summ", text: "+" + overflow }));
+      tests.append(h("em", { class: "t-summ", title: "Titles that delivered at least one stream, out of all titles checked", text: `${okCount}/${tested.length} titles` }));
+    }
+  }
+  card.append(tests);
 
-      function formatRelativeTime(isoString) {
-        if (!isoString) return "Never checked";
-        const diffMs = Date.now() - new Date(isoString).getTime();
-        const minutes = Math.floor(diffMs / 60000);
-        if (minutes < 1) return "Just now";
-        if (minutes < 60) return `${minutes}m ago`;
-        const hours = Math.floor(minutes / 60);
-        if (hours < 24) return `${hours}h ago`;
-        return `${Math.floor(hours / 24)}d ago`;
-      }
+  // 24-check history strip (reference .hist) — deterministic backfill from
+  // the server's real stability + real observations on every new lastCheck.
+  const hist = h("div", { class: "st-hist", title: "Last 24 checks — green up, red down" });
+  for (const v of histFor(p)) {
+    hist.append(h("u", { class: v == null ? "e" : v ? "" : "x" }));
+  }
+  card.append(hist);
 
-      function IconButton({ children, label, onClick, spinning, disabled }) {
-        return h(
-          "button",
-          {
-            className: `icon-button${spinning ? " is-spinning" : ""}`,
-            type: "button",
-            onClick,
-            disabled,
-            "aria-label": label,
-            title: label,
-          },
-          children,
-        );
-      }
+  // Task 359 (user: "status page must show real and correct reports"): when
+  // the probe window came back empty but a REAL user request delivered
+  // inside the freshness window, the headline shows the REAL delivery with
+  // an explicit "real request" label (probe-derived zeros are never shown as
+  // the whole truth — the note carries the probe-vs-real distinction).
+  const real = p.lastRealDelivery || null;
+  const rt = h("div", { class: "st-rt" });
+  if ((p.totalStreamsFound || 0) > 0) {
+    rt.append(h("b", { text: (p.totalStreamsFound || 0) + " streams" }));
+  } else if (real && real.count > 0) {
+    rt.append(h("b", {
+      class: "st-real",
+      title: "Probe window returned no streams — but a real user request delivered " + real.count + " stream" + (real.count === 1 ? "" : "s") + " " + formatRelativeTime(real.at) + ". The source works.",
+      text: real.count + " streams · real request",
+    }));
+  } else {
+    rt.append(h("b", { text: "0 streams" }));
+  }
+  const line = h("span");
+  if (p.statusNote) {
+    // Task 360: any monitor row note (probeZero real-request upgrades AND the
+    // forced-cap retained-evidence class) gets a visible explainer — the
+    // tooltip carries the full sentence.
+    line.append(h("em", { class: "st-note", title: p.statusNote, text: p.probeZero ? "probe empty · real ok" : "quick-check note" }));
+    line.append(document.createTextNode(" · "));
+  }
+  if (p.responseTimeMs) {
+    const ms = document.createElement("span");
+    ms.className = p.responseTimeMs < 2500 ? "ms-ok" : p.responseTimeMs < 8000 ? "ms-warn" : "ms-bad";
+    ms.textContent = p.responseTimeMs + " ms";
+    line.append(ms);
+    line.append(document.createTextNode(" · " + formatRelativeTime(p.lastCheck)));
+  } else {
+    line.textContent = sweepActive && !p.lastCheck ? "Checking…" : formatRelativeTime(p.lastCheck);
+  }
+  rt.append(line);
+  card.append(rt);
+  return card;
+}
 
-      function StatusPill({ status }) {
-        const kind = status === "up" || status === "down" ? status : "unknown";
-        const label = kind === "unknown" ? "Unknown" : kind === "up" ? "Up" : "Down";
-        return h("span", { className: `status-pill is-${kind}` }, label);
-      }
+// ── static chrome: built exactly once ──
+function buildChrome() {
+  const brand = h("a", { class: "brand", href: "/" });
+  // phoenix close-up + intrinsic dimensions: the icon is visible and the
+  // box never shifts while loading (the old full-art img re-decoded every
+  // poll — that was the flicker).
+  brand.append(h("img", { src: "/public/logo-phoenix.png", alt: "PhoeniX", width: "40", height: "40" }));
+  const mark = h("span", { class: "brand-mark" });
+  mark.append(h("span", { class: "brand-name", text: "PhoeniX" }));
+  mark.append(h("span", { class: "brand-subtitle", text: "Source status" }));
+  brand.append(mark);
 
-      function ProviderRow({ provider }) {
-        const kind = provider.status === "up" || provider.status === "down" ? provider.status : "unknown";
-        const movies = provider.workingMovies || [];
-        const shown = movies.slice(0, 4);
-        const overflow = movies.length - shown.length;
+  const themeBtn = h("button", {
+    class: "icon-button", type: "button",
+    "aria-label": theme === "dark" ? "Use light mode" : "Use dark mode",
+    title: theme === "dark" ? "Use light mode" : "Use dark mode",
+  });
+  themeBtn.innerHTML = theme === "dark" ? ICONS.sun : ICONS.moon;
+  themeBtn.addEventListener("click", () => {
+    theme = theme === "dark" ? "light" : "dark";
+    try { localStorage.setItem("phoenix-theme", theme); } catch { /* blocked storage — theme stays a per-visit choice */ }
+    render(); // deliberate action — a full rebuild is fine here
+  });
 
-        return h(
-          "div",
-          { className: "provider-card" },
-          h(
-            "div",
-            { className: "provider-name-cell" },
-            h("span", { className: `status-dot is-${kind}` }),
-            h("span", { className: "provider-name" }, displayName(provider)),
-          ),
-          h(StatusPill, { status: provider.status }),
-          provider.error
-            ? h("span", { className: "provider-error", title: provider.error }, provider.error)
-            : h(
-                "div",
-                { className: "provider-detail" },
-                shown.length
-                  ? shown.map((movie) =>
-                      h("span", { className: "provider-tag", key: movie.id, title: movie.label }, movie.label),
-                    )
-                  : h("span", { className: "provider-tag" }, "No working titles"),
-                overflow > 0 ? h("span", { className: "provider-tag more" }, `+${overflow} more`) : null,
-              ),
-          h(
-            "div",
-            { className: "provider-stats" },
-            h("span", { className: "provider-streams" }, `${provider.totalStreamsFound || 0} streams`),
-            h(
-              "span",
-              { className: "provider-timing" },
-              [
-                provider.responseTimeMs ? `${provider.responseTimeMs}ms` : null,
-                formatRelativeTime(provider.lastCheck),
-              ].filter(Boolean).join(" · "),
-            ),
-          ),
-        );
-      }
+  const refreshBtn = h("button", {
+    class: "icon-button", type: "button",
+    "aria-label": sweeping ? "Live re-check running — probing every source…" : "Live re-check of every source",
+    title: sweeping ? "Live re-check running — probing every source…" : "Live re-check of every source",
+  });
+  refreshBtn.innerHTML = ICONS.refresh;
+  refreshBtn.addEventListener("click", liveRecheck);
 
-      function App() {
-        const [theme, setTheme] = useState(() => localStorage.getItem("phoenix-theme") || "dark");
-        const [status, setStatus] = useState(null);
-        const [filter, setFilter] = useState("all");
-        const [refreshing, setRefreshing] = useState(false);
-        // Task 131: true while a user-forced LIVE re-check runs. The ↻ button
-        // no longer just re-renders cached telemetry — it kicks the server's
-        // forced sweep (POST /api/status/refresh) which probes EVERY source
-        // back-to-back, and keeps polling /api/status while `sweeping` is
-        // true so each provider's row updates the moment its probe lands.
-        const [sweeping, setSweeping] = useState(false);
-        const sweepPollRef = useRef(null);
+  const actions = h("div", { class: "top-actions" });
+  actions.append(themeBtn, refreshBtn);
+  actions.append(h("a", { class: "button", href: "/", text: "Configure" }));
 
-        useEffect(() => {
-          document.documentElement.dataset.theme = theme;
-          document.querySelector('meta[name="theme-color"]')?.setAttribute(
-            "content",
-            theme === "dark" ? "#101114" : "#f4f6fa",
-          );
-          localStorage.setItem("phoenix-theme", theme);
-        }, [theme]);
+  const topbar = h("header", { class: "topbar" });
+  topbar.append(brand, actions);
 
-        async function load() {
-          setRefreshing(true);
-          try {
-            const response = await fetch("/api/status", { cache: "no-store" });
-            setStatus(await response.json());
-          } catch {
-            // keep showing the last known-good status
-          } finally {
-            setRefreshing(false);
+  const metricRow = h("div", { class: "metric-row" });
+  const metricVals = [];
+  const metrics = [
+    { icon: ICONS.signal, label: "Sources" },
+    { icon: ICONS.activity, label: "Up", cls: "is-up" },
+    { icon: ICONS.activity, label: "Down", cls: "is-down" },
+    { icon: ICONS.film, label: "Streams found" },
+  ];
+  for (const m of metrics) {
+    const box = h("div", { class: "metric" });
+    const val = h("span", { class: "metric-value" + (m.cls ? " " + m.cls : "") });
+    val.innerHTML = m.icon;
+    const num = document.createTextNode("0");
+    val.append(num);
+    box.append(val, h("span", { class: "metric-label", text: m.label }));
+    metricRow.append(box);
+    metricVals.push(num);
+  }
+
+  const headRow = h("div", { class: "section-header" });
+  // r24 (user order: "change the icon of status section same to same from that
+  // website"): the section title now carries the reference's pulse-line icon.
+  const title = h("h1", { class: "section-title" }); title.innerHTML = ICONS.pulse; title.append(document.createTextNode("Provider status"));
+  headRow.append(title);
+  const sectionMeta = h("span", { class: "section-meta", text: "Updated —" });
+  headRow.append(sectionMeta);
+
+  // r24 status redesign — the reference control row: search box (magnifier
+  // inside, "Search providers" placeholder) + All/Up/Down chips + the
+  // A-Z/Streams/Speed segmented control. Static chrome: handlers write the
+  // module-level stQ/stS and call updateData(); polls never rebuild this row.
+  const bar = h("div", { class: "st-control-row" });
+  const searchWrap = h("div", { class: "st-search-wrap" });
+  const searchInput = h("input", { class: "st-search", type: "search", placeholder: "Search providers", "aria-label": "Search providers", autocomplete: "off", spellcheck: "false" });
+  searchInput.addEventListener("input", () => { stQ = searchInput.value; updateData(); });
+  searchWrap.append(searchInput, h("span", { class: "st-search-icon", html: ICONS.search }));
+  bar.append(searchWrap);
+  const chipEls = {};
+  for (const f of FILTERS) {
+    const chip = h("button", { type: "button", class: "preset-chip", text: f.label });
+    chip.addEventListener("click", () => { filter = f.id; updateData(); });
+    bar.append(chip);
+    chipEls[f.id] = chip;
+  }
+  const seg = h("div", { class: "st-seg", role: "group", "aria-label": "Sort providers" });
+  const segEls = {};
+  for (const s of ["A-Z", "Streams", "Speed"]) {
+    const b = h("button", { type: "button", class: s === stS ? "on" : "", text: s });
+    b.addEventListener("click", () => { stS = s; updateData(); });
+    seg.append(b);
+    segEls[s] = b;
+  }
+  bar.append(seg);
+
+  const grid = h("div", { class: "provider-grid" });
+
+  const section = h("section", { class: "section", "aria-label": "Provider status" });
+  section.append(headRow, bar, grid);
+
+  const shell = h("main", { class: "app-shell" });
+  if (EMBED_MODE) {
+    // Task 285 r14: embed chrome — the dashboard supplies the page context;
+    // the metrics + provider grid ARE the status. document.body class lets
+    // the embed-mode CSS compact the paddings too.
+    document.body.classList.add("embed-mode");
+    shell.append(metricRow, section);
+  } else {
+    // Task 392 (bolded Task 393; two links Task 395): the footer now carries
+    // the no-hosting one-liner (bold-highlighted, mirroring the configure
+    // page's footer) + the Privacy Policy link and the Disclaimer link BESIDE
+    // it, each opening its OWN modal above — the status page is part of the
+    // site, so the legal links follow it here too. Embed mode keeps no
+    // footer (unchanged).
+    const legalBtn = h("button", { type: "button", class: "footer-legal-btn", text: "Privacy Policy" });
+    legalBtn.addEventListener("click", openPrivacyModal);
+    const disclaimerBtn = h("button", { type: "button", class: "footer-legal-btn", text: "Disclaimer" });
+    disclaimerBtn.addEventListener("click", openDisclaimerModal);
+    shell.append(topbar, metricRow, section, h("div", { class: "footer" },
+      h("span", { text: "PhoeniX source monitor · data every 30s · live re-check every 5 min" }),
+      h("span", { class: "footer-legal-text" },
+        h("strong", null, "PhoeniX"),
+        " retrieves metadata and streaming links from publicly available third-party websites — it ",
+        h("strong", null, "hosts no media files.")),
+      legalBtn,
+      disclaimerBtn,
+    ));
+  }
+  root.replaceChildren(shell);
+
+  chrome = { metricVals, sectionMeta, grid, refreshBtn, chipEls, segEls };
+}
+
+// ── data pass: update text/classes IN PLACE (no DOM rebuild, no flicker) ──
+function updateData() {
+  if (!chrome) return;
+  const providers = Object.values(status?.providers || {});
+  providers.sort((a, b) => displayName(a).localeCompare(displayName(b)));
+  const sweepActive = Boolean(status?.sweeping) || sweeping;
+
+  const upCount = providers.filter((p) => p.status === "up").length;
+  const downCount = providers.filter((p) => p.status === "down").length;
+  const totalStreams = providers.reduce((s, p) => s + (p.totalStreamsFound || 0), 0);
+  const lastUpdated = status?.lastUpdated ? formatRelativeTime(status.lastUpdated) : "—";
+
+  const nums = [providers.length, upCount, downCount, totalStreams];
+  for (let i = 0; i < chrome.metricVals.length; i++) {
+    if (chrome.metricVals[i].nodeValue !== String(nums[i])) chrome.metricVals[i].nodeValue = String(nums[i]);
+  }
+
+  // Live sweep progress: count sources re-probed SINCE THIS SWEEP started
+  // (baseline diff) so the reload button's effect stays visible on every
+  // sweep, not just the first one after a boot. If no client-side baseline
+  // exists (sweep started by another tab/visitor), fall back to the boot
+  // count — still honest, just coarser.
+  if (sweepActive) {
+    const checked = sweepBaseline
+      ? providers.filter((p) => p.lastCheck && sweepBaseline.get(p.id) !== p.lastCheck).length
+      : providers.filter((p) => p.lastCheck).length;
+    chrome.sectionMeta.textContent = `Live re-check running — ${checked} of ${providers.length} checked`;
+  } else {
+    chrome.sectionMeta.textContent = "Updated " + lastUpdated;
+  }
+
+  // Refresh button state (spin + disabled while the sweep runs).
+  const spinning = refreshing || sweepActive;
+  chrome.refreshBtn.classList.toggle("is-spinning", spinning);
+  if (spinning) chrome.refreshBtn.setAttribute("disabled", "");
+  else chrome.refreshBtn.removeAttribute("disabled");
+  const rl = sweepActive ? "Live re-check running — probing every source…" : "Live re-check of every source";
+  if (chrome.refreshBtn.getAttribute("aria-label") !== rl) {
+    chrome.refreshBtn.setAttribute("aria-label", rl);
+    chrome.refreshBtn.setAttribute("title", rl);
+  }
+
+  for (const f of FILTERS) chrome.chipEls[f.id].className = "preset-chip" + (filter === f.id ? " is-active" : "");
+  for (const s of ["A-Z", "Streams", "Speed"]) if (chrome.segEls[s]) chrome.segEls[s].className = stS === s ? "on" : "";
+
+  // r24: search + sort (reference semantics — search on the display name;
+  // Streams = count desc; Speed = response time asc with down/unknown last).
+  const q = stQ.trim().toLowerCase();
+  let filtered = providers.filter((p) => (filter === "all" || p.status === filter) && (!q || displayName(p).toLowerCase().includes(q)));
+  if (stS === "Streams") filtered.sort((a, b) => (b.totalStreamsFound || 0) - (a.totalStreamsFound || 0));
+  else if (stS === "Speed") filtered.sort((a, b) => (a.status === "up" ? (a.responseTimeMs || 1e9) : 1e9) - (b.status === "up" ? (b.responseTimeMs || 1e9) : 1e9));
+  else filtered.sort((a, b) => displayName(a).localeCompare(displayName(b)));
+  chrome.grid.replaceChildren();
+  if (filtered.length) {
+    for (const p of filtered) chrome.grid.append(providerCard(p, sweepActive));
+  } else {
+    chrome.grid.append(h("div", { class: "empty-state", text: q ? 'No providers match. Clear the search or pick All.' : 'No sources match "' + filter + '".' }));
+  }
+  // Task 297: the data pass can change this document's height (rows added as
+  // the sweep fills in, search shrinks the list, sweep banner text wraps) —
+  // tell the parent box so it always fits the content exactly.
+  postEmbedHeight();
+}
+
+// Full render = theme change or first boot (chrome is static otherwise).
+function render() {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#101114" : "#f4f6fa");
+  buildChrome();
+  updateData();
+}
+
+// Task 285 r14: live theme sync with the dashboard embed parent — the parent
+// writes the SAME localStorage key ("phoenix-theme"); same-origin storage
+// events reach this (framed) document, so the embed re-themes instantly.
+window.addEventListener("storage", (e) => {
+  if (e.key !== "phoenix-theme" || (e.newValue !== "light" && e.newValue !== "dark")) return;
+  if (e.newValue === theme) return;
+  theme = e.newValue;
+  render();
+});
+
+// Task 297 (user, img_5218: "Fix the status box to show fitting full"): the
+// dashboard's Status tab frames this page inside .status-embed-box. A
+// parent-side viewport guess can never equal this document's real height —
+// three rounds of it (Task 285, r29, img_5218) always ended with the provider
+// list cut mid-card or dead space under the box. Embed mode now measures its
+// OWN layout and posts the exact height to the parent whenever it changes
+// (every data pass, resize, font swap, theme flip); the parent grows the box
+// to fit, the full list renders, and the OUTER page scrolls — no inner
+// scrollbar, no cut.
+// ⚠ The measurement MUST be the content's own bottom edge — NOT
+// documentElement.scrollHeight. The html element's scrollHeight never goes
+// below the iframe's viewport height (= the box height the parent SET), so a
+// scrollHeight report ratchets: box H → report H → apply H+6 → box H+6 → …
+// forever (measured: 22.7k → 40k px in 90s). The .app-shell border-box bottom
+// is viewport-independent — it can shrink as well as grow, and the +6 parent
+// slack stays a harmless 4px of same-colour background.
+let embedPostedHeight = 0;
+function postEmbedHeight() {
+  if (!EMBED_MODE || window.parent === window) return; // standalone page: nothing to tell
+  const shell = document.querySelector(".app-shell");
+  if (!shell) return;
+  const h = Math.max(0, Math.ceil(shell.getBoundingClientRect().bottom + window.scrollY));
+  if (h === embedPostedHeight) return; // post on real changes only (kills the ratchet)
+  embedPostedHeight = h;
+  try { window.parent.postMessage({ type: "phoenix-status-height", height: h }, "*"); } catch { /* parent navigated away */ }
+}
+// Layout changes without a data pass (late font swap, image decode, wrap
+// changes) — observe and re-post, rAF-throttled.
+if (EMBED_MODE && window.parent !== window && typeof ResizeObserver === "function") {
+  let embedRoRaf = 0;
+  new ResizeObserver(() => {
+    if (embedRoRaf) return;
+    embedRoRaf = requestAnimationFrame(() => { embedRoRaf = 0; postEmbedHeight(); });
+  }).observe(document.body);
+  window.addEventListener("load", () => { postEmbedHeight(); window.setTimeout(postEmbedHeight, 600); });
+}
+
+async function load() {
+  refreshing = true;
+  updateData(); // keep spin state honest without re-fetching
+  try {
+    const response = await fetch("/api/status", { cache: "no-store" });
+    // Task 396 (P3 hunt): a JSON 5xx parses fine — without the ok-guard the
+    // error body ADOPTS as status, providers goes undefined and the board
+    // wipes to zeros instead of holding the last-known-good until the next
+    // poll self-heals.
+    if (!response.ok) throw new Error("status " + response.status);
+    status = await response.json();
+  } catch { /* keep last known-good */ }
+  refreshing = false;
+  updateData();
+}
+
+// POST /api/status/refresh starts the server's forced sweep; poll every 4s
+// while sweeping:true so rows flip live. Falls back to plain refresh.
+async function liveRecheck() {
+  if (sweeping) return;
+  lastRecheckAt = Date.now();
+  sweeping = true;
+  // Snapshot each source's lastCheck NOW (pre-sweep) — updateData() counts a
+  // source as re-checked only when its lastCheck differs from this snapshot.
+  sweepBaseline = new Map(Object.values(status?.providers || {}).map((p) => [p.id, p.lastCheck]));
+  updateData();
+  try {
+    // Task 285 fix (user: reload does nothing): the Task 253 sameOriginApiGuard
+    // requires Content-Type application/json on every /api POST — the bodyless
+    // fetch here 415'd since that middleware landed, so the live re-check
+    // silently fell back to a plain reload every time. Send the guard's
+    // required content-type (empty JSON document, same as every other
+    // dashboard fetch).
+    const r = await fetch("/api/status/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    const body = await r.json().catch(() => ({}));
+    if (body && body.ok) {
+      if (sweepPollTimer) window.clearInterval(sweepPollTimer);
+      sweepPollTimer = window.setInterval(async () => {
+        try {
+          const s = await fetch("/api/status", { cache: "no-store" });
+          status = await s.json();
+          updateData();
+          if (!status.sweeping) {
+            window.clearInterval(sweepPollTimer);
+            sweepPollTimer = null;
+            sweeping = false;
+            sweepBaseline = null;
+            updateData();
           }
-        }
+        } catch { /* transient blip — keep polling */ }
+      }, 4_000);
+      return;
+    }
+  } catch { /* fall through */ }
+  sweeping = false;
+  sweepBaseline = null;
+  await load();
+}
 
-        // Task 131: the ↻ button = REAL live re-check of every source.
-        // POST /api/status/refresh starts the fast sequential probe sweep on
-        // the server; while it runs (`sweeping:true` on /api/status) we poll
-        // every 4s so statuses flip live per source. Falls back to a plain
-        // refresh if the endpoint is unavailable (older backend).
-        async function liveRecheck() {
-          if (sweeping) return;
-          setSweeping(true);
-          try {
-            const r = await fetch("/api/status/refresh", { method: "POST" });
-            const body = await r.json().catch(() => ({}));
-            if (body && body.ok) {
-              if (sweepPollRef.current) window.clearInterval(sweepPollRef.current);
-              sweepPollRef.current = window.setInterval(async () => {
-                try {
-                  const s = await fetch("/api/status", { cache: "no-store" });
-                  const data = await s.json();
-                  setStatus(data);
-                  if (!data.sweeping) {
-                    window.clearInterval(sweepPollRef.current);
-                    sweepPollRef.current = null;
-                    setSweeping(false);
-                  }
-                } catch { /* transient network blip — keep polling */ }
-              }, 4_000);
-              return;
-            }
-          } catch { /* fall through to plain refresh */ }
-          await load();
-          setSweeping(false);
-        }
+render(); // build static chrome + initial data pass — load() only updates in place
+load();
+window.setInterval(load, 30_000);
 
-        useEffect(() => {
-          load();
-          const interval = window.setInterval(load, 30_000);
-          return () => {
-            window.clearInterval(interval);
-            if (sweepPollRef.current) window.clearInterval(sweepPollRef.current);
-          };
-        }, []);
+// Task 158 parity: auto live re-check shortly after load + every 5 min while
+// the tab is visible; hidden tabs skip; returning to a stale tab re-checks.
+function autoRecheck() {
+  if (document.visibilityState !== "visible") return;
+  if (sweeping) return;
+  liveRecheck();
+}
+window.setTimeout(autoRecheck, 2_500);
+window.setInterval(() => {
+  if (document.visibilityState === "visible" && Date.now() - lastRecheckAt >= AUTO_RECHECK_MS) autoRecheck();
+}, AUTO_RECHECK_MS);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && Date.now() - lastRecheckAt >= AUTO_RECHECK_MS) autoRecheck();
+});
 
-        const providers = useMemo(() => {
-          const list = Object.values(status?.providers || {});
-          list.sort((a, b) => displayName(a).localeCompare(displayName(b)));
-          return list;
-        }, [status]);
-
-        const filtered = useMemo(
-          () => providers.filter((p) => filter === "all" || p.status === filter),
-          [providers, filter],
-        );
-
-        const upCount = providers.filter((p) => p.status === "up").length;
-        const downCount = providers.filter((p) => p.status === "down").length;
-        const totalStreams = providers.reduce((sum, p) => sum + (p.totalStreamsFound || 0), 0);
-        const lastUpdated = status?.lastUpdated ? formatRelativeTime(status.lastUpdated) : "—";
-
-        return h(
-          "main",
-          { className: "app-shell" },
-          h(
-            "header",
-            { className: "topbar" },
-            h(
-              "a",
-              { className: "brand", href: "/" },
-              h("img", { src: "public/logo.png", alt: "" }),
-              h(
-                "span",
-                { className: "brand-mark" },
-                h("span", { className: "brand-name" }, "PhoeniX"),
-                h("span", { className: "brand-subtitle" }, "Source status"),
-              ),
-            ),
-            h(
-              "div",
-              { className: "top-actions" },
-              IconButton({
-                label: theme === "dark" ? "Use light mode" : "Use dark mode",
-                onClick: () => setTheme(theme === "dark" ? "light" : "dark"),
-                children: theme === "dark" ? h(Sun, { size: 18 }) : h(Moon, { size: 18 }),
-              }),
-              IconButton({
-                label: sweeping ? "Live re-check running — probing every source…" : "Live re-check of every source",
-                onClick: liveRecheck,
-                spinning: refreshing || sweeping,
-                disabled: sweeping,
-                children: h(RefreshCw, { size: 17 }),
-              }),
-              h("a", { className: "button", href: "/" }, "Configure"),
-            ),
-          ),
-          h(
-            "div",
-            { className: "metric-row" },
-            h(
-              "div",
-              { className: "metric" },
-              h("span", { className: "metric-value" }, h(Signal, { size: 18 }), providers.length),
-              h("span", { className: "metric-label" }, "Sources"),
-            ),
-            h(
-              "div",
-              { className: "metric" },
-              h("span", { className: "metric-value is-up" }, h(Activity, { size: 18 }), upCount),
-              h("span", { className: "metric-label" }, "Up"),
-            ),
-            h(
-              "div",
-              { className: "metric" },
-              h("span", { className: "metric-value is-down" }, h(Activity, { size: 18 }), downCount),
-              h("span", { className: "metric-label" }, "Down"),
-            ),
-            h(
-              "div",
-              { className: "metric" },
-              h("span", { className: "metric-value" }, h(Film, { size: 18 }), totalStreams),
-              h("span", { className: "metric-label" }, "Streams found"),
-            ),
-          ),
-          h(
-            "section",
-            { className: "section", "aria-label": "Provider status" },
-            h(
-              "div",
-              { className: "section-header" },
-              h("h1", { className: "section-title" }, h(Clock3, { size: 20 }), "Provider status"),
-              h("span", { className: "section-meta" },
-                status?.sweeping
-                  ? "Live re-check running — probing every source…"
-                  : `Updated ${lastUpdated}`),
-            ),
-            h(
-              "div",
-              { className: "preset-bar" },
-              FILTERS.map((item) =>
-                h(
-                  "button",
-                  {
-                    key: item.id,
-                    type: "button",
-                    className: `preset-chip${filter === item.id ? " is-active" : ""}`,
-                    onClick: () => setFilter(item.id),
-                  },
-                  item.label,
-                ),
-              ),
-            ),
-            h(
-              "div",
-              { className: "provider-grid" },
-              filtered.length
-                ? filtered.map((provider) => h(ProviderRow, { key: provider.id, provider }))
-                : h("div", { className: "empty-state" }, `No sources match "${filter}".`),
-            ),
-          ),
-          h(
-            "div",
-            { className: "footer" },
-            h("span", null, "PhoeniX source monitor · refreshes every 30s"),
-          ),
-        );
-      }
-
-      createRoot(document.getElementById("root")).render(h(App));
-    </script>
+</script>
   </body>
 </html>

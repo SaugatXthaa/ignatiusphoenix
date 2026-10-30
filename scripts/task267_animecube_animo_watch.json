@@ -1,0 +1,594 @@
+{
+  "rounds": [
+    {
+      "at": "2026-10-14T05:28:45.321Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 1729,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 400,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 228,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20369,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20201,
+          "error": null,
+          "logged": []
+        }
+      ]
+    },
+    {
+      "at": "2026-10-14T05:29:33.380Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 688,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 222,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 215,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20183,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20853,
+          "error": null,
+          "logged": []
+        }
+      ]
+    },
+    {
+      "at": "2026-10-14T05:45:15.890Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 1263,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 260,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 550,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20232,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20203,
+          "error": null,
+          "logged": []
+        }
+      ]
+    },
+    {
+      "at": "2026-10-14T06:00:57.387Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 688,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 211,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 202,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20215,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20179,
+          "error": null,
+          "logged": []
+        }
+      ]
+    },
+    {
+      "at": "2026-10-14T06:16:39.840Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 1546,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 250,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 223,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20211,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20218,
+          "error": null,
+          "logged": []
+        }
+      ]
+    },
+    {
+      "at": "2026-10-14T06:32:21.393Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 373,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 546,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 208,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20202,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20216,
+          "error": null,
+          "logged": []
+        }
+      ]
+    },
+    {
+      "at": "2026-10-14T06:48:04.126Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 1342,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 242,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 220,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20699,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20230,
+          "error": null,
+          "logged": []
+        }
+      ]
+    },
+    {
+      "at": "2026-10-14T07:03:45.423Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 405,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 252,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 228,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20198,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20211,
+          "error": null,
+          "logged": []
+        }
+      ]
+    },
+    {
+      "at": "2026-10-14T07:19:31.764Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 5452,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 249,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 220,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20227,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20188,
+          "error": null,
+          "logged": []
+        }
+      ]
+    },
+    {
+      "at": "2026-10-14T07:35:13.246Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 674,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 207,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 207,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20189,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20203,
+          "error": null,
+          "logged": []
+        }
+      ]
+    },
+    {
+      "at": "2026-10-14T07:50:54.883Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 764,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 230,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 215,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20209,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20216,
+          "error": null,
+          "logged": []
+        }
+      ]
+    },
+    {
+      "at": "2026-10-14T08:06:41.620Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 4100,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 1394,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 392,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20629,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20216,
+          "error": null,
+          "logged": []
+        }
+      ]
+    }
+  ],
+  "firstRecoveryAt": null,
+  "bothRecoveredAt": null
+}

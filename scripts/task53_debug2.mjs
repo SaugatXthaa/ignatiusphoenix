@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** Task 53: full timing breakdown via /debug/stream (single call — it runs
  *  its own resolve and reports its own per-source timings). */
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const type = process.argv[2] || 'movie';
 const id = process.argv[3] || 'tmdb:27205';
 const t0 = Date.now();

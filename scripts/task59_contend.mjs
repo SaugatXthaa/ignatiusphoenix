@@ -2,7 +2,7 @@
 // Task 59: isolate-vs-contend experiment on PRODUCTION.
 // Phase 1: the "zero family" probed SEQUENTIALLY isolated (baseline).
 // Phase 2: the same sources probed ALL-AT-ONCE (contend) + filler load.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const FAMILY = ['bollyflix', 'hdhub4uv2', 'movieshuntv2', 'uhdmovies', 'hindmoviez', 'stellar', 'rivestream', 'desiflix', 'nowhdtime', 'netlio', 'zxcstream'];
 const FILLERS = ['cineby', 'cinewave', 'watchseries', 'necro', 'raflix', 'primeshows', '4khdhub', 'fourkhdhubone', 'videasy', 'playimdb', 'cinejoyaio', 'cinefreak', 'vidlink2', 'vidfast', 'meinecloud'];
 const SPEC = { type: 'movie', id: 'tmdb:27205' }; // Inception

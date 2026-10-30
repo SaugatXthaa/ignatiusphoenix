@@ -19,13 +19,45 @@
 'use strict';
 
 const PROVIDER_NAME = 'MoviesHunt';
-const ORIGIN = 'https://movieshunt.casa';
+// 2026-10-12 Task 254: .casa AND .beer now 301-chain → movieshunt.icu
+// (verified live: root 200 "MoviesHunt – Download Latest Movies, Web Series
+// & Anime"). Seed refreshed; history: Task 184 skipped .monster/.casa dead hops.
+// Task 357 (2026-10-26): SIXTH hop measured live — the ladder is now
+// casa→icu→living→new1→new2.movieshunt.website (multi-hop 301 chain, every
+// intermediate serves only Cloudflare 301s); new2.movieshunt.website is the
+// live member: root 200, /lookup.php?q=&page=1 serves the SAME JSON contract
+// ({ok, hits:[{id, post_title, permalink…}]}, permalink values now RELATIVE
+// paths — handled below). Seed refreshed to new2.
+// Task 360 (2026-10-26): SEVENTH hop measured live — new1/new2.movieshunt.website
+// now 302 to google.com/search?q=movieshunt.ws (domain-parking redirector);
+// movieshunt.ws is a landing page that points BACK to new3.movieshunt.website
+// as the official site. Measured live: new3 root 200 (real catalog),
+// /lookup.php?q=inception&page=1 → {ok:true, hits:[Inception 2010 …]} — the
+// SAME JSON contract, permalinks still RELATIVE (handled below). Seed
+// refreshed to new3.
+const ORIGIN = 'https://new3.movieshunt.website';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // Task 42: pixeldrain hosts ANY file type — a status-only HEAD ships 7GB
 // season-pack ZIPs as "streams" (sweep-caught: Breaking.Bad.S05...zip).
 // pdVideoOk demands video evidence (ct / Content-Disposition filename).
 const { pdVideoOk } = require('../utils/streamGate.cjs');
+// Task 337 (run-10, confirmed medium scraper-content-fetch-rungs-egress-policy-parity):
+// the fetchText plain-fetch fallback and the resolvePixelChain manual walk fetch
+// UPSTREAM-RESOLVED URLs with zero egress policy (run-10 loopback fixture T1-T8
+// fetched private targets here). The fallback rides the shared guarded-probe
+// helper; the got-scraping walk (no undici dispatcher on got transports — the
+// Task-335 no-playback-transport doctrine) validates name+DNS at EVERY hop and
+// refuses private URL VALUES (adopted Locations, dl.php?link= returns).
+const { guardedProbeFetch, assertPublicProbeHop, assertPublicProbeUrl, boundedProbeText } = require('../utils/guardedProbe.cjs');
+// r14 wave-2 (R14-11, run-10 leftover class): this file was run-10's egress
+// sweep (fetchText fallback + resolvePixelChain wired) but its BODY reads were
+// left uncapped — the got-scraping primary rung buffered the whole response
+// and the guarded fallback res.text()ed it. Both read bounded now (12MB
+// FETCHER_BODY_CAP parity; over-cap destroyed in-flight → terminal
+// EGRESS_PAYLOAD_TOO_LARGE which the callers' existing catches treat as
+// honest fetch failure).
+const { boundedGotText } = require('../utils/bounded-read.cjs');
 
 // got-scraping helper for Cloudflare bypass (Chrome TLS fingerprint)
 let _gotScraping = null;
@@ -51,6 +83,11 @@ async function fetchViaFetcher(url, headers, timeoutMs) {
     const t = await _fetcher.text(NEUTRAL_CTX, new URL(url), { timeout: timeoutMs || 15000, headers });
     return { kind: 'text', text: t };
   } catch (e) {
+    // Task 321 (security audit run-1, tracker-domains-json-unguarded-fetch-chain):
+    // EGRESS_PRIVATE is a POLICY refusal, not a network failure — returning
+    // null here sent the refused URL to the UNGUARDED fallback transports.
+    // The refusal is terminal: the caller throws instead of falling back.
+    if (e && e.code === 'EGRESS_PRIVATE') return { kind: 'error', status: 403, code: 'EGRESS_PRIVATE' };
     const status = e?.statusCode || e?.status || 0;
     if (status >= 400) return { kind: 'error', status };
     return null; // network-level → caller fallback path
@@ -74,14 +111,18 @@ async function fetchText(url, referer, timeout) {
       // Task 53b: 10s/retry-0 → 15s/retry-1 — ALIGNED TO THE TRUE ORIGINAL
       // REPO (SaugatXthaa/PhoeniX fetchText). The tightened values zeroed
       // slow-but-alive fetches under Render contention.
-      const res = await gs({ url, headers, timeout: { request: timeout || 15000 }, retry: { limit: 1 } });
+      // R14-11: bounded body (was got's unbounded buffered read).
+      const res = await boundedGotText(url, { headers, timeout: { request: timeout || 15000 }, retry: { limit: 1 } });
       if (res.statusCode >= 200 && res.statusCode < 400) return typeof res.body === 'string' ? res.body : res.body.toString();
     } catch (e) { /* fall through */ }
   }
-  // Fallback: plain fetch
-  const res = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeout || 15000) });
+  // Fallback: guarded probe fetch (Task 337) — a refused/private target throws
+  // EGRESS_PRIVATE, which the caller's catch already treats as fetch failure.
+  const res = await guardedProbeFetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeout || 15000) });
   if (!res.ok) throw new Error('HTTP ' + res.status);
-  return res.text();
+  const txt = await boundedProbeText(res, 12 * 1024 * 1024); // R14-11: bounded (was uncapped res.text())
+  if (txt === null) throw new Error('EGRESS_PAYLOAD_TOO_LARGE: upstream body exceeded the 12MB cap');
+  return txt;
 }
 
 // ---------------------------------------------------------------------------
@@ -95,7 +136,9 @@ async function getTMDBInfo(tmdbId, type) {
   }
   const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error('TMDB HTTP ' + res.status);
-  const j = await res.json();
+  const txt = await boundedProbeText(res, 12 * 1024 * 1024); // R14-11: bounded (was uncapped res.json())
+  if (txt === null) throw new Error('EGRESS_PAYLOAD_TOO_LARGE: TMDB body exceeded the 12MB cap');
+  const j = JSON.parse(txt);
   return { title: j.name || j.title || 'Unknown', year: (j.first_air_date || j.release_date || '').slice(0, 4), type, tmdbId: String(tmdbId) };
 }
 
@@ -117,7 +160,10 @@ async function searchSite(title) {
     const seen = new Set();
     // Match first word of title (strip non-alphanumeric chars like colons,
     // apostrophes, etc. — e.g. "Dune: Part Two" → firstWord "dune:" → "dune")
-    const firstWord = title.toLowerCase().split(' ')[0].replace(/[^a-z0-9]/g, '');
+    // Task 184: HYPHENS MUST SURVIVE — the old strip turned "Spider-Man:"
+    // into "spiderman" while site slugs keep "spider-man-…", so every
+    // hyphenated title filtered out all hits → honest zero.
+    const firstWord = title.toLowerCase().split(' ')[0].replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, '');
     for (const hit of hits) {
       const permalink = typeof (hit && hit.permalink) === 'string' ? hit.permalink : '';
       if (!permalink) continue;
@@ -132,7 +178,10 @@ async function searchSite(title) {
   } catch (e) { /* fall through to legacy search */ }
   try {
     const html = await fetchText(ORIGIN + '/?s=' + encodeURIComponent(title));
-    const links = [...html.matchAll(/href="(https:\/\/movieshunt\.casa\/([a-z0-9-]+)\/)"/g)];
+    // Task 184: accept the whole domain family (beer/monster/casa + the icu/
+    // living ladder + the newN.movieshunt.website rotations) — the site
+    // rotates hosts during migrations; mixed legacy anchors still occur.
+    const links = [...html.matchAll(/href="(https:\/\/(?:new\d+\.)?movieshunt\.(?:website|beer|monster|casa|icu|living)\/([a-z0-9-]+)\/)"/g)];
     const results = [];
     const seen = new Set();
     for (const m of links) {
@@ -142,7 +191,8 @@ async function searchSite(title) {
       seen.add(slug);
       // Match first word of title (strip non-alphanumeric chars like colons,
       // apostrophes, etc. — e.g. "Dune: Part Two" → firstWord "dune:" → "dune")
-      const firstWord = title.toLowerCase().split(' ')[0].replace(/[^a-z0-9]/g, '');
+      // Task 184: hyphen-preserving strip (see lookup-path comment above).
+      const firstWord = title.toLowerCase().split(' ')[0].replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, '');
       if (firstWord && slug.toLowerCase().includes(firstWord)) {
         results.push({ url: m[1], slug });
       }
@@ -352,6 +402,10 @@ async function resolvePixelChain(pixelUrl) {
   const gs = await loadGotScraping();
   if (!gs) return null;
   let current = pixelUrl;
+  // Task 337: per-hop egress policy (the resolvePixelChainLite parity bar) —
+  // the entry URL and every adopted Location are UPSTREAM-CHOSEN and are
+  // name+DNS validated before each hop; every RETURNED value is re-validated.
+  try { await assertPublicProbeHop(current); } catch (e) { return null; }
   for (let i = 0; i < 5; i++) {
     let res;
     try {
@@ -363,6 +417,7 @@ async function resolvePixelChain(pixelUrl) {
     const loc = res.headers.location || '';
     if (res.statusCode >= 300 && res.statusCode < 400 && loc) {
       try { current = loc.startsWith('http') ? loc : new URL(loc, current).toString(); } catch (e) { return null; }
+      try { await assertPublicProbeHop(current); } catch (e) { return null; }
       continue;
     }
     if (res.statusCode === 200) {
@@ -370,14 +425,18 @@ async function resolvePixelChain(pixelUrl) {
         const u = new URL(current);
         if (u.hostname.includes('gamerxyt') && u.pathname.includes('dl.php')) {
           const link = u.searchParams.get('link');
-          if (link && link.startsWith('http')) return link;
+          if (link && link.startsWith('http')) {
+            try { return assertPublicProbeUrl(link); } catch (e) { return null; }
+          }
         }
       } catch (e) { /* not a URL */ }
       const body = typeof res.body === 'string' ? res.body : (res.body ? res.body.toString() : '');
       const vd = body.match(/https:\/\/video-downloads\.googleusercontent\.com\/[A-Za-z0-9_-]+/i);
-      if (vd) return vd[0];
+      if (vd) { try { return assertPublicProbeUrl(vd[0]); } catch (e) { return null; } }
     }
-    if (/workers\.dev|googleusercontent\.com/.test(current)) return current;
+    if (/workers\.dev|googleusercontent\.com/.test(current)) {
+      try { return assertPublicProbeUrl(current); } catch (e) { return null; }
+    }
     return null;
   }
   return null;
@@ -410,7 +469,8 @@ async function resolveHubcloudDrive(driveUrl) {
         // HEAD inflates 2-3x and the probe tail was eating the whole race
         // Task 42: content-aware — a candidate only wins if it is a VIDEO file
         for (const pdId of candidates.slice(0, 3)) {
-          const pdUrl = 'https://pixeldrain.com/api/file/' + pdId + '?download';
+          // Task 172: bare streaming endpoint — no ?download (lighter rate class, no attachment disposition)
+          const pdUrl = 'https://pixeldrain.com/api/file/' + pdId;
           if (await pdVideoOk(pdUrl)) return pdUrl;
         }
       }
@@ -428,9 +488,10 @@ async function resolveHubcloudDrive(driveUrl) {
       // Find video-downloads URL
       const vdMatch = svHtml.match(/https:\/\/video-downloads\.googleusercontent\.com\/[^\s"'<>]+/);
       if (vdMatch) return vdMatch[0];
-      // Find pixeldrain API download URL — Task 42: only ship VERIFIED videos
-      const pdMatch = svHtml.match(/https:\/\/pixeldrain\.[a-z]+\/api\/file\/[A-Za-z0-9]+\?download/);
-      if (pdMatch && await pdVideoOk(pdMatch[0])) return pdMatch[0];
+      // Find pixeldrain API streaming URL — Task 42: only ship VERIFIED videos
+      // Task 172: normalize to the bare endpoint (strip ?download)
+      const pdMatch = svHtml.match(/https:\/\/pixeldrain\.[a-z]+\/api\/file\/([A-Za-z0-9]+)/);
+      if (pdMatch && await pdVideoOk('https://pixeldrain.com/api/file/' + pdMatch[1])) return 'https://pixeldrain.com/api/file/' + pdMatch[1];
       // Find R2 Cloudflare direct MKV URL (bucket form — never IP-blocked)
       const r2Match = svHtml.match(/https:\/\/[a-z0-9]+\.r2\.cloudflarestorage\.com\/[^\s"'<>]+\.mkv[^\s"'<>]*/);
       if (r2Match) return r2Match[0];
@@ -439,7 +500,8 @@ async function resolveHubcloudDrive(driveUrl) {
       // alive-beats-a-dead-mirror, but only when the file is real video.
       const svPd = [...new Set([...svHtml.matchAll(/https:\/\/pixeldrain\.[a-z]+\/u\/([A-Za-z0-9]+)/gi)].map(m => m[1]))];
       for (const pdId of svPd.slice(0, 3)) {
-        const pdUrl = 'https://pixeldrain.com/api/file/' + pdId + '?download';
+        // Task 172: bare streaming endpoint (no ?download)
+        const pdUrl = 'https://pixeldrain.com/api/file/' + pdId;
         if (await pdVideoOk(pdUrl)) return pdUrl;
       }
       // pub-*.r2.dev form LAST: direct + Range-native, but Cloudflare blocks
@@ -514,6 +576,14 @@ function buildStream(opts) {
 // needs 2-4 sequential fetches), so serially walking 20+ links regularly
 // exceeded the caller's time budget and the addon shipped ZERO streams.
 // ---------------------------------------------------------------------------
+// Task 154: quality rank map — pages list qualities lowest-res-first
+// (480p→2160p), so any deadline-bounded pool truncates the 4K chains first
+// unless the work starts at the TOP of the ladder (Task 87 MoviesDrive
+// class). Shared by the movie path (primary key) and the TV path
+// (secondary key after season rank).
+const MH_QUALITY_RANK = { '2160p': 0, '1080p': 1, '720p': 2, '480p': 3, '360p': 4 };
+const mhQualityRankOf = (l) => MH_QUALITY_RANK[l?.quality] ?? 99;
+
 async function mapPool(items, limit, fn) {
   const out = new Array(items.length);
   let i = 0;
@@ -585,7 +655,9 @@ async function getStreams(tmdbId, type, season, episode) {
       if (l.seasonHint == null) return 1;
       return parseInt(l.seasonHint, 10) === want ? 0 : 2;
     };
-    links.sort((a, b) => rankOf(a) - rankOf(b));
+    // Task 154: quality rank SECONDARY — within a season rank the 2160p
+    // chains start first (the filter below preserves this order).
+    links.sort((a, b) => (rankOf(a) - rankOf(b)) || (mhQualityRankOf(a) - mhQualityRankOf(b)));
     if (links.some(l => rankOf(l) === 0)) {
       // keep only requested-season + unknown-hint links (hint page knows best)
       const keep = links.filter(l => rankOf(l) <= 1);
@@ -593,6 +665,11 @@ async function getStreams(tmdbId, type, season, episode) {
       links.length = 0;
       links.push(...keep);
     }
+  } else {
+    // Task 154: quality rank PRIMARY on movies — 2160p chains start in the
+    // first mapPool batch, so any deadline/truncation cut lands on the
+    // LOWEST quality instead of killing 4K every round.
+    links.sort((a, b) => mhQualityRankOf(a) - mhQualityRankOf(b));
   }
   const linksToProcess = links.slice(0, 14);
   const resolveOneLink = async (link) => {

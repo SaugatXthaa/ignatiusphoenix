@@ -1,5 +1,7 @@
 // src/source/VegaMoviesNew.js
-// vegamovies2 — new2.vegamovies.futbol: movies/TV/anime with DIRECT
+// vegamovies2 — vegamovies.gallery: movies/TV/anime with DIRECT
+// (2026-10-12 Task 254: new2.vegamovies.futbol 301s → vegamovies.gallery,
+//  verified live: root 200 + ts-search.php JSON answers on the new host)
 // googleusercontent downloads (up to 4K), via the nexdrive → fastdl chain.
 //
 // NOTE: a legacy `vegamovies` source (VidKing placeholder approach) already
@@ -24,8 +26,9 @@
 //
 // SUBTITLES:
 //   - Posts marked "English With Subtitles" / "ESub" carry embedded English
-//     subs inside the MKV; the plugin's OpenSubtitles fallback attaches
-//     multi-language subs by IMDB ID.
+//     subs inside the MKV; the universal subtitle engine
+//     (src/utils/subtitleProviders.js) attaches multi-language tracks for
+//     every card.
 //
 // MIRROR LIMITATION (documented, Task 24):
 //   - nexdrive pages embed several mirrors; ONLY fastdl.zip is resolvable
@@ -110,7 +113,7 @@ export class VegaMoviesNew extends Source {
     this.label = 'VegaMovies Direct';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    this.baseUrl = 'https://new2.vegamovies.futbol';
+    this.baseUrl = 'https://vegamovies.gallery';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000;
   }

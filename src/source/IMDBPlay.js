@@ -17,6 +17,17 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
+import { createRequire } from 'module'; // Task 321: egress-guard access for the wasm fetch gate
+
+// Task 338 (security audit run-11, confirmed-medium vidsrc transport rungs
+// zero egress policy): the got/plain rungs below ride the shared guardedProbe
+// policy chain. got-scraping CANNOT take the undici dispatcher (Task-335
+// no-playback-transport doctrine) AND the Task-210 chain REQUIRES its JA3
+// fingerprint — so gotGet walks redirects MANUALLY with assertPublicProbeHop
+// (name + resolve-and-refuse DNS) before every hop: the exact run-10
+// movieshunt_v2/manual-walk parity shape. Worker-isolated wasm: vidsrcWasm.cjs.
+const gpReq = createRequire(import.meta.url);
+const { assertPublicProbeHop, guardedProbeFetch, boundedProbeText, boundedProbeBytes } = gpReq('../utils/guardedProbe.cjs');
 
 const BASE_URL = 'https://www.imdbplay.tech';
 const GARAGEBAND_API = 'https://proxy.garageband.rocks/vs_src.php';
@@ -39,7 +50,10 @@ async function gotGet(url, headers = {}, timeoutMs = 12000, responseType) {
     headers: { 'User-Agent': UA, ...headers },
     timeout: { request: timeoutMs },
     throwHttpErrors: false,
-    followRedirect: true,
+    // Task 338 (run-11 ⑧): MANUAL redirect walk — followRedirect:true let
+    // got hop to attacker-shaped targets with zero policy (run-11 fixture:
+    // 302→private fetched+scanned). Every hop is checked before it dials.
+    followRedirect: false,
     http2: true,
   };
   if (responseType === 'buffer') opts.responseType = 'buffer';
@@ -47,15 +61,34 @@ async function gotGet(url, headers = {}, timeoutMs = 12000, responseType) {
   // sessions under load — "New streams cannot be created after receiving a
   // GOAWAY"); the retry rides the same timeout budget via got's own request
   // timeout, only the GOAWAY/HTTP2 class is retried.
-  try {
-    return await got(url, opts);
-  } catch (e) {
+  const attempt = (u) => got(u, opts).catch(async (e) => {
     const msg = e?.message || String(e);
     if (!/GOAWAY|HTTP\/2/i.test(msg)) throw e;
     await new Promise(r => setTimeout(r, 400));
     opts.http2 = false; // h1 second attempt — immune to the h2 session class
-    return got(url, opts);
+    return got(u, opts);
+  });
+  let current = String(url);
+  for (let hop = 0; hop < 10; hop++) {
+    try {
+      const parsed = await assertPublicProbeHop(current); // name policy + resolve-and-refuse DNS — throws EGRESS_PRIVATE
+      current = parsed.href;
+    } catch (e) {
+      const err = new Error(`EGRESS_PRIVATE: gotGet hop refused (${String(e?.message || e).slice(0, 80)})`);
+      err.code = 'EGRESS_PRIVATE';
+      throw err;
+    }
+    const res = await attempt(current);
+    const loc = res?.headers?.location || res?.headers?.Location;
+    if (res.statusCode >= 300 && res.statusCode < 400 && loc) {
+      try { current = new URL(String(loc), current).href; continue; }
+      catch { throw new Error('gotGet: unparseable redirect Location'); }
+    }
+    return res;
   }
+  const err = new Error('EGRESS_PRIVATE: gotGet redirect budget exhausted');
+  err.code = 'EGRESS_PRIVATE';
+  throw err;
 }
 
 async function gotJson(url, headers = {}, timeoutMs = 12000) {
@@ -120,24 +153,35 @@ function parseLanguage(text, isAnime) {
 // Decrypt stream_urls using the vidsrc.me WASM module
 async function decryptStreamUrls(encryptedB64, wasmUrl) {
   try {
-    // Download WASM
-    const wasmRes = await gotGet(wasmUrl, { Accept: '*/*' }, 10000, 'buffer');
-    if (!wasmRes.body || wasmRes.statusCode !== 200) return [];
+    // Task 321 (security audit run-1, scraper-layer.remote-wasm-exec-unpinned):
+    // wasm_url is upstream-JSON — egress doctrine (https + public + DNS) and a
+    // 5MB/magic-byte ceiling now gate it before the compile.
+    try {
+      const guard = gpReq('../utils/egress-guard.cjs');
+      const wu = new URL(String(wasmUrl || ''));
+      if (wu.protocol !== 'https:' || !guard.isPublicHttpUrl(wu)) return [];
+      await guard.assertPublicDns(wu.hostname);
+    } catch { return []; }
+    // Task 338 (run-11 ⑧+⑦): the wasm fetch rides guardedProbeFetch
+    // (connect-time dispatcher parity) with a bounded BYTES read — the old
+    // got buffer path read the ENTIRE body before the 5MB check.
+    const wasmRes = await guardedProbeFetch(String(wasmUrl), { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(10000) });
+    if (wasmRes.status !== 200) return [];
+    const wasmBytes = await boundedProbeBytes(wasmRes, 5 * 1024 * 1024);
+    if (!wasmBytes || !wasmBytes.length) return [];
+    if (!(wasmBytes[0] === 0x00 && wasmBytes[1] === 0x61 && wasmBytes[2] === 0x73 && wasmBytes[3] === 0x6d)) return [];
 
-    // Compile + instantiate
-    const wasmModule = await WebAssembly.compile(wasmRes.body);
-    const wasmInstance = await WebAssembly.instantiate(wasmModule, {});
-    const { memory, alloc, decrypt } = wasmInstance.exports;
-
-    // Decrypt: alloc → write encrypted bytes → decrypt → read output at ptr+12
+    // Task 338 (run-11 ⑦): compile + decrypt moved OUT of the server event
+    // loop into a hard-terminable worker (run-11 fixture: a 45-byte import-
+    // free module blocks an in-process compile PERMANENTLY). Pin bar arms
+    // when src/vendor/vidsrc/wasm.sha384 is vendored (vidsrcWasm.cjs header).
+    // Task 339 (vendoring): integrity observability — the debug trace records
+    // WHICH module bytes ran (sha384), their size, the upstream URL and the
+    // pin state; the committed vendor pin is captured from this line on prod.
+    const { decryptStreamUrlsInWorker, sha384Hex, wasmPinStatus } = gpReq('../utils/vidsrcWasm.cjs');
     const enc = Buffer.from(encryptedB64, 'base64');
-    const ptr = alloc(enc.length);
-    new Uint8Array(memory.buffer, ptr, enc.length).set(enc);
-    const outLen = decrypt(ptr, enc.length);
-    const output = new TextDecoder().decode(new Uint8Array(memory.buffer, ptr + 12, outLen));
-
-    // Split by newlines to get individual stream URLs
-    return output.split('\n').filter(s => s);
+    console.log(`[imdbplay] wasm sha384=${sha384Hex(wasmBytes)} bytes=${wasmBytes.length} url=${String(wasmUrl).slice(0, 120)} pin=${wasmPinStatus().armed ? 'ARMED' : 'off'}`);
+    return await decryptStreamUrlsInWorker(wasmBytes, enc);
   } catch (e) {
     console.log(`[imdbplay] WASM decrypt error: ${e.message}`);
     return [];
@@ -163,13 +207,17 @@ async function fetchToken(streamHost) {
   const hit = _tokenCache.get(streamHost);
   if (hit && Date.now() - hit.ts < TOKEN_TTL_MS) return hit.token;
   try {
+    // Task 338 (run-11 ⑧): streamHost comes from WASM-DECRYPTED plaintext —
+    // this rung previously dialed with zero policy. guardedProbeFetch: entry
+    // + DNS + per-hop connect dispatcher + final-hop; a private/attacker
+    // origin refuses here (EGRESS_PRIVATE → catch → null → per-URL drop).
     const tokenUrl = `https://${streamHost}/generate.php`;
-    const res = await fetch(tokenUrl, {
+    const res = await guardedProbeFetch(tokenUrl, {
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Referer: 'https://cloudorchestranova.com/' },
       signal: AbortSignal.timeout(8000),
     });
     if (res.ok) {
-      const body = await res.text();
+      const body = await boundedProbeText(res, 64 * 1024);
       if (body && !body.includes('<')) {
         const token = body.trim();
         _tokenCache.set(streamHost, { token, ts: Date.now() });
@@ -241,19 +289,108 @@ export class IMDBPlay extends Source {
     const embedOrigin = new URL(embedUrl).origin;
     console.log(`[imdbplay] Embed: ${embedUrl.slice(0, 60)}...`);
 
-    // Step 2: Fetch embed page to get metaApi
+    // Step 2: Fetch embed page to get window.CFG (Task 210 RE: the API host
+    // ROTATED from the hardcoded data.vidsrcme.ru to data.vidsrc.sh AND now
+    // requires a single-use IP-bound `api_token` JWT that is minted at the
+    // PLAYER-page render and embedded in its window.CONFIG alongside the live
+    // api URL — the old static hosts answer 403 "invalid api token" to every
+    // tokenless call. The player page also JA3-gates plain fetch, so the
+    // whole chain rides got-scraping.)
     const embedRes = await gotGet(embedUrl, { Referer: 'https://proxy.garageband.rocks/' });
     if (embedRes.statusCode !== 200) {
       console.log('[imdbplay] Embed page failed');
       return [];
     }
+    const embedHtml = typeof embedRes.body === 'string' ? embedRes.body : '';
+    const cfgMatch = embedHtml.match(/window\.CFG\s*=\s*(\{[\s\S]*?\});/);
+    if (cfgMatch) {
+      let cfg = null;
+      try { cfg = JSON.parse(cfgMatch[1].replace(/\\u0026/g, '&')); } catch { }
+      if (cfg?.playerUrl) {
+        try {
+          const playerUrl = new URL(cfg.playerUrl, embedUrl).href;
+          const playerRes = await gotGet(playerUrl, { Referer: embedUrl, Accept: 'text/html,application/xhtml+xml,*/*' }, 15000);
+          const playerHtml = typeof playerRes.body === 'string' ? playerRes.body : '';
+          const apiMatch = playerHtml.match(/"api":"([^"]+)"/);
+          const tokMatch = playerHtml.match(/"apiToken":"([^"]+)"/);
+          // Task 257: the player page's window.CONFIG no longer carries an
+          // "api" field — the live API is now CONFIG.metaApi / CONFIG.streamBase
+          // (both data.vidsrc.sh; measured 2026-10-13) and the flow is still
+          // `metaApi + api_token=<single-use IP-bound JWT>` (player.js
+          // withApiToken + vsFetchJSON measured; parity-flip contract below
+          // unchanged — token.ip must equal the API call's egress IP, 200
+          // verified when they match).
+          let cfg2 = null;
+          if (!apiMatch) {
+            const cfg2Match = playerHtml.match(/window\.CONFIG\s*=\s*(\{[\s\S]*?\});/);
+            try { cfg2 = cfg2Match ? JSON.parse(cfg2Match[1].replace(/\\u0026/g, '&')) : null; } catch { }
+          }
+          const liveApiDerived = apiMatch
+            ? apiMatch[1].replace(/\\u0026/g, '&')
+            : cfg2?.metaApi || (cfg2?.streamBase
+                ? cfg2.streamBase + (mediaType === 'tv' && season && episode ? `&season=${season}&episode=${episode}` : '')
+                : null);
+          if (liveApiDerived) {
+            // ensure season/episode params on tv (the site's own CONFIG carries
+            // them; belt-and-braces if a future upstream drops them)
+            let liveApiUrl = liveApiDerived;
+            if (mediaType === 'tv' && season && episode && !/season=/.test(liveApiUrl)) {
+              liveApiUrl += `&season=${season}&episode=${episode}`;
+            }
+            if (!/stream_urls/.test(liveApiUrl)) liveApiUrl += '&stream_urls';
 
-    // Step 3: Fetch API data with stream_urls
-    let apiUrl = `${VS_API}?type=${mediaType}&imdb=${imdbId}&stream_urls`;
-    if (mediaType === 'tv' && season && episode) {
-      apiUrl += `&season=${season}&episode=${episode}`;
+            if (!tokMatch) {
+              console.log('[imdbplay] no apiToken in player page — trying tokenless');
+              var apiData = await gotJson(liveApiUrl, { Referer: playerUrl });
+            } else {
+              // Task 210: the JWT embeds the IP of the connection that rendered
+              // the player page ({"exp":…,"ip":…,"n":…} measured). Our egress is
+              // a NAT pool that ALTERNATES two IPs per connection (measured
+              // 47.57.242.119 ↔ 47.57.232.232 strict round-robin) — so the API
+              // call lands on the wrong IP ~50% of the time and answers 403
+              // "invalid api token" (the token is SINGLE-USE: any 403 burns it).
+              // Contract: random parity-flip dummy connection before each API
+              // call (de-syncs deterministic alternation under sequential test
+              // conditions; harmless when draws are already random under
+              // concurrency) + re-mint on 403 (Task 147 ip_cidr retry pattern).
+              // 4 attempts ≈ 94% even worst-case.
+              let token = tokMatch[1];
+              let apiDataRes = null;
+              for (let attempt = 1; attempt <= 4; attempt++) {
+                // UNCONDITIONAL parity dummy: our egress round-robins two IPs
+                // per connection (measured strict alternation). mint at conn k
+                // → dummy at k+1 → API at k+2 puts mint and API on the SAME
+                // parity → same IP → the IP-bound JWT validates. Skipping the
+                // dummy put the API call on the opposite parity every time
+                // (measured 403 loop). Harmless when the pool is random.
+                try { await gotGet(new URL(liveApiUrl).origin + '/', { Accept: 'text/html' }, 5000); } catch { }
+                apiDataRes = await gotJson(liveApiUrl + '&api_token=' + encodeURIComponent(token), { Referer: playerUrl });
+                if (apiDataRes?.data) break;
+                if (attempt === 4) { console.log('[imdbplay] API failed (api_token retries exhausted)'); apiDataRes = null; break; }
+                const refresh = await gotGet(playerUrl, { Referer: embedUrl, Accept: 'text/html,application/xhtml+xml,*/*' }, 15000);
+                const refreshHtml = typeof refresh.body === 'string' ? refresh.body : '';
+                const fresh = refreshHtml.match(/"apiToken":"([^"]+)"/);
+                if (!fresh) { console.log('[imdbplay] token refresh failed'); apiDataRes = null; break; }
+                token = fresh[1];
+              }
+              var apiData = apiDataRes;
+            }
+          } else {
+            console.log('[imdbplay] no api url in player page — falling back to legacy API');
+            var apiData = await gotJson(`${VS_API}?type=${mediaType}&imdb=${imdbId}&stream_urls${mediaType === 'tv' && season && episode ? `&season=${season}&episode=${episode}` : ''}`, { Referer: embedOrigin + '/' });
+          }
+        } catch (e) {
+          console.log(`[imdbplay] player-page chain error: ${e.message} — falling back to legacy API`);
+          var apiData = await gotJson(`${VS_API}?type=${mediaType}&imdb=${imdbId}&stream_urls${mediaType === 'tv' && season && episode ? `&season=${season}&episode=${episode}` : ''}`, { Referer: embedOrigin + '/' });
+        }
+      } else {
+        // CFG without playerUrl (older layout) — legacy path
+        var apiData = await gotJson(`${VS_API}?type=${mediaType}&imdb=${imdbId}&stream_urls${mediaType === 'tv' && season && episode ? `&season=${season}&episode=${episode}` : ''}`, { Referer: embedOrigin + '/' });
+      }
+    } else {
+      // No CFG at all — legacy static path (pre-rotation layout)
+      var apiData = await gotJson(`${VS_API}?type=${mediaType}&imdb=${imdbId}&stream_urls${mediaType === 'tv' && season && episode ? `&season=${season}&episode=${episode}` : ''}`, { Referer: embedOrigin + '/' });
     }
-    const apiData = await gotJson(apiUrl, { Referer: embedOrigin + '/' });
     if (!apiData?.data) {
       console.log('[imdbplay] API failed');
       return [];
@@ -305,8 +442,10 @@ export class IMDBPlay extends Source {
         // on the same round. Token presence is NOT liveness. The probe mirrors
         // the DEVICE (plain fetch + curl UA); the master must answer <400
         // right now or the card does not ship.
+        // Task 338 (run-11 ⑧): the ship-probe is a transport rung too —
+        // guardedProbeFetch (streamUrl is wasm-decrypted plaintext + token).
         try {
-          const probe = await fetch(streamUrlObj.href, {
+          const probe = await guardedProbeFetch(streamUrlObj.href, {
             headers: { 'User-Agent': 'curl/8.7.1', Accept: '*/*', Referer: embedOrigin + '/' },
             redirect: 'follow',
             signal: AbortSignal.timeout(10000),
@@ -347,6 +486,24 @@ export class IMDBPlay extends Source {
             audioLabel: language,
             isMultiAudio: /multi|dual/i.test(language),
             ...(isAnime && { isMultiAudio: true }),
+            // Task 285c: the api.php payload's raw release filename (same
+            // family as playimdb's streamdata.vaplayer.ru — measured 403
+            // tokenless but the live token chain HAS apiData in hand). The
+            // four derived fields above only cover height/codec/source/lang;
+            // releaseName feeds enrichMeta's full grammar (audio channels,
+            // groups, tags) — parse-only, never displayed raw.
+            ...(fileName && { releaseName: fileName }),
+            // Same api.php family ships default_subs (playimdb measured);
+            // fill-if-missing — only when the stream carries none itself.
+            ...(Array.isArray(apiData.default_subs) && apiData.default_subs.length > 0 && {
+              subtitles: apiData.default_subs
+                .filter((d) => d && (d.url || d.file_url))
+                .map((d) => ({
+                  id: String(d.code || d.lang || 'en').slice(0, 8),
+                  url: d.url || d.file_url,
+                  lang: String(d.lang || d.code || 'en'),
+                })),
+            }),
           },
         });
 

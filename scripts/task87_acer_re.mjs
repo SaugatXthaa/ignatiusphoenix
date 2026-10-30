@@ -131,7 +131,7 @@ for (const host of ['api.acermovies.fun', 'api1.acermovies.fun', 'api3.acermovie
 
 // ---- 4. prod egress A/B: search POST via rawfetch ----
 await rec('prod POST /api/search (rawfetch)', async () => {
-  const u = `https://ignatiusphoenix-5zrn.onrender.com/debug/rawfetch?url=${encodeURIComponent('https://api2.acermovies.fun/api/search')}&method=POST&ct=application%2Fjson&body=${encodeURIComponent(JSON.stringify({ searchQuery: 'Inception 2010' }))}&origin=${encodeURIComponent('https://acermovies.fun')}&referer=${encodeURIComponent('https://acermovies.fun/')}`;
+  const u = `https://ignatiusphoenix-r82q.onrender.com/debug/rawfetch?url=${encodeURIComponent('https://api2.acermovies.fun/api/search')}&method=POST&ct=application%2Fjson&body=${encodeURIComponent(JSON.stringify({ searchQuery: 'Inception 2010' }))}&origin=${encodeURIComponent('https://acermovies.fun')}&referer=${encodeURIComponent('https://acermovies.fun/')}`;
   const r = await fetch(u, { signal: AbortSignal.timeout(40000) });
   const j = await r.json().catch(() => ({}));
   return { status: j.status, note: `head=${String(j.head || '').slice(0, 200)}` };

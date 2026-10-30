@@ -104,6 +104,14 @@ export class VidLink extends Source {
       const isHls = s.url.includes('.m3u8') || s.url.includes('/playlist');
       const isMp4 = s.url.includes('.mp4');
 
+      // Task 285b: some bcdn paths carry the video codec in the URL itself
+      // (measured Mutiny: /resource/h265/<hash>.mp4) — mine it instead of
+      // shipping codec-less cards. Only explicit tokens; never guessed.
+      const pathLc = url.pathname.toLowerCase();
+      const urlCodec = /(?:^|\/)(?:h265|x265|hevc)(?:$|\/)/.test(pathLc) ? 'HEVC'
+        : /(?:^|\/)(?:h264|x264|avc)(?:$|\/)/.test(pathLc) ? 'AVC'
+        : /(?:^|\/)av1(?:$|\/)/.test(pathLc) ? 'AV1' : null;
+
       results.push({
         url,
         format: isHls ? Format.hls : (isMp4 ? Format.mp4 : Format.unknown),
@@ -113,6 +121,7 @@ export class VidLink extends Source {
           sourceId: this.id,
           sourceLabel: this.label,
           ...(height && { height }),
+          ...(urlCodec && { codec: urlCodec }),
           sourceType: 'WebDL',
         },
       });

@@ -1,0 +1,376 @@
+{
+  "cycles": [
+    {
+      "at": "2026-10-14T19:31:30.489Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 1823,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 1960,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_STILL_DOWN",
+        "count": 0,
+        "ms": 26241,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 0,
+          "proxied": 0,
+          "withReferer": 0,
+          "tinyeagle": 0
+        },
+        "routingOk": false,
+        "note": "0 cards"
+      }
+    },
+    {
+      "at": "2026-10-14T19:51:32.638Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 971,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 828,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_STILL_DOWN",
+        "count": 0,
+        "ms": 35177,
+        "timedOut": true,
+        "err": null,
+        "shape": {
+          "direct": 0,
+          "proxied": 0,
+          "withReferer": 0,
+          "tinyeagle": 0
+        },
+        "routingOk": false,
+        "note": "probe timeout / api origin still 504-class"
+      }
+    },
+    {
+      "at": "2026-10-14T21:56:28.690Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 2400,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 1706,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 12011,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 0,
+          "tinyeagle": 0
+        },
+        "routingOk": false,
+        "note": "recovered but shape unexpected: direct=5 proxied=0 withReferer=0"
+      }
+    },
+    {
+      "at": "2026-10-14T23:18:40.778Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 3388,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 3065,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 1638,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 0,
+          "tinyeagle": 0
+        },
+        "routingOk": false,
+        "note": "recovered but shape unexpected: direct=5 proxied=0 withReferer=0"
+      }
+    },
+    {
+      "at": "2026-10-14T23:19:07.258Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 979,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 804,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 1175,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 0,
+          "tinyeagle": 0
+        },
+        "routingOk": false,
+        "note": "recovered but shape unexpected: direct=5 proxied=0 withReferer=0"
+      }
+    },
+    {
+      "at": "2026-10-14T23:19:30.950Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 4219,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 828,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 1136,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 5,
+          "tinyeagle": 0
+        },
+        "routingOk": true,
+        "note": "direct+proxyHeaders cards confirmed on prod (Task 276 fix live E2E)"
+      }
+    },
+    {
+      "at": "2026-10-15T00:49:56.946Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 3123,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 1587,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 5165,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 5,
+          "tinyeagle": 0
+        },
+        "routingOk": true,
+        "note": "direct+proxyHeaders cards confirmed on prod (Task 276 fix live E2E)"
+      }
+    },
+    {
+      "at": "2026-10-15T01:20:09.579Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 3654,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 1678,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 8295,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 5,
+          "tinyeagle": 0
+        },
+        "routingOk": true,
+        "note": "direct+proxyHeaders cards confirmed on prod (Task 276 fix live E2E)"
+      }
+    },
+    {
+      "at": "2026-10-15T04:31:11.780Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 2566,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 2446,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 3754,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 5,
+          "tinyeagle": 0
+        },
+        "routingOk": true,
+        "note": "direct+proxyHeaders cards confirmed on prod (Task 276 fix live E2E)"
+      }
+    },
+    {
+      "at": "2026-10-15T05:24:57.952Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 3717,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 2435,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 4180,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 5,
+          "tinyeagle": 0
+        },
+        "routingOk": true,
+        "note": "direct+proxyHeaders cards confirmed on prod (Task 276 fix live E2E)"
+      }
+    }
+  ],
+  "firstRecoveryAt": "2026-10-14T21:56:28.690Z",
+  "firstT4aOkAt": "2026-10-14T19:31:30.489Z"
+}

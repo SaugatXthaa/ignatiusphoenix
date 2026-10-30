@@ -1,0 +1,438 @@
+{
+  "when": "2026-10-15T06:17:42.550Z",
+  "findings": {
+    "xUserKeys": [
+      "token",
+      "userId",
+      "userType",
+      "appType"
+    ],
+    "jwt": {
+      "shape": "jwt",
+      "header": {
+        "alg": "HS256",
+        "typ": "JWT"
+      },
+      "payload": {
+        "uid": 7502839411345090000,
+        "atp": 3,
+        "ext": "1792045061",
+        "exp": 1799821061,
+        "iat": 1792044761
+      },
+      "signatureLen": 118,
+      "lifetimeSec": 7776300,
+      "lifetimeHuman": "90.00347222222223d",
+      "ageSec": 300,
+      "expiresInSeconds": 7776000
+    },
+    "tokenStableAcrossMints": false,
+    "searchReissuesXUser": false,
+    "playReissuesXUser": false,
+    "playNoAuthStatus": 200,
+    "playGarbageAuthStatus": 200
+  },
+  "calls": [
+    {
+      "tag": "mint-1 search-suggest",
+      "method": "POST",
+      "url": "https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search-suggest",
+      "status": 200,
+      "ms": 1070,
+      "xUserPresent": true,
+      "xUser": {
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjc1MDI4Mzk0MTEzNDUwODk2NDAsImF0cCI6MywiZXh0IjoiMTc5MjA0NTA2MSIsImV4cCI6MTc5OTgyMTA2MSwiaWF0IjoxNzkyMDQ0NzYxfQ.Rq_lQoyz_yWMzqRpnb8n1cpfLrUCDK7TosYH_PsSfsY",
+        "userId": "7502839411345089640",
+        "userType": 0,
+        "appType": 3
+      },
+      "bodyKeys": [
+        "code",
+        "message",
+        "data"
+      ],
+      "body": {
+        "code": 0,
+        "message": "ok",
+        "data": {
+          "items": [
+            {
+              "type": 0,
+              "word": "adults sex movies",
+              "subject": null
+            }
+          ],
+          "keyword": "a",
+          "ops": "{\"trace_id\":\"0a21cc8d1792045061229069538bd7d2\",\"rid\":\"d0608317-6821-4e0e-95d1-76f2d11d3ef7\",\"search_abt\":\"\",\"q\":\"a\"}"
+        }
+      }
+    },
+    {
+      "tag": "mint-2 search-suggest (same egress, seconds later)",
+      "method": "POST",
+      "url": "https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search-suggest",
+      "status": 200,
+      "ms": 181,
+      "xUserPresent": true,
+      "xUser": {
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjY2MzgxNDgyODI4OTE2MjAyMDgsImF0cCI6MywiZXh0IjoiMTc5MjA0NTA2MSIsImV4cCI6MTc5OTgyMTA2MSwiaWF0IjoxNzkyMDQ0NzYxfQ.LWqS7mZYu7ATVgDDQOCuYC2GOvETCIKZkSDagl5xnDc",
+        "userId": "6638148282891620208",
+        "userType": 0,
+        "appType": 3
+      },
+      "bodyKeys": [
+        "code",
+        "message",
+        "data"
+      ],
+      "body": {
+        "code": 0,
+        "message": "ok",
+        "data": {
+          "items": [
+            {
+              "type": 0,
+              "word": "adults sex movies",
+              "subject": null
+            }
+          ],
+          "keyword": "a",
+          "ops": "{\"trace_id\":\"0a21f9ee179204506141607441e6b7f0\",\"rid\":\"cdea5d29-6629-41ba-ab38-8757dd5936d6\",\"search_abt\":\"\",\"q\":\"a\"}"
+        }
+      }
+    },
+    {
+      "tag": "search Inception (Bearer)",
+      "method": "POST",
+      "url": "https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/search",
+      "status": 200,
+      "ms": 254,
+      "xUserPresent": false,
+      "xUser": null,
+      "bodyKeys": [
+        "code",
+        "message",
+        "data"
+      ],
+      "body": {
+        "code": 0,
+        "message": "ok",
+        "data": {
+          "pager": {
+            "hasMore": true,
+            "nextPage": "2",
+            "page": "1",
+            "perPage": 5,
+            "totalCount": 18
+          },
+          "items": [
+            {
+              "subjectId": "6391474290696802080",
+              "subjectType": 1,
+              "title": "Inception",
+              "description": "",
+              "releaseDate": "2010-07-16",
+              "duration": 8880,
+              "genre": "Action,Adventure,Sci-Fi",
+              "cover": {
+                "url": "https://pbcdnw.aoneroom.com/image/2026/01/27/ca253305a555591c771c8122e2cfd051.jpg",
+                "width": 700,
+                "height": 1037,
+                "size": 149091,
+                "format": "jpg",
+                "thumbnail": "",
+                "blurHash": "eE7er0bxDhaJV@yEf,ofj@V@DNoJ%ho#WVMyofkDWXtRobfkV[V@t8",
+                "gif": null,
+                "avgHueLight": "#2e4856",
+                "avgHueDark": "#324a56",
+                "id": "0"
+              },
+              "countryName": "United States",
+              "imdbRatingValue": "8.8",
+              "subtitles": "English,Filipino,Français,Indonesian,Kiswahili,Malay,Português,Русский,اَلْعَرَبِيَّةُ,اُردُو,هَرْشٜن هَوْس,हिन्दी,বাংলা,ਪੰਜਾਬੀ,中文",
+              "ops": "{\"trace_id\":\"0a21fa441792045061596060c226c839\",\"rid\":\"e608314f-6e93-4466-bf0e-fa46b97355b9\",\"search_abt\":\"3689\",\"q\":\"Inception\"}",
+              "hasResource": true,
+              "trailer": {
+                "videoAddress": {
+                  "videoId": "6936711559008207376",
+                  "definition": "",
+                  "url": "https://macdn.aoneroom.com/media/vone/2025/06/14/311ec6fd9f018d78ee89a590f15541b1-sd.mp4",
+                  "duration": 104,
+                  "width": 848,
+                  "height": 476,
+                  "size": 4941038,
+                  "fps": 0,
+                  "bitrate": 0,
+                  "type": 0
+                },
+                "cover": {
+                  "url": "https://pbcdnw.aoneroom.com/media/vone/2025/06/14/311ec6fd9f018d78ee89a590f15541b1.jpg",
+                  "width": 854,
+                  "height": 480,
+                  "size": 3256,
+                  "format": "jpg",
+                  "thumbnail": "",
+                  "blurHash": "e025[UoffQoffQt7j[fQfQfQWBfQfQayfQt7fQfQj[fQfQj[fQfQfQ",
+                  "gif": null,
+                  "avgHueLight": "#121111",
+                  "avgHueDark": "#121212",
+                  "id": "0"
+                }
+              },
+              "detailPath": "inception-e1BOR6f19C7",
+              "staffList": [],
+              "appointmentCnt": 0,
+              "appointmentDate": "",
+              "corner": "",
+              "imdbRatingCount": 2779532,
+              "stills": {
+                "url": "https://pbcdnw.aoneroom.com/image/2023/03/22/6cf9e51e092242876d96863e1fb839f8.jpg",
+                "width": 1905,
+                "height": 1071,
+                "size": 165875,
+                "format": "jpg",
+                "thumbnail": "",
+                "blurHash": "eBC~VQ?HE3o#tk~Vxuof?G?G?G%LW=NHWBIVRkt7IoV@D*M|t6RjRj",
+                "gif": null,
+                "avgHueLight": "#654a38",
+                "avgHueDark": "#654d3c",
+                "id": "0"
+              },
+              "postTitle": "Inception's Ending Explained in 4 Minutes",
+              "season": 0,
+              "dubs": [],
+              "accessStrategy": null,
+              "webHighRisk": false,
+              "isPornographic": false
+            }
+          ],
+          "counts": [
+            {
+              "subjectType": 0,
+              "name": "All",
+              "num": 0
+            },
+            {
+              "subjectType": 1,
+              "name": "Movies",
+              "num": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "tag": "play Inception (Bearer + Referer)",
+      "method": "GET",
+      "url": "https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/play?subjectId=6391474290696802080&se=0&ep=0&detailPath=inception-e1BOR6f19C7&streamSignType=1",
+      "status": 200,
+      "ms": 202,
+      "xUserPresent": false,
+      "xUser": null,
+      "bodyKeys": [
+        "code",
+        "message",
+        "data"
+      ],
+      "body": {
+        "code": 0,
+        "message": "ok",
+        "data": {
+          "streams": [
+            {
+              "format": "MP4",
+              "id": "1509494314127295680",
+              "url": "https://bcdnxw.hakunaymatata.com/tran-audio/20250609/1342d59d48fb22675d2b3dd4ed2ce8a5.mp4?sign=69e52c394cfc511e3295fbb849d894f0&t=1792043478",
+              "resolutions": "1080",
+              "size": "2414667149",
+              "duration": 8888,
+              "codecName": "h264",
+              "signCookie": "",
+              "signHeaderKey": "",
+              "vipLocked": false
+            }
+          ],
+          "freeNum": 999,
+          "limited": false,
+          "limitedCode": "",
+          "dash": [
+            {
+              "format": "DASH",
+              "id": "3017343561827342496",
+              "url": "https://sbcdnw.hakunaymatata.com/dash/6391474290696802080_0_0_1080_h265_884/index_web.mpd",
+              "resolutions": "1080,720,480",
+              "size": "3591595268",
+              "duration": 8888,
+              "codecName": "hevc",
+              "signCookie": "Edge-Cache-Cookie=urlprefix=aHR0cHM6Ly9zYmNkbncuaGFrdW5heW1hdGF0YS5jb20vZGFzaC82MzkxNDc0MjkwNjk2ODAyMDgwXzBfMF8xMDgwX2gyNjVfODg0Lw:sign=f6b1eb6923b9ecdd635110e47864f29b:t=1792043663",
+              "signHeaderKey": "X-MB-Token",
+              "vipLocked": false
+            }
+          ],
+          "hls": [],
+          "hasResource": true,
+          "vipLocked": false,
+          "codecPriority": [
+            "hevc",
+            "h264"
+          ],
+          "playConfig": {
+            "adFree": false,
+            "maxResolution": 480
+          },
+          "shareUnlocked": false
+        }
+      }
+    },
+    {
+      "tag": "play NO-Authorization",
+      "method": "GET",
+      "url": "https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/play?subjectId=6391474290696802080&se=0&ep=0&detailPath=inception-e1BOR6f19C7&streamSignType=1",
+      "status": 200,
+      "ms": 204,
+      "xUserPresent": true,
+      "xUser": {
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjY3MTAyMDU4NzY5Mjg1MDAyNTYsImF0cCI6MywiZXh0IjoiMTc5MjA0NTA2MiIsImV4cCI6MTc5OTgyMTA2MiwiaWF0IjoxNzkyMDQ0NzYyfQ.9TsHM_9fW6lnrWIOpSh_8yPenJQlBJbTQebAnU1Q0gY",
+        "userId": "6710205876928500256",
+        "userType": 0,
+        "appType": 3
+      },
+      "bodyKeys": [
+        "code",
+        "message",
+        "data"
+      ],
+      "body": {
+        "code": 0,
+        "message": "ok",
+        "data": {
+          "streams": [
+            {
+              "format": "MP4",
+              "id": "1509494314127295680",
+              "url": "https://bcdnxw.hakunaymatata.com/tran-audio/20250609/1342d59d48fb22675d2b3dd4ed2ce8a5.mp4?sign=3b1c4543c5077c13752a5210d6c946ff&t=1792044828",
+              "resolutions": "1080",
+              "size": "2414667149",
+              "duration": 8888,
+              "codecName": "h264",
+              "signCookie": "",
+              "signHeaderKey": "",
+              "vipLocked": false
+            }
+          ],
+          "freeNum": 999,
+          "limited": false,
+          "limitedCode": "",
+          "dash": [
+            {
+              "format": "DASH",
+              "id": "3017343561827342496",
+              "url": "https://sbcdnw.hakunaymatata.com/dash/6391474290696802080_0_0_1080_h265_884/index_web.mpd",
+              "resolutions": "1080,720,480",
+              "size": "3591595268",
+              "duration": 8888,
+              "codecName": "hevc",
+              "signCookie": "Edge-Cache-Cookie=urlprefix=aHR0cHM6Ly9zYmNkbncuaGFrdW5heW1hdGF0YS5jb20vZGFzaC82MzkxNDc0MjkwNjk2ODAyMDgwXzBfMF8xMDgwX2gyNjVfODg0Lw:sign=0dec26633f48270ab1156d2ab08b1ff4:t=1792044794",
+              "signHeaderKey": "X-MB-Token",
+              "vipLocked": false
+            }
+          ],
+          "hls": [],
+          "hasResource": true,
+          "vipLocked": false,
+          "codecPriority": [
+            "hevc",
+            "h264"
+          ],
+          "playConfig": {
+            "adFree": false,
+            "maxResolution": 480
+          },
+          "shareUnlocked": false
+        }
+      }
+    },
+    {
+      "tag": "play GARBAGE-Bearer",
+      "method": "GET",
+      "url": "https://h5-api.aoneroom.com/wefeed-h5api-bff/subject/play?subjectId=6391474290696802080&se=0&ep=0&detailPath=inception-e1BOR6f19C7&streamSignType=1",
+      "status": 200,
+      "ms": 202,
+      "xUserPresent": true,
+      "xUser": {
+        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjUxMjQ5Mzg4MDgwOTgyNzk5NjgsImF0cCI6MywiZXh0IjoiMTc5MjA0NTA2MiIsImV4cCI6MTc5OTgyMTA2MiwiaWF0IjoxNzkyMDQ0NzYyfQ.CXjA8McnMQJG2ucqiKL_d_8qAHjZAqv8x95VeMS4rTQ",
+        "userId": "5124938808098279968",
+        "userType": 0,
+        "appType": 3
+      },
+      "bodyKeys": [
+        "code",
+        "message",
+        "data"
+      ],
+      "body": {
+        "code": 0,
+        "message": "ok",
+        "data": {
+          "streams": [
+            {
+              "format": "MP4",
+              "id": "1509494314127295680",
+              "url": "https://bcdnxw.hakunaymatata.com/tran-audio/20250609/1342d59d48fb22675d2b3dd4ed2ce8a5.mp4?sign=6ad89271bd554562fabdbebc50b47b0b&t=1792042007",
+              "resolutions": "1080",
+              "size": "2414667149",
+              "duration": 8888,
+              "codecName": "h264",
+              "signCookie": "",
+              "signHeaderKey": "",
+              "vipLocked": false
+            }
+          ],
+          "freeNum": 999,
+          "limited": false,
+          "limitedCode": "",
+          "dash": [
+            {
+              "format": "DASH",
+              "id": "3017343561827342496",
+              "url": "https://sbcdnw.hakunaymatata.com/dash/6391474290696802080_0_0_1080_h265_884/index_web.mpd",
+              "resolutions": "1080,720,480",
+              "size": "3591595268",
+              "duration": 8888,
+              "codecName": "hevc",
+              "signCookie": "Edge-Cache-Cookie=urlprefix=aHR0cHM6Ly9zYmNkbncuaGFrdW5heW1hdGF0YS5jb20vZGFzaC82MzkxNDc0MjkwNjk2ODAyMDgwXzBfMF8xMDgwX2gyNjVfODg0Lw:sign=f6b1eb6923b9ecdd635110e47864f29b:t=1792043663",
+              "signHeaderKey": "X-MB-Token",
+              "vipLocked": false
+            }
+          ],
+          "hls": [],
+          "hasResource": true,
+          "vipLocked": false,
+          "codecPriority": [
+            "hevc",
+            "h264"
+          ],
+          "playConfig": {
+            "adFree": false,
+            "maxResolution": 480
+          },
+          "shareUnlocked": false
+        }
+      }
+    },
+    {
+      "tag": "CDN plain (no Referer)",
+      "status": 429,
+      "ct": "text/html",
+      "magic": "3c68746d \"<html>..<hea\"",
+      "ms": 37
+    },
+    {
+      "tag": "CDN + Referer movie-box.co",
+      "status": 206,
+      "ct": "video/mp4",
+      "magic": "00000020 \"... ftypisom\"",
+      "ms": 134
+    }
+  ]
+}

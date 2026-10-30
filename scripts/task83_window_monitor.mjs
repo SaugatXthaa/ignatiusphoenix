@@ -1,5 +1,5 @@
 // Task 83: StellarRip window monitor + AcerMovies cache-fill watch on the NEW
-// production deployment (ignatiusphoenix-5zrn.onrender.com, 8b14b15+9bab790).
+// production deployment (ignatiusphoenix-r82q.onrender.com, 8b14b15+9bab790).
 //
 // Context (Task 82/83):
 //   - stellar.rip's stream-encrypted step gates Render's egress IP CLASS with
@@ -17,7 +17,7 @@ import fs from 'fs';
 const require = createRequire(import.meta.url);
 const { getStreams } = require('/home/z/my-project/phoenix-analysis/src/nuvio/stellarrip.cjs');
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const STATE = '/home/z/my-project/phoenix-analysis/scripts/task83_monitor_state.json';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));

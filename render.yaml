@@ -3,15 +3,47 @@ services:
     name: phoenix
     env: node
     plan: free
-    buildCommand: npm install
+    buildCommand: npm ci --omit=dev
     startCommand: node src/index.js
     healthCheckPath: /health
     envVars:
       - key: NODE_ENV
         value: production
+      # Task 274: Turso-only persistent store. Set in the
+      # Render dashboard (never commit real values): DATABASE_URL is the
+      # libsql:// URL of the `phoenix` database; TURSO_AUTH_TOKEN is a
+      # read-write database auth token.
+      - key: DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: SECRET_KEY
+        sync: false
+      # (Task 260/261 MLB_SOLVER_* keys REMOVED Task 264 — retired with the
+      # movielinkbd source and its solver-watch infrastructure.)
       - key: TMDB_API_KEY
         sync: false
-      - key: FLARESOLVERR_ENDPOINT
-        value: https://phoenix-flaresolverr.onrender.com
+      # Task 321 (run-1 NV flaresolverr-operator-endpoint-committed-unused-unauth):
+      # entry REMOVED — no code consumes the endpoint (the only in-repo reference
+      # was the /debug/env presence boolean) and the value was committed plaintext
+      # for an unauthenticated third-party solver service. The service itself is
+      # owner-managed in the Render dashboard; if a future consumer appears, set
+      # the env there (sync:false), never as a committed value.
       - key: ALL_PROXY
         sync: false
+      # Task 320 (user: "raise the anime cinecat budget on prod" / "fem TV
+      # flaps more than movies"): cinecat's anime wave (fem gateway /info
+      # oracle + /tv window + module rung + 9-server engine wave + the
+      # anime-only tokyo-kyoto leg) measured 36-40s on the 0.1-CPU instance —
+      # the flat 35s per-source race clipped it, the anime-only tokyo leg
+      # hardest (flappy round class). The per-source env override is the
+      # Task 56 opt-in mechanism (no other source changes); CINECAT_BUDGET_MS
+      # + CINECAT_TOKYO_LEG_MS widen the wave's internal clips to match.
+      # Results landing past the 40s client hard-ship line still cache
+      # per-source and serve the next open (Task 299 doctrine).
+      - key: HTTP_STREAMING_TIMEOUT_MS_CINECAT
+        value: "45000"
+      - key: CINECAT_BUDGET_MS
+        value: "40000"
+      - key: CINECAT_TOKYO_LEG_MS
+        value: "30000"

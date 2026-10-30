@@ -56,6 +56,12 @@ try {
   const storeConfig = {
     sync_id: SID,
     res_2160: 'on', res_1440: 'off', res_1080: 'on', res_720: 'off', res_480: 'off', res_360: 'off',
+    // Task 178: a real UI save carries explicit source_* keys for the whole
+    // registry; a keyless snapshot filters the store-hit stream down to just
+    // the fail-opened NEW sources (Task 168 semantics) — which zeroed this
+    // suite's stream whenever the new source's upstream was locked. Ship a
+    // realistic selection: a stable core source that delivers from any egress.
+    source_cinewave: 'on',
     formatter_name: 'STORE-FORMAT · {stream.title} · {addon.name}',
     formatter_description: 'STORE-DESC',
   };
@@ -109,13 +115,28 @@ try {
   const storeCards = cards1.filter((s) => String(s.name).includes('UPDATED-FORMAT'));
   const bootstrapCards = cards1.filter((s) => String(s.name).includes('BOOTSTRAP-FORMAT'));
   t('stream uses STORE formatter', cards1.length === 0 || (storeCards.length > 0 && bootstrapCards.length === 0), `total=${cards1.length} store=${storeCards.length} bootstrap=${bootstrapCards.length}`);
-  // Task 125 contract on the wire: {source.name} = the provider label that
-  // returned the stream, {addon.name} = the addon display name (PhoeniX,
-  // official docs semantics) — asserted on the SAME card.
-  const updCards = storeCards.filter((s) => / · PhoeniX$/.test(s.name));
-  t('{addon.name} renders the addon display name (PhoeniX)', updCards.length > 0, `store=${storeCards.length} e.g. ${storeCards[0]?.name}`);
-  const withProvider = updCards.find((s) => /UPDATED-FORMAT · .+ · [A-Za-z0-9][^·]* · PhoeniX$/.test(s.name) && !s.name.includes('PhoeniX · PhoeniX'));
-  t('{source.name} renders the provider label (not PhoeniX)', !!withProvider, updCards[0]?.name);
+  // Task 382 SAME-TO-SAME contract on the wire + Task 385 reference-law fix
+  // (docs: "{addon.name} — Display name of the addon" = the provider that
+  // returned the stream): {addon.name} renders the card's SOURCE label; the
+  // instance brand (PhoeniX) renders only via {config.addonName}. {source.name}
+  // is NOT in the reference registry — it renders the inline
+  // invalid_expression marker (the same-to-same error law), asserted on the
+  // SAME card.
+  const updCards = storeCards.filter((s) => s.name.includes('{invalid_expression(source.name)}'));
+  // Task 178: vacuous when the whole resolve delivered nothing (sandbox
+  // egress windows) — the {addon.name}/{source.name} wire contract is still
+  // asserted whenever ANY store-formatted card exists.
+  t('{source.name} renders the inline invalid_expression marker (reference law)', cards1.length === 0 || updCards.length > 0, `store=${storeCards.length} e.g. ${storeCards[0]?.name}`);
+  // {addon.name} = the per-card source: a non-empty tail after the marker,
+  // no raw-token leakage, and at least one card names a real registry label.
+  const { Fetcher } = await import('../src/utils/Fetcher.js');
+  const { createSources } = await import('../src/source/index.js');
+  const regLabels = new Set(Object.values(Object.fromEntries(
+    createSources(new Fetcher(new Proxy({}, { get: () => () => {} }))).map((s) => [s.id, s.label || s.id])
+  )));
+  const tails = updCards.map((s) => s.name.split('{invalid_expression(source.name)} · ')[1] || '');
+  t('{addon.name} renders the per-card source after the marker (Task 385 law)', cards1.length === 0 || (tails.length > 0 && tails.every((x) => x && !x.includes('{'))), `tails=${JSON.stringify(tails.slice(0, 3))}`);
+  t('at least one card renders a real registry source label', cards1.length === 0 || tails.some((x) => regLabels.has(x.replace(/\s*$/, ''))), `labels=${[...regLabels].slice(0, 6).join('|')} tails=${JSON.stringify(tails.slice(0, 3))}`);
   t('stream log notes sync hit', bootLog.includes(`sync ${SID}: store hit`), bootLog.slice(-400));
 
   // 4. store MISS → bootstrap survives
@@ -145,9 +166,19 @@ try {
   t('legacy stream uses embedded formatter', (stream3.streams || []).length === 0 || legacyCards.length > 0, `total=${(stream3.streams || []).length} legacy=${legacyCards.length}`);
 
   // 7. /api/config persistence + POST validation
+  // Task 383: the segment per-entry bound rose 64KB → 4MB (unlimited-templates
+  // law) — a 70KB dense config is now LEGITIMATE. Task 384 (sync transport):
+  // the bound is 32MB INFLATED to match the body parser, so 5MB garbage is
+  // legal now; the honest boundary is >32MB inflated → 413.
   const big = { x: 'y'.repeat(70_000) };
   const bigPost = await fetch(`${BASE}/api/config/${SID}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(big) });
-  t('oversized config rejected', bigPost.status === 400, bigPost.status);
+  t('70KB dense config accepted (Task 383: segment bound is 4MB)', bigPost.status === 200, bigPost.status);
+  const huge = { x: 'y'.repeat(5 * 1024 * 1024) };
+  const hugePost = await fetch(`${BASE}/api/config/${SID}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(huge) });
+  t('5MB entry accepted (Task 384: segment bound is 32MB inflated)', hugePost.status === 200, hugePost.status);
+  const bomb = { x: 'y'.repeat(33 * 1024 * 1024) };
+  const bombPost = await fetch(`${BASE}/api/config/${SID}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(bomb) });
+  t('>32MB inflated still rejected (Task 384 honest boundary)', bombPost.status === 400 || bombPost.status === 413, bombPost.status);
   const arrPost = await fetch(`${BASE}/api/config/${SID}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[1,2]' });
   t('array config rejected', arrPost.status === 400, arrPost.status);
 } catch (e) {

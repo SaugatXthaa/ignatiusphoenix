@@ -26,7 +26,7 @@ import { Format } from '../types.js';
 const SELF_HOST_WRAPPERS = [
   { test: (p) => p === '/proxy', format: Format.hls, label: 'Proxy', ttl: 1800000 },
   { test: (p) => p === '/range-proxy', format: Format.mp4, label: 'Proxy', ttl: 1800000 },
-  { test: (p) => p.startsWith('/reanime-proxy'), format: Format.hls, label: 'ReAnime', ttl: 300000 },
+  // (/reanime-proxy wrapper REMOVED Task 264 with the ReAnime source.)
 ];
 
 function matchSelfHostWrapper(ctx, url) {
@@ -40,7 +40,11 @@ export class ExtractorRegistry {
     this.logger = logger;
     this.extractors = extractors;
     this.urlResultCache = new Map();
-    this.lazyUrlResultCache = new Map();
+    // Task 177: lazyUrlResultCache REMOVED — it was written on every
+    // successful extraction but never read anywhere in the repo (dead
+    // unbounded Map holding full result arrays for the life of the
+    // instance — a leak on the 512MB tier; its only "clear" lived inside
+    // this.urlResultCache's overflow sweep, so quiet traffic never cleared it).
     this.inFlight = new Map();
   }
 
@@ -92,7 +96,19 @@ export class ExtractorRegistry {
 
     const normalizedUrl = extractor.normalize(url);
     const canonicalUrl = await extractor.normalizeAsync(ctx, normalizedUrl);
-    const cacheKey = `${extractor.id}_${canonicalUrl.href}${extractor.cacheVersion ? `_${extractor.cacheVersion}` : ''}${meta?.sourceId ? `__${meta.sourceId}` : ''}`;
+    // R14-24 rider (run-14 wave 4): when the meta carries per-user request
+    // headers (the febbox ui Cookie Aether/DirectStream cards ride), the cache
+    // key MUST be scoped by ctx.configIdentity — the exact R14-02 fix one
+    // tier up (Source.js sourceResultCache). Without it, identity B resolving
+    // the same canonical URL inside the TTL window received identity A's
+    // cached results VERBATIM (fixture-proven), including A's Cookie, which
+    // then ships on B's cards as behaviorHints.proxyHeaders. Sources WITHOUT
+    // requestHeaders keep the old key byte-for-byte (zero honest-path
+    // change, zero extra dials); requestHeaders-carrying identities get their
+    // own cache/in-flight slot, so a shared URL costs one dial per identity
+    // instead of leaking credentials across principals.
+    const identityScope = meta?.requestHeaders && ctx?.configIdentity ? `__ci_${ctx.configIdentity}` : '';
+    const cacheKey = `${extractor.id}_${canonicalUrl.href}${extractor.cacheVersion ? `_${extractor.cacheVersion}` : ''}${meta?.sourceId ? `__${meta.sourceId}` : ''}${identityScope}`;
 
     // Check cache
     const cached = this.urlResultCache.get(cacheKey);
@@ -108,7 +124,6 @@ export class ExtractorRegistry {
       for (const [key, val] of this.urlResultCache) {
         if (now - val.ts > (val.ttl || 300000)) this.urlResultCache.delete(key);
       }
-      this.lazyUrlResultCache.clear(); // Clear lazy cache too
     }
 
     // Check in-flight
@@ -138,7 +153,9 @@ export class ExtractorRegistry {
               break;
             }
           } catch (e) {
-            // Continue to next extractor
+            // Continue to next extractor — r19 audit fix: log the reason so a
+            // dead fallback extractor stops being invisible in diagnosis.
+            this.logger?.warn?.(`fallback extractor ${extractor?.id || '?'} failed on ${url.href.slice(0, 80)}: ${e?.message || e}`);
           }
         }
       }
@@ -146,8 +163,6 @@ export class ExtractorRegistry {
       if (successResults.length > 0) {
         const minTtl = Math.min(...successResults.map(r => r.ttl));
         this.urlResultCache.set(cacheKey, { results: successResults, ts: Date.now(), ttl: minTtl });
-        // Lazy cache for 24h
-        this.lazyUrlResultCache.set(canonicalUrl.href, { results: successResults, ts: Date.now() });
       }
 
       return results;

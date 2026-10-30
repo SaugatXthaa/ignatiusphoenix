@@ -1,6 +1,6 @@
 // Task 86: fresh re-probe of the 12 zero sources from Task 85d census.
 // Mirrors the census probe set, captures full logs for diagnosis.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 
 const MOVIE1 = 'tmdb:693134';   // Dune: Part Two
 const MOVIE2 = 'tmdb:27205';    // Inception

@@ -1,0 +1,192 @@
+{
+ "at": "2026-10-01T07:21:02.128Z",
+ "edge": [
+  {
+   "name": "vidsrc.sbs page",
+   "url": "https://vidsrc.sbs/",
+   "status": 403,
+   "ms": 143,
+   "kind": "GATED(attention required)",
+   "marker": "attention required"
+  },
+  {
+   "name": "vixsrc.to page",
+   "url": "https://vixsrc.to/",
+   "status": 403,
+   "ms": 103,
+   "kind": "GATED(attention required)",
+   "marker": "attention required"
+  },
+  {
+   "name": "vixsrc.to playlist(Incept)",
+   "url": "https://vixsrc.to/api/playlist/27205?token=",
+   "status": 403,
+   "ms": 103,
+   "kind": "GATED(attention required)",
+   "marker": "attention required"
+  },
+  {
+   "name": "verhdlink.cam root",
+   "url": "https://verhdlink.cam/",
+   "status": 200,
+   "ms": 19642,
+   "kind": "OPEN",
+   "marker": null
+  },
+  {
+   "name": "verhdlink.cam movie page",
+   "url": "https://verhdlink.cam/movie/tt1375666",
+   "status": 200,
+   "ms": 19403,
+   "kind": "OPEN",
+   "marker": null
+  },
+  {
+   "name": "videasy.to page",
+   "url": "https://videasy.to/",
+   "status": 0,
+   "ms": 30,
+   "kind": "ERR_RequestError",
+   "marker": "getaddrinfo ENOTFOUND videasy.to"
+  },
+  {
+   "name": "srl seed endpoint",
+   "url": "https://api.speedracelight.com/seed?mediaId=27205",
+   "status": 502,
+   "ms": 394,
+   "kind": "HTTP_502",
+   "marker": null
+  }
+ ],
+ "delivery": [
+  {
+   "id": "vidsrcsbs",
+   "type": "movie",
+   "http": 200,
+   "count": 3,
+   "ms": 803,
+   "timedOut": false,
+   "logs": [
+    "[warn] [nxsha] mirror error on /api/sources: The operation was aborted due to timeout",
+    "[warn] [nxsha] mirror error on /api/sources: The operation was aborted due to timeout",
+    "[warn] [nxsha] mirror error on /api/sources: The operation was aborted due to timeout",
+    "[warn] [nxsha] mirror error on /api/sources: The operation was aborted due to timeout"
+   ]
+  },
+  {
+   "id": "vidsrcsbs",
+   "type": "series",
+   "http": 200,
+   "count": 3,
+   "ms": 16,
+   "timedOut": false,
+   "logs": []
+  },
+  {
+   "id": "vixsrc",
+   "type": "movie",
+   "http": 200,
+   "count": 1,
+   "ms": 0,
+   "timedOut": false,
+   "logs": []
+  },
+  {
+   "id": "vixsrc",
+   "type": "series",
+   "http": 200,
+   "count": 1,
+   "ms": 0,
+   "timedOut": false,
+   "logs": []
+  },
+  {
+   "id": "verhdlink",
+   "type": "movie",
+   "http": 200,
+   "count": 0,
+   "ms": 1,
+   "timedOut": false,
+   "logs": [
+    "[verhdlink] page fetch 1/2 failed: Error",
+    "[verhdlink] page fetch 2/2 failed: Error",
+    "[verhdlink] site unreachable — down-cache 10min (self-heals on success)"
+   ]
+  },
+  {
+   "id": "verhdlink",
+   "type": "series",
+   "http": 200,
+   "count": 0,
+   "ms": 0,
+   "timedOut": false,
+   "logs": []
+  },
+  {
+   "id": "videasyto",
+   "type": "movie",
+   "http": 200,
+   "count": 0,
+   "ms": 0,
+   "timedOut": false,
+   "logs": [
+    "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+   ]
+  },
+  {
+   "id": "videasyto",
+   "type": "series",
+   "http": 200,
+   "count": 0,
+   "ms": 0,
+   "timedOut": false,
+   "logs": [
+    "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+   ]
+  },
+  {
+   "id": "cineby",
+   "type": "movie",
+   "http": 200,
+   "count": 0,
+   "ms": 0,
+   "timedOut": false,
+   "logs": [
+    "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+   ]
+  },
+  {
+   "id": "cineby",
+   "type": "series",
+   "http": 200,
+   "count": 0,
+   "ms": 0,
+   "timedOut": false,
+   "logs": [
+    "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+   ]
+  },
+  {
+   "id": "videasy",
+   "type": "movie",
+   "http": 200,
+   "count": 0,
+   "ms": 1,
+   "timedOut": false,
+   "logs": [
+    "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+   ]
+  },
+  {
+   "id": "videasy",
+   "type": "series",
+   "http": 200,
+   "count": 0,
+   "ms": 0,
+   "timedOut": false,
+   "logs": [
+    "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+   ]
+  }
+ ]
+}

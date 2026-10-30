@@ -12,8 +12,12 @@
         --line-strong: #4e5668;
         --accent: #a9c2ff;
         --accent-2: #c8d6f5;
+        /* r36: accent as TEXT rides this token (see html[data-look] below);
+           outside a look it mirrors --accent byte-for-byte. */
+        --accent-ink: var(--accent);
         --success: #4cc38a;
         --danger: #ff6262;
+        --warn: #e0a24a;
         --shadow: 0 18px 50px rgba(0, 0, 0, 0.34);
         --radius: 10px;
         --space-1: 4px;
@@ -39,6 +43,7 @@
         --accent-2: #8da4dc;
         --success: #2f9e66;
         --danger: #b4232d;
+        --warn: #a06a14;
         --shadow: 0 18px 44px rgba(38, 50, 76, 0.12);
       }
 
@@ -314,9 +319,53 @@
 
       /* Task 103: toggled state for preview-toolbar buttons (Used only) */
       .clear-button.is-active {
-        color: var(--accent);
+        color: var(--accent-ink);
         background: color-mix(in srgb, var(--accent) 12%, transparent);
         border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+      }
+
+      /* Task 150: formatter editor toolbar — the four actions (Import /
+         Export / Save / Reset) share ONE horizontal line: nowrap + tightened
+         padding, per user report (flexWrap let them drop to two lines when
+         the Modified pill or a narrow viewport crowded the row). The dirty
+         pill owns its own line under the actions so it can never wrap them. */
+      .editor-toolbar {
+        margin-top: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .editor-toolbar-actions {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        /* Task 169: "Save modified" widens the primary action — tiny phones
+           may overflow the nowrap row, so scroll horizontally instead of
+           clipping (Task 150's never-wraps contract holds; the scrollbar is
+           hidden, touch/wheel scrolling still reaches every action). */
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .editor-toolbar-actions::-webkit-scrollbar { display: none; }
+
+      .editor-toolbar-actions .tool-button {
+        flex: 0 0 auto;
+        min-width: 0;
+        white-space: nowrap;
+        padding: 0 10px;
+      }
+
+      .editor-toolbar-status {
+        display: flex;
+        justify-content: flex-end;
+      }
+
+      @media (max-width: 420px) {
+        .editor-toolbar-actions { gap: 4px; }
+        .editor-toolbar-actions .tool-button { padding: 0 8px; font-size: 0.72rem; }
       }
 
       /* Task 149: formatter editor toolbar actions. Ghost buttons with a
@@ -361,13 +410,13 @@
       .tool-button.is-primary {
         border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
         background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
-        color: var(--accent);
+        color: var(--accent-ink);
       }
 
       .tool-button.is-primary:hover:not(:disabled) {
         border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
         background: color-mix(in srgb, var(--accent) 22%, var(--surface-2));
-        color: var(--accent);
+        color: var(--accent-ink);
       }
 
       /* Task 149: inline "Modified — Save to keep" indicator, shown at the
@@ -383,10 +432,20 @@
         border-radius: 999px;
         border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
         background: color-mix(in srgb, var(--accent) 10%, transparent);
-        color: var(--accent);
+        color: var(--accent-ink);
         font-size: 0.72rem;
         font-weight: 600;
         white-space: nowrap;
+        /* Task 169: the pill is a real BUTTON — tapping it saves the modified
+           templates into the saved format the editor is editing. Buttons do
+           not inherit the font family and ship a default cursor, so both are
+           explicit here. */
+        cursor: pointer;
+        font-family: inherit;
+      }
+
+      .dirty-pill:hover {
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
       }
 
       /* presets,  muted pill row */
@@ -416,7 +475,7 @@
       }
 
       .preset-chip.is-active {
-        color: var(--accent);
+        color: var(--accent-ink);
         background: color-mix(in srgb, var(--accent) 12%, transparent);
       }
 
@@ -497,7 +556,7 @@
         font-weight: 700;
         letter-spacing: 0.05em;
         text-transform: uppercase;
-        color: var(--accent);
+        color: var(--accent-ink);
         background: color-mix(in srgb, var(--accent) 12%, transparent);
         border-radius: 999px;
         padding: 2px 8px;
@@ -642,7 +701,7 @@
       }
 
       .provider-tag-lead {
-        color: var(--accent);
+        color: var(--accent-ink);
         font-weight: 600;
       }
 
@@ -679,7 +738,7 @@
       }
 
       .quality-drawer-toggle .count {
-        color: var(--accent);
+        color: var(--accent-ink);
         font-weight: 600;
       }
 
@@ -967,6 +1026,36 @@
         font-weight: 700;
       }
 
+      /* Task 306 (user img 5226): the formatter section tabs grow into a real
+         tool box — the control stretches beside the section title instead of
+         hugging its labels, the buttons got taller touch targets, and
+         Preview (the read-mostly tab) owns the widest share. Editor stays
+         first, Saved stays in the middle. Scoped to .formatter-tabs so the
+         scenario/group/sort/timeout segmented controls keep their compact
+         size. */
+      .formatter-tabs {
+        flex: 1 1 300px;
+        max-width: 540px;
+        gap: 5px;
+        padding: 5px;
+        border-radius: 9px;
+      }
+
+      /* Task 307 (user img 5227): 42px read as chunky — dialed to the
+         in-between: a little bigger than the original 32px, smaller than
+         Task 306's 42px. */
+      .formatter-tabs .segmented-btn {
+        min-height: 36px;
+        padding: 0 14px;
+        font-size: 0.84rem;
+        letter-spacing: 0.01em;
+      }
+
+      /* User order: Editor (1fr) → Saved (1fr, middle) → Preview (1.5fr). */
+      .formatter-tabs .segmented-btn[data-tab="preview"] {
+        flex: 1.5;
+      }
+
       .size-fields {
         display: grid;
         grid-template-columns: 1fr 1fr;
@@ -1101,7 +1190,7 @@
 
       .row-adder-value:hover {
         border-color: var(--accent);
-        color: var(--accent);
+        color: var(--accent-ink);
       }
 
       .row-adder-empty {
@@ -1139,7 +1228,7 @@
         padding: 0;
         border: 0;
         background: none;
-        color: var(--accent);
+        color: var(--accent-ink);
         font: inherit;
         font-size: 0.78rem;
         font-weight: 600;
@@ -1361,6 +1450,10 @@
       }
 
       .install-modal-actions {
+        /* Task 209: the actions row sat flush against the last form field
+           (user screenshot img_5063 — password box touching Cancel in the
+           Load Saved Configuration dialog). Give every modal a real gap. */
+        margin-top: var(--space-4);
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: var(--space-2);
@@ -1510,9 +1603,42 @@
           justify-content: center;
         }
 
+        /* Task 307 (user img 5227): the scenario-fields tab strip (6 tabs)
+           overflowed its card on phones — "Release" landed outside the box
+           (flex items refuse to shrink below their label's min-content).
+           Segmented rows now scroll edge-to-edge instead of clipping:
+           buttons grow from natural width (equal fill when everything fits,
+           never squeezed), the track scrolls with no visible scrollbar.
+           .formatter-tabs re-asserts its proportional 1/1/1.5 fill — its
+           three short labels always fit the full-width row. */
+        .segmented {
+          overflow-x: auto;
+          scrollbar-width: none;
+          -webkit-overflow-scrolling: touch;
+        }
+
+        .segmented::-webkit-scrollbar { display: none; }
+
         .segmented-btn {
+          flex: 1 0 auto;
           min-height: 36px;
           font-size: 0.8rem;
+          white-space: nowrap;
+        }
+
+        /* Task 306: on phones the formatter tool box takes the full row
+           under the section title — Preview still the widest of the three.
+           Task 307 (user img 5227): 48px was too tall — in-between sizing,
+           a little bigger than the original 36px, smaller than Task 306. */
+        .formatter-tabs {
+          flex-basis: 100%;
+          max-width: none;
+        }
+
+        .formatter-tabs .segmented-btn {
+          flex: 1;
+          min-height: 40px;
+          font-size: 0.85rem;
         }
       }
 
@@ -1612,9 +1738,16 @@
       .nav-item.is-active .nav-badge { background: var(--accent); color: #111827; }
       .sidebar-foot { padding: 12px 10px 16px; border-top: 1px solid var(--line); display: grid; gap: 8px; }
       .account-chip { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); min-width: 0; transition: opacity 180ms var(--ease); }
+      /* Task 198 (img 5052): the chip is a real <button> (Save Configuration
+         shortcut) — reset the UA button chrome so it renders identically to
+         the old div, plus honest hover/disabled affordances. */
+      button.account-chip { font: inherit; color: inherit; text-align: left; cursor: pointer; appearance: none; -webkit-appearance: none; }
+      button.account-chip:hover:not(:disabled) { opacity: 0.85; }
+      button.account-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+      button.account-chip:disabled { cursor: default; opacity: 0.7; }
       .is-collapsed .account-chip { justify-content: center; padding: 10px; }
       .is-collapsed .account-chip > div { display: none; }
-      .account-avatar { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 18%, var(--surface-3)); color: var(--accent); flex-shrink: 0; }
+      .account-avatar { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 18%, var(--surface-3)); color: var(--accent-ink); flex-shrink: 0; }
       .account-meta { min-width: 0; display: grid; gap: 1px; }
       .account-name { font-size: 0.84rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .account-sub { font-size: 0.72rem; color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1640,6 +1773,14 @@
          to 1680px, so the Formatter sections span the same full width as
          Filtering and both breathe on large monitors. */
       .content { flex: 1; padding: 28px 24px 28px; max-width: 1680px; width: 100%; margin: 0 auto; }
+      /* r26 (user: "fix all other sections gaps too close and too far gaps"):
+         stacked section cards inside a tab pane had NO gap at all — two
+         neighbouring cards' padding merged into one lighter band and the
+         cards visually fused (the Themes pane was the worst case; the other
+         panes space via .stack grids, which this rule never touches — it
+         only matches DIRECT children of a pane wrapper). One honest 16px
+         page-background gap between every stacked card. */
+      .content > div > .section:not(:first-child) { margin-top: 16px; }
       .tab-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
       /* Task 108: the title cell must be allowed to shrink — without
          min-width:0 the subtitle's 60ch cap (~511px) widened the cell past
@@ -1732,4 +1873,915 @@
         font-size: 0.82rem;
         font-weight: 600;
         line-height: 1.5;
+      }
+
+      /* ── Task 266: Subtitles tab (official providers, languages, dual) ── */
+      /* Master switch off: the whole tab greys out and nothing is
+         configurable — exact same disabled language as .button:disabled. */
+      .subtitles-disabled {
+        opacity: 0.45;
+        filter: grayscale(0.7);
+        pointer-events: none;
+        user-select: none;
+      }
+      .subtitles-enabled {
+        opacity: 1;
+      }
+
+      /* Provider key rows */
+      .subkey-link {
+        color: var(--accent-ink);
+        font-size: 0.78rem;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .subkey-link:hover {
+        text-decoration: underline;
+      }
+      .subkey-chip {
+        display: inline-flex;
+        align-items: center;
+        border-radius: 6px;
+        padding: 1px 8px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+      }
+      .subkey-chip.is-ok {
+        color: var(--accent-ink);
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+      }
+      .subkey-chip.is-bad {
+        color: var(--danger);
+        background: color-mix(in srgb, var(--danger) 12%, transparent);
+      }
+
+      /* Task 267: language dropdown (Select language + Secondary preferred
+         language) — closed box shows the chosen country languages; the open
+         panel lists every language alphabetically with an accent tick beside
+         the chosen rows. The tick lives in a reserved 24px slot so it never
+         covers or squeezes the label ("without covering the spaces"). */
+      .sub-dd-box {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--text);
+        padding: 10px 12px;
+        font-size: 0.88rem;
+        cursor: pointer;
+        text-align: left;
+      }
+      .sub-dd-box:hover {
+        border-color: var(--line-strong);
+      }
+      .sub-dd-value {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--text);
+      }
+      .sub-dd-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 70;
+        background: transparent;
+      }
+      .sub-dd-panel {
+        position: absolute;
+        z-index: 71;
+        left: 0;
+        right: 0;
+        top: calc(100% + 6px);
+        max-height: 300px;
+        overflow-y: auto;
+        background: var(--surface);
+        border: 1px solid var(--line-strong);
+        border-radius: 10px;
+        box-shadow: var(--shadow);
+        overscroll-behavior: contain;
+      }
+      .sub-dd-filterrow {
+        /* Task 285 r6 (img_5167): the filter input and the Clear-all button
+           share ONE sticky row — the row (not the input) sticks to the panel
+           top while the language list scrolls under it. */
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--surface-2);
+        border-bottom: 1px solid var(--line);
+        border-radius: 10px 10px 0 0;
+        padding-right: 8px;
+      }
+      .sub-dd-filterrow .sub-dd-filter {
+        position: static;
+        flex: 1;
+        min-width: 0;
+        border-bottom: none;
+        background: transparent;
+      }
+      .sub-dd-clear {
+        flex: none;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 0.74rem;
+        font-weight: 600;
+        padding: 6px 10px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .sub-dd-clear:hover:not(:disabled) {
+        border-color: var(--line-strong);
+        color: var(--accent-ink);
+      }
+      .sub-dd-clear:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      .sub-dd-filter {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        width: 100%;
+        border: none;
+        border-bottom: 1px solid var(--line);
+        border-radius: 10px 10px 0 0;
+        background: var(--surface-2);
+        color: var(--text);
+        padding: 9px 12px;
+        font-size: 0.84rem;
+        outline: none;
+      }
+      .sub-dd-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 8px 12px;
+        cursor: pointer;
+        font-size: 0.85rem;
+        color: var(--text);
+      }
+      .sub-dd-row:hover {
+        background: var(--surface-2);
+      }
+      .sub-dd-row.is-active .sub-dd-name {
+        color: var(--accent-ink);
+        font-weight: 600;
+      }
+      .sub-dd-name {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .sub-dd-native {
+        color: var(--subtle);
+        font-size: 0.76rem;
+        margin-left: 7px;
+      }
+      .sub-dd-tick {
+        flex: none;
+        width: 22px;
+        display: flex;
+        justify-content: center;
+        color: var(--accent-ink);
+      }
+      .sub-dd-empty {
+        padding: 12px;
+        color: var(--subtle);
+        font-size: 0.8rem;
+      }
+
+      /* Task 267: Subtitle Type pill cards (subsource same-to-same — a check
+         square + label per type, all four on by default). */
+      .sub-type-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+      }
+
+      /* Task 285: dual-subtitles live preview — the stremio-dual-subtitles
+         repo's landing-page preview-box, same-to-same (bg panel, uppercase
+         label, bold primary line, '› ' italic muted secondary line), shown
+         only while the Dual subtitles toggle is on. */
+      .dual-preview-box {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 20px;
+        margin: 14px 0 0;
+        text-align: center;
+      }
+      .dual-preview-label {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        color: var(--subtle);
+        margin-bottom: 12px;
+      }
+      .dual-preview-primary {
+        font-size: 16px;
+        font-weight: 700;
+        margin-bottom: 4px;
+        color: var(--text);
+      }
+      .dual-preview-secondary {
+        font-size: 14px;
+        font-style: italic;
+        color: var(--subtle);
+      }
+      .dual-preview-secondary::before {
+        content: '› ';
+      }
+      .sub-type-card {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 12px 13px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 0.86rem;
+        font-weight: 600;
+        cursor: pointer;
+        text-align: left;
+        transition: border-color 120ms var(--ease), background 120ms var(--ease);
+      }
+      .sub-type-card:hover {
+        border-color: var(--line-strong);
+      }
+      .sub-type-card.is-active {
+        border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+      }
+      .sub-type-check {
+        flex: none;
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        border: 1.5px solid var(--line-strong);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: transparent;
+        background: transparent;
+      }
+      .sub-type-card.is-active .sub-type-check {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--bg);
+      }
+
+      /* Task 267: Hearing Impairment + Platform segmented cards (subsource
+         same-to-same — icon over an uppercase label; active card gets the
+         text-colored border like the reference's white outline). */
+      .sub-seg-row {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .sub-seg-card {
+        flex: 1 1 0;
+        min-width: 92px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        padding: 12px 10px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface);
+        color: var(--subtle);
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        cursor: pointer;
+        transition: border-color 120ms var(--ease), color 120ms var(--ease);
+      }
+      .sub-seg-card:hover {
+        border-color: var(--line-strong);
+      }
+      .sub-seg-card.is-active {
+        border-color: var(--text);
+        color: var(--text);
+      }
+
+      /* ══════════════ r24 THEMES — the look layer ══════════════
+         Ported from the reference page's Look section (same-to-same) and
+         keyed on html[data-look] + the --lk-* custom properties that
+         configure.js applyLookToDom() sets. At OUR defaults every var equals
+         the stock palette (PHOENIX_PALETTE mirrors :root/[data-theme=light]
+         byte-for-byte), so look-at-defaults renders the current design
+         exactly — Reset restores it (user rule). No snow, no cursor. */
+      /* r36 cascade fix (user img_5276…5278): this remap used to ride
+         html[data-look] — specificity (0,1,1) — which :root[data-theme=
+         "light"] (0,2,0) OUT-RANKS, so on every LIGHT-tone canvas the whole
+         look variable set was dead (stock light palette leaked through:
+         the pale selected .on card, uncorrected inks). :root[data-look]
+         ties (0,2,0) and wins on file order; dark states were already
+         flowing and stay byte-identical. */
+      :root[data-look] {
+        --bg: var(--lk-bg);
+        --surface: var(--lk-surface);
+        --surface-2: var(--lk-surface-2);
+        --surface-3: var(--lk-surface-3);
+        --text: var(--lk-text);
+        --muted: var(--lk-muted);
+        --subtle: var(--lk-subtle);
+        --line: var(--lk-line);
+        --line-strong: var(--lk-line-strong);
+        --accent: var(--lk-accent);
+        --accent-2: var(--lk-accent-2);
+        /* r36 (user img_5276…5278: dim text on applied themes/backgrounds):
+           accent used as TEXT follows the contrast-corrected ink (published
+           only when a bg override is live; else it mirrors the chosen
+           accent) — borders, glows, chips and tint fills keep --accent. */
+        --accent-ink: var(--lk-accent-ink, var(--lk-accent));
+        --radius: var(--lk-radius, 10px);
+        font-size: calc(16px * var(--lk-fs, 100) / 100);
+      }
+      /* r34 (user img_5215: "custom gradient angle is not working properly"):
+         the gradient used to paint on the BODY BOX — a background that
+         propagates to the canvas stretches over the WHOLE DOCUMENT, so the
+         viewport only ever saw a thin slice near one end and dragging the
+         Angle slider barely changed anything on screen (measured: 180° over
+         a ~7k-px document moved the visible colour ~7%). The reference paints
+         the image on a position:fixed inset:0 layer (#bg, z-index:-3) with
+         the body carrying only the SOLID colour — the gradient is always
+         viewport-sized and the angle reads instantly. Byte-to-byte now. */
+      html[data-look] body { background: var(--lk-bgc); }
+      /* r35 (user img_5265…5273: theme texts/options invisible on applied
+         themes + custom gradients): the canvas layer now paints the r35
+         readability veil ON TOP of the gradient — same geometry (angle +
+         stop positions), only present when a gradient stop would wash the
+         chosen ink (contrast under ~3:1). The scrim var is "none" at every
+         stock/solid state, so the layer renders byte-identically there. */
+      .look-bg { position: fixed; inset: 0; z-index: -3; background: var(--lk-bgscrim, none), var(--lk-bgimg, var(--lk-bgc)); transition: opacity .6s; pointer-events: none; }
+      /* r35: while the veil is active, text carries a soft ink-contrast halo
+         (the over-image technique) so body copy and muted labels keep ≥4.5:1
+         effective contrast at the gradient's hot end. No chosen theme,
+         surface or colour is altered — only legibility is added. */
+      html[data-look-scrim="on"] body { text-shadow: 0 1px 3px rgba(8, 12, 20, 0.35), 0 0 2px rgba(8, 12, 20, 0.22); }
+      html[data-look-scrim="on"][data-theme="light"] body { text-shadow: 0 1px 3px rgba(255, 255, 255, 0.42), 0 0 2px rgba(255, 255, 255, 0.28); }
+
+      /* aurora glow (three drifting radial blobs behind the app) — z-index -2:
+         ABOVE the fixed gradient layer (-3), BELOW the content, exactly the
+         reference stack (#bg -3 → .aur -2 → content). */
+      .look-aur { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; opacity: var(--lk-aur, 0); transition: opacity .6s ease; }
+      .look-aur i { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; will-change: transform; animation: lookDrift 22s ease-in-out infinite alternate; }
+      .look-aur i:nth-child(1) { background: radial-gradient(circle, var(--accent), transparent 62%); top: -28vmax; left: -18vmax; }
+      .look-aur i:nth-child(2) { background: radial-gradient(circle, var(--accent-2), transparent 62%); bottom: -34vmax; right: -18vmax; animation-delay: -7s; }
+      .look-aur i:nth-child(3) { background: radial-gradient(circle, var(--accent), transparent 62%); top: 30%; left: 45%; width: 34vmax; height: 34vmax; opacity: .5; animation-delay: -12s; }
+      @keyframes lookDrift { to { transform: translate(9vmax, 7vmax) scale(1.22); } }
+
+      /* fonts (headings + body) */
+      html[data-look] body { font-family: var(--lk-font-body, inherit); }
+      html[data-look] h1, html[data-look] h2, html[data-look] h3,
+      html[data-look] .section-title, html[data-look] .summary-title,
+      html[data-look] .topbar-title h1, html[data-look] .brand-name {
+        font-family: var(--lk-font-head, inherit);
+      }
+
+      /* surfaces: glass / solid (stock) / outline / liquid
+         r33: each surface also publishes --lk-card-bg — the tint the
+         reference's INNER cards share (reference .thm/.lk/.fnt/.curo/.chip
+         all paint background:var(--card-bg), so theme/preset/font cards
+         follow the chosen surface exactly like the outer cards do; our
+         opaque surface-2 islands were a visible divergence — the Themes
+         pane stayed dark while the reference's drenched in the gradient). */
+      html[data-look][data-look-surf="solid"] { --lk-card-bg: color-mix(in srgb, var(--lk-bgc, var(--surface)) 90%, var(--text) 9%); }
+      html[data-look][data-look-surf="glass"] { --lk-card-bg: color-mix(in srgb, var(--text) 6%, transparent); }
+      html[data-look][data-look-surf="outline"] { --lk-card-bg: transparent; }
+      html[data-look][data-look-surf="liquid"] { --lk-card-bg: linear-gradient(145deg, color-mix(in srgb, var(--text) 13%, transparent), color-mix(in srgb, var(--text) 3%, transparent)); }
+      /* r31: explicit solid rule — before this, "solid" fell through to the
+         stock base rule by accident. It stays byte-identical to the stock
+         card (the r24 doctrine: look-at-defaults renders the stock design
+         exactly), but now it is an intentional, documented surface. */
+      html[data-look][data-look-surf="solid"] .section,
+      html[data-look][data-look-surf="solid"] .summary-panel,
+      html[data-look][data-look-surf="solid"] .kpi-card {
+        /* r33 same-to-same: reference solid = OPAQUE background-colour mix
+           (--solid: color-mix(in srgb,var(--bgc) 90%,var(--tx) 9%)) with no
+           card shadow — solid follows the user's BACKGROUND colour, not the
+           stock surface, so it harmonises with custom gradients. */
+        background: color-mix(in srgb, var(--lk-bgc, var(--surface)) 90%, var(--text) 9%);
+        box-shadow: none;
+      }
+      html[data-look][data-look-surf="glass"] .section,
+      html[data-look][data-look-surf="glass"] .summary-panel,
+      html[data-look][data-look-surf="glass"] .kpi-card {
+        /* r33 same-to-same fix: the reference glass card is a 6% TEXT tint
+           (body[data-surface default] --card-bg: color-mix(in srgb,var(--tx)
+           6%,transparent)) — nearly transparent, so the page background
+           floods through every card. Our 55% surface tint kept the cards
+           almost opaque, which is exactly why the custom-gradient angle and
+           the aurora blobs looked dead on our build while they read
+           instantly on the reference. blur(20px) saturate(1.5) + no shadow
+           match the reference .card values. */
+        background: color-mix(in srgb, var(--text) 6%, transparent);
+        backdrop-filter: blur(20px) saturate(1.5);
+        -webkit-backdrop-filter: blur(20px) saturate(1.5);
+        box-shadow: none;
+      }
+      html[data-look][data-look-surf="outline"] .section,
+      html[data-look][data-look-surf="outline"] .summary-panel,
+      html[data-look][data-look-surf="outline"] .kpi-card {
+        background: transparent;
+        border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
+        box-shadow: none;
+      }
+      html[data-look][data-look-surf="liquid"] .section,
+      html[data-look][data-look-surf="liquid"] .summary-panel,
+      html[data-look][data-look-surf="liquid"] .kpi-card {
+        /* r33 same-to-same: reference liquid tint is 13%/3% of text. */
+        background: linear-gradient(145deg, color-mix(in srgb, var(--text) 13%, transparent), color-mix(in srgb, var(--text) 3%, transparent));
+        backdrop-filter: blur(30px) saturate(2);
+        -webkit-backdrop-filter: blur(30px) saturate(2);
+        box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(255,255,255,.04), 0 18px 50px rgba(0,0,0,.22);
+      }
+
+      /* r33: inner theme-pane cards + chips follow the surface tint
+         (reference: background var(--card-bg), no backdrop of their own).
+         r36 (user img_5276: the SELECTED option card's text went invisible):
+         .thm/.fnt/.lk .on states swap borders only, so they now follow the
+         canvas tint too — their old fallback (opaque stock var(--surface-2))
+         could sit on the opposite side of the canvas from the ink. The
+         .lk-chip guard STAYS: its .on state owns a solid accent background
+         that the (0,2,1) tint rule would otherwise out-rank. */
+      html[data-look] .lk,
+      html[data-look] .thm,
+      html[data-look] .fnt,
+      html[data-look] .lk-chip:not(.on) {
+        background: var(--lk-card-bg, var(--surface-2));
+      }
+      /* the segmented track uses the reference's --bd (13% text) */
+      html[data-look] .look-seg {
+        background: color-mix(in srgb, var(--text) 13%, transparent);
+        border-color: color-mix(in srgb, var(--text) 13%, transparent);
+      }
+
+      /* r31 (user, img_5209): small light glow whenever the user SELECTS a
+         tab box / chip / toggle — the reference's selected affordance. The
+         glow is the accent at low alpha (ring) plus a soft outer bloom. */
+      .look-seg button.on,
+      .lk-chip.on,
+      .bgo.on,
+      .fnt.on,
+      .toggle-switch.is-on {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #a9c2ff) 20%, transparent),
+                    0 0 16px color-mix(in srgb, var(--accent, #a9c2ff) 42%, transparent);
+      }
+      /* r33 (user, img_5213: "its showing the box while sliding while real
+         websites doesn't shows the box while sliding"): the r31 :active ring
+         wrapped the whole bar in a glowing box mid-drag — GONE. The reference
+         keeps its sliders fully native (accent-color only, nothing appears
+         while sliding); the only focus affordance it ships is the global
+         keyboard-only :focus-visible outline (2px solid accent, offset 2,
+         no shadow) — mirrored here byte-for-byte. */
+      .lk-rg input[type="range"]:focus-visible {
+        outline: 2px solid var(--accent, #a9c2ff);
+        outline-offset: 2px;
+      }
+      /* r33: the touch-sensation soft glow. Nothing shows while merely
+         sliding; the halo appears only while the slider is HELD (pressed)
+         and follows the thumb, then fades away on release. The thumb is
+         custom-drawn because a box-shadow on the UA's native thumb paints
+         as a square — the drawn thumb is sized/coloured to read exactly
+         like the native accent thumb it replaces. The track keeps the
+         accent fill (Chrome-style progress up to the thumb; --rg-fill is
+         driven by LookRange on every input, and by the external sync on
+         preset/Random/Reset/save-load). */
+      .lk-rg input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
+        background: transparent;
+        --rg-fill: 50%;
+      }
+      .lk-rg input[type="range"]::-webkit-slider-runnable-track {
+        height: 5px;
+        border-radius: 99px;
+        background: linear-gradient(90deg,
+          var(--accent, #a9c2ff) var(--rg-fill, 50%),
+          color-mix(in srgb, var(--text, #eef5ff) 20%, transparent) var(--rg-fill, 50%));
+      }
+      .lk-rg input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 17px;
+        height: 17px;
+        margin-top: -6px;
+        border-radius: 50%;
+        border: 0;
+        background: var(--accent, #a9c2ff);
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .4);
+        transition: box-shadow .25s ease, transform .25s ease;
+      }
+      .lk-rg input[type="range"]:active::-webkit-slider-thumb {
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .4),
+                    0 0 0 8px color-mix(in srgb, var(--accent, #a9c2ff) 18%, transparent),
+                    0 0 18px color-mix(in srgb, var(--accent, #a9c2ff) 35%, transparent);
+        transform: scale(1.08);
+      }
+      .lk-rg input[type="range"]::-moz-range-track {
+        height: 5px;
+        border-radius: 99px;
+        background: color-mix(in srgb, var(--text, #eef5ff) 20%, transparent);
+      }
+      .lk-rg input[type="range"]::-moz-range-progress {
+        height: 5px;
+        border-radius: 99px;
+        background: var(--accent, #a9c2ff);
+      }
+      .lk-rg input[type="range"]::-moz-range-thumb {
+        width: 17px;
+        height: 17px;
+        border: 0;
+        border-radius: 50%;
+        background: var(--accent, #a9c2ff);
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .4);
+        transition: box-shadow .25s ease, transform .25s ease;
+      }
+      .lk-rg input[type="range"]:active::-moz-range-thumb {
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .4),
+                    0 0 0 8px color-mix(in srgb, var(--accent, #a9c2ff) 18%, transparent),
+                    0 0 18px color-mix(in srgb, var(--accent, #a9c2ff) 35%, transparent);
+        transform: scale(1.08);
+      }
+
+      /* r32: the r31 Snow/Cursor engine styles are GONE with their sections
+         (the r24 "no snow, no cursor" exclusion stands — user-ordered). */
+
+      /* corner roundness + spacing (density) — r33 (user, img_5213: "corner
+         roundness its not changing the inside of boxes options/tool boxes"):
+         the radius now REACHES the inner boxes using the reference's own
+         scale vocabulary — cards full (--r), nested cards *0.8, buttons
+         *0.72, segmented control *0.65, inputs/rows/colour swatches *0.6,
+         segmented buttons and theme swatches *0.5 — so "Corner roundness"
+         visibly shapes every option/tool box, not just the outer panels. */
+      html[data-look] .section, html[data-look] .summary-panel,
+      html[data-look] .kpi-card {
+        border-radius: var(--lk-radius, 10px);
+      }
+      html[data-look] .button,
+      html[data-look] .tool-button {
+        border-radius: calc(var(--lk-radius, 10px) * .72);
+      }
+      html[data-look] input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+      html[data-look] textarea, html[data-look] select,
+      html[data-look] .cr input[type="color"] {
+        border-radius: calc(var(--lk-radius, 10px) * .6);
+      }
+      html[data-look] .option-block, html[data-look] .provider-card,
+      html[data-look] .stream-card, html[data-look] .sub-dd-box,
+      html[data-look] .sub-seg-card, html[data-look] .sub-type-card,
+      html[data-look] .status-embed-box, html[data-look] .quality-drawer,
+      html[data-look] .thm, html[data-look] .fnt, html[data-look] .lk {
+        border-radius: calc(var(--lk-radius, 10px) * .8);
+      }
+      html[data-look] .option-row {
+        border-radius: calc(var(--lk-radius, 10px) * .6);
+      }
+      html[data-look] .look-seg {
+        border-radius: calc(var(--lk-radius, 10px) * .65);
+      }
+      html[data-look] .bgo {
+        border-radius: calc(var(--lk-radius, 10px) * .6);
+      }
+      html[data-look] .look-seg button,
+      html[data-look] .thm .pv2 {
+        border-radius: calc(var(--lk-radius, 10px) * .5);
+      }
+      /* chips are pills in the reference (and our .lk-chip already is one) */
+      html[data-look] .preset-chip {
+        border-radius: 99px;
+      }
+      html[data-look] .section, html[data-look] .summary-panel { padding: var(--lk-pad, 16px); }
+      html[data-look] .overview-grid, html[data-look] .stack { gap: var(--lk-gap, 12px); }
+      html[data-look] .kpi-grid { gap: var(--lk-gap, 12px); }
+
+      /* hover glow — the radial follows --mx/--my (set by the tilt runtime).
+         Strictly gated on data-look-glow="on": position:relative must never
+         change the layout context of sections while the feature is off. */
+      html[data-look-glow="on"] .section,
+      html[data-look-glow="on"] .summary-panel,
+      html[data-look-glow="on"] .kpi-card { position: relative; }
+      html[data-look-glow="on"] .section::before,
+      html[data-look-glow="on"] .summary-panel::before,
+      html[data-look-glow="on"] .kpi-card::before {
+        content: "";
+        position: absolute; inset: 0;
+        background: radial-gradient(280px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%);
+        opacity: 0; transition: opacity .3s; pointer-events: none;
+        border-radius: inherit;
+      }
+      /* r34 (user img_5216: "hover glow is not working"): the old
+         @media (hover:hover) wrapper made the glow literally unreachable on
+         touch-primary devices (iPhone reports hover:none) — the toggle was
+         on and nothing ever glowed. The reference has NO such gate:
+         body:not(.noglow) .card:hover::before{opacity:1} — iOS Safari
+         applies :hover on tap, so a tap lights the card exactly like the
+         reference behaves on a phone. Gate stays strictly on
+         data-look-glow="on" (position:relative must never change the layout
+         context of sections while the feature is off). */
+      html[data-look-glow="on"] .section:hover::before,
+      html[data-look-glow="on"] .summary-panel:hover::before,
+      html[data-look-glow="on"] .kpi-card:hover::before { opacity: 1; }
+      html[data-look-glow="on"] .section:active::before,
+      html[data-look-glow="on"] .summary-panel:active::before,
+      html[data-look-glow="on"] .kpi-card:active::before { opacity: 1; }
+
+      /* page animations (reference a-breathe/a-slide/a-pop/a-blur/a-fade) */
+      @keyframes lookBreathe { 0% { opacity: 0; transform: translateY(28px) scale(.94); } 55% { opacity: 1; transform: translateY(-4px) scale(1.012); } 78% { transform: translateY(1px) scale(.998); } 100% { opacity: 1; transform: none; } }
+      @keyframes lookSlide { from { opacity: 0; transform: translateX(-34px); } to { opacity: 1; transform: none; } }
+      @keyframes lookPop { 0% { opacity: 0; transform: scale(.72); } 60% { opacity: 1; transform: scale(1.04); } 100% { transform: none; } }
+      @keyframes lookBlur { from { opacity: 0; filter: blur(14px); transform: translateY(16px); } to { opacity: 1; filter: none; transform: none; } }
+      @keyframes lookFade { from { opacity: 0; } to { opacity: 1; } }
+      html[data-look-anim="breathe"] .content > div > * { animation: lookBreathe calc(.85s * var(--lk-anim-spd, 1)) cubic-bezier(.22,.9,.28,1) backwards; }
+      html[data-look-anim="slide"] .content > div > * { animation: lookSlide calc(.6s * var(--lk-anim-spd, 1)) cubic-bezier(.22,.9,.28,1) backwards; }
+      html[data-look-anim="pop"] .content > div > * { animation: lookPop calc(.55s * var(--lk-anim-spd, 1)) cubic-bezier(.22,.9,.28,1) backwards; }
+      html[data-look-anim="blur"] .content > div > * { animation: lookBlur calc(.6s * var(--lk-anim-spd, 1)) cubic-bezier(.22,.9,.28,1) backwards; }
+      html[data-look-anim="fade"] .content > div > * { animation: lookFade calc(.5s * var(--lk-anim-spd, 1)) ease backwards; }
+      html[data-look-anim="breathe"] .content > div > *:nth-child(2),
+      html[data-look-anim="slide"] .content > div > *:nth-child(2),
+      html[data-look-anim="pop"] .content > div > *:nth-child(2),
+      html[data-look-anim="blur"] .content > div > *:nth-child(2),
+      html[data-look-anim="fade"] .content > div > *:nth-child(2) { animation-delay: calc(55ms * var(--lk-anim-spd, 1)); }
+      html[data-look-anim="breathe"] .content > div > *:nth-child(3),
+      html[data-look-anim="slide"] .content > div > *:nth-child(3),
+      html[data-look-anim="pop"] .content > div > *:nth-child(3),
+      html[data-look-anim="blur"] .content > div > *:nth-child(3),
+      html[data-look-anim="fade"] .content > div > *:nth-child(3) { animation-delay: calc(110ms * var(--lk-anim-spd, 1)); }
+      html[data-look-anim="breathe"] .content > div > *:nth-child(n+4),
+      html[data-look-anim="slide"] .content > div > *:nth-child(n+4),
+      html[data-look-anim="pop"] .content > div > *:nth-child(n+4),
+      html[data-look-anim="blur"] .content > div > *:nth-child(n+4),
+      html[data-look-anim="fade"] .content > div > *:nth-child(n+4) { animation-delay: calc(165ms * var(--lk-anim-spd, 1)); }
+      @media (prefers-reduced-motion: reduce) {
+        html[data-look-anim] .content > div > *, .look-aur i { animation: none !important; }
+      }
+
+      /* r26: navigation position/labels CSS hooks are REMOVED with their
+         options (user order) — the sidebar nav renders stock: top rail,
+         labels on, permanently. */
+
+      /* ══════════ Themes pane controls (ported from the reference) ══════════ */
+      .lk-h3 { margin: 0; font-size: 1rem; font-weight: 700; letter-spacing: -0.01em; }
+      .lk-sub { margin: 3px 0 14px; color: var(--muted); font-size: 0.82rem; }
+      .lk-grid { display: grid; gap: 12px; margin-bottom: 4px; }
+      .lk-grid-3 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); }
+      .lk-grid-4 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); }
+      .lk { padding: 14px; text-align: left; cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 12px; transition: transform .25s var(--ease), border-color .2s; display: flex; flex-direction: column; gap: 3px; }
+      .lk:hover { transform: translateY(-3px); border-color: var(--accent); }
+      .lk .sw3 { height: 10px; border-radius: 99px; margin-bottom: 6px; }
+      .lk small { color: var(--muted); font-size: 0.72rem; }
+      .lk b { font-size: 0.84rem; }
+      .thm { display: flex; flex-direction: column; gap: 8px; padding: 10px; cursor: pointer; border-radius: 12px; border: 2px solid transparent; background: var(--surface-2); color: var(--text); transition: transform .25s var(--ease), border-color .2s; text-align: left; }
+      .thm:hover { transform: translateY(-3px); }
+      .thm.on { border-color: var(--accent); }
+      .thm .pv2 { height: 54px; border-radius: 8px; border: 1px solid var(--line); position: relative; overflow: hidden; }
+      .thm .pv2::after { content: ""; position: absolute; left: 8px; right: 40%; top: 8px; height: 8px; border-radius: 99px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+      .thm .pv2::before { content: ""; position: absolute; left: 8px; right: 8px; bottom: 8px; height: 20px; border-radius: 7px; background: rgba(128,128,128,.22); }
+      .thm b { font-size: 0.82rem; }
+      .thm small { color: var(--muted); font-size: 0.68rem; margin-top: -6px; }
+      /* r26: .wheelbox/.wwrap/.wheel/.wthumb/.wc (Accent colour wheel) and
+         .sws (accent presets) are removed with their sections (user order). */
+      .fnt { cursor: pointer; padding: 14px; border: 2px solid transparent; text-align: left; background: var(--surface-2); color: var(--text); border-radius: 12px; transition: transform .25s var(--ease), border-color .2s; }
+      .fnt.on { border-color: var(--accent); }
+      .fnt:hover { transform: translateY(-3px); }
+      .fnt .fh { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
+      .fnt .fbd { font-size: 0.78rem; color: var(--muted); margin-top: 3px; }
+      .fnt .nm { font-size: 0.68rem; color: var(--accent-ink); font-weight: 700; margin-top: 8px; }
+      .bgo { height: 64px; border-radius: 10px; border: 2px solid transparent; cursor: pointer; display: flex; align-items: flex-end; padding: 7px 9px; font-size: 0.72rem; font-weight: 800; color: #fff; transition: transform .25s var(--ease), border-color .2s; box-shadow: inset 0 0 0 1px rgba(128,128,128,.3); text-shadow: 0 1px 3px rgba(0,0,0,.55); }
+      .bgo.on { border-color: var(--accent); transform: scale(1.04); }
+      .cr { display: flex; gap: 10px; align-items: center; }
+      .cr .mut { color: var(--muted); font-size: 0.78rem; }
+      .cr input[type="color"] { width: 44px; height: 36px; border: 0; background: none; padding: 0; border-radius: 10px; cursor: pointer; }
+      /* ── r26 SPACING RHYTHM (user: "fix page animation and animations
+         speeds gaps its too close to each other. Fix all other sections
+         gaps too close and too far gaps") ──
+         The Themes pane's control labels (.lab) had NO stylesheet at all —
+         bare inline spans, so "Animation speed" hugged the chip row and
+         every label floated at random distances. One rhythm for the whole
+         pane: labels breathe above their control, controls keep a small
+         tail margin, stacked section cards get a real page-background gap. */
+      .lab {
+        display: block;
+        margin: 12px 0 6px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: var(--text);
+        line-height: 1.35;
+      }
+      .lk-h3 + .lab { margin-top: 0; }           /* label opens its section (Style) */
+      .lk-sub + .lab { margin-top: 2px; }        /* right after a section sub-line */
+      .lab + .row { margin: 2px 0 10px; }        /* Motion chip row */
+      .lk-rg-wrap { display: block; margin: 0 0 10px; }
+      .lk-rg { display: flex; gap: 12px; align-items: center; }
+      .lk-rg input[type="range"] { flex: 1; accent-color: var(--accent); height: 28px; }
+      .lk-rg output { min-width: 52px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 0.82rem; }
+      .look-seg { display: flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; flex-wrap: wrap; margin: 2px 0 12px; max-width: 480px; }
+      .look-seg button { flex: 1; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 700; font-size: 0.78rem; padding: 8px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; transition: .2s; }
+      .look-seg button.on { background: var(--accent); color: var(--lk-on, #111827); }
+      .look-sw { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+      .look-sw:last-child { border-bottom: 0; }
+      .look-sw .l b { display: block; font-size: 0.88rem; }
+      .look-sw .l small { color: var(--muted); font-size: 0.74rem; }
+      /* r28: live device-tilt status row (Themes → Motion, under 3D tilt) */
+      .tilt-status { display: flex; align-items: center; gap: 8px; padding: 10px 0 2px; flex-wrap: wrap; }
+      .tilt-status .provider-status-dot { flex: 0 0 auto; }
+      .tilt-status small { color: var(--muted); font-size: 0.74rem; line-height: 1.45; flex: 1; min-width: 200px; }
+      .tilt-status .button { padding: 5px 12px; font-size: 0.72rem; flex: 0 0 auto; }
+      .lk-chip { border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font: inherit; font-weight: 700; font-size: 0.78rem; padding: 7px 14px; border-radius: 99px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; transition: .2s; }
+      .lk-chip:hover { color: var(--text); transform: translateY(-1px); }
+      .lk-chip.on { background: var(--accent); color: var(--lk-on, #111827); border-color: transparent; }
+      .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+      .mut { color: var(--muted); }
+      /* r27: the 3D-tilt engine writes transforms per-frame (rAF + damping).
+         A CSS transition on the same property fought every write (lag +
+         spring overshoot = the old "not smooth / not working" feel), so
+         transform is NO LONGER transitioned here; surface changes still
+         animate border/background. */
+      html[data-look] .section, html[data-look] .kpi-card, html[data-look] .summary-panel {
+        transition: border-color .3s, background .4s;
+      }
+      /* r29 (user: "Fix this status box to full size", img_5192/5193): the
+         Status tab's embed box escapes the .content column padding (24px
+         desktop / 16px mobile) and runs edge-to-edge; the statusEmbedFit
+         effect sizes it from its top edge to the viewport bottom — no side
+         gutters, no dead strip under the box. Side borders go (the viewport
+         edge is the border); top/bottom keep the panel line. */
+      .status-embed-box {
+        margin-left: -24px;
+        margin-right: -24px;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        height: calc(100dvh - 170px); /* first-paint fallback; the fit effect owns the final height */
+      }
+      @media (max-width: 900px) {
+        .status-embed-box { margin-left: -16px; margin-right: -16px; }
+      }
+
+      /* ── Task 392 (reworked Task 393): LEGAL DISCLAIMER (every-load consent
+         gate) + Privacy Policy footer + modal ── The gate is an OPAQUE
+         full-viewport layer that replaces the app tree entirely (the early
+         return means nothing renders behind it — the solid background is
+         belt-and-braces for the frame the browser paints before React
+         commits). The body typography (.legal-doc-*) is shared by the gate
+         modal and the footer's Privacy Policy modal so both read identically. */
+      .legal-gate-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 2000;
+        display: grid;
+        place-items: center;
+        padding: var(--space-4);
+        background: var(--bg, #101114);
+        overflow-y: auto;
+      }
+
+      .legal-gate-modal {
+        width: min(100%, 620px);
+        margin: auto; /* center when the viewport is taller than the modal */
+      }
+
+      .legal-notice-modal {
+        width: min(100%, 560px);
+      }
+
+      .legal-gate-body {
+        display: grid;
+        gap: 10px;
+        color: var(--subtle);
+        font-size: 0.84rem;
+        line-height: 1.6;
+      }
+
+      .legal-doc { display: grid; gap: 10px; }
+      .legal-doc-p { margin: 0; }
+      .legal-doc-h {
+        margin: 6px 0 0;
+        font-size: 0.86rem;
+        font-weight: 700;
+        color: var(--text);
+        letter-spacing: 0.02em;
+      }
+      .legal-doc-ul {
+        margin: 0;
+        padding-left: 18px;
+        display: grid;
+        gap: 6px;
+      }
+      .legal-doc-ul li { margin: 0; }
+
+      .legal-decline-btn {
+        color: var(--text);
+      }
+
+      /* ── Task 393: the 404 landing page (declined consent) ── A generic,
+         convincing not-found page: opaque, centered, no branding, no links,
+         no footer — the configuration UI simply is not there. Task 395: the
+         decline is SINGLE-PRESS (the arm/confirm warning strip is gone — the
+         button row carries nothing above or below it but the two buttons). */
+      .legal-notfound {
+        position: fixed;
+        inset: 0;
+        z-index: 2000;
+        display: grid;
+        place-items: center;
+        padding: var(--space-4);
+        background: var(--bg, #101114);
+        color: var(--text);
+        overflow-y: auto;
+      }
+      .legal-notfound-inner {
+        display: grid;
+        justify-items: center;
+        gap: 10px;
+        text-align: center;
+      }
+      .legal-notfound-code {
+        font-size: clamp(72px, 18vw, 128px);
+        font-weight: 800;
+        line-height: 1;
+        letter-spacing: 0.04em;
+        color: var(--text);
+        opacity: 0.92;
+      }
+      .legal-notfound-title {
+        margin: 0;
+        font-size: 1.15rem;
+        font-weight: 700;
+      }
+      .legal-notfound-sub {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.86rem;
+        line-height: 1.5;
+      }
+
+      /* Task 395: the footer notices are TWO SEPARATE modals (privacy-only /
+         disclaimer-only) — the combined two-section divider layout is gone. */
+      .legal-doc-lead { color: var(--text); font-size: 0.9rem; }
+
+      .legal-gate-actions {
+        margin-top: var(--space-4);
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-2);
+      }
+
+      /* ── Task 392: the site footer (Task 395: Privacy Policy + Disclaimer
+         links side by side at the bottom) ── */
+      .app-footer {
+        border-top: 1px solid var(--line);
+        padding: 14px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        background: var(--surface);
+        color: var(--subtle);
+        font-size: 0.78rem;
+        line-height: 1.5;
+      }
+      .app-footer-text { max-width: 760px; }
+      .app-footer-link {
+        background: none;
+        border: none;
+        padding: 2px 0;
+        color: var(--accent);
+        font: inherit;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        cursor: pointer;
+      }
+      .app-footer-link:hover { color: var(--text); }
+      .app-footer-link:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+
+      @media (max-width: 900px) {
+        .app-footer { padding: 12px 16px; justify-content: flex-start; }
+        .legal-gate-actions { grid-template-columns: 1fr; }
       }

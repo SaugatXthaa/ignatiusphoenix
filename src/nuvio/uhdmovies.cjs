@@ -36,6 +36,8 @@
 // No captcha is solved and no ad is interacted with anywhere in this chain.
 
 const SITE_SECRETS = require('../utils/site-secrets.cjs');
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 
 const PROVIDER_NAME = 'UHDMovies';
 const DOMAIN_LIST_URL = 'https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json';
@@ -77,9 +79,11 @@ function createSession() {
     if (cookie) headers.Cookie = cookie;
     const init = { method: opts.method || 'GET', headers, signal: AbortSignal.timeout(opts.timeoutMs || FETCH_TIMEOUT_MS), redirect: opts.redirect || 'manual' };
     if (opts.body) { init.body = opts.body; }
-    const res = await fetch(url, init);
+    // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier uhdmovies): the tracker guard covered only the FIRST hop —
+    // every hop this session dials is upstream-chosen and now rides guardedProbeFetch; refusal → chain dropped.
+    const res = await guardedProbeFetch(url, init);
     absorb(res);
-    const body = res.status >= 300 && res.status < 400 ? '' : await res.text();
+    const body = res.status >= 300 && res.status < 400 ? '' : await boundedFetchText(res)
     return { status: res.status, location: res.headers.get('location'), body, finalUrl: res.url };
   }
   return { jar, fetchDoc };
@@ -109,7 +113,7 @@ async function tmdbGet(path) {
         headers: { 'User-Agent': UA, Accept: 'application/json' },
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
-      if (res.ok) return await res.json();
+      if (res.ok) return await boundedFetchJson(res)
       lastErr = new Error(`TMDB HTTP ${res.status}`);
     } catch (e) { lastErr = e; }
     await new Promise(r => setTimeout(r, 250 * (i + 1)));
@@ -134,8 +138,21 @@ async function domainCandidates() {
   try {
     const res = await fetch(DOMAIN_LIST_URL, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
     if (res.ok) {
-      const j = await res.json();
-      if (j && j.UHDMovies) domains = [String(j.UHDMovies), ...domains];
+      const j = await boundedFetchJson(res)
+      // Task 321 (security audit run-1, tracker-domains-json-unguarded-fetch-chain):
+      // the tracker value used to be prepended with NO URL check at all — an
+      // untrusted upstream string became the base of the whole fetchDoc chain.
+      // https + public egress policy now gate the candidate.
+      if (j && j.UHDMovies) {
+        try {
+          const u = new URL(String(j.UHDMovies));
+          const guard = require('../utils/egress-guard.cjs');
+          if (u.protocol === 'https:' && guard.isPublicHttpUrl(u)) {
+            await guard.assertPublicDns(u.hostname);
+            domains = [String(j.UHDMovies), ...domains];
+          }
+        } catch (e2) { /* hostile/unroutable tracker value — keep fallbacks */ }
+      }
     }
   } catch (e) { /* keep fallbacks */ }
   _domainCache = [...new Set(domains.map(d => d.replace(/\/+$/, '')))];
@@ -294,23 +311,35 @@ async function resolveInstant(instantUrl) {
     const u = new URL(instantUrl);
     if (u.searchParams.get('url')) {
       const token = u.searchParams.get('url');
-      if (/^https?:/i.test(token)) return isDirectVideo(token) ? token : token;
-      const apiRes = await fetch(`${u.origin}/api`, {
+      // r14 wave-2 (R14-10, confirmed: uhdmovies chain+dead gate): this gate
+      // was DEAD CODE — `isDirectVideo(token) ? token : token` returned the
+      // token on BOTH branches, so ANY http(s) `?url=` value the instant page
+      // carries was adopted verbatim as the final playable URL with zero
+      // policy (attacker-host adoption through the upstream-resolved chain;
+      // the same adoption-time class run-13 closed on the moviesdrive sibling).
+      // The intended gate is the family anchor the sibling fallback at the
+      // bottom of this function already uses (`if (isDirectVideo(real))
+      // return real`): only the measured family CDN hosts (workers.dev / R2 /
+      // googleusercontent / googlevideo) ship; anything else fails the leg
+      // honestly (null) and the chain moves on.
+      if (/^https?:/i.test(token)) return isDirectVideo(token) ? token : null;
+      // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier uhdmovies): instant legs dial upstream-derived URLs — guarded.
+      const apiRes = await guardedProbeFetch(`${u.origin}/api`, {
         method: 'POST',
         headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', 'x-token': u.hostname, Referer: instantUrl },
         body: `keys=${encodeURIComponent(token)}`,
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
-      const data = await apiRes.json().catch(() => null);
+      const data = await boundedFetchJson(apiRes).catch(() => null);
       if (data && data.url) return String(data.url).replace(/\\\//g, '/');
       // token page fallback: follow the browser flow for a ?url=http redirect
-      const r = await fetch(instantUrl, { headers: { ...BROWSER_HEADERS, Referer: 'https://driveseed.org/' }, redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-      await r.text();
+      const r = await guardedProbeFetch(instantUrl, { headers: { ...BROWSER_HEADERS, Referer: 'https://driveseed.org/' }, redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); // Task 390: guarded
+try { r.body?.cancel().catch(() => {}); } catch {} // Task 355 R14-15: body never needed — cancel instead of buffering
       const idx = r.url.indexOf('url=http');
       return idx >= 0 ? decodeURIComponent(r.url.slice(idx + 4)) : null;
     }
-    const r = await fetch(instantUrl, { headers: { ...BROWSER_HEADERS, Referer: 'https://driveseed.org/' }, redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    await r.text();
+    const r = await guardedProbeFetch(instantUrl, { headers: { ...BROWSER_HEADERS, Referer: 'https://driveseed.org/' }, redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); // Task 390: guarded
+try { r.body?.cancel().catch(() => {}); } catch {} // Task 355 R14-15: body never needed — cancel instead of buffering
     const idx = r.url.indexOf('url=http');
     if (idx >= 0) {
       const real = decodeURIComponent(r.url.slice(idx + 4));
@@ -408,7 +437,11 @@ async function collectReleases(tmdbId, meta) {
       releases = releases.concat(extractReleases(ph.value));
     }
   }
-  if (releases.length) _searchMemo.set(tmdbId, { ts: Date.now(), releases });
+  if (releases.length) {
+    // Task 189: cap — read-side TTL only left distinct tmdbIds resident forever.
+    if (_searchMemo.size >= 150) _searchMemo.delete(_searchMemo.keys().next().value);
+    _searchMemo.set(tmdbId, { ts: Date.now(), releases });
+  }
   return releases;
 }
 
@@ -460,7 +493,11 @@ async function getStreams(tmdbId, type, _season, _episode, meta) {
       });
     }
     log(`returning ${streams.length} stream(s) in ${Date.now() - t0}ms`);
-    if (streams.length) _resultCache.set(tmdbId, { ts: Date.now(), streams });
+    if (streams.length) {
+      // Task 189: cap — full stream arrays per tmdbId; bounded like the memo.
+      if (_resultCache.size >= 150) _resultCache.delete(_resultCache.keys().next().value);
+      _resultCache.set(tmdbId, { ts: Date.now(), streams });
+    }
     return streams;
   } catch (e) {
     err(`getStreams error: ${e.message}`);

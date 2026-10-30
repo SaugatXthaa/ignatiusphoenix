@@ -1,5 +1,5 @@
 // Task 63: broad subtitle verification via the REAL Stremio path (tt ids)
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 async function j(url, ms = 65000) {
   const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
   try { const r = await fetch(url, { signal: c.signal }); return await r.json(); }

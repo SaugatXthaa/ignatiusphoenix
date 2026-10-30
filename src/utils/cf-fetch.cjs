@@ -21,7 +21,15 @@
 
 'use strict';
 
-const { execFileSync } = require('child_process');
+// Task 189: async execFile, NOT execFileSync — the sync form FREEZES the whole
+// event loop for the full curl duration (up to maxTimeSec+15s), stalling every
+// concurrent /stream, /proxy and in-flight segment fetch on the instance. The
+// async form keeps the exact same subprocess/args/timeout semantics without
+// the global stall (both call sites are async scrapers and await the promise).
+const { execFile } = require('child_process');
+// Task 291 (rules.md r87 owner-decision → SHIPPED): shared entry + final-hop
+// egress policy for the curl consumers, adopting mapple's measured pattern.
+const { isPrivateHost, isPublicHttpUrl, assertPublicDns } = require('./egress-guard.cjs');
 
 // §4.2 — the FULL Chrome UA string is rejected as a bot by some CF sites;
 // the truncated one passes. Use SHORT_UA for curl fetches unless the site
@@ -48,14 +56,28 @@ const SHORT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
  */
 function curlArgsFor(url, opts = {}) {
   const { headers = {}, maxTimeSec = 30, head = false, userAgent = SHORT_UA, outFile, extraArgs = [] } = opts;
-  const args = ['-sL', '--max-time', String(maxTimeSec), '--compressed', '-H', `User-Agent: ${userAgent}`];
+  // Task 265 (CF/security audit): pin protocols to http(s) — curl 8.14.1
+  // MEASURED fetching file:// directly by default (and following redirects
+  // to non-http schemes), so a semi-trusted upstream URL (scraper-derived)
+  // could read local files or hit gopher SSRF through this helper. The `--`
+  // end-of-options terminator stops a URL beginning with `-` from being
+  // parsed as curl flags (it is always the LAST argv element).
+  const args = ['-sL', '--max-time', String(maxTimeSec), '--compressed', '--proto', '=http,https', '--proto-redir', '=http,https', '-H', `User-Agent: ${userAgent}`];
   for (const [k, v] of Object.entries(headers)) {
     if (String(k).toLowerCase() === 'user-agent') continue;
-    args.push('-H', `${k}: ${v}`);
+    // Task 394 (audit-cf-run1 defense-in-depth: cf-fetch-header-crlf): the
+    // name/value ride a single argv element, so there is no shell to inject —
+    // but an embedded CR/LF inside an upstream-derived value makes curl either
+    // error out or emit a folded/injected header line. Strip control chars at
+    // the ONE place every cf-fetch consumer passes through.
+    const hk = String(k).replace(/[\r\n\0]+/g, '');
+    const hv = String(v).replace(/[\r\n\0]+/g, ' ');
+    args.push('-H', `${hk}: ${hv}`);
   }
   if (head) args.push('-I');
   if (outFile) args.push('-o', outFile);
   args.push(...extraArgs);
+  args.push('--'); // Task 265: everything after `--` is a URL, never a flag
   args.push(url);
   return args;
 }
@@ -73,20 +95,23 @@ function curlArgsFor(url, opts = {}) {
 async function fetchWithCurl(url, opts = {}) {
   const { maxBufferMB = 50, timeoutMs, ...argOpts } = opts;
   const maxTimeSec = argOpts.maxTimeSec || 30;
-  return new Promise((resolve, reject) => {
-    let body;
-    try {
-      body = execFileSync('curl', curlArgsFor(url, argOpts), {
+  let body;
+  try {
+    body = await new Promise((resolve, reject) => {
+      execFile('curl', curlArgsFor(url, argOpts), {
         encoding: 'buffer',
         maxBuffer: maxBufferMB * 1024 * 1024,
         timeout: timeoutMs || maxTimeSec * 1000 + 15000,
+      }, (err, stdout) => {
+        if (err) return reject(err);
+        resolve(stdout);
       });
-    } catch (e) {
-      return reject(new Error(`curl failed: ${(e.message || String(e)).slice(0, 120)}`));
-    }
-    if (!body || body.length === 0) return reject(new Error('curl returned empty body'));
-    resolve(body);
-  });
+    });
+  } catch (e) {
+    throw new Error(`curl failed: ${(e.message || String(e)).slice(0, 120)}`);
+  }
+  if (!body || body.length === 0) throw new Error('curl returned empty body');
+  return body;
 }
 
 
@@ -101,28 +126,139 @@ async function fetchWithCurl(url, opts = {}) {
  * @param {object} [opts] same as fetchWithCurl
  * @returns {Promise<{status: number, text: string, bytes: Buffer}>}
  */
-function fetchWithCurlStatus(url, opts = {}) {
-  const { maxBufferMB = 50, timeoutMs, ...argOpts } = opts;
+async function fetchWithCurlStatus(url, opts = {}) {
+  const { maxBufferMB = 50, timeoutMs, reportEffectiveUrl = false, ...argOpts } = opts;
   const maxTimeSec = argOpts.maxTimeSec || 30;
-  return new Promise((resolve, reject) => {
-    let body;
-    try {
-      body = execFileSync('curl', [...curlArgsFor(url, argOpts), '-w', '\n__CURL_STATUS__%{http_code}'], {
+  // Task 288 (audit cadence run-4): opt-in %{url_effective} in the SAME write-out
+  // tail so callers that fetch upstream-controlled URLs through curl's redirect
+  // following can run the shared final-hop policy (additive — the default tail
+  // is byte-identical for every existing consumer).
+  // LATENT-BUG FIX (Task 288): the write-out was appended to the argv AFTER
+  // curlArgsFor's `--` URL terminator — curl parsed `-w` + the format string as
+  // MORE URLs and exited 3 (URL malformed) on EVERY call since Task 110. The
+  // ladder's failure was always absorbed by earlier rungs, so it stayed hidden.
+  // The write-out now rides extraArgs, which curlArgsFor places BEFORE `--`.
+  const writeOut = reportEffectiveUrl
+    ? '\n__CURL_EFF__%{url_effective}__CURL_STATUS__%{http_code}'
+    : '\n__CURL_STATUS__%{http_code}';
+  const mergedArgOpts = { ...argOpts, extraArgs: [...(argOpts.extraArgs || []), '-w', writeOut] };
+  let body;
+  try {
+    body = await new Promise((resolve, reject) => {
+      execFile('curl', curlArgsFor(url, mergedArgOpts), {
         encoding: 'buffer',
         maxBuffer: maxBufferMB * 1024 * 1024,
         timeout: timeoutMs || maxTimeSec * 1000 + 15000,
+      }, (err, stdout) => {
+        if (err) return reject(err);
+        resolve(stdout);
       });
-    } catch (e) {
-      return reject(new Error(`curl failed: ${(e.message || String(e)).slice(0, 120)}`));
-    }
-    const text = body.toString('utf8');
-    const m = text.match(/\n__CURL_STATUS__(\d{3})\s*$/);
-    if (!m) return reject(new Error('curl status tail missing'));
-    const status = parseInt(m[1], 10);
-    const payload = text.slice(0, text.length - m[0].length);
-    resolve({ status, text: payload, bytes: Buffer.from(payload, 'utf8') });
-  });
+    });
+  } catch (e) {
+    throw new Error(`curl failed: ${(e.message || String(e)).slice(0, 120)}`);
+  }
+  const text = body.toString('utf8');
+  let m, payload, effectiveUrl;
+  if (reportEffectiveUrl) {
+    // combined tail: "\n__CURL_EFF__<url>__CURL_STATUS__<code>$" (url_effective
+    // has no newlines; the body itself ends before the \n that opens the tail)
+    m = text.match(/\n__CURL_EFF__([^\n]*)__CURL_STATUS__(\d{3})\s*$/);
+    if (!m) throw new Error('curl status tail missing');
+    effectiveUrl = m[1].trim();
+    payload = text.slice(0, m.index);
+  } else {
+    m = text.match(/\n__CURL_STATUS__(\d{3})\s*$/);
+    if (!m) throw new Error('curl status tail missing');
+    payload = text.slice(0, m.index);
+  }
+  const status = parseInt(m[2] || m[1], 10);
+  const out = { status, text: payload, bytes: Buffer.from(payload, 'utf8') };
+  if (reportEffectiveUrl) out.effectiveUrl = effectiveUrl;
+  return out;
 }
 
-module.exports = { SHORT_UA, curlArgsFor, fetchWithCurl, fetchWithCurlStatus };
+/**
+ * Task 210: centralized Cloudflare-challenge body detector.
+ *
+ * Context: the Task 209b got-scraping middle steps only rejected bodies
+ * containing the literal "Just a moment". Cloudflare's CURRENT managed
+ * challenge (measured live on new.katmoviehd.top 2026-10-08) ships a full
+ * HTML page whose markers are `_cf_chl_opt` / `challenges.cloudflare.com`
+ * and does NOT contain "Just a moment" anywhere — so challenge pages were
+ * silently accepted as valid data, killed the JSON/NDJSON parse downstream,
+ * and the curl fallback rung never got its chance (measured zero cards on
+ * katdrama/animecube while curl passed the same URL).
+ *
+ * Conservative on purpose: only STRONG CF markers flag a body. A short HTML
+ * fragment that merely mentions cloudflare in passing (e.g. a site blog
+ * post) will NOT be flagged unless a challenge-specific marker is present.
+ *
+ * @param {string|Buffer} body
+ * @returns {boolean} true when the body is a CF challenge/block page
+ */
+function isChallengeBody(body) {
+  if (!body) return false;
+  const s = typeof body === 'string' ? body : body.toString('utf8');
+  if (!s) return false;
+  return (
+    s.includes('_cf_chl_opt') ||
+    s.includes('challenges.cloudflare.com') ||
+    s.includes('cf-chl-bypass') ||
+    s.includes('cf_chl_prog') ||
+    s.includes('Just a moment') ||
+    s.includes('Verifying you are human') ||
+    s.includes('verify you are human') ||
+    s.includes('Checking if the site connection is secure') ||
+    s.includes('Attention Required! | Cloudflare') ||
+    (s.includes('cloudflare') && s.includes('enable JavaScript and cookies'))
+  );
+}
+
+// Task 291: the run-5 audit's "cf-fetch curl-consumer migration" — the four
+// consumers (filmu/katdrama/animecube/nxsha) previously curl-fetched upstream
+// URLs with NO entry policy and NO effective-URL final-hop policy (nxsha's
+// curlSniff additionally lacked any host policy on fully upstream-parsed
+// URLs). mapple was the sole adopter of the shared boundary. This helper is
+// the ONE guarded curl path every consumer now rides:
+//   1. ENTRY: refuse private/non-public targets before any socket opens
+//      (URL objects only — a string arg has no .protocol and fail-closes).
+//   2. FINAL HOP: curl follows redirects (-sL); %{url_effective} is what was
+//      ACTUALLY fetched — the private-host + DNS policy re-runs on it.
+// Returns { status, text, bytes, effectiveUrl } (fetchWithCurlStatus shape).
+// Throws EGRESS_PRIVATE-tagged errors on policy refusal (callers log + fail
+// honest — never fabricate a card from a refused fetch).
+async function fetchWithCurlGuarded(url, opts = {}) {
+  let u;
+  try { u = new URL(url); } catch {
+    throw Object.assign(new Error('EGRESS_PRIVATE: invalid URL'), { code: 'EGRESS_PRIVATE' });
+  }
+  if (!isPublicHttpUrl(u)) {
+    throw Object.assign(new Error(`EGRESS_PRIVATE: entry host ${u.hostname} is not a public http(s) target`), { code: 'EGRESS_PRIVATE' });
+  }
+  try { await assertPublicDns(u.hostname); } catch (dnsErr) {
+    if (dnsErr?.code === 'EGRESS_PRIVATE') {
+      throw Object.assign(new Error(`EGRESS_PRIVATE: ${u.hostname} resolves to private address space`), { code: 'EGRESS_PRIVATE' });
+    }
+    // other DNS failures are not a block — the connection itself fails honestly
+  }
+  const r = await fetchWithCurlStatus(url, { ...opts, reportEffectiveUrl: true });
+  if (r.effectiveUrl) {
+    let effHost = '';
+    try { effHost = new URL(r.effectiveUrl).hostname.toLowerCase(); } catch {
+      throw Object.assign(new Error('EGRESS_PRIVATE: curl reported an unparseable effective URL'), { code: 'EGRESS_PRIVATE' });
+    }
+    let privateFinal = isPrivateHost(effHost);
+    if (!privateFinal) {
+      try { await assertPublicDns(effHost); } catch (dnsErr) {
+        if (dnsErr?.code === 'EGRESS_PRIVATE') privateFinal = true;
+      }
+    }
+    if (privateFinal) {
+      throw Object.assign(new Error(`EGRESS_PRIVATE: curl final hop ${effHost} is not a public target`), { code: 'EGRESS_PRIVATE' });
+    }
+  }
+  return r;
+}
+
+module.exports = { SHORT_UA, curlArgsFor, fetchWithCurl, fetchWithCurlStatus, fetchWithCurlGuarded, isChallengeBody };
 

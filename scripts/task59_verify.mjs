@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Task 59 production verification: fixed family isolated + merged behavior.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 
 async function probeOne(sourceId, spec) {

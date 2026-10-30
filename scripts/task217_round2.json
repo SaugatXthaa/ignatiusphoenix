@@ -1,0 +1,269 @@
+{
+ "acermovies::cooldown-check": {
+  "status": 200,
+  "count": 2,
+  "durationMs": 6121,
+  "logs": "",
+  "streams": [
+   {
+    "h": 480,
+    "q": null,
+    "label": "AcerMovies",
+    "t": "Inception (2010) (480p)"
+   },
+   {
+    "h": 720,
+    "q": null,
+    "label": "AcerMovies",
+    "t": "Inception (2010) (720p)"
+   }
+  ]
+ },
+ "nxsha::cooldown-check": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 32071,
+  "logs": "[warn] [nxsha] mirror 429 on /api/servers — cooldown 15min | [warn] [nxsha] mirror 429 on /api/subtitles — cooldown 15min | [warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout | [warn] [nxsha] mirror error on /api/subtitles: The operation was aborted due to timeout | [warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout | [warn] [nxsha] mirror error on /api/subtitles: The operation was aborted due to timeout",
+  "streams": []
+ },
+ "animecube::frieren-recheck": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 1001,
+  "logs": "",
+  "streams": []
+ },
+ "animekai::frieren-recheck": {
+  "status": 200,
+  "count": 2,
+  "durationMs": 2373,
+  "logs": "[AnimeKai] direct path: mal=52991 (\"Sousou no Frieren\") via \"Frieren: Beyond Journey's End\" | [AnimeKai] got(h2) 200 len=1840 for https://zokoanime.video/stream/mal/52991/1/sub | [AnimeKai] got(h2) 200 len=1840 for https://zokoanime.video/stream/mal/52991/1/dub | [AnimeKai] S1E1 mal=52991 → 2 stream(s) (direct)",
+  "streams": [
+   {
+    "h": 1080,
+    "q": null,
+    "label": "AnimeKai",
+    "t": "Frieren: Beyond Journey's End S01E01 (AnimeKai SUB)"
+   },
+   {
+    "h": 1080,
+    "q": null,
+    "label": "AnimeKai",
+    "t": "Frieren: Beyond Journey's End S01E01 (AnimeKai DUB)"
+   }
+  ]
+ },
+ "nikastream::frieren-recheck": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 12290,
+  "logs": "[NikaStream] Request: tmdb=209867 type=tv S1E1 | [NikaStream] TMDB: Frieren: Beyond Journey's End (2023) | [NikaStream] AniList: 154587 (MAL: 52991, title: Frieren: Beyond Journey’s End) | [NikaStream] Fetching episode lists from all 11 providers in parallel... | [NikaStream] Providers with episodes:  | [NikaStream] No providers have this anime",
+  "streams": []
+ },
+ "anisnatch::frieren-recheck": {
+  "status": 200,
+  "count": 15,
+  "durationMs": 5993,
+  "logs": "[anisnatch] ship-time validation dropped 1/16 dead card(s) | [anisnatch] 15 playable stream(s)",
+  "streams": [
+   {
+    "h": 1080,
+    "q": null,
+    "label": "AniSnatch",
+    "t": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey's End (2023) — DUB · Pika"
+   },
+   {
+    "h": 1080,
+    "q": null,
+    "label": "AniSnatch",
+    "t": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey's End (2023) — SUB · Pika"
+   },
+   {
+    "h": 1080,
+    "q": null,
+    "label": "AniSnatch",
+    "t": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey's End (2023) — DUB · OtakuV"
+   },
+   {
+    "h": 1080,
+    "q": null,
+    "label": "AniSnatch",
+    "t": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey's End (2023) — DUB · OtakuV"
+   },
+   {
+    "h": 1080,
+    "q": null,
+    "label": "AniSnatch",
+    "t": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey's End (2023) — SUB · AniAra"
+   }
+  ]
+ },
+ "anisnatch::dune2-recheck": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 766,
+  "logs": "[anisnatch] empty resolve (attempt 1/2), retrying",
+  "streams": []
+ },
+ "cineby::upstream-recheck": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 1128,
+  "logs": "[Cineby] Request: tmdb=693134 type=movie imdb=tt15239678 origLang=en | [Cineby] speedracelight edge 5xx — marked down 120s, skipping retries | [Cineby] provider returned 0 streams",
+  "streams": []
+ },
+ "videasy::upstream-recheck": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "logs": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail",
+  "streams": []
+ },
+ "videasyto::upstream-recheck": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 5084,
+  "logs": "[VidEasy] Starting extraction for TMDB ID: 693134, Type: movie | [VidEasy] Media Details: \"Dune: Part Two\" (2024) | Duration: 167 min | [VidEasy] Fetching seed from: https://api.speedracelight.com/seed?mediaId=693134 | [err] [VidEasy] Error in getStreams: Seed HTTP 502 | [VidEasy] Starting extraction for TMDB ID: 693134, Type: movie | [VidEasy] Media Details: \"Dune: Part Two\" (2024) | Duration: 167 min | [VidEasy] Fetching seed from: https://api.speedracelight.com/seed?mediaId=693134 | [err] [VidEasy] Error in getStreams: Seed HTTP 502 | [VidEasy] Starting extraction for TMDB ID: 693134, Type: movie | [VidEasy] Media Details: \"Dune: Part Two\" (2024) | Duration: 167 min | [VidEasy] Fetching seed from: https://api.speedracelight.com/seed?mediaId=693134 | [err] [VidEasy] Error in getStreams: Seed HTTP 502 | [videasyto] speedracelight edge 5xx — marked down 120s",
+  "streams": []
+ },
+ "cinebyrocks::structural-check": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 625,
+  "logs": "[Cineby] Request: tmdb=693134 type=movie | [Cineby] TMDB: Dune: Part Two (2024) | [Cineby] Fetching VidRock direct streams from vidbolt (Cipher)... | [Cineby] FastVa API HTTP 404 | [Cineby] VidRock API HTTP 404 | [Cineby] VidRock API returned 0 sources | [Cineby] Added 0 direct playable streams from Cipher | [Cineby] Adding iframe embed streams for all 8 servers... | [Cineby]   Cipher (vidbolt): iframe added | [Cineby]   Nova (cinesrc): iframe added | [Cineby]   Crimson (vidcore): iframe added | [Cineby]   Helix (vidnest): iframe added | [Cineby]   Astra (vidlink): iframe added | [Cineby]   Ironclad (vidsrc): iframe added | [Cineby]   Vale (vidgod): iframe added | [Cineby]   Lumen (filmu): iframe added | [Cineby] 8 streams total | [cinebyrocks] no direct playable streams (all iframe)",
+  "streams": []
+ },
+ "katdrama::heist-recheck": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 27891,
+  "logs": "[err] [katdrama] NO episodeRef S2E1 in money-heist-korea-joint-economic-area-s01 (episodes=0 markers=6) | [err] [katdrama] match new.katmoviehd.top/money-heist-s2-4rb S2E1 episodes=9 goRefs=1 kmhd=0 hub=0 | [err] [katdrama] gofile both transports stalled — hanging up gofile for 10min | [err] [katdrama] gofile contents 0WZ7wy: transport failed",
+  "streams": []
+ },
+ "katdrama::dune2-recheck": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 626,
+  "logs": "",
+  "streams": []
+ },
+ "movielinkbd::down-check": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 3725,
+  "logs": "[MovieLinkBD] Request: tmdb=693134 type=movie (Fetcher transport) | [MovieLinkBD] TMDB: Dune: Part Two (2024) | [fetcher] got-scraping fallback w23gdv.movielinkbd.pw → 403 (not 2xx) | [fetcher] got-scraping fallback vpha33.movielinkbd.pw → 403 (not 2xx) | [fetcher] got-scraping fallback 4njk4c.movielinkbd.pw → 403 (not 2xx) | [fetcher] got-scraping fallback 7wjhad.movielinkbd.pw → 403 (not 2xx) | [fetcher] got-scraping fallback movielinkbd.pw → 403 (not 2xx) | [fetcher] got-scraping fallback ssged4.movielinkbd.li → 403 (not 2xx) | [fetcher] got-scraping fallback movielinkbd.one → 403 (not 2xx) | [err] [MovieLinkBD] search error: unknown error | [MovieLinkBD] no search results",
+  "streams": []
+ },
+ "multishows::dune2-recheck": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 32000,
+  "logs": "[MultiShows] Request: name=\"Dune: Part Two\" year=2024 type=movie | [MultiShows] matched movie/dune-part-two (Dune: Part Two) | [MultiShows] 2 server embed(s): Multi Server | Multi Server [Bangla] | [multishows] movie Dune: Part Two (2024) → 0 card(s)",
+  "streams": []
+ },
+ "multishows::bbad-recheck": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 32002,
+  "logs": "[MultiShows] Request: name=\"Breaking Bad\" year=2008 type=series S1E1 | [multishows] series Breaking Bad S01E01 → 0 card(s)",
+  "streams": []
+ },
+ "persianstremio::down-check": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 1039,
+  "logs": "[PersianStremio] Request: tmdbId=693134 type=movie s=null e=null | [PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt15239678.json | [err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt15239678.json -> HTTP 503 | [PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/693134.json | [PersianStremio] No streams returned from PersianStremio | [persianstremio] empty resolve (attempt 1/2), retrying | [PersianStremio] Request: tmdbId=693134 type=movie s=null e=null | [PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt15239678.json | [err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt15239678.json -> HTTP 503 | [PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/6931",
+  "streams": []
+ },
+ "stellar::structural-check": {
+  "status": 200,
+  "count": 0,
+  "durationMs": 1034,
+  "logs": "[Stellar] Request: tmdb=693134 type=movie | [Stellar] TMDB: Dune: Part Two (2024) | [Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)... | [Stellar] Resolve failed: Challenge HTTP 404 | [stellar] empty resolve (attempt 1/2), retrying | [Stellar] Request: tmdb=693134 type=movie | [Stellar] TMDB: Dune: Part Two (2024) | [Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)... | [Stellar] Resolve failed: Challenge HTTP 404",
+  "streams": []
+ },
+ "cinehdplus::1stream-recheck": {
+  "status": 200,
+  "count": 1,
+  "durationMs": 3088,
+  "logs": "[cinehdplus] search imdb: matched via tt1375666 → https://cinehdplus.surf/peliculas/7817-origen-ver-online-hd.html | [cinehdplus] verhdlink serial: 0 mirror(s) for tt1375666",
+  "streams": [
+   {
+    "h": null,
+    "q": null,
+    "label": "",
+    "t": "Origen · UnlimPlay"
+   }
+  ]
+ },
+ "vegamovies::1stream-recheck": {
+  "status": 200,
+  "count": 1,
+  "durationMs": 99,
+  "logs": "",
+  "streams": [
+   {
+    "h": null,
+    "q": null,
+    "label": "VegaMovies",
+    "t": "Inception (2010)"
+   }
+  ]
+ },
+ "vidfast::1stream-recheck": {
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "logs": "",
+  "streams": [
+   {
+    "h": null,
+    "q": null,
+    "label": "",
+    "t": "Inception (2010)"
+   }
+  ]
+ },
+ "vixsrc::1stream-recheck": {
+  "status": 200,
+  "count": 1,
+  "durationMs": 1,
+  "logs": "",
+  "streams": [
+   {
+    "h": null,
+    "q": null,
+    "label": "VixSrc",
+    "t": "Inception (2010)"
+   }
+  ]
+ },
+ "anibd::1stream-recheck": {
+  "status": 200,
+  "count": 1,
+  "durationMs": 707,
+  "logs": "",
+  "streams": [
+   {
+    "h": 1080,
+    "q": null,
+    "label": "AniBD",
+    "t": "Frieren: Beyond Journey's End S01E01 (Sub · S-sub)"
+   }
+  ]
+ },
+ "anikototv::1stream-recheck": {
+  "status": 200,
+  "count": 1,
+  "durationMs": 1089,
+  "logs": "",
+  "streams": [
+   {
+    "h": 720,
+    "q": null,
+    "label": "AnikotoTV",
+    "t": "Frieren: Beyond Journey's End S01E01 — 🎦 Frieren: Beyond Journey's End - (2023)\n🎬 S1E1 -"
+   }
+  ]
+ }
+}

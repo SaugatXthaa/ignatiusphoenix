@@ -1,3 +1,10 @@
+const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 394 (audit-cf-run1 same-class residue — nuvio bare-fetch tier tail):
+// the two central helpers dialed bare. Entry name+DNS policy before the
+// socket, final-hop check on the followed redirect; a refusal lands in the
+// existing catch → the module's failure shape ({status:-1} / {status:-1,data:null}) —
+// fail-closed with zero behavior drift for public targets.
+const { assertPublicProbeEntry, assertPublicFinalHopUrl } = require('../utils/guardedProbe.cjs');
 /**
  * AnimesDigital - Nuvio Provider (Fixed Build)
  *
@@ -74,6 +81,7 @@ function fetchText(url, opts) {
   if (!opts) opts = {};
   return __async(this, null, function* () {
     try {
+      assertPublicProbeEntry(url); // Task 394: policy before the socket
       var r = yield fetch(url, {
         method: opts.method || "GET",
         redirect: "follow",
@@ -86,7 +94,8 @@ function fetchText(url, opts) {
           opts.headers || {}
         ),
       });
-      return { status: r.status, text: yield r.text() };
+      assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
+      return { status: r.status, text: yield boundedFetchText(r) };
     } catch (e) {
       return { status: -1, text: "" };
     }
@@ -97,6 +106,7 @@ function fetchJson(url, opts) {
   if (!opts) opts = {};
   return __async(this, null, function* () {
     try {
+      assertPublicProbeEntry(url); // Task 394: policy before the socket
       var r = yield fetch(url, {
         method: opts.method || "GET",
         redirect: "follow",
@@ -109,7 +119,8 @@ function fetchJson(url, opts) {
           opts.headers || {}
         ),
       });
-      var t = yield r.text();
+      assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
+      var t = yield boundedFetchText(r)
       try { return { status: r.status, data: JSON.parse(t) }; }
       catch (e) { return { status: r.status, data: null, raw: t }; }
     } catch (e) {
@@ -717,7 +728,21 @@ function getStreams(tmdbId, type, season, episode) {
 
         var sx = extractStream(epRes.text);
         if (!sx) {
-          console.log("[" + PROVIDER_TAG + "] no stream extracted from " + epUrl);
+          // Task 160 (2026-10-02): the site added a click-gated ad unlock —
+          // player1/player2 divs now contain only an `ad-protected-cover` <a>
+          // whose href is an ENCRYPTED ad-chain token (investcentro.com →
+          // mixumenu.com → …). The real jwplayer iframe is rendered server-side
+          // ONLY for sessions registered as ad-clickers via rotating obfuscated
+          // scripts (cloudfront liqdd / salseprudely). Verified NOT unlockable
+          // by: session cookies, Referer (campaign/root/other), Googlebot or
+          // mobile UAs; the real player is nowhere in the DOM. When this gate
+          // reverts (ad experiments usually do), extractStream() self-heals —
+          // its iframe/videohls.php parsers are unchanged and intact.
+          if (/ad-protected-cover/.test(epRes.text)) {
+            console.log("[" + PROVIDER_TAG + "] video page is ad-click-gated (Task 160 class) — honest zero: " + epUrl);
+          } else {
+            console.log("[" + PROVIDER_TAG + "] no stream extracted from " + epUrl);
+          }
           continue;
         }
 

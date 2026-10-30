@@ -1,3 +1,6 @@
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 390 (audit-cf-run1: nuvio-bare-fetch-tier framextv.cjs): entry+final-hop egress policy on scraper rungs
+const { guardedProbeFetch, assertPublicProbeEntry, assertPublicFinalHopUrl } = require('../utils/guardedProbe.cjs'); // Task 390: got-tier parity on the primary rung
 // src/nuvio/framextv.cjs
 // FrameX TV — Multi-Provider Stream Extractor (direct playable HLS up to 4K)
 //
@@ -45,8 +48,15 @@
 
 'use strict';
 
+// Task 251 DOMAIN SPLIT (verified 2026-10): the SITE moved framextv.tech →
+// framextv.xyz (old domain 301-redirects there), but the API host is STILL
+// api.framextv.tech — api.framextv.xyz does not resolve in DNS and the new
+// .xyz site's own JS bundle calls https://api.framextv.tech. Do NOT change
+// API_BASE to .xyz unless the API host itself moves (probe DNS first).
 const API_BASE = 'https://api.framextv.tech';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+// Task 251: site Referer updated to the new domain (matches what the .xyz
+// site's own frontend now sends; API verified answering to both).
 
 // All 20 providers — ordered by typical quality (4K-capable first)
 const ALL_PROVIDERS = [
@@ -113,8 +123,8 @@ async function fetchJson(url, timeout = REQUEST_TIMEOUT_MS, retries = REQUEST_RE
     'Accept': 'application/json',
     // Task 84: mirror streamxtv's header set — streamxtv sends a same-site
     // Referer and gets through; header-order/Referer may factor into the
-    // API's per-IP throttling decisions.
-    'Referer': 'https://framextv.tech/',
+    // API's per-IP throttling decisions. Task 251: site domain .tech → .xyz.
+    'Referer': 'https://framextv.xyz/',
   };
   let lastErr;
   // Primary: got-scraping (browser TLS fingerprint) — proven from Render egress
@@ -122,12 +132,14 @@ async function fetchJson(url, timeout = REQUEST_TIMEOUT_MS, retries = REQUEST_RE
   if (gs) {
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
+        assertPublicProbeEntry(url); // Task 390: got rung carries the same entry policy
         const res = await gs.get(url, {
           headers,
           timeout: { request: timeout },
           throwHttpErrors: false,
           http2: false,
         });
+        assertPublicFinalHopUrl(res && res.url);
         if (res.statusCode !== 200) throw new Error(`HTTP ${res.statusCode}`);
         return JSON.parse(res.body);
       } catch (e) {
@@ -142,9 +154,9 @@ async function fetchJson(url, timeout = REQUEST_TIMEOUT_MS, retries = REQUEST_RE
   if (!gs) {
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
-        const r = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
+        const r = await guardedProbeFetch(url, { headers, signal: AbortSignal.timeout(timeout) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return await r.json();
+        return await boundedFetchJson(r)
       } catch (e) {
         lastErr = e;
         if (attempt < retries) await sleep(1500 * (attempt + 1));
@@ -161,6 +173,11 @@ function normalizeQuality(rawQuality) {
   if (!rawQuality) return 'HLS';
   const q = String(rawQuality).trim();
   const ql = q.toLowerCase();
+
+  // Task 165: 4K detection FIRST (parity with streamxtv.cjs fix) — the API
+  // emits combined labels like "4K / 1080p"; the old first-\d+p-match
+  // relabeled those streams 1080p and the source's 4K tier vanished.
+  if (/(^|[^a-z])4k([^a-z]|$)/i.test(ql) || ql.includes('2160')) return '4K';
 
   // Standard resolution labels
   if (ql === '2160p' || ql === '4k') return '4K';

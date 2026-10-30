@@ -12,7 +12,7 @@
 //      payload the UI sends
 //   5. API: season-pack probe card shows the S02 pack folder and ZERO movie
 //      base folderName; movie card unchanged; hygiene (no leaks, no gaps)
-const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const ok = (cond, label, extra = '') => {
   if (cond) { pass++; console.log(`  PASS ${label}`); }

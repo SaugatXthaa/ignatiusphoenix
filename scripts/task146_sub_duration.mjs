@@ -4,7 +4,7 @@
 // to different content (episode subs on a movie, another cut, etc.)
 import fs from 'fs';
 
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const id = process.argv[2] || 'tt32820897';
 const type = process.argv[3] || 'movie';
 const RUNTIME_MIN = Number(process.argv[4] || 154);

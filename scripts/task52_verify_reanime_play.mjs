@@ -3,7 +3,7 @@
  * Task 52: deep playability verification of a reanime-proxy card on production.
  * Follows: card playlist -> audio/variant playlists -> segment bytes.
  */
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 async function main() {
   const probe = await fetch(`${BASE}/debug/source/reanime?type=series&id=tmdb:209867:1:1&full=1`);

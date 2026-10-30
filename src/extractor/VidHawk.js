@@ -22,24 +22,35 @@
 
 import { Format } from '../types.js';
 import { Extractor } from './Extractor.js';
+// Task 390 (audit-cf-run1: got-bare-fetch VidHawk.js): entry+final-hop egress policy on scraper rungs (final-hop helper from egress-guard.cjs)
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const VIDHAWK_BASE = 'https://vidhawk.buzz';
 
 async function gotGet(url, headers = {}) {
+  assertPublicProbeEntry(url);
   const { gotScraping } = await import('got-scraping');
-  return gotScraping.get(url, {
+  const res = await gotScraping.get(url, {
     headers: { 'User-Agent': UA, ...headers },
     timeout: { request: 12000 },
     throwHttpErrors: false,
     followRedirect: true,
   });
+  assertPublicFinalHopUrl(res && res.url);
+  return res;
 }
 
 async function gotJson(url, headers = {}) {
-  const res = await gotGet(url, headers);
-  if (res.statusCode !== 200) return null;
-  try { return JSON.parse(res.body); } catch { return null; }
+  try {
+    const res = await gotGet(url, headers);
+    if (res.statusCode !== 200) return null;
+    try { return JSON.parse(res.body); } catch { return null; }
+  } catch (e) {
+    if (e && e.code === 'EGRESS_PRIVATE') return null; // policy refusal → honest null (same as non-200; no error card)
+    throw e;
+  }
 }
 
 function isVidHawk(url) {

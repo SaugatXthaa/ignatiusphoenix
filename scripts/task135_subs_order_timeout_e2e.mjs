@@ -136,7 +136,7 @@ try {
   }
 
   // ── P1/P2. Provider order flips the 4K-tier leader (group_by=quality makes tiers explicit) ──
-  const PAIR_A = 'uhdmovies', PAIR_B = '4khdhub';
+  const PAIR_A = 'uhdmovies', PAIR_B = 'fourkhdhubone'; // Task 185: 4khdhub → fourkhdhubone (registration removed, same scraper)
   const base4kOrder = { ...bootstrap, group_by: 'quality' };
   const vUhdFirst = { ...base4kOrder, provider_order: `${PAIR_A},${PAIR_B}` };
   const vKhdFirst = { ...base4kOrder, provider_order: `${PAIR_B},${PAIR_A}` };

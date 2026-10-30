@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 for (const [type, id] of [['movie', 'tmdb:27205'], ['series', 'tmdb:1399:1:1'], ['movie', 'tt1375666']]) {
   const t0 = Date.now();
   try {

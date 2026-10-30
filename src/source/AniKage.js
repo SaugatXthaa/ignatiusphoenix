@@ -38,6 +38,8 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
 import { findCountryCodes, iso639FromCountryCode } from '../utils/language.js';
 import { Source } from './Source.js';
+// Task 390 (audit-cf-run1: got-tier AniKage): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const BASE_URL = 'https://anikage.cc';
 // Task 140: stream base moved from prox.anicore.tv to og.bakayaro.live
@@ -63,6 +65,7 @@ async function apiGet(path) {
   // sec-fetch-*, accept-language) passes — re-verified live in Task 140 on
   // the NEW /search endpoint AND the sources endpoints.
   try {
+    assertPublicProbeEntry(url);
     const res = await gotScraping.get(url, {
       headers: {
         'User-Agent': UA,
@@ -82,6 +85,7 @@ async function apiGet(path) {
         operatingSystems: ['windows'],
       },
     });
+    assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return null;
     try { return JSON.parse(res.body.toString()); } catch { return null; }
   } catch {
@@ -114,6 +118,7 @@ async function validateStream(streamUrl) {
     'Referer': BASE_URL + '/',
   };
   try {
+    assertPublicProbeEntry(streamUrl);
     const res = await gotScraping.get(streamUrl, {
       headers: playHeaders,
       timeout: { request: 10000 },
@@ -124,6 +129,7 @@ async function validateStream(streamUrl) {
         operatingSystems: ['windows'],
       },
     });
+    assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return false;
     const masterText = res.body.toString();
     if (!masterText.trimStart().startsWith('#EXTM3U')) return false;
@@ -133,6 +139,7 @@ async function validateStream(streamUrl) {
     if (!childLine) return false; // no playable children — broken master
     let variantUrl;
     try { variantUrl = new URL(childLine, streamUrl).href; } catch { return false; }
+    assertPublicProbeEntry(variantUrl); // absolute childLine adopted from the upstream master
     const vRes = await gotScraping.get(variantUrl, {
       headers: playHeaders,
       timeout: { request: 10000 },
@@ -143,6 +150,7 @@ async function validateStream(streamUrl) {
         operatingSystems: ['windows'],
       },
     });
+    assertPublicFinalHopUrl(vRes && vRes.url);
     if (vRes.statusCode !== 200) return false;
     return vRes.body.toString().trimStart().startsWith('#EXTM3U');
   } catch {
@@ -152,6 +160,43 @@ async function validateStream(streamUrl) {
 
 // Map a subtitle label ("Arabic", "English", "Spanish-Latino", ...) to an
 // ISO-639-ish language code for Stremio's subtitle track metadata.
+// Task 150 — deadline-bounded mint (AniKage twin of the Animo fix; measured
+// failure class: the resolver races every source at 35s and DISCARDS all
+// partials when it fires, so upstream latency creep turns a slow full mint
+// into ZERO shipped cards even though the chains themselves are fine).
+// The batch loop races a self-deadline anchored at handle start; when it
+// fires the source RESOLVES with the completed combos (complete cards only
+// — per-combo fetch+validation is atomic) and abandons the stragglers.
+// Fast upstreams are unaffected (deadline > full-mint time).
+// Task 150b: default tuned 15s → 20s (AniKage twin of the Animo bump —
+// first-response card count up, still well inside the 35s resolver cap).
+const MINT_DEADLINE_MS = Math.max(2_000, parseInt(process.env.ANIKAGE_MINT_DEADLINE_MS, 10) || 20_000);
+// Task 151b (AniKage twin of the Animo aggregate-zero fix): batch 1 awaited
+// up to 25s (inside the 35s race) instead of the 5s grace — under 0.1-CPU
+// contention the grace race-out resolved [] → empty-cache ladder lockout.
+// Batches 2+ stay deadline-bounded as before.
+const FIRST_BATCH_GRACE_MS = 25_000;
+
+export async function mintBatches(chains, runChain, handleT0, deadlineMs = MINT_DEADLINE_MS) {
+  const done = [];
+  for (let i = 0; i < chains.length; i += 2) {
+    const remaining = deadlineMs - (Date.now() - handleT0);
+    if (i > 0 && remaining <= 0) break; // deadline fired — ship what we have
+    const batch = chains.slice(i, i + 2);
+    const wait = i === 0 ? Math.max(remaining, FIRST_BATCH_GRACE_MS) : remaining;
+    const settled = await Promise.race([
+      Promise.all(batch.map(runChain)),
+      new Promise((resolve) => {
+        const t = setTimeout(() => resolve(null), Math.max(wait, 1));
+        if (t && typeof t === 'object' && t.unref) t.unref();
+      }),
+    ]);
+    if (settled === null) break; // batch overran the deadline — abandon it
+    done.push(...settled);
+  }
+  return done;
+}
+
 function subtitleLangCode(label) {
   const text = String(label || '').trim();
   if (!text) return 'en';
@@ -178,6 +223,7 @@ export class AniKage extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
+    const handleT0 = Date.now(); // Task 150: mint deadline anchor
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year, originalName] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
 
@@ -204,33 +250,33 @@ export class AniKage extends Source {
     // (the API soft-limits rapid bursts) and the per-token validation below
     // drops dead sessions before they can become cards.
     const combos = PROVIDER_PRIORITY.flatMap((provider) => LANGS.map((lang) => ({ provider, lang })));
-    const providerResults = [];
-    for (let i = 0; i < combos.length; i += 2) {
-      const batch = combos.slice(i, i + 2);
-      const settled = await Promise.all(
-        batch.map(async ({ provider, lang }) => {
-          try {
-            const sourcesData = await apiGet(
-              `/api/media/anime/${slug}/episodes/${episode.number}/sources?provider=${provider}&lang=${lang}`
-            );
-            if (!sourcesData?.sources?.length) return { provider, lang, sourcesData: null };
-            // Validate every token in the batch before it can become a card.
-            const alive = await Promise.all(
-              sourcesData.sources.map((s) => {
-                if (!s?.url) return Promise.resolve(false);
-                const isHls = s.isM3U8 !== false;
-                return validateStream(`${STREAM_BASE}${isHls ? '/m3u8/' : '/stream/'}${s.url}`);
-              })
-            );
-            sourcesData.sources = sourcesData.sources.filter((_, idx) => alive[idx]);
-            return { provider, lang, sourcesData };
-          } catch {
-            return { provider, lang, sourcesData: null };
-          }
-        })
-      );
-      providerResults.push(...settled);
-    }
+    // Task 150: deadline-bounded mint — the resolver discards everything on
+    // its 35s race, so one slow provider burst must not void the whole
+    // source (same measured failure class as the Animo overrun).
+    const providerResults = await mintBatches(
+      combos,
+      async ({ provider, lang }) => {
+        try {
+          const sourcesData = await apiGet(
+            `/api/media/anime/${slug}/episodes/${episode.number}/sources?provider=${provider}&lang=${lang}`
+          );
+          if (!sourcesData?.sources?.length) return { provider, lang, sourcesData: null };
+          // Validate every token in the batch before it can become a card.
+          const alive = await Promise.all(
+            sourcesData.sources.map((s) => {
+              if (!s?.url) return Promise.resolve(false);
+              const isHls = s.isM3U8 !== false;
+              return validateStream(`${STREAM_BASE}${isHls ? '/m3u8/' : '/stream/'}${s.url}`);
+            })
+          );
+          sourcesData.sources = sourcesData.sources.filter((_, idx) => alive[idx]);
+          return { provider, lang, sourcesData };
+        } catch {
+          return { provider, lang, sourcesData: null };
+        }
+      },
+      handleT0
+    );
 
     // Step 5: Build proxied cards with subtitles.
     const results = [];

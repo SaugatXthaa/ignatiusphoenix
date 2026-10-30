@@ -1,5 +1,5 @@
 // Task 134 — PROD VERIFY: "Group streams by" + "Load timeout" are connected,
-// working, and syncing on the LIVE server (https://ignatiusphoenix-5zrn.onrender.com).
+// working, and syncing on the LIVE server (https://ignatiusphoenix-r82q.onrender.com).
 // Uses its own probe sync id — the user's installs are never touched.
 //
 //   1. POST probe snapshot: group_by=provider + max_timeout=5 → same install
@@ -12,7 +12,7 @@
 // Run: node scripts/task134_prod_verify.mjs
 import zlib from 'zlib';
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const SID = 't' + Date.now().toString(36) + 'z134p';
 const T1 = 'tt1375666'; // Inception
 const T2 = 'tt6751668'; // Parasite

@@ -2,7 +2,7 @@
 // User: "Also do same and check for animes sources aswell."
 // Method (mirrors Task 66): per-source /debug/source on BOTH deployments for
 // the same anime title (JJK S1E1 = tmdb:95479:1:1), then merged /stream parity.
-const MINE = 'https://ignatiusphoenix.onrender.com';
+const MINE = 'https://ignatiusphoenix-r82q.onrender.com';
 const ORIG = 'https://phoenix-hgs3.onrender.com';
 const HDR = { 'x-request-id': 't67-anime-ab' };
 const TITLE = { label: 'JJK S1E1', qs: 'type=series&id=tmdb:95479:1:1' };

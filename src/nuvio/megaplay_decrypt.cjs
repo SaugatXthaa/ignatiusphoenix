@@ -19,6 +19,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 // From megaplay.buzz/lib/newclient.min.js (trustAesKey / trustAesIv defaults)
 const MP_AES_KEY_RAW = 'i?LMTAx0Q6,:}50U';
@@ -58,7 +59,7 @@ function installMegaplayShim() {
       if (MEGAPLAY_SOURCES_RE.test(url)) {
         const ct = res.headers.get('content-type') || '';
         if (ct.includes('json') && res.ok) {
-          const data = await res.clone().json();
+          const data = await boundedFetchJson(res.clone());
           if (data && !data.sources && data.enc) {
             const dec = decryptMegaplayEnc(data.enc);
             if (dec && dec.file) {

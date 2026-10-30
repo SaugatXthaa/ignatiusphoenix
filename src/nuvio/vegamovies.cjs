@@ -1,6 +1,9 @@
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 /**
  * VegaMovies Provider for Nuvio Plugins (Task 24)
- * Scrapes new2.vegamovies.futbol — movies / TV / anime with DIRECT
+ * Scrapes vegamovies.gallery — movies / TV / anime with DIRECT
+ * (2026-10-12 Task 254: new2.vegamovies.futbol 301s → vegamovies.gallery;
+ *  ts-search.php + nexdrive chain verified on the new host)
  * googleusercontent downloads (up to 4K) via the nexdrive → fastdl chain.
  *
  * CHAIN (live-verified 2026-09-14):
@@ -21,13 +24,60 @@
  *               the plugin's /range-proxy for seek support).
  *
  * SUBTITLES: files marked "ESub" carry embedded English subs (MKV internal);
- * the plugin's OpenSubtitles fallback attaches multi-language subs by IMDB ID.
+ * the universal subtitle engine (src/utils/subtitleProviders.js) attaches
+ * multi-language tracks for every card.
  */
 
 'use strict';
 
 const PROVIDER_NAME = 'VegaMovies';
-const MAIN_URL = 'https://new2.vegamovies.futbol';
+// Task 301 (measured 2026-10-20): vegamovies.gallery 301s to a shell — its
+// ts-search.php answers HTML (the "JSON parse error <!DOCTYPE" class that
+// zeroed every resolve). The LIVE Typesense leg is new1.vegamovies.lease
+// (measured: ts-search.php?q=RRR → Typesense JSON 200). Durable fix: resolve
+// the base from the shared phisher98/TVVVV domains.json tracker (same pattern
+// as bollyflix.cjs/moviesmod.cjs) and VALIDATE each candidate with a real
+// ts-search JSON probe before caching — the next rotation self-absorbs via
+// the tracker instead of needing a code edit.
+const MAIN_URL = 'https://new1.vegamovies.lease';
+const LEGACY_BASES = ['https://new1.vegamovies.lease', 'https://vegamovies.gallery'];
+const DOMAINS_URL = 'https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json';
+const domainCache = { url: MAIN_URL, ts: 0 };
+
+async function validateVegaBase(base) {
+  try {
+    const data = await fetchJson(base + '/ts-search.php?q=test&page=1', { referer: base + '/', timeoutMs: 12000 });
+    return !!(data && Array.isArray(data.hits));
+  } catch (e) { return false; }
+}
+
+async function getMainUrl() {
+  const now = Date.now();
+  if (now - domainCache.ts < 3600000) return domainCache.url;
+  let trackerHit = null;
+  try {
+    const r = await fetch(DOMAINS_URL, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(12000) });
+    if (r.ok) {
+      const j = await boundedFetchJson(r)
+      // Task 321: tracker values are untrusted upstream data — https + public
+      // egress policy before the candidate enters the fetch chain.
+      if (j && j.vegamovies && /^https:\/\//.test(j.vegamovies)) {
+        const u = new URL(j.vegamovies);
+        const guard = require('../utils/egress-guard.cjs');
+        if (guard.isPublicHttpUrl(u)) {
+          try { await guard.assertPublicDns(u.hostname); trackerHit = j.vegamovies.replace(/\/+$/, ''); } catch { trackerHit = null; }
+        }
+      }
+    }
+  } catch (e) { /* tracker unreachable — candidates below still apply */ }
+  const candidates = [...new Set([trackerHit, ...LEGACY_BASES].filter(Boolean))];
+  for (const c of candidates) {
+    if (await validateVegaBase(c)) { domainCache.url = c; domainCache.ts = now; return c; }
+  }
+  // nothing validated now — keep the previous url but do not hammer: retry after the window
+  domainCache.ts = now;
+  return domainCache.url;
+}
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
            '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -104,9 +154,10 @@ function decodeWpEntities(s) {
 
 async function searchVegamovies(query, perPage) {
   perPage = perPage || 10;
-  const url = MAIN_URL + '/ts-search.php?q=' + encodeURIComponent(query) + '&page=1';
+  const MU = await getMainUrl();
+  const url = MU + '/ts-search.php?q=' + encodeURIComponent(query) + '&page=1';
   try {
-    const data = await fetchJson(url, { referer: MAIN_URL + '/?s=' + encodeURIComponent(query) });
+    const data = await fetchJson(url, { referer: MU + '/?s=' + encodeURIComponent(query) });
     if (!data || !Array.isArray(data.hits)) return [];
     return data.hits.slice(0, perPage).map(h => {
       const doc = h.document || {};
@@ -231,12 +282,17 @@ function detectSourceType(text) {
  * Returns [{ url, label }].
  */
 async function getNexdriveLinks(permalink) {
-  const url = permalink.startsWith('http') ? permalink : (MAIN_URL + permalink);
-  const html = (await fetchText(url, { referer: MAIN_URL + '/' }))
+  const MU = await getMainUrl();
+  const url = permalink.startsWith('http') ? permalink : (MU + permalink);
+  const html = (await fetchText(url, { referer: MU + '/' }))
     .replace(/&amp;/g, '&').replace(/&#039;/g, "'").replace(/&quot;/g, '"')
     .replace(/&nbsp;/g, ' ').replace(/&#8211;|&ndash;/g, '–').replace(/&#x26a1;/g, ' ');
   const items = [];
-  const re = /<a[^>]+href="(https:\/\/nexdrive\.fit\/[A-Za-z0-9]+\/?)"[^>]*>/gi;
+  // Task 263 (measured): the post pages now link nexdrive.BEER directly
+  // (Inception post: 3× genxfm links, ZERO nexdrive.fit) — the old
+  // nexdrive.fit-only regex found nothing ("No nexdrive links on post").
+  // Accept any nexdrive TLD so the next rotation (fit→beer→…) self-absorbs.
+  const re = /<a[^>]+href="(https:\/\/nexdrive\.[a-z]+\/[A-Za-z0-9]+\/?)"[^>]*>/gi;
   let m;
   while ((m = re.exec(html)) !== null) {
     const before = html.slice(Math.max(0, m.index - 900), m.index);
@@ -258,7 +314,8 @@ async function getNexdriveLinks(permalink) {
 
 // ─── Nexdrive page → fastdl embed id (+ per-episode map for season packs) ─
 async function fetchNexdrivePage(nexdriveUrl) {
-  const html = (await fetchText(nexdriveUrl, { referer: MAIN_URL + '/' }))
+  const MU = await getMainUrl();
+  const html = (await fetchText(nexdriveUrl, { referer: MU + '/' }))
     .replace(/&amp;/g, '&');
   return html;
 }
@@ -272,7 +329,7 @@ function extractFastdlMap(nexdriveHtml) {
   // Task 39: link form differs by post age — 2026+ posts use "embed.php?download=",
   // older posts use "embed?download=" (no .php). Accept both or the whole
   // pre-2026 catalog resolves to zero.
-  const re = /https:\/\/fastdl\.zip\/embed(?:\.php)?\?download=([A-Za-z0-9]+)/gi;
+  const re = /https:\/\/fastdl\.(?:beer|zip)\/embed(?:\.php)?\?download=([A-Za-z0-9]+)/gi; // Task 210: .beer TLD rotation
   let m;
   while ((m = re.exec(nexdriveHtml)) !== null) {
     const before = nexdriveHtml.slice(Math.max(0, m.index - 2500), m.index);
@@ -282,16 +339,142 @@ function extractFastdlMap(nexdriveHtml) {
       if (!epMap.has(ep)) epMap.set(ep, m[1]);
     }
   }
-  return { epMap, count: (nexdriveHtml.match(/fastdl\.zip\/embed(?:\.php)?/g) || []).length };
+  return { epMap, count: (nexdriveHtml.match(/fastdl\.(?:beer|zip)\/embed(?:\.php)?/g) || []).length };
 }
 
 // ─── fastdl embed → direct googleusercontent URL ──────────────────────────
+// Task 210: fastdl rotated TLD again (.zip NXDOMAIN → .beer, measured
+// 2026-10-08: nexdrive genx pages now carry fastdl.beer/embed?download=<id>
+// and the .beer embed answers 200 with the same video-downloads.
+// googleusercontent.com URL as the old contract). .zip kept as fallback in
+// case the family rotates back.
 async function resolveFastdl(fastdlId) {
-  const url = 'https://fastdl.zip/embed.php?download=' + fastdlId;
-  const html = await fetchText(url, { referer: 'https://nexdrive.fit/' , timeoutMs: 10000 });
-  const m = html.match(/https:\/\/video-downloads\.googleusercontent\.com\/[A-Za-z0-9_-]+/);
-  if (!m) return null;
-  return m[0];
+  for (const host of ['fastdl.beer', 'fastdl.zip']) {
+    for (const path of ['/embed?download=', '/embed.php?download=']) {
+      const url = 'https://' + host + path + fastdlId;
+      const html = await fetchText(url, { referer: 'https://nexdrive.fit/', timeoutMs: 10000 });
+      const m = html.match(/https:\/\/video-downloads\.googleusercontent\.com\/[A-Za-z0-9_-]+/);
+      if (m) return m[0];
+    }
+  }
+  return null;
+}
+
+// ─── Task 187: vegadrive mirror path (fastdl.zip NXDOMAIN revival) ─────────
+// fastdl.zip went DNS-dead (NXDOMAIN) in early Oct 2026 — whole-source outage
+// ("no usable fastdl mirror" on every title; old E1-E3 packs + all mirrors).
+// The nexdrive bridges now carry one.vegadrive.app/s/<token> links whose own
+// mirror system resolves via a 2-hop 302 (one.vegadrive.me/d/<token>/pixeldrain
+// → /__vega_bridge/link/<token> → pixeldrain.com/u/<id>) to REAL files
+// (verified: 206 + EBML, /info name+size match the site). The /s/ page title
+// is the AUTHORITATIVE file name — episode, height and zip-ness are parsed
+// from it, not from bridge labels. Coverage reality (measured Reacher S4):
+// single-episode tokens exist for the newest episodes (E4-E8 720p/1080p/2160p,
+// E6 480p) and "E01-8 Complete" packs are ZIP files (skipped — not
+// streamable); vcloud.fit "G-Direct" + filebee.xyz "V-Cloud" remain
+// CF-managed-challenge (unpassable server-side, Task 29 class); vikingfile
+// fast-download serves an HTML shell to anonymous fetches. Older episodes
+// with no token ship honest zero until the site adds mirrors for them.
+const vegaTokenCache = new Map();  // token → { name, size, season, episode, height, isZip } | { dead: true }
+const vegaPdCache = new Map();     // token → { pdId: string | null }
+const VEGA_TTL = 30 * 60 * 1000;
+const VEGA_MAX_MAP = 300;
+
+function vegaCacheGet(map, key) {
+  const v = map.get(key);
+  if (!v) return null;
+  if (Date.now() - v.ts < VEGA_TTL) return v;
+  map.delete(key);
+  return null;
+}
+
+function vegaCacheSet(map, key, value) {
+  if (map.size >= VEGA_MAX_MAP) map.delete(map.keys().next().value);
+  map.set(key, Object.assign({}, value, { ts: Date.now() }));
+}
+
+function parseVegaFileName(name) {
+  const isZip = /\.zip$/i.test(name);
+  const se = name.match(/S(\d{1,2})E(\d{1,3})/i);
+  const h = name.match(/\b(2160|1080|720|480|360)p\b/i);
+  return {
+    isZip,
+    season: se ? parseInt(se[1], 10) : null,
+    episode: se ? parseInt(se[2], 10) : null,
+    height: h ? parseInt(h[1], 10) : null,
+  };
+}
+
+async function fetchVegaTokenMeta(token) {
+  const cached = vegaCacheGet(vegaTokenCache, token);
+  if (cached) return cached.dead ? null : cached;
+  let meta = null;
+  try {
+    const html = await fetchText('https://one.vegadrive.app/s/' + token, { referer: 'https://nexdrive.fit/', timeoutMs: 12000 });
+    const title = (html.match(/<title>([^<]*)<\/title>/i) || [])[1] || '';
+    const name = title.replace(/\s*[—-]\s*Vega Drive\s*$/i, '').trim();
+    if (name) {
+      const size = (html.match(/📦\s*([\d.]+\s*[KMG]B)/i) || [])[1] || '';
+      meta = Object.assign({ name, size }, parseVegaFileName(name));
+    }
+  } catch { /* honest null */ }
+  vegaCacheSet(vegaTokenCache, token, meta || { dead: true });
+  return meta;
+}
+
+async function resolveVegadrivePixeldrain(token) {
+  const cached = vegaCacheGet(vegaPdCache, token);
+  if (cached) return cached.pdId || null;
+  let pdId = null;
+  try {
+    const gs = await getGotScraping();
+    if (gs) {
+      // MEASURED (Task 187): the /d/<token>/pixeldrain 302 chain only hands
+      // out the real pixeldrain link when the Referer is the /d/<token>/
+      // skydrop page (the real click path: skydrop page → Pixeldrain mirror
+      // button). With an /s/ referer the site ROTATES the token and bounces
+      // back to /s/<new-token> — handled below by re-entering the /d/ flow
+      // with the rotated token.
+      let url = 'https://one.vegadrive.me/d/' + token + '/pixeldrain';
+      let ref = 'https://one.vegadrive.me/d/' + token + '/skydrop';
+      for (let hop = 0; hop < 5; hop++) {
+        const res = await gs({
+          url,
+          headers: { 'User-Agent': UA, Referer: ref, Accept: 'text/html,*/*' },
+          timeout: { request: 12000 },
+          throwHttpErrors: false,
+          followRedirect: false,
+        });
+        const loc = res.headers.location ? String(res.headers.location) : '';
+        const locM = loc.match(/pixeldrain\.com\/u\/([A-Za-z0-9]+)/i);
+        if (locM) { pdId = locM[1]; break; }
+        if (res.statusCode >= 300 && res.statusCode < 400 && loc) {
+          const next = new URL(loc, url).href;
+          const rot = next.match(/one\.vegadrive\.(?:me|app)\/s\/([A-Za-z0-9]+)/i);
+          if (rot && rot[1] !== token) {
+            url = 'https://one.vegadrive.me/d/' + rot[1] + '/pixeldrain';
+            ref = 'https://one.vegadrive.me/d/' + rot[1] + '/skydrop';
+            continue;
+          }
+          url = next;
+          continue;
+        }
+        break; // final page without a pixeldrain redirect — honest null
+      }
+    }
+  } catch { /* honest null */ }
+  vegaCacheSet(vegaPdCache, token, { pdId });
+  return pdId;
+}
+
+function extractVegadriveTokens(ndHtml) {
+  const out = [];
+  const re = /https:\/\/one\.vegadrive\.app\/s\/([A-Za-z0-9]+)/gi;
+  let m;
+  while ((m = re.exec(ndHtml)) !== null) {
+    if (!out.some((t) => t.token === m[1])) out.push({ token: m[1] });
+  }
+  return out;
 }
 
 // ─── Main entry ───────────────────────────────────────────────────────────
@@ -343,7 +526,16 @@ async function getStreams(tmdbId, type, season, episode) {
   //    fastdl embed = 2 upstream fetches), bounded by the wrapper race
   const results = [];
   const seenQuality = new Set();
-  const queue = [...byQuality.entries()];
+  // Task 154: resolve the pool in QUALITY RANK ORDER (2160p first). byQuality
+  // preserves the page's parse order — lowest-res first on vegamovies pages —
+  // so under the CONCURRENCY=3 pool the 2160p chain started in the LAST slot
+  // and was the first casualty of any deadline cut (the exact Task 87
+  // MoviesDrive truncation class: "site has up to 4K, addon never returns
+  // it"). With highest-first, any truncation lands on the LOWEST quality.
+  const VQ_RANK = { '2160p': 0, '1080p': 1, '720p': 2, '480p': 3, '360p': 4 };
+  const queue = [...byQuality.entries()].sort(
+    (a, b) => (VQ_RANK[a[0]] ?? 99) - (VQ_RANK[b[0]] ?? 99)
+  );
   const resolveOne = async ([quality, links]) => {
     // pick the first nexdrive link for this quality that actually yields a
     // fastdl mirror (some files are vcloud-only — CF-challenged, skip those)
@@ -358,14 +550,39 @@ async function getStreams(tmdbId, type, season, episode) {
           fastdlId = epMap.get(parseInt(episode, 10)) || null;
           if (!fastdlId) {
             const eps = [...epMap.keys()].sort((a, b) => a - b);
-            console.log(`[VegaMovies]   ${quality}: episode ${episode} not on pack (hosts: ${eps.slice(0, 10).join(',')}…) — skipping`);
-            return null;
+            console.log(`[VegaMovies]   ${quality}: episode ${episode} not on fastdl pack (hosts: ${eps.slice(0, 10).join(',')}…) — trying vegadrive mirrors`);
           }
         } else {
           // movie: first fastdl id on the page (embed.php and embed forms — Task 39)
-          fastdlId = (ndHtml.match(/https:\/\/fastdl\.zip\/embed(?:\.php)?\?download=([A-Za-z0-9]+)/) || [])[1] || null;
+          fastdlId = (ndHtml.match(/https:\/\/fastdl\.(?:beer|zip)\/embed(?:\.php)?\?download=([A-Za-z0-9]+)/) || [])[1] || null; // Task 210: .beer
         }
-        if (!fastdlId) continue;
+        if (!fastdlId) {
+          // Task 187: vegadrive fallback — the token's /s/ title is the
+          // authoritative file name (episode + height + zip guard), then the
+          // /d/<token>/pixeldrain 302 chain yields the real pixeldrain file.
+          for (const vt of extractVegadriveTokens(ndHtml)) {
+            const meta = await fetchVegaTokenMeta(vt.token);
+            if (!meta || meta.isZip) continue;
+            if (isTV && season != null && episode != null) {
+              if (meta.season != null && meta.season !== season) continue;
+              if (meta.episode != null && meta.episode !== parseInt(episode, 10)) continue;
+            }
+            const pdId = await resolveVegadrivePixeldrain(vt.token);
+            if (!pdId) continue;
+            console.log(`[VegaMovies]   ✓ ${quality} resolved (vegadrive→pixeldrain ${pdId}, "${meta.name.slice(0, 44)}")`);
+            return {
+              url: 'https://pixeldrain.com/api/file/' + pdId,
+              quality: meta.height ? meta.height + 'p' : quality,
+              label: link.label,
+              size: meta.size || detectSize(link.label || picked.title),
+              codec: detectCodec(meta.name),
+              sourceType: detectSourceType(meta.name),
+            };
+          }
+          // Task 187: next link for this quality instead of giving up —
+          // sibling bridges carry tokens for different episodes.
+          continue;
+        }
         const direct = await resolveFastdl(fastdlId);
         if (!direct) continue;
         console.log(`[VegaMovies]   ✓ ${quality} resolved (fastdl ${fastdlId.slice(0, 8)}…)`);

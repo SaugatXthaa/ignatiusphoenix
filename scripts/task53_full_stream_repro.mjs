@@ -4,7 +4,7 @@
  *  WHICH of the user-reported sources land streams in the actual response.
  *  Parses the manifest config slug the same way Stremio does.
  */
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 async function fullStream(type, tmdb, label) {
   const t0 = Date.now();

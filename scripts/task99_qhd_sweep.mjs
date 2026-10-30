@@ -17,7 +17,7 @@ for (const src of SOURCES) {
   for (const [type, path] of TITLES) {
     pool.push((async () => {
       try {
-        const r = await fetch(`${BASE}/stream/${type}/${path}.json?sources=${src}`, { signal: AbortSignal.timeout(90_000) });
+        const r = await fetch(`${BASE}/stream/${type}/${path}.json?source_${src}=on`, { signal: AbortSignal.timeout(90_000) });
         const b = await r.json().catch(() => null);
         const streams = b?.streams || [];
         const qhd = streams.filter(s => /1440p/.test(s.name || ''));

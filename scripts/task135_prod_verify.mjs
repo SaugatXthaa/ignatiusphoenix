@@ -1,6 +1,6 @@
 // Task 135 — PROD VERIFY: Hide subtitles / Provider order / ALL timeouts are
 // connected, working, and syncing on the LIVE server
-// (https://ignatiusphoenix-5zrn.onrender.com). Probe-only sync ids — the
+// (https://ignatiusphoenix-r82q.onrender.com). Probe-only sync ids — the
 // user's installs are never touched.
 //
 //   0. deploy check: /public/configure.js?v=126 served and carries the
@@ -13,7 +13,7 @@
 // Run: node scripts/task135_prod_verify.mjs
 import zlib from 'zlib';
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const SID = 't' + Date.now().toString(36) + 'z135p';
 const TT = 'tt1375666'; // Inception
 
@@ -118,7 +118,7 @@ try {
   }
 
   // ── 2. Provider order flip inside the 4K tier ──
-  const PA = 'uhdmovies', PB = '4khdhub';
+  const PA = 'uhdmovies', PB = 'fourkhdhubone'; // Task 185: 4khdhub → fourkhdhubone (registration removed, same scraper)
   const qBase = { ...bootstrap, group_by: 'quality' };
   t('P1a store round-trip: provider_order verbatim',
     (await postSnapshot({ ...qBase, provider_order: `${PA},${PB}` })) === 200 && (await stored())?.provider_order === `${PA},${PB}`,

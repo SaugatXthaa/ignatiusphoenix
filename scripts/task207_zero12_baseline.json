@@ -1,0 +1,270 @@
+{
+  "prod": {
+    "anichan:anime": {
+      "count": 0,
+      "durationMs": 4801,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[CineJoy] 2 streams from 4 servers",
+        "  Nebula: 1 streams",
+        "  Lisbon: 1 streams",
+        "  Solara: ERROR (The operation was aborted due to timeout)",
+        "  Athens: Athens: empty mirror list for /e/movie/27205?autostart=true"
+      ]
+    },
+    "cineby:movie": {
+      "count": 0,
+      "durationMs": 1104,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[Cineby] Request: tmdb=27205 type=movie imdb=tt1375666 origLang=en",
+        "[Cineby] speedracelight edge 5xx — marked down 120s, skipping retries",
+        "[Cineby] provider returned 0 streams"
+      ]
+    },
+    "cineby:series": {
+      "count": 0,
+      "durationMs": 0,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+      ]
+    },
+    "cinefreak:movie": {
+      "count": 0,
+      "durationMs": 1020,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": []
+    },
+    "cinefreak:series": {
+      "count": 0,
+      "durationMs": 2326,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": []
+    },
+    "animesdigital:anime": {
+      "count": 0,
+      "durationMs": 12489,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[Cineby] provider returned 0 streams",
+        "[Cineby] speedracelight down (cached edge 5xx) — fast-fail",
+        "[HDHub4u] Request: tmdb=27205 type=movie",
+        "[HDHub4u] TMDB: Inception (2010)",
+        "[AnimesDigital] 2 candidate pages: sousou-no-frieren, sousou-no-frieren-dublado",
+        "[AnimesDigital] video page is ad-click-gated (Task 160 class) — honest zero: https://animesdigital.org/video/a/104543/",
+        "[AnimesDigital] video page is ad-click-gated (Task 160 class) — honest zero: https://animesdigital.org/video/a/110794/",
+        "[AnimesDigital] total streams: 0"
+      ]
+    },
+    "hdhub4uv2:series": {
+      "count": 0,
+      "durationMs": 6179,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[hdhub4uv2] empty resolve (attempt 1/2), retrying",
+        "[HDHub4u] No results",
+        "[hdhub4uv2] empty resolve (attempt 1/2), retrying",
+        "[HDHub4u] Request: tmdb=1396 type=tv S1E1",
+        "[HDHub4u] Request: tmdb=27205 type=movie",
+        "[HDHub4u] TMDB: Breaking Bad (2008)",
+        "[HDHub4u] TMDB: Inception (2010)",
+        "[HDHub4u] No results"
+      ]
+    },
+    "hdhub4uv2:movie": {
+      "count": 0,
+      "durationMs": 8851,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[HDHub4u] Request: tmdb=27205 type=movie",
+        "[HDHub4u] TMDB: Inception (2010)",
+        "[AnimesDigital] 2 candidate pages: sousou-no-frieren, sousou-no-frieren-dublado",
+        "[AnimesDigital] video page is ad-click-gated (Task 160 class) — honest zero: https://animesdigital.org/video/a/104543/",
+        "[AnimesDigital] video page is ad-click-gated (Task 160 class) — honest zero: https://animesdigital.org/video/a/110794/",
+        "[AnimesDigital] total streams: 0"
+      ]
+    },
+    "movielinkbd:movie": {
+      "count": 0,
+      "durationMs": 4126,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[fetcher] vpha33.movielinkbd.pw: 3 fallback-confirmed CF challenges in window — caching host for 60min",
+        "[fetcher] got-scraping fallback 7wjhad.movielinkbd.pw → 403 (not 2xx)",
+        "[fetcher] 7wjhad.movielinkbd.pw: 3 fallback-confirmed CF challenges in window — caching host for 60min",
+        "[fetcher] got-scraping fallback movielinkbd.pw → 403 (not 2xx)",
+        "[fetcher] movielinkbd.pw: 3 fallback-confirmed CF challenges in window — caching host for 60min",
+        "[fetcher] got-scraping fallback ssged4.movielinkbd.li → 403 (not 2xx)",
+        "[fetcher] ssged4.movielinkbd.li: 3 fallback-confirmed CF challenges in window — caching host for 60min",
+        "[MovieLinkBD] no search results"
+      ]
+    },
+    "movielinkbd:series": {
+      "count": 0,
+      "durationMs": 4119,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[fetcher] vpha33.movielinkbd.pw: 3 fallback-confirmed CF challenges in window — caching host for 60min",
+        "[fetcher] got-scraping fallback 7wjhad.movielinkbd.pw → 403 (not 2xx)",
+        "[fetcher] 7wjhad.movielinkbd.pw: 3 fallback-confirmed CF challenges in window — caching host for 60min",
+        "[fetcher] got-scraping fallback movielinkbd.pw → 403 (not 2xx)",
+        "[fetcher] movielinkbd.pw: 3 fallback-confirmed CF challenges in window — caching host for 60min",
+        "[fetcher] got-scraping fallback ssged4.movielinkbd.li → 403 (not 2xx)",
+        "[fetcher] ssged4.movielinkbd.li: 3 fallback-confirmed CF challenges in window — caching host for 60min",
+        "[MovieLinkBD] no search results"
+      ]
+    },
+    "moviesdrivev2:series": {
+      "count": 0,
+      "durationMs": 8100,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[NikaStream] Fetching episode lists from all 11 providers in parallel...",
+        "[MoviesDrive] Request: tmdb=1396 type=tv S1E1",
+        "[MoviesDrive] TMDB: Breaking Bad (2008) IMDB: tt0903747",
+        "[MoviesDrive] Request: tmdb=27205 type=movie",
+        "[MoviesDrive] TMDB: Inception (2010) IMDB: tt1375666",
+        "[MoviesDrive] Search failed: JSON parse error: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+        "[MoviesDrive] Search failed: JSON parse error: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+        "[MoviesDrive] No confident match for \"Breaking Bad\" — refusing to serve a wrong-title post"
+      ]
+    },
+    "moviesdrivev2:movie": {
+      "count": 0,
+      "durationMs": 9405,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[MoviesDrive] TMDB: Inception (2010) IMDB: tt1375666",
+        "[MoviesDrive] Search failed: JSON parse error: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+        "[MoviesDrive] Search failed: JSON parse error: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+        "[MoviesDrive] No confident match for \"Breaking Bad\" — refusing to serve a wrong-title post",
+        "[MultiShows] Request: name=\"Inception\" year=2010 type=movie",
+        "[MoviesDrive] Search failed: JSON parse error: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+        "[MoviesDrive] Search failed: JSON parse error: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+        "[MoviesDrive] No confident match for \"Inception\" — refusing to serve a wrong-title post"
+      ]
+    },
+    "multishows:movie": {
+      "count": 0,
+      "durationMs": 32001,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[MultiShows] Request: name=\"Inception\" year=2010 type=movie",
+        "[MoviesDrive] Search failed: JSON parse error: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+        "[MoviesDrive] Search failed: JSON parse error: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+        "[MoviesDrive] No confident match for \"Inception\" — refusing to serve a wrong-title post"
+      ]
+    },
+    "multishows:series": {
+      "count": 0,
+      "durationMs": 32001,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[NikaStream] No providers have this anime",
+        "[NikaStream] Request: tmdb=127532 type=tv S1E1",
+        "[NikaStream] TMDB: Solo Leveling (2024)",
+        "[NikaStream] AniList: 151807 (MAL: 52299, title: Solo Leveling)",
+        "[NikaStream] Fetching episode lists from all 11 providers in parallel...",
+        "[NikaStream] Providers with episodes: ",
+        "[NikaStream] No providers have this anime",
+        "[multishows] movie Inception (2010) → 0 card(s)"
+      ]
+    },
+    "vegamovies2:movie": {
+      "count": 0,
+      "durationMs": 1328,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[VegaMovies] TMDB: Inception (2010) IMDB: tt1375666",
+        "[VegaMovies] Best match: Download Inception (2010) Dual Audio {Hindi-English} 480p [4 (/inception-2010-hindi-dubbed-full-hd/)",
+        "[VegaMovies] 3 nexdrive link(s) on post",
+        "[VegaMovies] Qualities: 480p,720p,1080p",
+        "[VegaMovies]   ✗ 480p: no usable fastdl mirror",
+        "[VegaMovies]   ✗ 1080p: no usable fastdl mirror",
+        "[VegaMovies]   ✗ 720p: no usable fastdl mirror",
+        "[VegaMovies] ✅ 0 playable stream(s) total"
+      ]
+    },
+    "vegamovies2:series": {
+      "count": 0,
+      "durationMs": 5900,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[VegaMovies]   ✗ 1080p: no usable fastdl mirror",
+        "[VegaMovies]   480p: episode 1 not on fastdl pack (hosts: …) — trying vegadrive mirrors",
+        "[VegaMovies]   ✗ 480p: no usable fastdl mirror",
+        "[VegaMovies]   720p: episode 1 not on fastdl pack (hosts: …) — trying vegadrive mirrors",
+        "[VegaMovies]   720p: episode 1 not on fastdl pack (hosts: …) — trying vegadrive mirrors",
+        "[VegaMovies]   720p: episode 1 not on fastdl pack (hosts: …) — trying vegadrive mirrors",
+        "[VegaMovies]   ✗ 720p: no usable fastdl mirror",
+        "[VegaMovies] ✅ 0 playable stream(s) total"
+      ]
+    },
+    "videasy:movie": {
+      "count": 0,
+      "durationMs": 0,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      ]
+    },
+    "videasy:series": {
+      "count": 0,
+      "durationMs": 0,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      ]
+    },
+    "videasyto:movie": {
+      "count": 0,
+      "durationMs": 1,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      ]
+    },
+    "videasyto:series": {
+      "count": 0,
+      "durationMs": 0,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      ]
+    },
+    "nikastream:anime": {
+      "count": 0,
+      "durationMs": 12288,
+      "shape": "none",
+      "firstUrl": "",
+      "logs": [
+        "[NikaStream] Request: tmdb=209867 type=tv S1E1",
+        "[NikaStream] TMDB: Frieren: Beyond Journey's End (2023)",
+        "[NikaStream] AniList: 154587 (MAL: 52991, title: Frieren: Beyond Journey’s End)",
+        "[NikaStream] Fetching episode lists from all 11 providers in parallel...",
+        "[multishows] series Breaking Bad S01E01 → 0 card(s)"
+      ]
+    }
+  }
+}

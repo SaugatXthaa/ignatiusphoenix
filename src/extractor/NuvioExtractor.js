@@ -87,6 +87,9 @@ export class NuvioExtractor extends Extractor {
     // Appended as origin= on /proxy URLs; the proxy sends it upstream AND
     // propagates it onto every rewritten m3u8 URL (whole-tree auth).
     const origin = meta?.nuvioOrigin || '';
+    // Task 319 fix2: session-cookie channel (febbox/ShowBox class — the shegu
+    // gate flaps; the player's request must always carry the session).
+    const cookie = meta?.nuvioCookie || '';
     const hls = isHlsUrl(url);
     const videoFile = isVideoFileUrl(url);
 
@@ -156,6 +159,7 @@ export class NuvioExtractor extends Extractor {
       const requestHeaders = { Referer: referer };
       if (origin) requestHeaders['Origin'] = origin;
       if (userAgent) requestHeaders['User-Agent'] = userAgent;
+      if (cookie) requestHeaders['Cookie'] = cookie;
       return [{
         url,
         format: videoFile ? Format.mp4 : Format.hls,
@@ -176,6 +180,7 @@ export class NuvioExtractor extends Extractor {
       if (referer) requestHeaders['Referer'] = referer;
       if (origin) requestHeaders['Origin'] = origin;
       if (userAgent) requestHeaders['User-Agent'] = userAgent;
+      if (cookie) requestHeaders['Cookie'] = cookie;
       return [{
         url,
         format: videoFile ? Format.mp4 : Format.hls,
@@ -230,9 +235,23 @@ export class NuvioExtractor extends Extractor {
       const requestHeaders = { Referer: referer };
       if (userAgent) requestHeaders['User-Agent'] = userAgent;
       if (origin) requestHeaders['Origin'] = origin;
+      if (cookie) requestHeaders['Cookie'] = cookie;
       return [{
         url,
         format: Format.mp4,
+        meta: { ...meta },
+        requestHeaders,
+      }];
+    } else if (cookie) {
+      // No Referer but a session cookie → direct URL with requestHeaders
+      // (Task 319 fix2: cinecat FEM shegu cards — the cookie rides every card,
+      // Aether's transport contract; harmless when the gate is open).
+      const requestHeaders = {};
+      if (userAgent) requestHeaders['User-Agent'] = userAgent;
+      requestHeaders['Cookie'] = cookie;
+      return [{
+        url,
+        format: hls ? Format.hls : Format.mp4,
         meta: { ...meta },
         requestHeaders,
       }];

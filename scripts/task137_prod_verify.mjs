@@ -4,7 +4,7 @@
 //       all 15 audited anime-supporting sources tagged, no false positives)
 //   S2. new formatter tokens reach the preview engine ({stream.bitrateMbps} etc.)
 //   S3. manifest + configure pages healthy
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const t = (label, cond, extra = '') => {
   if (cond) { pass++; console.log(`  ✓ ${label}`); }

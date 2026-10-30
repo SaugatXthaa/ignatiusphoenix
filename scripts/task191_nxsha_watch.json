@@ -1,0 +1,48 @@
+{
+ "startedAt": "2026-10-06T08:53:15.057Z",
+ "cycles": [
+  {
+   "at": "2026-10-06T08:53:15.060Z",
+   "cycle": 1,
+   "nxMovie": {
+    "count": 0,
+    "ms": 25939,
+    "status": 200,
+    "logs": [
+     "[warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout",
+     "[warn] [nxsha] mirror 403 on /api/subtitles",
+     "[warn] [nxsha] mirror 403 on /api/servers"
+    ]
+   },
+   "nxSeries": {
+    "count": 0,
+    "ms": 26291,
+    "status": 200,
+    "logs": [
+     "[warn] [nxsha] mirror 403 on /api/subtitles",
+     "[warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout",
+     "[warn] [nxsha] mirror 403 on /api/servers"
+    ]
+   },
+   "msMovie": {
+    "count": 0,
+    "ms": 32331,
+    "status": 200,
+    "logs": [
+     "[StreamXTV]   pekka_x: 9 source(s)",
+     "[StreamXTV] 100 stream(s) total in 20473ms",
+     "[multishows] movie Spider-Man: Brand New Day (2026) → 0 card(s)"
+    ]
+   },
+   "cors": {
+    "status": 429,
+    "verdict": "HTTP-429",
+    "ms": 700
+   },
+   "verdict": "STILL_BLOCKED"
+  }
+ ],
+ "firstRevivalAt": null,
+ "firstUnblockAt": null,
+ "lastVerdict": "STILL_BLOCKED"
+}

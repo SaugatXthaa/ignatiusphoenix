@@ -3,7 +3,7 @@
 // verify the formatter v2 live on production: authentic presets shipped,
 // real /stream cards rendered per template (incl. proxied prefix + byte
 // sizes + AIOStreams resolution forms), preview parity, fail-open intact.
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const zlib = (await import('zlib')).default;
 let pass = 0, fail = 0;
 const ok = (n, c, e = '') => { if (c) { pass++; console.log(`  PASS ${n}${e ? ' — ' + e : ''}`); } else { fail++; console.log(`  FAIL ${n}${e ? ' — ' + e : ''}`); } };

@@ -1,3 +1,6 @@
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 390 (audit-cf-run1: nuvio-bare-fetch-tier streamxtv.cjs): entry+final-hop egress policy on scraper rungs
+const { guardedProbeFetch, assertPublicProbeEntry, assertPublicFinalHopUrl } = require('../utils/guardedProbe.cjs'); // Task 390: got-tier parity on the primary rung
 // src/nuvio/streamxtv.cjs
 // streamxtv.sbs — Multi-Provider Stream Extractor (direct playable HLS up to 4K)
 //
@@ -39,6 +42,10 @@
 
 'use strict';
 
+// Task 251 DOMAIN SPLIT (verified 2026-10): the framextv SITE moved
+// framextv.tech → framextv.xyz, but this API host is STILL api.framextv.tech
+// (api.framextv.xyz does not resolve; the new .xyz site's own bundle calls
+// api.framextv.tech). Do NOT move API_BASE unless DNS proves the API moved.
 const API_BASE = 'https://api.framextv.tech';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const EMBED_REFERER = 'https://embed.streamxtv.tech/';
@@ -106,19 +113,21 @@ async function fetchJson(url, timeout = REQUEST_TIMEOUT_MS, retries = REQUEST_RE
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       if (gs) {
+        assertPublicProbeEntry(url); // Task 390: got rung carries the same entry policy
         const res = await gs.get(url, {
           headers,
           timeout: { request: timeout },
           throwHttpErrors: false,
           http2: false,
         });
+        assertPublicFinalHopUrl(res && res.url);
         if (res.statusCode !== 200) throw new Error(`HTTP ${res.statusCode}`);
         return JSON.parse(res.body);
       }
       // Fallback: plain fetch (no got-scraping available)
-      const r = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
+      const r = await guardedProbeFetch(url, { headers, signal: AbortSignal.timeout(timeout) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      return await r.json();
+      return await boundedFetchJson(r)
     } catch (e) {
       lastErr = e;
       if (attempt < retries) await sleep(1500 * (attempt + 1));
@@ -134,6 +143,15 @@ function normalizeQuality(rawQuality) {
   if (!rawQuality) return 'HLS';
   const q = String(rawQuality).trim();
   const ql = q.toLowerCase();
+
+  // Task 165: 4K detection FIRST — the API emits combined labels like
+  // "4K / 1080p" (measured live on barbarian/super_barbarian/valkyrie for
+  // Inception: 1 source per provider labeled '4K / 1080p'). The old order
+  // matched the first \d+p substring (1080p) and silently RELABELED the 4K
+  // stream as 1080p — the source's whole 4K tier vanished from cards while
+  // still playing the 4K file. A 4K mention anywhere in the label means the
+  // best variant is 4K.
+  if (/(^|[^a-z])4k([^a-z]|$)/i.test(ql) || ql.includes('2160')) return '4K';
 
   // Standard resolution labels
   if (ql === '2160p' || ql === '4k') return '4K';

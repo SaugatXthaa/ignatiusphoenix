@@ -3,7 +3,7 @@
 // 2. /debug/env — ANIME_SOURCES_ON_MOVIES flag
 // 3. /debug/source/animo — DIRECT animo run on prod's own egress (movie + series)
 // 4. warm /stream series round ×2 — host-attributed card counts
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 
 async function jget(url, ms = 180000) {
   const r = await fetch(url, { signal: AbortSignal.timeout(ms) });

@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 // Task 98 E2E — config roundtrip through the /<segment>/ path exactly the way
 // the UI + Stremio do it, plus every config-driven filter on /stream.
+// Task 289: modernized to the current contracts — (a) source isolation rides
+// source_fourkhdhubone=on (the 4khdhub id was removed in Task 185 and the
+// legacy sources= param is retired as a gate — stale install echo class);
+// (b) subtitle asserts follow the r19 contract (the toggle is the keyed-
+// provider switch; keyless + source tracks always ship); (c) status/data
+// count assert is registry-growth-tolerant.
 import zlib from 'zlib';
 
 const BASE = 'http://localhost:7100';
@@ -24,7 +30,7 @@ async function j(url) {
 
 console.log('── manifest segment roundtrip ──');
 {
-  const config = { source_4khdhub: 'on', source_hdhub4uv2: 'on', res_2160: 'on', res_1080: 'on', min_size_gb: 1 };
+  const config = { source_fourkhdhubone: 'on', source_hdhub4uv2: 'on', res_2160: 'on', res_1080: 'on', min_size_gb: 1 };
   const seg = encodeSegment(config);
   const { status, body } = await j(`${BASE}/${seg}/manifest.json`);
   ok('segment manifest 200', status === 200 && body?.name === 'PhoeniX', `status=${status}`);
@@ -38,12 +44,12 @@ console.log('── manifest segment roundtrip ──');
 console.log('── stream config filters (isolated 4khdhub, cached) ──');
 // Warm the isolated source first so comparisons are cache-vs-cache.
 {
-  const w = await j(`${BASE}/stream/movie/tt15239678.json?sources=4khdhub`);
+  const w = await j(`${BASE}/stream/movie/tt15239678.json?source_fourkhdhubone=on`);
   ok('warmup 4khdhub movie', w.status === 200, `${w.body?.streams?.length} cards`);
 }
 {
   // quality whitelist: only 4K
-  const { body } = await j(`${BASE}/stream/movie/tt15239678.json?sources=4khdhub&res_2160=on`);
+  const { body } = await j(`${BASE}/stream/movie/tt15239678.json?source_fourkhdhubone=on&res_2160=on`);
   const streams = body.streams || [];
   const heights = streams.map(s => {
     const m = /\b(4K|1080p|720p|480p|360p)\b/.exec(s.name || '');
@@ -53,11 +59,14 @@ console.log('── stream config filters (isolated 4khdhub, cached) ──');
   ok('res_2160 filter removes non-4K cards', bad.length === 0, `heights=${[...new Set(heights)].join(',')}`);
 }
 {
-  // subtitles disabled → no card carries tracks
-  const noSub = await j(`${BASE}/stream/movie/tt15239678.json?sources=4khdhub&subtitles_disabled=on`);
-  const withTracks = (noSub.body.streams || []).filter(s => Array.isArray(s.subtitles) && s.subtitles.length);
-  ok('subtitles_disabled strips tracks', withTracks.length === 0);
-  const withSub = await j(`${BASE}/stream/movie/tt15239678.json?sources=4khdhub`);
+  // r19 contract: subtitles_disabled is the KEYED-provider switch — keyless
+  // (granite-class) + source-provided tracks keep shipping on cards. The old
+  // "strips tracks" assert predates the r19 re-scope and is updated here.
+  const noSub = await j(`${BASE}/stream/movie/tt15239678.json?subtitles_disabled=on`);
+  const anyTracksOff = (noSub.body.streams || []).some(s => Array.isArray(s.subtitles) && s.subtitles.length);
+  ok('subtitles_disabled keeps keyless/source tracks (r19 contract)', anyTracksOff,
+     `${(noSub.body.streams || []).length} cards`);
+  const withSub = await j(`${BASE}/stream/movie/tt15239678.json?source_fourkhdhubone=on`);
   const anyTracks = (withSub.body.streams || []).some(s => Array.isArray(s.subtitles) && s.subtitles.length);
   ok('default install still carries subtitle tracks', anyTracks, `${(withSub.body.streams || []).length} cards`);
 }
@@ -71,7 +80,7 @@ console.log('── stream config filters (isolated 4khdhub, cached) ──');
 }
 {
   // source whitelist via source_* keys (no sources= param)
-  const seg = 'z' + zlib.deflateRawSync(JSON.stringify({ source_4khdhub: 'on' })).toString('base64url');
+  const seg = 'z' + zlib.deflateRawSync(JSON.stringify({ source_fourkhdhubone: 'on' })).toString('base64url');
   const t0 = Date.now();
   const r = await j(`${BASE}/${encodeURIComponent(seg)}/stream/movie/tt1375666.json`);
   const dur = Date.now() - t0;
@@ -81,7 +90,7 @@ console.log('── stream config filters (isolated 4khdhub, cached) ──');
 }
 {
   // min size filter: 100GB min should drop everything with known smaller size
-  const seg = 'z' + zlib.deflateRawSync(JSON.stringify({ source_4khdhub: 'on', min_size_gb: 100 })).toString('base64url');
+  const seg = 'z' + zlib.deflateRawSync(JSON.stringify({ source_fourkhdhubone: 'on', min_size_gb: 100 })).toString('base64url');
   const r = await j(`${BASE}/${encodeURIComponent(seg)}/stream/movie/tt15239678.json`);
   ok('huge min_size filter drops sized cards', r.status === 200, `${r.body?.streams?.length} cards survive`);
 }
@@ -95,7 +104,7 @@ console.log('── subtitles resource ──');
 console.log('── status/data backward compat (guard baseline) ──');
 {
   const r = await j(`${BASE}/status/data`);
-  ok('status/data still serves', r.status === 200 && Array.isArray(r.body?.sources) && r.body.sources.length === 70); // Task 120: 69 + anisnatch
+  ok('status/data still serves', r.status === 200 && Array.isArray(r.body?.sources) && r.body.sources.length >= 70); // Task 289: registry-growth tolerant (75 at time of writing; was === 70)
 }
 
 console.log(`\nRESULT: ${pass} PASS / ${fail} FAIL`);

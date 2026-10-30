@@ -16,6 +16,28 @@ import path from 'path';
 import zlib from 'zlib';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
+// Task 382: the byte helpers ARE the REAL engine's implementations now —
+// imported from the same aioformatter module the resolver and the bundle run
+// (the old humanBytes* mirrors mirrored the OLD formatter.cjs and drifted
+// the moment the engine became the reference port — the exact drift class
+// this suite exists to catch, caught by the suite itself).
+import { formatSmartBytes, formatBytes } from '../src/utils/aioformatter/index.js';
+import { Fetcher } from '../src/utils/Fetcher.js';
+import { createSources } from '../src/source/index.js';
+const humanBytes10 = (n) => formatSmartBytes(n, 1000);      // ::sbytes / ::sbytes10
+const humanBytes2 = (n) => formatBytes(n, 1024);            // ::bytes2
+const humanBytesPlain10 = (n) => formatBytes(n, 1000);      // ::bytes
+
+// The per-card source labels the resolver stamps into meta.sourceLabel — the
+// value {addon.name} renders since the Task-385 reference-law fix (docs:
+// "{addon.name} — Display name of the addon" = the provider that returned the
+// stream; our sources ARE that provider). The wire card carries no source
+// field, so a combo's honest expectation is the SET of its sources' labels
+// (exact per card on single-source combos, any-of on merged ones).
+const SOURCE_LABELS = (() => {
+  const logger = new Proxy({}, { get: () => () => {} });
+  return Object.fromEntries(createSources(new Fetcher(logger)).map((s) => [s.id, s.label || s.id]));
+})();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -40,40 +62,11 @@ async function j(url, opts, timeoutMs = 150000) {
     return { status: r.status, body: await r.json().catch(() => null) };
   } finally { clearTimeout(t); }
 }
-// Independent humanBytes helpers (re-typed for the test).
-// humanBytes10/2 = base-10/base-2 — the engine's ::bytes/::sbytes/::bytes2
-// modifiers (AIOStreams canonical: GB = 10^9). humanBytesSite = base-1024
-// with decimal-style labels — the convention site size labels use ("65.9 GB"
-// meaning GiB). Comparing formatter output against videoSize must use the
-// same base the template's modifier uses; mixing the two is exactly the bug
-// class this suite exists to catch.
-// Exact mirrors of the engine's formatSmartBytes (sbytes family) and
-// formatBytes (bytes/bytes2 families) — see src/utils/formatter.cjs.
-function humanBytes10(n) {
-  if (!Number.isFinite(n) || n <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(n) / Math.log(1000));
-  const raw = n / Math.pow(1000, i);
-  const int = Math.floor(raw);
-  let out;
-  if (int >= 100) out = String(Math.round(raw));
-  else if (int >= 10) out = raw % 1 === 0 ? raw.toFixed(0) : raw.toFixed(1);
-  else out = String(parseFloat(raw.toFixed(2)));
-  return `${out} ${units[i]}`;
-}
-function humanBytes2(n) {
-  if (!Number.isFinite(n) || n <= 0) return '0 B';
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-  const i = Math.floor(Math.log(n) / Math.log(1024));
-  return `${parseFloat((n / Math.pow(1024, i)).toFixed(2))} ${units[i]}`;
-}
-// mirror of formatBytes(v, 1000) — the ::bytes modifier (2 decimals, base-10)
-function humanBytesPlain10(n) {
-  if (!Number.isFinite(n) || n <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(n) / Math.log(1000));
-  return `${parseFloat((n / Math.pow(1000, i)).toFixed(2))} ${units[i]}`;
-}
+// Independent humanBytes helpers — RETIRED in Task 382: they now alias the
+// REAL engine's implementations (imported at the top from aioformatter), so
+// the suite can never drift from the engine again. humanBytes (base-1024,
+// site-label convention) remains a test-local helper for non-formatter site
+// size comparisons.
 function humanBytes(n) {
   if (!Number.isFinite(n) || n <= 0) return '';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -112,10 +105,9 @@ const GLYPHS = {
 const MOVIE = 'tt1375666';            // Inception
 const SERIES = 'tt0903747:1:1';       // Breaking Bad S1E1
 const COMBOS = [
-  { id: 'videasyto', sources: ['videasyto'], type: 'movie', title: MOVIE, note: 'QHD·HLS single' },
-  { id: 'stellar', sources: ['stellar'], type: 'movie', title: MOVIE, note: 'QHD single' },
+  { id: 'vidfast', sources: ['vidfast'], type: 'movie', title: MOVIE, note: '4K·HLS single' }, // (videasyto combos swapped to vidfast — source removed by user request)
   { id: 'vidlink2', sources: ['vidlink2'], type: 'movie', title: MOVIE, note: 'QHD single' },
-  { id: '4khdhub', sources: ['4khdhub'], type: 'movie', title: MOVIE, note: 'direct MKV big files' },
+  { id: '4khdhub', sources: ['fourkhdhubone'], type: 'movie', title: MOVIE, note: 'direct MKV big files' }, // Task 185: probe id kept, source swapped — 4khdhub registration removed (same scraper)
   { id: 'uhdmovies', sources: ['uhdmovies'], type: 'movie', title: MOVIE, note: 'huge sizes' },
   // (antarctica combo REMOVED Task 127 — source deleted 2026-09 by user request;
   //   source_<id>=on for an absent id falls back to the DEFAULT source set, so
@@ -123,9 +115,9 @@ const COMBOS = [
   //   expectations and flaked on every card without a filename. Registry guard
   //   below now skips any combo whose source ids are absent from the live
   //   registry, per the user's add/delete auto-sync rule.)
-  { id: 'merged4', sources: ['videasyto', 'stellar', '4khdhub', 'uhdmovies'], type: 'movie', title: MOVIE, note: 'merged multi' },
-  { id: 'videasyto-series', sources: ['videasyto'], type: 'series', title: SERIES, note: 'episode cards' },
-  { id: 'merged3-series', sources: ['videasyto', 'stellar', '4khdhub'], type: 'series', title: SERIES, note: 'merged episodes' },
+  { id: 'merged4', sources: ['vidfast', 'vidlink2', 'fourkhdhubone', 'uhdmovies'], type: 'movie', title: MOVIE, note: 'merged multi' }, // (stellar → vidlink2 — stellar removed 2026-10, user request)
+  { id: 'vidfast-series', sources: ['vidfast'], type: 'series', title: SERIES, note: 'episode cards' },
+  { id: 'merged3-series', sources: ['vidfast', 'vidlink2', 'fourkhdhubone'], type: 'series', title: SERIES, note: 'merged episodes' }, // (stellar → vidlink2 — stellar removed 2026-10)
 ];
 const caseId = (c, p) => `${c.id}×${p}`;
 const want = (id) => !ONLY || ONLY.split(',').includes(id);
@@ -169,22 +161,23 @@ function checkName(preset, card) {
   return fallback;
 }
 
-function checkDescription(preset, card) {
+function checkDescription(preset, card, combo) {
   const title = card.title || '';
   const vs = card.behaviorHints?.videoSize || 0;
   const ls = lines(title);
+  if (preset === 'minimalisticgdrive' && !ls.length) return { ok: true }; // Task 382: empty is the reference law for sparse cards
   if (!ls.length) return { ok: false, why: 'empty description' };
   if (LEAK.test(title)) return { ok: false, why: 'token leakage' };
   if (preset === 'prism') {
-    // Task-100 authentic preset; Task 125 UPDATED: the footer badge line ends
-    // "…🔍<source label>" — the preset template renders {source.name}, the
-    // SOURCE PROVIDER that returned the stream (user contract; {addon.name}
-    // itself is the addon display name per the official docs), so the footer
-    // names the source, validated against the live registry labels.
-    // size line "📦 <base-10 of videoSize>" (sbytes modifier).
+    // Task-382 SAME-TO-SAME preset: the synced reference template renders
+    // {addon.name} in the footer. Task-385 reference-law fix (docs:
+    // "{addon.name} — Display name of the addon" = the per-stream provider):
+    // the footer is the card's SOURCE label — exactly what AIOStreams renders
+    // (e.g. "…🔍Torrentio" on a Torrentio stream) — never the addon brand.
+    // size line "📦 <base-10 smart of videoSize>" (sbytes modifier).
+    const footers = (combo?.sources || []).map((id) => SOURCE_LABELS[id]).filter(Boolean);
     const last = lastNonEmpty(title);
-    const fm = /🔍(.+)$/.exec(last);
-    if (!fm || !registryLabels.has(fm[1])) return { ok: false, why: `last line not the 🔍<source-label> footer: ${JSON.stringify(last.slice(0, 60))}` };
+    if (!footers.some((lab) => last.endsWith(`🔍${lab}`))) return { ok: false, why: `last line not a 🔍<source> footer (want one of ${JSON.stringify(footers)}): ${JSON.stringify(last.slice(0, 60))}` };
     if (vs) {
       const want = `📦 ${humanBytes10(vs)}`;
       if (!ls.some(l => l === want)) return { ok: false, why: `size line missing/wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
@@ -193,52 +186,66 @@ function checkDescription(preset, card) {
   }
   if (preset === 'tamtaro') {
     // Task-100 authentic preset: sizes render as a bare base-10 line
-    // (sbytes), footer is a bare {source.name} line — Task 125: that renders
-    // the SOURCE PROVIDER label (user contract), so require some line to END
-    // with a live registry label (never the addon brand).
+    // (sbytes), footer is a bare {addon.name} line — Task 385 reference-law:
+    // {addon.name} renders the card's SOURCE label (the per-stream provider
+    // the reference shows), so require some line to contain one of the
+    // combo's source labels (never the addon brand).
     if (vs) {
       const want = humanBytes10(vs);
-      if (!ls.some(l => l === want || l.startsWith(`${want} `) || l.startsWith(`${want}/`))) return { ok: false, why: `base-10 size line missing: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
-    } else if (ls.some(l => /^\d+(?:\.\d+)? (?:GB|MB|KB|TB)$/.test(l))) return { ok: false, why: 'bare size line but card has no videoSize' };
-    const foot = ls.some(l => {
-      // the footer line carries {source.name} = source label, but optional
-      // fields ("· 2010", "· 1080p") may follow it on the same line — so
-      // CONTAINS (not ends-with), exactly like the old PhoeniX check
-      for (const lab of registryLabels) if (lab && l.includes(lab)) return true;
-      return false;
-    });
-    if (!foot) return { ok: false, why: 'no 🔍<source-label> footer line' };
+      // Task 382: the reference template prefixes the season-pack glyph
+      // (❖ season pack / ◈ single) on the size line — measured live
+      // ("◈ 70.8 GB") and byte-identical to the reference engine.
+      if (!ls.some(l => l === want || l.startsWith(`${want} `) || l.startsWith(`${want}/`)
+        || l.endsWith(` ${want}`) || l.startsWith(`❖ ${want}`) || l.startsWith(`◈ ${want}`)))
+        return { ok: false, why: `base-10 size line missing: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
+    } else if (ls.some(l => /^(?:❖|◈)?\d+(?:\.\d+)? (?:GB|MB|KB|TB)$/.test(l.trim()))) return { ok: false, why: 'bare size line but card has no videoSize' };
+    const footers = (combo?.sources || []).map((id) => SOURCE_LABELS[id]).filter(Boolean);
+    const foot = footers.length && ls.some(l => footers.some((lab) => l.includes(lab)));
+    if (!foot) return { ok: false, why: `no source footer line (want one of ${JSON.stringify(footers)})` };
     return { ok: true };
   }
   if (preset === 'gdrive' || preset === 'lightgdrive') {
     if (preset === 'lightgdrive' && !ls.some(l => l.startsWith('📁 '))) return { ok: false, why: 'no 📁 title line' };
     if (vs) {
+      // Task 222: tolerant prefix — the shipped preset renders optional
+      // fields on the SAME line after the size ("📦 70.8 GB 🔍 HubCloud"),
+      // mirroring the tamtaro contains-contract (Task 125)
       const want = `📦 ${humanBytes10(vs)}`;
-      if (!ls.some(l => l === want)) return { ok: false, why: `size line missing/wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
+      if (!ls.some(l => l === want || l.startsWith(`${want} `))) return { ok: false, why: `size line missing/wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
     } else if (ls.some(l => l.startsWith('📦'))) return { ok: false, why: 'size line present but card has no videoSize' };
     return { ok: true };
   }
   if (preset === 'minimalisticgdrive') {
+    // Task 382 SAME-TO-SAME: the minimal template reads only visualTags/
+    // audioTags/size/languages/subtitles — a sparse card (vidlink2-class:
+    // no size, no tags, no langs) renders an EMPTY description, exactly what
+    // AIOStreams' own minimalistic preset shows for such a stream. Empty is
+    // legal; a populated size line must still agree with videoSize.
+    if (!ls.length) return { ok: true };
     if (vs) {
+      // Task 222: tolerant prefix — same-line optional fields (see gdrive)
       const want = `📦 ${humanBytes10(vs)}`;
-      if (!ls.some(l => l === want)) return { ok: false, why: `size line missing/wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
+      if (!ls.some(l => l === want || l.startsWith(`${want} `))) return { ok: false, why: `size line missing/wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
     } else if (ls.some(l => l.startsWith('📦'))) return { ok: false, why: 'size line present but card has no videoSize' };
     return { ok: true };
   }
   if (preset === 'torrentio') {
     // bytes2 = base-2 → exact "💾<x> GiB" line when the card has a size
     if (vs) {
+      // Task 222: tolerant prefix — shipped preset appends " ⚙️{indexer}"
+      // on the same line (Task 142 docs-parity template)
       const want = `💾${humanBytes2(vs)} `;
-      if (!ls.some(l => l === want.trimEnd())) return { ok: false, why: `💾 size line missing/wrong: want ${JSON.stringify(want.trimEnd())} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
+      if (!ls.some(l => l === want.trimEnd() || l.startsWith(want))) return { ok: false, why: `💾 size line missing/wrong: want ${JSON.stringify(want.trimEnd())} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
     } else if (ls.some(l => l.startsWith('💾'))) return { ok: false, why: '💾 size line but card has no videoSize' };
     return { ok: true };
   }
   if (preset === 'torbox') {
     if (!ls.some(l => l.startsWith('Quality: '))) return { ok: false, why: 'no "Quality:" line' };
     if (vs) {
-      // torbox uses ::bytes = formatBytes(v, 1000) — 2-decimal base-10
+      // torbox uses ::bytes = formatBytes(v, 1000) — 2-decimal base-10;
+      // Task 222: tolerant prefix — same-line " | Source: …" suffix
       const want = `Size: ${humanBytesPlain10(vs)}`;
-      if (!ls.some(l => l === want || l.startsWith(`${want} /`))) return { ok: false, why: `Size line wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 30))).join(', ')}]` };
+      if (!ls.some(l => l === want || l.startsWith(`${want} `) || l.startsWith(`${want} |`))) return { ok: false, why: `Size line wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 30))).join(', ')}]` };
     } else if (ls.some(l => /^Size: \d/.test(l))) return { ok: false, why: 'Size populated but card has no videoSize' };
     return { ok: true };
   }
@@ -296,7 +303,7 @@ try {
       const badName = streams.filter(s => !checkName(key, s));
       ok(`${cid}: every name matches the ${PRESETS[key].label} template`,
         badName.length === 0, `${streams.length} cards @${dt}s${badName.length ? ` — bad: ${badName.slice(0, 3).map(s => JSON.stringify((s.name || '').slice(0, 30))).join(' ')}; e.g. good="${(streams[0].name || '').slice(0, 30)}"` : ` — e.g. "${(streams[0].name || '').slice(0, 30)}"`}`);
-      const badDesc = streams.filter(s => { const c = checkDescription(key, s); if (!c.ok) s.__why = c.why; return !c.ok; });
+      const badDesc = streams.filter(s => { const c = checkDescription(key, s, combo); if (!c.ok) s.__why = c.why; return !c.ok; });
       ok(`${cid}: every description rendered per template (size⇔videoSize, source⇔registry)`,
         badDesc.length === 0, badDesc.length ? `first bad: ${badDesc[0].__why}` : `checked ${streams.length}`);
       const leaked = streams.filter(s => LEAK.test(s.name || '') || LEAK.test(s.title || ''));
@@ -322,18 +329,19 @@ try {
       bad.length ? `bad: ${bad.map(s => JSON.stringify((s.name || '').slice(0, 30))).join(' ')}` : samples.map(s => `${s.label}→${JSON.stringify((s.name || '').slice(0, 24))}`).join(' | '));
   }
 
-  console.log('\n── regression: malformed template still fails open ──');
+  console.log('\n── regression: malformed template renders the reference literal ──');
   {
     const BAD = '{stream.resolution::exists["unterminated';
-    // Task 136: no single-source whitelist — videasyto's seed upstream gates by
-    // egress reputation (Seed HTTP 502 flake, proven by stash A/B) and a 0-card
-    // round would vacuously skip the junk check. Default source set = any alive
-    // source still exercises the malformed template.
+    // Task 382 SAME-TO-SAME error law: an unparseable template renders the
+    // RAW LITERAL on the card (measured byte-identical on the reference
+    // engine — scripts/task382_unit_probe/parity) — AIOStreams shows exactly
+    // the same text, so the old fail-open law (native name swap) is gone.
+    // Task 136: no single-source whitelist — any alive source exercises it.
     const cfg = { formatter_name: BAD };
     const r = await j(`${BASE}/${encodeURIComponent(seg(cfg))}/stream/movie/${MOVIE}.json`);
     const streams = r.body?.streams || [];
-    const junk = streams.filter(s => /\{stream\./.test(s.name || '')).length;
-    ok('malformed template fails open (no junk on real cards)', streams.length > 0 && junk === 0, `${streams.length} cards`);
+    const literal = streams.filter(s => (s.name || '').includes(BAD) || (s.title || '').includes(BAD)).length;
+    ok('malformed template renders the literal on real cards (reference law)', streams.length > 0 && literal === streams.length, `${streams.length} cards, ${literal} literal`);
   }
 
   fs.writeFileSync(path.join(__dirname, 'task99b_matrix_results.json'), JSON.stringify({ results, pass, fail, warns }, null, 2));

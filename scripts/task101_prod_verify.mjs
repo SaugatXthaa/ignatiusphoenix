@@ -7,7 +7,7 @@
 //      (glyph + no-token-leak + count parity vs unformatted control)
 //   5. malformed scenario samples fail open to the built-ins on prod
 
-const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const zlib = (await import('node:zlib')).default;
 let pass = 0, fail = 0;
 const ok = (cond, label, extra = '') => {

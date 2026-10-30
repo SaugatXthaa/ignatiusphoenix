@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Task 59 FINAL validation: true-cold boot behavior (r1) + user refresh (r2/r3)
 // across movie/series/kdrama for the user-reported family.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const WATCH = ['bollyflix', 'desiflix', 'hdhub4uv2', 'uhdmovies', 'stellar', 'rivestream', 'movieshuntv2', 'moviesdrivev2', 'hindmoviez'];
 

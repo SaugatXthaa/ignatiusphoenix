@@ -1,0 +1,867 @@
+[
+  {
+    "token": "{stream.filename}",
+    "verdict": "RENDERED",
+    "out": "Inception.2010.2160p.WEB-DL.PHONEIX-MARKER.mkv"
+  },
+  {
+    "token": "{stream.folderName}",
+    "verdict": "RENDERED",
+    "out": "Inception (2010) [2160p] MARKERFOLDER"
+  },
+  {
+    "token": "{stream.size}",
+    "verdict": "RENDERED",
+    "out": "16106127360"
+  },
+  {
+    "token": "{stream.bitrate}",
+    "verdict": "RENDERED",
+    "out": "20000000"
+  },
+  {
+    "token": "{stream.folderSize}",
+    "verdict": "RENDERED",
+    "out": "8589934592"
+  },
+  {
+    "token": "{stream.library}",
+    "verdict": "RENDERED",
+    "out": "false"
+  },
+  {
+    "token": "{stream.quality}",
+    "verdict": "RENDERED",
+    "out": "WEB-DL"
+  },
+  {
+    "token": "{stream.resolution}",
+    "verdict": "RENDERED",
+    "out": "2160p"
+  },
+  {
+    "token": "{stream.subbed}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.dubbed}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.languages}",
+    "verdict": "RENDERED",
+    "out": "English,Hindi"
+  },
+  {
+    "token": "{stream.mediaInfoQuality}",
+    "verdict": "RENDERED",
+    "out": "2160p-PROBED"
+  },
+  {
+    "token": "{stream.uLanguages}",
+    "verdict": "RENDERED",
+    "out": "English"
+  },
+  {
+    "token": "{stream.subtitles}",
+    "verdict": "RENDERED",
+    "out": "English,Spanish"
+  },
+  {
+    "token": "{stream.uSubtitles}",
+    "verdict": "RENDERED",
+    "out": "English"
+  },
+  {
+    "token": "{stream.languageEmojis}",
+    "verdict": "RENDERED",
+    "out": "🇬🇧,🇮🇳"
+  },
+  {
+    "token": "{stream.uLanguageEmojis}",
+    "verdict": "RENDERED",
+    "out": "🇬🇧"
+  },
+  {
+    "token": "{stream.subtitleEmojis}",
+    "verdict": "RENDERED",
+    "out": "🇬🇧,🇪🇸"
+  },
+  {
+    "token": "{stream.uSubtitleEmojis}",
+    "verdict": "RENDERED",
+    "out": "🇬🇧"
+  },
+  {
+    "token": "{stream.languageCodes}",
+    "verdict": "RENDERED",
+    "out": "EN,HI"
+  },
+  {
+    "token": "{stream.uLanguageCodes}",
+    "verdict": "RENDERED",
+    "out": "EN"
+  },
+  {
+    "token": "{stream.subtitleCodes}",
+    "verdict": "RENDERED",
+    "out": "en,es"
+  },
+  {
+    "token": "{stream.uSubtitleCodes}",
+    "verdict": "RENDERED",
+    "out": "en"
+  },
+  {
+    "token": "{stream.smallLanguageCodes}",
+    "verdict": "RENDERED",
+    "out": "ᴇɴ,ʜɪ"
+  },
+  {
+    "token": "{stream.uSmallLanguageCodes}",
+    "verdict": "RENDERED",
+    "out": "ᴇɴ"
+  },
+  {
+    "token": "{stream.smallSubtitleCodes}",
+    "verdict": "RENDERED",
+    "out": "ᴇɴ,ᴇꜱ"
+  },
+  {
+    "token": "{stream.uSmallSubtitleCodes}",
+    "verdict": "RENDERED",
+    "out": "ᴇɴ"
+  },
+  {
+    "token": "{stream.wedontknowwhatakilometeris}",
+    "verdict": "RENDERED",
+    "out": "🇬🇧,🇮🇳"
+  },
+  {
+    "token": "{stream.uWedontknowwhatakilometeris}",
+    "verdict": "RENDERED",
+    "out": "🇬🇧"
+  },
+  {
+    "token": "{stream.visualTags}",
+    "verdict": "RENDERED",
+    "out": "DV,HDR10"
+  },
+  {
+    "token": "{stream.audioTags}",
+    "verdict": "RENDERED",
+    "out": "DDP5.1 AUDMARK"
+  },
+  {
+    "token": "{stream.audioTracks}",
+    "verdict": "RENDERED(design)",
+    "out": "{unrenderable_list(stream.audioTracks)}"
+  },
+  {
+    "token": "{stream.subtitleTracks}",
+    "verdict": "RENDERED(design)",
+    "out": "{unrenderable_list(stream.subtitleTracks)}"
+  },
+  {
+    "token": "{stream.releaseGroup}",
+    "verdict": "RENDERED",
+    "out": "GRP-MARK"
+  },
+  {
+    "token": "{stream.regexMatched}",
+    "verdict": "RENDERED",
+    "out": "REGEXMARK"
+  },
+  {
+    "token": "{stream.rankedRegexMatched}",
+    "verdict": "RENDERED",
+    "out": "R1MARK"
+  },
+  {
+    "token": "{stream.regexScore}",
+    "verdict": "RENDERED",
+    "out": "77"
+  },
+  {
+    "token": "{stream.nRegexScore}",
+    "verdict": "RENDERED",
+    "out": "100"
+  },
+  {
+    "token": "{stream.encode}",
+    "verdict": "RENDERED",
+    "out": "HEVC CODECMARK"
+  },
+  {
+    "token": "{stream.audioChannels}",
+    "verdict": "RENDERED",
+    "out": "5.1"
+  },
+  {
+    "token": "{stream.edition}",
+    "verdict": "RENDERED",
+    "out": "EXTMARK"
+  },
+  {
+    "token": "{stream.editions}",
+    "verdict": "RENDERED",
+    "out": "Extended"
+  },
+  {
+    "token": "{stream.remastered}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.regraded}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.repack}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.proper}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.uncensored}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.unrated}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.upscaled}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.hasChapters}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.network}",
+    "verdict": "RENDERED",
+    "out": "HBOMARK"
+  },
+  {
+    "token": "{stream.site}",
+    "verdict": "RENDERED",
+    "out": "RARBMARK"
+  },
+  {
+    "token": "{stream.container}",
+    "verdict": "RENDERED",
+    "out": "mkv"
+  },
+  {
+    "token": "{stream.extension}",
+    "verdict": "RENDERED",
+    "out": ".mkv"
+  },
+  {
+    "token": "{stream.indexer}",
+    "verdict": "RENDERED",
+    "out": "INDEXERMARK"
+  },
+  {
+    "token": "{stream.year}",
+    "verdict": "RENDERED",
+    "out": "2010"
+  },
+  {
+    "token": "{stream.title}",
+    "verdict": "RENDERED",
+    "out": "Inception MARKTITLE 2010"
+  },
+  {
+    "token": "{stream.country}",
+    "verdict": "RENDERED",
+    "out": "US"
+  },
+  {
+    "token": "{stream.episodeTitle}",
+    "verdict": "RENDERED",
+    "out": "The Assembled MARKER Ep"
+  },
+  {
+    "token": "{stream.date}",
+    "verdict": "RENDERED",
+    "out": "2026-01-02"
+  },
+  {
+    "token": "{stream.folderSeasons}",
+    "verdict": "RENDERED",
+    "out": "2"
+  },
+  {
+    "token": "{stream.formattedFolderSeasons}",
+    "verdict": "RENDERED",
+    "out": "S02FFM"
+  },
+  {
+    "token": "{stream.seasons}",
+    "verdict": "RENDERED",
+    "out": "1,2"
+  },
+  {
+    "token": "{stream.season}",
+    "verdict": "RENDERED",
+    "out": "2"
+  },
+  {
+    "token": "{stream.formattedSeasons}",
+    "verdict": "RENDERED",
+    "out": "S01-S02FM"
+  },
+  {
+    "token": "{stream.episodes}",
+    "verdict": "RENDERED",
+    "out": "1,2,3"
+  },
+  {
+    "token": "{stream.episode}",
+    "verdict": "RENDERED",
+    "out": "4"
+  },
+  {
+    "token": "{stream.formattedEpisodes}",
+    "verdict": "RENDERED",
+    "out": "E01-E03FM"
+  },
+  {
+    "token": "{stream.folderEpisodes}",
+    "verdict": "RENDERED",
+    "out": "4,5"
+  },
+  {
+    "token": "{stream.formattedFolderEpisodes}",
+    "verdict": "RENDERED",
+    "out": "E04-E05FM"
+  },
+  {
+    "token": "{stream.seasonEpisode}",
+    "verdict": "RENDERED",
+    "out": "S02E04FM"
+  },
+  {
+    "token": "{stream.seasonPack}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.seeders}",
+    "verdict": "RENDERED",
+    "out": "42"
+  },
+  {
+    "token": "{stream.private}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.freeleech}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.age}",
+    "verdict": "RENDERED",
+    "out": "3d"
+  },
+  {
+    "token": "{stream.ageHours}",
+    "verdict": "RENDERED",
+    "out": "72"
+  },
+  {
+    "token": "{stream.duration}",
+    "verdict": "RENDERED",
+    "out": "9000"
+  },
+  {
+    "token": "{stream.infoHash}",
+    "verdict": "RENDERED",
+    "out": "abc123HASH"
+  },
+  {
+    "token": "{stream.type}",
+    "verdict": "RENDERED",
+    "out": "http"
+  },
+  {
+    "token": "{stream.message}",
+    "verdict": "RENDERED",
+    "out": "MSGMARK body"
+  },
+  {
+    "token": "{stream.proxied}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.seadex}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.seadexBest}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.seScore}",
+    "verdict": "RENDERED",
+    "out": "88"
+  },
+  {
+    "token": "{stream.nSeScore}",
+    "verdict": "RENDERED",
+    "out": "100"
+  },
+  {
+    "token": "{stream.seMatched}",
+    "verdict": "RENDERED",
+    "out": "SEMARK"
+  },
+  {
+    "token": "{stream.rseMatched}",
+    "verdict": "RENDERED",
+    "out": "RSE1"
+  },
+  {
+    "token": "{stream.preloading}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.idMatched}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{stream.bitDepth}",
+    "verdict": "RENDERED",
+    "out": "10-bit"
+  },
+  {
+    "token": "{stream.specialTags}",
+    "verdict": "RENDERED",
+    "out": "PROPER+IMAX"
+  },
+  {
+    "token": "{stream.resolutionLabel}",
+    "verdict": "RENDERED",
+    "out": "UHD"
+  },
+  {
+    "token": "{stream.subSource}",
+    "verdict": "RENDERED",
+    "out": "mkvcages-host"
+  },
+  {
+    "token": "{stream.bitrateMbps}",
+    "verdict": "RENDERED",
+    "out": "20"
+  },
+  {
+    "token": "{stream.provider}",
+    "verdict": "RENDERED",
+    "out": "Inception 2160p WEB-DL MARKNAME"
+  },
+  {
+    "token": "{stream.fullTitle}",
+    "verdict": "RENDERED",
+    "out": "Inception MARKTITLE 2010 2160p WEB-DL x264 junktail"
+  },
+  {
+    "token": "{stream.source}",
+    "verdict": "RENDERED",
+    "out": "SRCLABEL-MARK"
+  },
+  {
+    "token": "{stream.server}",
+    "verdict": "RENDERED",
+    "out": "FSL MARKSRV"
+  },
+  {
+    "token": "{stream.sizeReadable}",
+    "verdict": "RENDERED",
+    "out": "15.0 GB"
+  },
+  {
+    "token": "{stream.releaseName}",
+    "verdict": "RENDERED",
+    "out": "Inception.2010.2160p.WEB-DL.RNMARK.mkv"
+  },
+  {
+    "token": "{stream.serverName}",
+    "verdict": "RENDERED",
+    "out": "FSL MARKSRV"
+  },
+  {
+    "token": "{stream.sourceName}",
+    "verdict": "RENDERED",
+    "out": "SRCLABEL-MARK"
+  },
+  {
+    "token": "{stream.extractorLabel}",
+    "verdict": "RENDERED",
+    "out": "HubCloud (FSL MARKX)"
+  },
+  {
+    "token": "{meta.serverName}",
+    "verdict": "RENDERED",
+    "out": "FSL MARKSRV"
+  },
+  {
+    "token": "{meta.sourceName}",
+    "verdict": "RENDERED",
+    "out": "SRCLABEL-MARK"
+  },
+  {
+    "token": "{meta.sourceLabel}",
+    "verdict": "RENDERED",
+    "out": "SRCLABEL-MARK"
+  },
+  {
+    "token": "{meta.extractorLabel}",
+    "verdict": "RENDERED",
+    "out": "HubCloud (FSL MARKX)"
+  },
+  {
+    "token": "{meta.provider}",
+    "verdict": "RENDERED",
+    "out": "PROVMARK"
+  },
+  {
+    "token": "{meta.subSource}",
+    "verdict": "RENDERED",
+    "out": "mkvcages-host"
+  },
+  {
+    "token": "{metadata.queryType}",
+    "verdict": "RENDERED",
+    "out": "series"
+  },
+  {
+    "token": "{metadata.type}",
+    "verdict": "RENDERED",
+    "out": "series"
+  },
+  {
+    "token": "{metadata.isAnime}",
+    "verdict": "RENDERED",
+    "out": "false"
+  },
+  {
+    "token": "{metadata.title}",
+    "verdict": "RENDERED",
+    "out": "Inception Series MDTITLE"
+  },
+  {
+    "token": "{metadata.titles}",
+    "verdict": "RENDERED",
+    "out": "Inception MDT1,Beginning MDT2"
+  },
+  {
+    "token": "{metadata.year}",
+    "verdict": "RENDERED",
+    "out": "2010"
+  },
+  {
+    "token": "{metadata.yearEnd}",
+    "verdict": "RENDERED",
+    "out": "2014"
+  },
+  {
+    "token": "{metadata.runtime}",
+    "verdict": "RENDERED",
+    "out": "48"
+  },
+  {
+    "token": "{metadata.episodeRuntime}",
+    "verdict": "RENDERED",
+    "out": "48"
+  },
+  {
+    "token": "{metadata.genres}",
+    "verdict": "RENDERED",
+    "out": "Action,Sci-Fi"
+  },
+  {
+    "token": "{metadata.originalLanguage}",
+    "verdict": "RENDERED",
+    "out": "en"
+  },
+  {
+    "token": "{metadata.country}",
+    "verdict": "RENDERED",
+    "out": "US"
+  },
+  {
+    "token": "{metadata.season}",
+    "verdict": "RENDERED",
+    "out": "2"
+  },
+  {
+    "token": "{metadata.episode}",
+    "verdict": "RENDERED",
+    "out": "4"
+  },
+  {
+    "token": "{metadata.absoluteEpisode}",
+    "verdict": "RENDERED",
+    "out": "33"
+  },
+  {
+    "token": "{metadata.relativeAbsoluteEpisode}",
+    "verdict": "RENDERED",
+    "out": "12"
+  },
+  {
+    "token": "{metadata.episodeTitle}",
+    "verdict": "RENDERED",
+    "out": "The Assembled MARKER Ep"
+  },
+  {
+    "token": "{metadata.episodeTitles}",
+    "verdict": "RENDERED",
+    "out": "The Assembled MARKER Ep"
+  },
+  {
+    "token": "{metadata.latestSeason}",
+    "verdict": "RENDERED",
+    "out": "3"
+  },
+  {
+    "token": "{metadata.daysSinceRelease}",
+    "verdict": "RENDERED",
+    "out": "500"
+  },
+  {
+    "token": "{metadata.daysSinceFirstAired}",
+    "verdict": "RENDERED",
+    "out": "5000"
+  },
+  {
+    "token": "{metadata.daysSinceLastAired}",
+    "verdict": "RENDERED",
+    "out": "30"
+  },
+  {
+    "token": "{metadata.hasNextEpisode}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{metadata.daysUntilNextEpisode}",
+    "verdict": "RENDERED",
+    "out": "7"
+  },
+  {
+    "token": "{metadata.anilistId}",
+    "verdict": "RENDERED",
+    "out": "99"
+  },
+  {
+    "token": "{metadata.malId}",
+    "verdict": "RENDERED",
+    "out": "55"
+  },
+  {
+    "token": "{metadata.hasSeaDex}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{user.languages}",
+    "verdict": "RENDERED",
+    "out": "English"
+  },
+  {
+    "token": "{user.subtitles}",
+    "verdict": "RENDERED",
+    "out": "English"
+  },
+  {
+    "token": "{user.resolutions}",
+    "verdict": "RENDERED",
+    "out": "2160p"
+  },
+  {
+    "token": "{user.qualities}",
+    "verdict": "RENDERED",
+    "out": "WEB-DL"
+  },
+  {
+    "token": "{user.visualTags}",
+    "verdict": "RENDERED",
+    "out": "DV"
+  },
+  {
+    "token": "{user.audioTags}",
+    "verdict": "RENDERED",
+    "out": "DDP5.1"
+  },
+  {
+    "token": "{user.audioChannels}",
+    "verdict": "RENDERED",
+    "out": "5.1"
+  },
+  {
+    "token": "{user.encodes}",
+    "verdict": "RENDERED",
+    "out": "H.264"
+  },
+  {
+    "token": "{user.streamTypes}",
+    "verdict": "RENDERED",
+    "out": "http"
+  },
+  {
+    "token": "{user.releaseGroups}",
+    "verdict": "RENDERED",
+    "out": "GRP-MARK"
+  },
+  {
+    "token": "{user.keywords}",
+    "verdict": "RENDERED",
+    "out": "kw1"
+  },
+  {
+    "token": "{track.lang}",
+    "verdict": "RENDERED(each)",
+    "out": "♪English♪,♪Hindi♪"
+  },
+  {
+    "token": "{track.codec}",
+    "verdict": "RENDERED(each)",
+    "out": "♪AC3♪,♪AAC♪"
+  },
+  {
+    "token": "{track.tag}",
+    "verdict": "RENDERED(each)",
+    "out": "♪ENGA♪,♪HINA♪"
+  },
+  {
+    "token": "{track.channels}",
+    "verdict": "RENDERED(each)",
+    "out": "♪5.1♪,♪2.0♪"
+  },
+  {
+    "token": "{track.title}",
+    "verdict": "RENDERED(each)",
+    "out": "♪Eng 5.1 ATMARK♪,♪Hin 2.0♪"
+  },
+  {
+    "token": "{track.default}",
+    "verdict": "RENDERED(each)",
+    "out": "♪true♪,♪♪"
+  },
+  {
+    "token": "{track.forced}",
+    "verdict": "EMPTY(each)",
+    "out": "♪♪,♪♪"
+  },
+  {
+    "token": "{track.commentary}",
+    "verdict": "EMPTY(each)",
+    "out": "♪♪,♪♪"
+  },
+  {
+    "token": "{track.dub}",
+    "verdict": "RENDERED(each)",
+    "out": "♪♪,♪true♪"
+  },
+  {
+    "token": "{track.original}",
+    "verdict": "EMPTY(each)",
+    "out": "♪♪,♪♪"
+  },
+  {
+    "token": "{track.hearingImpaired}",
+    "verdict": "EMPTY(each)",
+    "out": "♪♪,♪♪"
+  },
+  {
+    "token": "{track.visualImpaired}",
+    "verdict": "EMPTY(each)",
+    "out": "♪♪,♪♪"
+  },
+  {
+    "token": "{service.id}",
+    "verdict": "RENDERED",
+    "out": "realdebrid"
+  },
+  {
+    "token": "{service.shortName}",
+    "verdict": "RENDERED",
+    "out": "RD"
+  },
+  {
+    "token": "{service.name}",
+    "verdict": "RENDERED",
+    "out": "Real-Debrid"
+  },
+  {
+    "token": "{service.cached}",
+    "verdict": "RENDERED",
+    "out": "true"
+  },
+  {
+    "token": "{addon.name}",
+    "verdict": "RENDERED",
+    "out": "PHX-AUDIT-ADDON"
+  },
+  {
+    "token": "{addon.presetId}",
+    "verdict": "RENDERED",
+    "out": "preset-MARKP"
+  },
+  {
+    "token": "{addon.manifestUrl}",
+    "verdict": "RENDERED",
+    "out": "https://manifest.host/manifest.json"
+  },
+  {
+    "token": "{config.addonName}",
+    "verdict": "RENDERED",
+    "out": "PHX-AUDIT-ADDON"
+  },
+  {
+    "token": "{source.name}",
+    "verdict": "RENDERED",
+    "out": "SRCLABEL-MARK"
+  },
+  {
+    "token": "{debug.json}",
+    "verdict": "RENDERED",
+    "out": "{\"stream\":{\"filename\":\"Inception.2010.2160p.WEB-DL"
+  },
+  {
+    "token": "{debug.jsonf}",
+    "verdict": "RENDERED",
+    "out": "{\n  \"stream\": {\n    \"filename\": \"Inception.2010.21"
+  },
+  {
+    "token": "{tools.newLine}",
+    "verdict": "RENDERED(sentinel)",
+    "out": "\"A\\nB\""
+  },
+  {
+    "token": "{tools.removeLine}",
+    "verdict": "RENDERED(sentinel)",
+    "out": "\"\""
+  }
+]

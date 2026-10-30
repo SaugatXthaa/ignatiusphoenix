@@ -25,7 +25,7 @@
  */
 import { readFileSync, writeFileSync } from 'fs';
 
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const PROBE_TIMEOUT = 20000;
 const MAX_CARDS_PER_ROW = 2;
 const MAX_CARDS_PER_SOURCE = 3;

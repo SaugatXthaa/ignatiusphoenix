@@ -18,6 +18,20 @@ import { gotScraping } from 'got-scraping';
 import { HeaderGenerator } from 'header-generator';
 import * as cheerio from 'cheerio';
 import { OTAKU_XOR_KEY } from '../utils/site-secrets.cjs';
+// Task 390 (audit-cf-run1 lead: hianime-guard-defeat): the shared probe
+// policy for the gotScraping fallback rungs — entry name policy before the
+// dial + final-hop URL policy after (the Animo gsGet parity shape; got
+// cannot take the undici dispatcher, so name+DNS-at-entry and the final
+// effective URL are the bar here).
+// Task 390-D (link repair): assertPublicFinalHopUrl is NOT exported by
+// guardedProbe.cjs (that file exports the Response-object form,
+// assertPublicFinalHop) — the string form lives in egress-guard.cjs. The
+// mismatch broke ESM-CJS named-import linking for the WHOLE source registry
+// (src/source/index.js failed with "does not provide an export named
+// 'assertPublicFinalHopUrl'"). Same function the reference shape (Animo
+// gsGet) and every Task 390-D file import; behavior byte-identical.
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const BASE = 'https://hianime.at';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -51,13 +65,25 @@ async function fetchText(fetcher, ctx, url, referer) {
     });
     if (body && typeof body === 'string' && body.length > 0) return body;
   } catch (e) {
+    // Task 390 (audit-cf-run1 lead: hianime-guard-defeat — MEASURED class):
+    // the Fetcher's EGRESS_PRIVATE refusal was being DEFEATED here — the
+    // catch re-dialed the SAME refused URL unguarded via gotScraping, so the
+    // transport-level egress boundary (Fetcher.js:180) never actually bound
+    // this source. A refusal is FINAL: fail honest (null → the caller's
+    // empty/honest-zero path), never re-dial.
+    if (e?.code === 'EGRESS_PRIVATE') {
+      console.log(`[HiAnime] fetcher refused target (egress policy) — no fallback: ${String(e?.hostname || url).slice(0, 80)}`);
+      return null;
+    }
     console.log(`[HiAnime] fetcher text failed (${String(e?.message || e).slice(0, 80)}) — trying gotScraping`);
   }
   try {
+    assertPublicProbeEntry(url); // same-bar entry policy for the fallback rung
     const res = await gotScraping.get(url, {
       headers: { ...hg.getHeaders({ httpVersion: '1' }), 'User-Agent': UA, 'Accept': 'text/html,*/*', ...(referer && { Referer: referer }) },
       timeout: { request: 12000 }, throwHttpErrors: false, http2: false,
     });
+    assertPublicFinalHopUrl(res && res.url); // the final effective URL after got's internal redirects
     return res.statusCode === 200 ? res.body : null;
   } catch (e) {
     console.log(`[HiAnime] gotScraping text failed: ${String(e?.message || e).slice(0, 80)}`);
@@ -73,13 +99,21 @@ async function fetchJson(fetcher, ctx, url, referer) {
     });
     if (body) { try { return JSON.parse(body); } catch { /* fall through */ } }
   } catch (e) {
+    // Task 390: refusal is FINAL here too — never re-dial an EGRESS_PRIVATE
+    // target through the fallback (the guard-defeat class, fetchJson twin).
+    if (e?.code === 'EGRESS_PRIVATE') {
+      console.log(`[HiAnime] fetcher refused target (egress policy) — no fallback: ${String(e?.hostname || url).slice(0, 80)}`);
+      return null;
+    }
     console.log(`[HiAnime] fetcher json failed (${String(e?.message || e).slice(0, 80)}) — trying gotScraping`);
   }
   try {
+    assertPublicProbeEntry(url);
     const res = await gotScraping.get(url, {
       headers: { ...hg.getHeaders({ httpVersion: '1' }), 'User-Agent': UA, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', ...(referer && { Referer: referer }) },
       timeout: { request: 12000 }, throwHttpErrors: false, http2: false,
     });
+    assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return null;
     return JSON.parse(res.body);
   } catch (e) {

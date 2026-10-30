@@ -5,14 +5,114 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#101114">
     <meta name="description" content="Configure PhoeniX sources and quality filters, then install the Stremio addon.">
-    <link rel="icon" href="public/logo.png" type="image/png">
+    <link rel="icon" href="/public/logo.png" type="image/png">
     <title>PhoeniX</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="public/configure.css?v=137">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <!-- r21 (img_5187 "login page takes long to open"): the Google Fonts
+         stylesheet was a RENDER-BLOCKING <link rel="stylesheet"> in <head> —
+         on a slow mobile connection the browser refused to paint ANYTHING
+         (not even the boot splash) until the cross-origin CSS arrived, which
+         alone could stall the first paint for seconds. media="print" + the
+         onload swap loads the SAME stylesheet without blocking first paint:
+         the splash renders instantly on system fonts, web fonts swap in when
+         they arrive. <noscript> keeps the blocking link for non-JS clients. -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Sora:wght@400;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800&family=Figtree:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript>
+    <link rel="stylesheet" href="/public/configure.css?v=264">
+    <!-- Task 285 r18 (img_5178/5180/5181 — "blank black login page"): the old
+         shell left #root EMPTY, so every millisecond before React mounted
+         (461KB module + esm.sh on a cold connection) was a pure black void.
+         The splash below renders INSTANTLY from inline styles (no external
+         deps) and React's createRoot().render() replaces it on mount. The
+         20s watchdog turns a silently-failed module load into an honest,
+         actionable message instead of an eternal black screen. -->
+    <style>
+      #boot-splash { position: fixed; inset: 0; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 18px;
+        background: #101114; color: #e5e7eb; z-index: 9;
+        font-family: Inter, system-ui, -apple-system, sans-serif; }
+      #boot-splash img { width: 84px; height: 84px; border-radius: 20px;
+        box-shadow: 0 8px 40px rgba(0,0,0,.55); }
+      #boot-splash .ring { width: 26px; height: 26px; border-radius: 50%;
+        border: 3px solid rgba(96,165,250,.25); border-top-color: #60a5fa;
+        animation: bootspin .8s linear infinite; }
+      #boot-splash .lbl { font-size: .86rem; color: #9ca3af; letter-spacing: .04em; }
+      #boot-splash .err { display: none; max-width: 420px; text-align: center;
+        font-size: .84rem; line-height: 1.55; color: #fca5a5; }
+      #boot-splash .err button { margin-top: 10px; padding: 7px 16px; border-radius: 8px;
+        border: 1px solid #374151; background: #1f2937; color: #e5e7eb; cursor: pointer; }
+      @keyframes bootspin { to { transform: rotate(360deg); } }
+      @media (prefers-reduced-motion: reduce) { #boot-splash .ring { animation: none; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="public/configure.js?v=137"></script>
+    <div id="root">
+      <div id="boot-splash" role="status" aria-live="polite">
+        <img src="/public/logo.png" alt="PhoeniX" onerror="this.style.display='none'">
+        <div class="ring" aria-hidden="true"></div>
+        <div class="lbl" id="boot-label">Loading PhoeniX…</div>
+        <div class="err" id="boot-err">
+          The configuration page failed to load its app bundle.<br>
+          Check your connection and reload.
+          <button onclick="window.location.reload()">Reload</button>
+        </div>
+      </div>
+    </div>
+    <script>
+      // r19 audit fix (config-UI #6): the watchdog previously fired ONLY
+      // while #root still CONTAINED the splash — a React tree that mounted
+      // and THEN crashed in an effect (unmounting itself, e.g. the r18
+      // setResumeLogin ReferenceError class) detached the splash and left a
+      // silent eternal black page the watchdog could not see. Fire on an
+      // EMPTY #root too. A legitimately slow boot keeps the splash (label
+      // visible) and is never killed — this only ever DISPLAYS an error.
+      window.setTimeout(function () {
+        var root = document.getElementById('root');
+        var s = document.getElementById('boot-splash');
+        var splashVisible = s && root && root.contains(s);
+        var emptyRoot = root && root.childElementCount === 0;
+        if (splashVisible || emptyRoot) {
+          var lbl = document.getElementById('boot-label');
+          var err = document.getElementById('boot-err');
+          if (lbl) lbl.style.display = 'none';
+          if (err) {
+            err.style.display = 'block';
+            if (emptyRoot && !splashVisible) {
+              // Splash gone + empty root = the app mounted then crashed.
+              // Re-parent the message so it is actually visible.
+              err.style.position = 'fixed';
+              err.style.inset = '0';
+              err.style.display = 'flex';
+              err.style.flexDirection = 'column';
+              err.style.alignItems = 'center';
+              err.style.justifyContent = 'center';
+              err.style.background = '#101114';
+              err.style.zIndex = '9';
+              document.body.appendChild(err);
+            }
+          }
+        }
+      }, 20000);
+    </script>
+    <script type="module" src="/public/configure.js?v=279"></script>
+    <script>
+      // r21 anti-502 pre-warm + bfcache heal: fire a lightweight /api/status
+      // fetch the moment the page appears (and again on every bfcache
+      // restore — Stremio's gear can restore a restored tab whose instance
+      // has since hibernated, and a bfcache restore re-runs NO React
+      // effects, so without this the sleeping instance would only be
+      // discovered at the login POST). This starts the wake BEFORE the user
+      // finishes typing the password; the login itself rides fetchResilient's
+      // ~80s wake window as the safety net.
+      try {
+        fetch("/api/status", { cache: "no-store" }).catch(function () {});
+        window.addEventListener("pageshow", function (e) {
+          if (e && e.persisted) {
+            try { fetch("/api/status", { cache: "no-store" }).catch(function () {}); } catch (err) {}
+          }
+        });
+      } catch (e) { /* pre-warm is best-effort */ }
+    </script>
   </body>
 </html>

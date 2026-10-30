@@ -1,7 +1,7 @@
 // Task 51: probe individual sources on PRODUCTION for one title.
 // Sequential with small concurrency to avoid stress-testing the 0.1-CPU instance.
 // Usage: node scripts/task51_source_probe.mjs <type> <tmdbId> [source1,source2,...]
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const type = process.argv[2] || 'movie';
 const id = process.argv[3] || 'tmdb:324857';
 const sources = (process.argv[4] ||

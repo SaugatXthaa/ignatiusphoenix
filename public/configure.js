@@ -4,22 +4,38 @@
 // navigation, Overview / Sources / Filtering / Playback / Status / Account
 // tabs, live per-source status dots, per-source quality caps, filesize
 // bounds, grouping/sorting/timeout, custom formatter with live preview, and
-// a local config-versions store. React via esm.sh — no build step, exactly
-// like the reference page.
+// a local config-versions store. React (vendored same-origin, see the import
+// below) — no build step, exactly like the reference page.
 //
 // PhoeniX-specific deltas (all deliberate, all functional):
 //   - No donations anywhere (button, banner, donor tokens — removed).
 //   - No external community links, no third-party service references.
-//   - No account server: config autosaves to THIS browser (localStorage);
-//     the Account tab's "Config versions" snapshots are local and every
-//     button on them works (copy link / install / activate / delete).
+//   - Task 192+: UUID credential accounts (server-backed). Task 198: the
+//     browser keeps NO configuration data at all — settings AND libraries
+//     (formatter templates, config versions) live server-side under the
+//     account UUID and ride the saved config; localStorage is purged on
+//     every load and the only restore path is a UUID+password login.
 //   - No Jellyfin tab: this addon is a Stremio stream addon, not a Jellyfin
 //     server — a dead tab would be fake functionality.
 //   - Real-time status for every source from /api/status (background
 //     monitor + passive telemetry), polled every 30s.
 
-import React, { useEffect, useState, useCallback, useRef, useMemo } from "https://esm.sh/react@18.3.1";
-import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
+// r21 (img_5187 "login page takes long to open"): React used to load from
+// esm.sh — a cross-origin redirect chain (wrapper → stable build → scheduler)
+// that on a phone added 3-10s of DNS+TLS+fetch round trips BEFORE the
+// dashboard could mount anything (the login dialog is React). React 18.3.1 +
+// react-dom/client + scheduler are now VENDORED same-origin under
+// /public/vendor/ (unmodified esm.sh es2022 builds, MIT; provenance headers
+// inside), served compressed+cached like every other asset — the whole graph
+// is one HTTP/2 origin the page is already connected to. Same library, same
+// version, same API; the import URLs are the only change.
+// R14-23 (run-14 wave 4): the vendor imports are QUERY-LESS — any ?v= earns
+// express.static's immutable 7-day cache with nothing to move the pin when
+// vendor bytes change (the Task-354 stale-pinned-build class, one layer
+// down). Query-less imports ride ETag revalidation, and one URL per module
+// makes the dual-React dispatcher failure structurally impossible.
+import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs";
+import { createRoot } from "./vendor/react-dom-client.mjs";
 
 const h = React.createElement;
 
@@ -30,6 +46,12 @@ const Check = (p) => _ic(["M20 6 9 17l-5-5"], p);
 const ChevronDown = (p) => _ic(["M6 9l6 6 6-6"], p);
 const Clipboard = (p) => _ic(["M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2", "M9 2h6a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"], p);
 const Gauge = (p) => _ic(["M12 12m-9 0a9 9 0 1 0 18 0 9 9 0 1 0-18 0", "M12 8v4", "M12 12l3.5 3.5"], p);
+// Task 351 (user: "remove this server storage option completely from the
+// account section"): the Task-326 Server-storage card (db readout + Run
+// VACUUM), its DatabaseIcon and fmtDbBytes helpers, and the server's
+// /api/storage/maintenance endpoint + rate tier were removed together — the
+// boot/30-min sweep maintenance passes stay (they are internal, not a UI
+// option) and /api/status keeps its db block (read-only metadata).
 const MonitorPlay = (p) => _ic(["M2 3h20a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M8 21h8", "M12 17v4", "M10 9l5 3-5 3V9z"], p);
 const Moon = (p) => _ic(["M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"], p);
 const Play = (p) => _ic(["M5 3l14 9-14 9V3z"], p);
@@ -41,31 +63,1424 @@ const Film = (p) => _ic(["M7 2v20", "M17 2v20", "M2 12h20", "M2 7h5", "M2 17h5",
 const WandIcon = (p) => _ic(["m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72Z", "m14 7 3 3", "M5 6v4", "M19 14v4", "M10 2v2", "M7 8H3", "M21 16h-4", "M11 3H9"], p);
 const FilterIcon = (p) => _ic(["M22 3H2l8 9.46V19l4 2v-8.54L22 3z"], p);
 const Settings2 = (p) => _ic(["M20 7H4", "M20 12H4", "M20 17H4"], p);
+const CaptionsIcon = (p) => _ic(["M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M7 15h4m4 0h2M7 11h2m4 0h4"], p);
+// Task 318: Source credentials section icon (lucide "key-round").
+const KeyRound = (p) => _ic(["M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z", "M16.5 7.5a.5.5 0 0 1 0 1"], p);
+// Task 267: subsource-reference control icons (Hearing Impairment / Platform).
+const EarOff = (p) => _ic(["M6 18.5a6 6 0 0 1-1.553-3.965", "M8.514 12.5a3.5 3.5 0 0 0-1.006 2.476", "M10.5 8.5a3.5 3.5 0 1 1 4.99 3.146", "M13 12.5a3.5 3.5 0 0 0-1 2.5v2.5a3.5 3.5 0 0 1-7 0V17", "M17.5 17.5a3.5 3.5 0 0 0 3-3.5", "m2 2 20 20"], p);
+const Monitor = (p) => _ic(["M2 3h20a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M8 21h8", "M12 17v4"], p);
+const AppWindow = (p) => _ic(["M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M2 8h20", "M6 4v4", "M10 4v4"], p);
 const Zap = (p) => _ic(["M13 2 3 14h9l-1 8 10-12h-9l1-8z"], p);
 const Bookmark = (p) => _ic(["m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"], p);
 const Download = (p) => _ic(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M7 10l5 5 5-5", "M12 15V3"], p);
 const Upload = (p) => _ic(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M17 8l-5-5-5 5", "M12 3v12"], p);
 const RotateCcw = (p) => _ic(["M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5"], p);
+// Task 192: account sync section icon
+const AccountIcon = (p) => _ic(["M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"], p);
+// Task 194: AIO-metadata-parity save/login flow icons
+const KeyIcon = (p) => _ic(["M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"], p);
+const SaveIcon = (p) => _ic(["M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z", "M17 21v-8H7v8", "M7 3v5h8"], p);
+const LogInIcon = (p) => _ic(["M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4", "M10 17l5-5-5-5", "M15 12H3"], p);
+const LogOutIcon = (p) => _ic(["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"], p);
+const XIcon = (p) => _ic(["M18 6 6 18", "M6 6l12 12"], p);
+const EyeIcon = (p) => _ic(["M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z", "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"], p);
+const EyeOffIcon = (p) => _ic(["M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24", "M1 1l22 22"], p);
+// Task 237: Import/Export + Danger Zone icons (aiometadata-parity).
+const ShieldIcon = (p) => _ic(["M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"], p);
+const AlertTriangleIcon = (p) => _ic(["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"], p);
+const LinkIcon = (p) => _ic(["M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71", "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"], p);
+const FileTextIcon = (p) => _ic(["M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z", "M14 2v4a2 2 0 0 0 2 2h4", "M10 9H8", "M16 13H8", "M16 17H8"], p);
+const TrashIcon = (p) => _ic(["M3 6h18", "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2", "M10 11v6", "M14 11v6"], p);
+// r24 Themes icons: the reference's status pulse (nav Status tab) + palette
+// (Themes tab) + dice (Random) — stroke shells with filled dots where the
+// reference fills them.
+const ActivityPulse = (p) => _ic(["M3 12h4l3-8 4 16 3-8h4"], p);
+const LookIcon = (p) => h("svg", { viewBox: "0 0 24 24", width: p?.size || 24, height: p?.size || 24, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+  h("path", { d: "M12 3a9 9 0 1 0 0 18c1.4 0 2-1 1.6-2-.5-1.3.3-2.5 1.7-2.5H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z" }),
+  h("circle", { cx: 7.5, cy: 11, r: 1.2, fill: "currentColor", stroke: "none" }),
+  h("circle", { cx: 10, cy: 7.5, r: 1.2, fill: "currentColor", stroke: "none" }),
+  h("circle", { cx: 15, cy: 7.5, r: 1.2, fill: "currentColor", stroke: "none" }));
+const Dices = (p) => h("svg", { viewBox: "0 0 24 24", width: p?.size || 24, height: p?.size || 24, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+  h("rect", { x: 3, y: 3, width: 18, height: 18, rx: 4 }),
+  h("circle", { cx: 8.5, cy: 8.5, r: 1.3, fill: "currentColor", stroke: "none" }),
+  h("circle", { cx: 15.5, cy: 15.5, r: 1.3, fill: "currentColor", stroke: "none" }),
+  h("circle", { cx: 12, cy: 12, r: 1.3, fill: "currentColor", stroke: "none" }));
+// r25: Recent changes card icon (lucide "history" — clock + rewind arrow).
+const HistoryIcon = (p) => _ic(["M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5", "M12 7v5l4 2"], p);
 
-const ICON = "public/logo.png";
+// Task 196: ABSOLUTE path. The gear (Configure) deep link serves this shell
+// from /stremio/<uuid>/configure — a relative src there resolved to
+// /stremio/<uuid>/public/logo.png → 404 → "?" placeholder (user img 5050:
+// logo visible on a fresh /configure but missing after the gear login flow,
+// which is exactly the deep-link path). Same byte-class as the Task 195
+// absolute-asset fix for the <script>/<link> tags.
+const ICON = "/public/logo.png";
+// ═══ Task 374: INSTANT formatter previews ═══
+// The SAME engine the resolver runs (utils/formatter.cjs) + the extracted
+// native card builders + the editor sample set ship to the browser as
+// public/formatter-engine.js (built by scripts/build_formatter_bundle.sh —
+// bump ?v= whenever formatter.cjs / the builders / the samples change; the
+// task374 fixture battery differentially proves bundle === server).
+// Editor templates and the Preview scenario card render through it in ~1ms —
+// no 400ms debounce + mobile round-trip (the "Rendering preview…" lag and
+// the stale scenario card). The /api/formatter-preview endpoint stays as
+// the fallback for a blocked or failed bundle load.
+const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=6";
+let formatterEnginePromise = null;
+function loadFormatterEngine() {
+  if (window.PhoenixFormatterEngine) return Promise.resolve(window.PhoenixFormatterEngine);
+  if (!formatterEnginePromise) {
+    formatterEnginePromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = FORMATTER_ENGINE_URL;
+      s.async = true;
+      s.onload = () => resolve(window.PhoenixFormatterEngine || null);
+      s.onerror = () => { formatterEnginePromise = null; reject(new Error("engine bundle failed to load")); };
+      document.head.appendChild(s);
+    });
+  }
+  return formatterEnginePromise;
+}
+// Task 378 (img_5296, round 3): iOS keeps a just-picked <select> as FIRST
+// RESPONDER after the native picker dismisses. That lingering focus state
+// paints the system focus ring (the user's "blue box") and makes WebKit eat
+// the next tap that should re-present the picker — the user has to "wait a
+// few seconds so it removes automatically or press two times to open the
+// option". Tasks 376/377 removed every React DOM write and the trailing
+// commit, but NOTHING ever resigned first responder, so the ring and the
+// eaten-tap window survived on the device. Blurring the select once the
+// dismissal settles resets both. Coarse pointers only (touch): a desktop
+// keyboard user fires change on EVERY arrow key while browsing options and
+// must keep focus. Deferred + guarded so a user who already moved focus
+// elsewhere is never stolen back, and a detached node is never touched.
+function blurAfterCoarsePick(el) {
+  if (!el || !window.matchMedia || !window.matchMedia("(pointer: coarse)").matches) return;
+  setTimeout(() => {
+    if (el.isConnected && document.activeElement === el) { try { el.blur(); } catch {} }
+  }, 0);
+}
+// ──────────── Task 379: coarse-pointer scenario picker OVERLAY ────────────
+// Rounds 376/377/378 made the pick commit clean (zero React writes, zero
+// trailing commits, stable refs) and released the first responder after the
+// pick, but on the real device the FIRST tap after a picker dismissal is
+// STILL eaten by WebKit's picker machinery: the focus box paints — so DOM
+// events DO reach the select — yet the picker never re-presents, and the
+// user must tap a second time after EVERY pick. There is no API to cure this
+// from JS: HTMLSelectElement.showPicker() is unsupported in every Safari
+// (caniuse wf-show-picker-select), and no synthetic event re-presents the
+// native picker. So on coarse pointers the native picker is no longer trusted
+// at all: a tap on a picker-class select is intercepted in the CAPTURE phase
+// (pointerdown + tap-gated touchend, both preventDefault'ed, which is also
+// what blocks WebKit's presentation + focus) and OUR OWN overlay panel
+// presents instead. Taps on a plain DOM panel cannot be eaten by
+// picker-dismissal state, so ONE press always opens and ONE press always
+// picks — by construction, on every iOS version. The select never takes
+// focus on the touch path, so the blue focus box (and iOS focus auto-zoom on
+// sub-16px fields) is structurally impossible. Laws preserved: the pick is
+// still `select.value = v` + a real bubbling 'change' — the EXACT write a
+// native pick performs — driving the unchanged onChange → applyScenario /
+// applyFieldSelect sync-render path; zero React-owned-DOM writes beyond
+// that; uncontrolled selects; desktop (fine pointer) never hits any of this
+// (matchMedia gate is checked at EVENT time) and programmatic flows
+// (Playwright select_option, prototype value-setter traps, dispatched
+// change events) bypass the overlay entirely. Panel styling is inline +
+// theme vars so no CSS byte changes (js-only buster churn). Touchstart is
+// passive and tap-vs-scroll is decided at touchend (moved > 12px or held
+// > 700ms = gesture, never intercepted), so scrolling that STARTS on a
+// select keeps working. blurAfterCoarsePick stays wired for any environment
+// where the native picker still presents (overlay picks never focus the
+// select, so it is a harmless no-op on the overlay path).
+const PICKER_STATE = { panel: null, anchor: null, touch: null, installed: false };
+function pickerCoarse() {
+  try { return Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches); } catch { return false; }
+}
+function closeScenarioPicker() {
+  if (PICKER_STATE.panel) PICKER_STATE.panel.style.display = "none";
+  PICKER_STATE.anchor = null;
+}
+function pickerCommitRow(sel, value) {
+  // Native parity: re-picking the current option commits nothing.
+  closeScenarioPicker();
+  if (!sel.isConnected || sel.disabled) return;
+  if (String(sel.value) === String(value)) return;
+  sel.value = value;
+  sel.dispatchEvent(new Event("change", { bubbles: true }));
+}
+function ensurePickerPanel() {
+  if (PICKER_STATE.panel) return PICKER_STATE.panel;
+  const p = document.createElement("div");
+  p.className = "phoenix-picker-panel";
+  p.setAttribute("role", "listbox");
+  p.style.cssText = [
+    "position:fixed", "z-index:9999", "min-width:200px", "max-width:min(92vw,380px)",
+    "max-height:46vh", "overflow-y:auto", "-webkit-overflow-scrolling:touch", "overscroll-behavior:contain",
+    "background:var(--surface-2,#15171c)", "border:1px solid var(--line,#2a2e37)",
+    "border-radius:12px", "box-shadow:0 16px 40px rgba(0,0,0,.5)", "padding:5px", "display:none",
+  ].join(";");
+  document.body.appendChild(p);
+  PICKER_STATE.panel = p;
+  return p;
+}
+function openScenarioPicker(sel) {
+  if (!sel || !sel.isConnected || sel.disabled) { closeScenarioPicker(); return; }
+  const panel = ensurePickerPanel();
+  // Idempotent per anchor: the same tap can arrive as pointerdown AND
+  // touchend — both open, neither toggles (a toggle would race the two
+  // events and self-close the panel inside one gesture).
+  if (PICKER_STATE.anchor === sel && panel.style.display === "block") return;
+  PICKER_STATE.anchor = sel;
+  panel.setAttribute("aria-label", sel.getAttribute("aria-label") || "Options");
+  panel.textContent = "";
+  const current = String(sel.value);
+  Array.from(sel.options || []).forEach((opt) => {
+    const row = document.createElement("div");
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", opt.value === current ? "true" : "false");
+    if (opt.disabled) row.setAttribute("aria-disabled", "true");
+    const picked = opt.value === current;
+    row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;"
+      + "padding:11px 12px;border-radius:8px;font-size:0.92rem;color:var(--text,#e8eaf0);"
+      + "-webkit-tap-highlight-color:transparent;cursor:pointer;"
+      + (picked ? "background:var(--surface-3,#23262e);color:var(--accent,#4f8cff);font-weight:700;" : "");
+    if (opt.disabled) row.style.opacity = "0.4";
+    const label = document.createElement("span");
+    label.textContent = opt.text;
+    const check = document.createElement("span");
+    check.textContent = picked ? "✓" : "";
+    check.style.flex = "0 0 auto";
+    row.appendChild(label);
+    row.appendChild(check);
+    if (!opt.disabled) {
+      // pointerdown commits instantly (feels native); click is the fallback
+      // for environments that synthesize click without pointer events — the
+      // __pickedAt guard makes the pair commit at most once per 400ms.
+      row.addEventListener("pointerdown", (ev) => { ev.preventDefault(); pickerCommitRow(sel, opt.value); }, { passive: false });
+      row.addEventListener("click", () => { if (Date.now() - (row.__pickedAt || 0) > 400) pickerCommitRow(sel, opt.value); });
+    }
+    panel.appendChild(row);
+  });
+  panel.style.display = "block";
+  const rect = sel.getBoundingClientRect();
+  const pw = Math.max(rect.width, panel.offsetWidth, 200);
+  const ph = panel.offsetHeight;
+  panel.style.width = pw + "px";
+  let top = rect.bottom + 6;
+  if (top + ph > window.innerHeight - 8) top = Math.max(8, rect.top - ph - 6);
+  panel.style.top = Math.round(top) + "px";
+  panel.style.left = Math.round(Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - pw - 8))) + "px";
+}
+function installScenarioPickerOverlay() {
+  if (PICKER_STATE.installed || typeof document === "undefined") return;
+  PICKER_STATE.installed = true;
+  const enhanced = (t) => (t && t.closest && t.closest("select[data-phoenix-picker]")) || null;
+  // pointerdown: blocks native focus + the mouse-compat chain, opens the
+  // panel. Also the outside-close decision — ONE listener, so the opening
+  // tap can never self-close the panel via a second listener.
+  document.addEventListener("pointerdown", (e) => {
+    if (!pickerCoarse()) return;
+    if (PICKER_STATE.panel && PICKER_STATE.panel.contains(e.target)) return; // row taps own themselves
+    const sel = enhanced(e.target);
+    if (sel && !sel.disabled) { e.preventDefault(); openScenarioPicker(sel); return; }
+    if (PICKER_STATE.anchor && PICKER_STATE.panel) closeScenarioPicker();
+  }, { capture: true, passive: false });
+  // touchstart is PASSIVE and only records the gesture — scrolling that
+  // starts on a select must never be blocked.
+  document.addEventListener("touchstart", (e) => {
+    PICKER_STATE.touch = null;
+    if (!pickerCoarse()) return;
+    const t = e.touches && e.touches[0];
+    const sel = t && enhanced(t.target);
+    if (sel && !sel.disabled) PICKER_STATE.touch = { sel, x: t.clientX, y: t.clientY, time: Date.now() };
+  }, { capture: true, passive: true });
+  // touchend is THE kill switch: WebKit presents the native picker from the
+  // tap gesture — preventDefault on a tap (moved ≤ 12px, held ≤ 700ms) over
+  // an enhanced select replaces that presentation with our panel.
+  document.addEventListener("touchend", (e) => {
+    const rec = PICKER_STATE.touch;
+    PICKER_STATE.touch = null;
+    if (!rec || !pickerCoarse()) return;
+    const t = e.changedTouches && e.changedTouches[0];
+    if (!t) return;
+    if (Math.hypot(t.clientX - rec.x, t.clientY - rec.y) > 12 || Date.now() - rec.time > 700) return;
+    if (rec.sel.isConnected && !rec.sel.disabled && enhanced(t.target) === rec.sel) {
+      e.preventDefault();
+      openScenarioPicker(rec.sel);
+    }
+  }, { capture: true, passive: false });
+  // Anchor validity: any real scroll (page or container) moves the select —
+  // but the panel's own internal scrolling must not close it.
+  document.addEventListener("scroll", (e) => {
+    if (!PICKER_STATE.anchor) return;
+    const p = PICKER_STATE.panel;
+    if (p && (e.target === p || (e.target && p.contains(e.target)))) return;
+    closeScenarioPicker();
+  }, { capture: true, passive: true });
+  window.addEventListener("resize", closeScenarioPicker);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && PICKER_STATE.anchor) closeScenarioPicker(); }, { capture: true });
+}
+installScenarioPickerOverlay();
+// Task 378: warm the bundle at PARSE time (this module is deferred, so the
+// DOM is ready and the fetch starts immediately) instead of at first React
+// effect — the engine-absent fallback is the LAST place where a pick's
+// follow-up work can still land seconds late, and every millisecond the
+// bundle is early shrinks that window toward never.
+loadFormatterEngine().catch(() => { /* the server endpoint stays as the fallback */ });
 const LS = {
   theme: "phoenix-theme",
   savedTemplates: "phoenix-formatter-templates",
   preview: "phoenix-formatter-preview",
   config: "phoenix-config",
+  // Task 170: the UNSAVED editor pair (draft). LS.config always carries the
+  // last COMMITTED formatter pair (the one actually applied/pushed); the
+  // draft key carries what the user typed but has NOT saved anywhere yet.
+  // Keeping them separate is what makes "edits go live only on an explicit
+  // save press" survive reloads: the editor re-opens with the draft and the
+  // Modified pill (if a saved format owns it), while the committed pair —
+  // the one installed addons render — is untouched until a real press.
+  formatterDraft: "phoenix-formatter-draft",
   sidebar: "phoenix-sidebar",
   versions: "phoenix-versions",
   activeVersion: "phoenix-active-version",
   syncId: "phoenix-sync-id",
+  // Task 169: which saved format the editor's template pair belongs to.
+  editingTemplate: "phoenix-editing-template",
+  // Task 194: local registry of every configuration this browser saved or
+  // loaded (durable copies live in the server database under their own UUIDs).
+  savedAccounts: "phoenix-saved-accounts",
+  // Task 285 r14: the session-resume pointer — the LAST uuid this browser
+  // created or signed into. A page reload with no active session re-asks for
+  // its password (the user's "after i created uuid and password and reloaded
+  // the page then it doesn't ask for password for that uuid" report).
+  lastAccount: "phoenix-last-account",
+  // Task 285 r5: pending-save recovery slot — a Save whose UPDATE died to a
+  // cold-start 5xx / dead network AFTER the user did everything right lands
+  // here and auto-flushes on the next signed-in page open, so "typed settings
+  // never reached the account row" (img_5164/5165) can never recur silently.
+  pendingSave: "phoenix-pending-account-save",
+  // r25 RECENT CHANGES (user order: "add recent changes from that website in
+  // our overview section … below of save configuration for new users … below
+  // of install phoenix and copy addon url box for already existing users …
+  // above of quick stats. Make sure it shows the exact changes of settings
+  // and options."): the activity feed behind the Overview "Recent changes"
+  // card. r30 (user: "don't keep any caches for new users and new
+  // configuration, don't cache or don't keep anything after user reload or
+  // closes the browser and re open again until users saves anything in the
+  // uuid account"): the feed is MEMORY-ONLY — it dies on every reload, is
+  // replaced by the SERVER ledger only for a signed-in account, and entries
+  // reach the server ONLY after a successful Save (unsaved changes are never
+  // shown again, on any device, until they are saved). The localStorage key
+  // below is legacy-only: it is purged at boot and never written.
+  changes: "phoenix-changes",
+  // r30 MOTION PERMISSION MEMORY (user: "Once user allow for action motion
+  // and orientation, don't keep asking for it … make it accessible to allow
+  // and deny from the device setting"): the ONE DeviceOrientation permission
+  // decision this browser recorded. "granted" → the API is never called
+  // again (the native iOS prompt never re-appears on reloads); "denied" →
+  // same, plus the recovery copy. Re-allow/deny transitions live in DEVICE
+  // settings from then on; flowing sensor events self-heal the record.
+  motionPerm: "phoenix-motion-perm",
+  // Task 393: the Task-392 device consent key (phoenix-legal-agreed) is GONE —
+  // consent is now PER-PAGE-LOAD (user order: "Make sure every time ask this
+  // for all users, if they reload, refresh the page, opens the sites and if
+  // opens the already uuid users when they first open the ui page"), so the
+  // browser deliberately keeps NO legal state at all. The stale flag is
+  // scrubbed in the boot purge below.
 };
 
-// ── Task 124: stable SYNC ID for auto-sync ──
-// Every generated install URL embeds this id (config.sync_id) and the page
-// POSTs the live config to /api/config/<id> on every change; the addon
-// resolves STORE[id] on every request, so an already-installed addon picks
-// up re-configurations WITHOUT being re-added. Stable per browser; saved
-// config versions each get their own id (their entry id) so template
-// installs sync independently of the live configuration.
+// ── Task 196 (Task 198: strictened) — the browser is NO LONGER a
+// configuration store ──
+// The live configuration boots to DEFAULTS on every fresh page load; the
+// only restore path is an explicit UUID+password login, which applies the
+// server copy. Purge the legacy local mirrors on every load so an
+// old browser can never leak a previous configuration — even a logged-out
+// one, even another UUID's — into a new session (the reported bug: a Prism
+// formatter saved under one UUID kept appearing on brand-new configs opened
+// in the same browser, without ever logging in).
+// Task 198 (user: "no more local browser sync — only server side sync"):
+// the formatter-template LIBRARY and the config-version LIBRARY are no
+// longer localStorage survivors either — they previously leaked a previous
+// UUID's saved formats into a brand-new page's Saved tab (img 5051). Both
+// libraries now ride the SAVED CONFIG (config.formatter_templates /
+// config.local_versions / config.activated_version_id) and are restored
+// ONLY by that UUID's login.
+// r30: NOTHING ELSE survives a reload either — the user's order ("don't
+// cache or don't keep anything after user reload or closes the browser and
+// re open again until users saves anything in the uuid account") makes the
+// browser memory-only for the whole configuration surface: recent-changes
+// feed, base theme, Themes look, formatter preview draft, sidebar state and
+// the legacy saved-accounts registry are purged above and never written
+// again. The ONE deliberate exception is LS.motionPerm — the device's own
+// motion-sensor permission decision (the user explicitly ordered it kept:
+// "Once user allow … don't keep asking for it").
+try {
+  localStorage.removeItem(LS.config);
+  localStorage.removeItem(LS.formatterDraft);
+  localStorage.removeItem(LS.editingTemplate);
+  localStorage.removeItem(LS.activeVersion);
+  localStorage.removeItem(LS.savedTemplates);
+  localStorage.removeItem(LS.versions);
+  // r30 (user: "don't keep any caches for new users and new configuration,
+  // don't cache or don't keep anything after user reload … until users saves
+  // anything in the uuid account"): every remaining browser-survivor that
+  // could show a previous session's UNSAVED state is purged at boot.
+  // phoenix-theme is NOT purged — status.html owns that key for its own
+  // page-local light/dark toggle (the configure page no longer reads or
+  // writes it); everything below belongs to the configure page alone.
+  // Task 393: consent is per-page-load (in-memory only — see LS note above),
+  // so the obsolete Task-392 device flag is scrubbed below; zero legal state
+  // survives in the browser.
+  localStorage.removeItem(LS.changes);        // recent-changes feed (memory-only now)
+  localStorage.removeItem("phoenix-look");    // look/theme mirror (defaults every load)
+  localStorage.removeItem(LS.preview);        // formatter preview draft
+  localStorage.removeItem(LS.sidebar);        // sidebar collapse pref
+  localStorage.removeItem(LS.savedAccounts);  // dead login registry (no reader since r18)
+  localStorage.removeItem(LS.lastAccount);    // dead session-resume pointer (no reader)
+  localStorage.removeItem("phoenix-legal-agreed"); // Task 393: obsolete consent flag (consent is per-page-load now)
+} catch {}
+
+// ════ r24 THEMES (user order: "add looks section from this website but
+// rename it to themes … make it look and add same to same without modifying
+// and changing anything. Only add extra feature that i mentioned. Also don't
+// add snows and snows option") ═══════════════════════════════════════════
+// Ported same-to-same from the reference page's Look section (theme grid,
+// accent hue wheel + fine tune + presets, backgrounds + custom gradient +
+// aurora glow, typography, style surfaces/roundness/spacing/nav, motion
+// animations/glow/3D-tilt), with the user's two DELIBERATE deltas: no Snow
+// card and no Cursor card (and no goal-bar style — this app has no goal
+// bar). "Random" replaces "Surprise me" (user rename); "Reset themes"
+// restores OUR OWN PhoeniX defaults (this dashboard's stock design). Every
+// setting rides the saved config (config.look JSON) so it syncs to the main
+// addon account AND every config-version snapshot on Save, exactly like the
+// subtitle settings do; a localStorage MIRROR (a UI scratch pref, same class
+// as the theme/sidebar keys above) applies it at first paint pre-login.
+// r30: the "phoenix-look" localStorage mirror is GONE (boot-purged above,
+// never written) — see the App() look state for the memory-only model.
+
+// Reference theme catalog (verbatim names/descriptions/bg/tone + the glow
+// strength multiplier the reference's aurora opacity math uses). 'phoenix'
+// (our stock design, theme:null in state) is prepended in the UI grid.
+const LOOK_THEMES = {
+  oled: { n: "OLED black", d: "Pure black, saves battery", bg: "#000000", tone: "dark", k: 1 },
+  graphite: { n: "Graphite", d: "Soft dark grey, not OLED", bg: "#17191f", tone: "dark", k: 0.8 },
+  midnight: { n: "Midnight", d: "Deep navy", bg: "#070d1f", tone: "dark", k: 1.1 },
+  aurora: { n: "Aurora", d: "Animated colour curtains", bg: "#04100f", tone: "dark", k: 1.7 },
+  blizzard: { n: "Blizzard", d: "Frozen night blue", bg: "#0a1a2f", tone: "dark", k: 1 },
+  glacier: { n: "Glacier", d: "Icy light blue", bg: "#e4f0fa", tone: "light", k: 1.1 },
+  snow: { n: "Snow white", d: "Clean white", bg: "#ffffff", tone: "light", k: 0.6 },
+};
+// Reference background overrides (verbatim).
+const LOOK_BGS = {
+  black: { n: "Solid black", img: "#000", c: "#000", tone: "dark" },
+  grey: { n: "Dark grey", img: "#1c1e24", c: "#1c1e24", tone: "dark" },
+  white: { n: "Solid white", img: "#fff", c: "#fff", tone: "light" },
+  arctic: { n: "Arctic", img: "linear-gradient(160deg,#06202e,#0d4a63 55%,#1b86a3)", c: "#06202e", tone: "dark" },
+  auroraG: { n: "Aurora", img: "linear-gradient(160deg,#04140f,#0d3b3a 40%,#3a1f6b)", c: "#04140f", tone: "dark" },
+  sunset: { n: "Sunset", img: "linear-gradient(160deg,#2a0f2e,#7a2850 55%,#e0705a)", c: "#2a0f2e", tone: "dark" },
+  deepsea: { n: "Deep sea", img: "linear-gradient(180deg,#020617,#0a1f4a)", c: "#020617", tone: "dark" },
+  ice: { n: "Ice", img: "linear-gradient(160deg,#ffffff,#d8ecfa 60%,#a9d3f0)", c: "#ffffff", tone: "light" },
+};
+// r26: the reference accent PRESETS row (LOOK_ACCS) is removed with the
+// Accent colour section (user order) — no other consumer existed.
+// Reference font catalog + our stock Inter as "phoenix".
+const LOOK_FONTS = {
+  phoenix: { n: "PhoeniX", h: "'Inter'", b: "'Inter'", d: "Inter · our stock" },
+  arctic: { n: "Arctic", h: "'Sora'", b: "'Manrope'", d: "Sora + Manrope" },
+  rounded: { n: "Rounded", h: "'Fredoka'", b: "'Nunito'", d: "Fredoka + Nunito" },
+  clean: { n: "Clean", h: "'Figtree'", b: "'Figtree'", d: "Figtree" },
+  soft: { n: "Soft", h: "'Outfit'", b: "'DM Sans'", d: "Outfit + DM Sans" },
+  tech: { n: "Tech", h: "'Space Grotesk'", b: "'DM Sans'", d: "Space Grotesk + DM Sans" },
+  system: { n: "System", h: "system-ui", b: "system-ui", d: "Your device font" },
+};
+// Reference page animations (verbatim keyframe names; CSS below).
+const LOOK_ANIMS = ["none", "breathe", "slide", "pop", "blur", "fade"];
+// Reference Looks presets — snow/cursor/goal keys dropped (features the user
+// excluded); the small line under each swatch shows theme · font.
+const LOOKS = {
+  "Arctic night": { theme: "oled", bg: "theme", hue: 210, sat: 100, lit: 78, shift: 55, font: "arctic", surf: "glass", rad: 22, dens: "cozy", aur: 55, anim: "breathe", glow: true },
+  "Glacier day": { theme: "glacier", bg: "theme", hue: 205, sat: 90, lit: 58, shift: 40, font: "clean", surf: "liquid", rad: 26, dens: "cozy", aur: 70, anim: "breathe", glow: true },
+  "Aurora dream": { theme: "aurora", bg: "theme", hue: 160, sat: 85, lit: 66, shift: 95, font: "soft", surf: "liquid", rad: 28, dens: "roomy", aur: 80, anim: "blur", glow: true },
+  "Midnight neon": { theme: "midnight", bg: "theme", hue: 278, sat: 95, lit: 76, shift: 70, font: "tech", surf: "liquid", rad: 20, dens: "cozy", aur: 75, anim: "pop", glow: true },
+  "Blizzard": { theme: "blizzard", bg: "theme", hue: 195, sat: 95, lit: 74, shift: 50, font: "arctic", surf: "glass", rad: 22, dens: "cozy", aur: 40, anim: "slide", glow: true },
+  "Minimal mono": { theme: "graphite", bg: "theme", hue: 210, sat: 12, lit: 90, shift: 20, font: "clean", surf: "outline", rad: 12, dens: "compact", aur: 8, anim: "fade", glow: false },
+};
+// OUR OWN defaults — what "Reset themes" restores (the user's explicit rule:
+// "for reset use our own default themes, color, looks and everything"). theme
+// null = the stock PhoeniX design (not a reference preset).
+// r26 (user order): "Remove completely Accent colour, navigate position,
+// navigate labels from theme section" — the three UI sections are GONE. The
+// accent HSL state stays (Looks presets / Random / Reset still theme the app
+// with it); navigation position/labels are removed END TO END — no state,
+// no applier dataset, no CSS, no change-log rows. The nav renders stock:
+// top rail with labels, permanently.
+const LOOK_DEFAULTS = {
+  theme: null, bg: "theme", bgA: "#0d4a63", bgB: "#06202e", bgAng: 160,
+  hue: 219, sat: 100, lit: 83, shift: 40, font: "phoenix", fs: 100,
+  surf: "solid", rad: 10, dens: "cozy",
+  aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false,
+  tiltDeg: 0, // r29 (user order): "Keep 3D tilt to 0 default even if users turn it" — enabling the toggle applies NO rotation until the dial is raised; r28 shipped 360 and the full-flip default surprised everyone
+  // r31 PENGU-PARITY REVERSED (r32): the r24 build note "No snow, no cursor"
+  // was the user's OWN standing exclusion — Task 292's parity batch added the
+  // two cards anyway, the user corrected it ("if i said earlier don't add
+  // some of the specific sections then don't add"), and r32 removes them
+  // COMPLETELY (user: "remove completely cursor options from the theme
+  // section"). Incoming configs that still carry snow*/cur* keys have them
+  // dropped by the normalizer below.
+  lookV: 2, // r29 look-schema stamp: configs WITHOUT this key predate the 0-default and get the one-time 360→0 migration (explicit post-r29 360s are kept)
+  // r30: the dashboard's base light/dark choice rides the look JSON so it
+  // survives ONLY inside a saved configuration (Save persists, login
+  // restores) — a fresh or reloaded page always boots dark.
+  uiTheme: "dark",
+};
+// r29: the vertical (top/bottom) axis NEVER follows the 360 dial. User order:
+// "3D tilt upto 360 degree is only for right and left, for top and bottom only
+// tilt little bit like default from previous before applying 360 degree tilt"
+// — r31 (user, img batch: "increase the 3D tilt for vertical to max ±20°"):
+// the ceiling rises from the pre-360 ±9° to ±20° at the full dial; still flat
+// at the shipped 0 default and still never following the dial's full range.
+const TILT_VERTICAL_CAP = 20;
+
+// ═══ Task 367 GYRO CALIBRATOR — pure, fixture-extractable ══════════════
+// WHY: r27's calibration locked `neutral` from the FIRST event after the
+// engine engaged, and every bad first sample then leaned the page until the
+// user toggled tilt off/on (the only recalibration). Field mechanism
+// (Task 367, user: "it start the tilt to like more than 60 to 70%
+// automatically but the slider is same as i saved, and after turning off and
+// again turning on will fixes the issue"): the engine engages at LOGIN while
+// the phone rests at the login-dialog hold; the first event locks neutral
+// there; the reading hold then differs by a large roll (the near-upright
+// Euler singularity alone swings gamma tens of degrees) — the gyro target
+// PEGS at the dial clamp and the page sits leaned with no touch. Synthetic
+// repro on 1.9.163: calibrate (35,0) → hold (85,75) → rotateY pegged at
+// 16.65° of ±20 (dial 40) indefinitely; toggle off/on was the only reset.
+//  THE THREE GUARDS:
+//   • STABLE PAIR — neutral locks only from two consecutive events within
+//     ±3° (≤400ms apart). A garbage/stale/spike first sample can never
+//     calibrate; targets stay flat until a still moment locks.
+//   • PEGGED-START GUARD (engine-side, applyGyroAngles) — if the first event
+//     after a lock already pegs the dial clamp (no physical roll does 0→90°
+//     inside one 60Hz frame), the LOCK was the bad sample → re-lock to that
+//     reading instead of leaning.
+//   • STEADY-HOLD RE-BASELINE — a reading that stays within ±2° for 4s
+//     straight IS the user's current hold (the toggle's own copy:
+//     "calibrated to how you hold your device"; r29's 0-at-rest default).
+//     Neutral re-bases to it and the existing damping eases the cards flat —
+//     the login-hold/reading-hold mismatch class heals itself in seconds, no
+//     toggle needed. Active tilting constantly breaks the ±2° band and is
+//     never re-based mid-gesture.
+function createGyroCalibrator({ pairTol = 3, pairWin = 400, stillBand = 2, stillMs = 4000, rebaseMin = 0.3 } = {}) {
+  let neutral = null;
+  let cand = null, candAt = 0;        // pending first-of-pair reading
+  let stillRef = null, stillAt = 0;   // steady-hold episode anchor
+  let pendingFirst = false;           // next feed is the guarded first post-lock event
+  const wrap = (d) => ((d + 180) % 360 + 360) % 360 - 180;
+  return {
+    get neutral() { return neutral; },
+    // full reset (page became visible again — the hold may have changed while hidden)
+    invalidate() { neutral = null; cand = null; stillRef = null; pendingFirst = false; },
+    // hard-lock to a concrete reading (pegged-start guard)
+    relock(beta, gamma) { neutral = { beta, gamma }; cand = null; stillRef = { beta, gamma }; stillAt = Date.now(); pendingFirst = true; },
+    // feed one sensor event → { locked, rebase, first }
+    //   locked=false → still waiting for the stable pair (engine keeps targets flat)
+    //   first=true   → this is the guarded first event after a lock/relock
+    feed(beta, gamma, now) {
+      const b = Number.isFinite(beta) ? beta : 45;
+      const g = Number.isFinite(gamma) ? gamma : 0;
+      if (!neutral) {
+        if (cand && (now - candAt) <= pairWin
+          && Math.abs(wrap(b - cand.beta)) <= pairTol && Math.abs(wrap(g - cand.gamma)) <= pairTol) {
+          neutral = { beta: cand.beta, gamma: cand.gamma };
+          cand = null; stillRef = { beta: b, gamma: g }; stillAt = now; pendingFirst = true;
+          return { locked: true, rebase: false, first: false };
+        }
+        cand = { beta: b, gamma: g }; candAt = now;
+        return { locked: false, rebase: false, first: false };
+      }
+      const isFirst = pendingFirst;
+      pendingFirst = false;
+      // steady-hold episode: ±stillBand around the anchor keeps it alive
+      const still = stillRef
+        && Math.abs(wrap(b - stillRef.beta)) <= stillBand
+        && Math.abs(wrap(g - stillRef.gamma)) <= stillBand;
+      if (!still) { stillRef = { beta: b, gamma: g }; stillAt = now; return { locked: true, rebase: false, first: isFirst }; }
+      if (now - stillAt >= stillMs) {
+        const moved = Math.abs(wrap(b - neutral.beta)) > rebaseMin || Math.abs(wrap(g - neutral.gamma)) > rebaseMin;
+        stillAt = now;
+        if (moved) {
+          neutral = { beta: b, gamma: g };
+          return { locked: true, rebase: true, first: false };
+        }
+      }
+      return { locked: true, rebase: false, first: isFirst };
+    },
+  };
+}
+
+// ════ r28 GYRO PERMISSION BUS — module scope, outside React ═════════════
+// WHY (r27 field report: "Still mobile tilt is not working"): the r27 bus
+// asked on BOTH pointerdown AND click. pointerdown fires FIRST (capture), so
+// requestPermission() ran from a pointerdown gesture — which iOS does not
+// honor as an activation event — and the failure path set granted=false.
+// The REAL click that followed (~100ms later) then hit the 12-second retry
+// throttle and bailed: the one legitimate in-gesture ask NEVER ran. Tilt
+// stayed permission-less on iOS → "mobile tilt is not working".
+//  r28 rules:
+//   • ask() fires from CLICK ONLY (click is an activation event everywhere).
+//   • The enabling ask (Themes toggle) resets lastTry — never throttled.
+//   • Outcomes are distinct: "granted" / "denied" (a real prompt outcome,
+//     sticky on iOS) / null (a thrown/rejected ask = bad gesture, RETRYABLE
+//     — never recorded as a denial).
+//   • Sensor liveness (seen/src) is recorded by the engine so the Themes
+//     "Device tilt" status row can show the truth: active / permission
+//     needed / denied (with recovery steps) / no sensors. Silent failure is
+//     exactly what made this feel broken.
+// Engine state surfaces on window.__phxGyro for probes.
+if (typeof window !== "undefined" && !window.__phxGyro) {
+  window.__phxGyro = {
+    want: false, granted: null, state: null, lastTry: 0, asks: 0,
+    seen: 0, src: null, // sensor liveness: last usable event ts + its source
+    revalidated: false, // Task 367: the once-per-page-load silent revalidation has run
+  };
+  // r30 MOTION PERMISSION MEMORY: the ONE decision this browser recorded is
+  // persisted under LS.motionPerm. User order: "Once user allow for action
+  // motion and orientation, don't keep asking for it, and keep that changes,
+  // until user denied, if denied then keep that changes until user allow it,
+  // make it accessible to allow and deny from the device setting after user
+  // already allow or denied after you once asked."
+  //   • granted  → requestPermission() is NEVER called again (the native iOS
+  //     prompt from img_5198 can never re-appear on a reload); the engine's
+  //     listeners receive events directly because the origin stays allowed.
+  //   • denied   → same, plus the recovery copy; it stays denied until the
+  //     user flips the site's motion access in DEVICE settings — if they do,
+  //     sensor events start flowing on their own and the record self-heals
+  //     to granted (no prompt involved).
+  //   • no record → the first-ever ask (the Themes "Allow motion access"
+  //     button / first click while tilt is on); the outcome is recorded once.
+  try {
+    const rec = JSON.parse(localStorage.getItem(LS.motionPerm) || "null");
+    if (rec && (rec.s === "granted" || rec.s === "denied")) {
+      window.__phxGyro.granted = rec.s === "granted" ? true : "denied";
+      window.__phxGyro.state = rec.s;
+    }
+  } catch {}
+  const motionPermStore = (s) => { try { localStorage.setItem(LS.motionPerm, JSON.stringify({ s, t: Date.now() })); } catch {} };
+  const gyroAsk = (force) => {
+    const G = window.__phxGyro, D = window.DeviceOrientationEvent;
+    if (!G.want || !D || typeof D.requestPermission !== "function") return;
+    // Task 367: a recorded GRANT no longer blocks the API for the whole page.
+    // iOS builds are field-reported to gate event flow on a requestPermission()
+    // call within the page's lifetime even after an origin grant — which read
+    // as "Waiting for motion data…" on every fresh load exactly when tilt was
+    // turned on. Once per page load, from the ENABLING gesture only (force),
+    // re-validate: a still-granted origin resolves silently with NO prompt;
+    // a silently-revoked one resolves "denied" and the record updates
+    // honestly; a genuinely undecided browser shows the ONE ask at the
+    // natural enabling moment. A recorded DENIAL still never calls (r30:
+    // recovery lives in device settings; the engine's self-heal upgrades the
+    // record when events start flowing again).
+    if (G.granted === true) {
+      if (!force || G.revalidated) return;
+      G.revalidated = true;
+    } else if (G.granted === "denied") return;
+    // undecided: retryable path — throttle 1.5s so document clicks don't spam
+    if (!force && Date.now() - G.lastTry < 1500) return;
+    if (G.state === "prompting") return;
+    G.lastTry = Date.now();
+    G.asks++;
+    G.state = "prompting";
+    try {
+      const p = D.requestPermission();
+      if (p && typeof p.then === "function") {
+        p.then((res) => {
+          G.state = res === "granted" ? "granted" : "denied";
+          G.granted = res === "granted" ? true : "denied";
+          if (res === "granted" || res === "denied") motionPermStore(res); // r30: record the ONE decision
+        }).catch(() => { G.state = null; G.granted = null; }); // bad gesture — retryable, NOT recorded
+      } else {
+        G.state = p === "granted" ? "granted" : "denied";
+        G.granted = p === "granted" ? true : "denied";
+        if (p === "granted" || p === "denied") motionPermStore(p);
+      }
+    } catch { G.state = null; G.granted = null; } // bad gesture — retryable
+  };
+  window.__phxGyro.ask = (force) => { if (force) { window.__phxGyro.lastTry = 0; } gyroAsk(force); };
+  // r30: the engine's self-heal path uses the same recorder (see below).
+  window.__phxGyro.store = motionPermStore;
+  // r28: CLICK ONLY. pointerdown was removed — it consumed the gesture on iOS
+  // and poisoned granted before the real click could ask.
+  // r30: with a recorded decision this handler returns instantly (never asks).
+  document.addEventListener("click", () => gyroAsk(false), { capture: true, passive: true });
+}
+
+// ════ r25 RECENT CHANGES — module-level pure machinery ══════════════════
+// Ported same-to-same from the reference page's "Recent changes" card
+// (logit() → capped feed of {m, t}; the card shows the last 5 with the
+// reference's ago() wording, or the exact empty-state sentence). Our feed is
+// FED BY A DIFF: one snapshot of every loggable setting, compared after a
+// 700ms quiet window, produces the same wording the reference logs by hand
+// ("Enabled X" / "Disabled X" / "Resolutions: …" / "Reordered providers" /
+// "Theme: …"), so EVERY setting and option change is captured exactly —
+// including ones the reference never wired. Named actions (save, versions,
+// presets, import/export, reset, sign in/out) log explicitly at their press
+// points. r30: the feed is MEMORY-ONLY (boot-purged localStorage key, never
+// written) — unsaved entries die on every reload; the durable, cross-device
+// copy is the SERVER ledger, which only receives entries after a successful
+// Save (r30 one-shot push gate).
+const CHANGE_LOG_CAP = 8;
+const CHANGE_LOG_SHOW = 5;
+const CHANGE_DEBOUNCE_MS = 700;
+
+// The reference's relative-time wording, verbatim.
+const agoLabel = (ts) => {
+  const d = Math.max(0, Math.round((Date.now() - Number(ts || 0)) / 1000));
+  return d < 5 ? "just now" : d < 60 ? d + "s ago" : d < 3600 ? Math.floor(d / 60) + "m ago" : Math.floor(d / 3600) + "h ago";
+};
+
+// Task 351: fmtDbBytes (the Server-storage card's byte formatter) removed
+// with the card.
+
+// Snapshot every loggable setting into a stable, comparable shape.
+function changeSnapshot(s) {
+  return {
+    sources: { ...(s.sources || {}) },
+    qualities: { ...(s.qualities || {}) },
+    limits: { ...(s.limits || {}) },
+    order: [...(s.order || [])],
+    groupBy: s.groupBy || "none",
+    sortBy: s.sortBy || "quality",
+    timeout: Number(s.timeout) || 15,
+    minGb: s.minGb == null ? "" : String(s.minGb),
+    maxGb: s.maxGb == null ? "" : String(s.maxGb),
+    noDirect: !!s.noDirect,
+    subsOff: !!s.subsOff,
+    keys: { ...(s.keys || {}) },
+    pLangs: [...(s.pLangs || [])],
+    sLangs: [...(s.sLangs || [])],
+    dual: !!s.dual,
+    types: { ...(s.types || {}) },
+    hi: s.hi || "include",
+    platform: s.platform || "app",
+    febbox: String(s.febbox || "").trim(),
+    look: s.look ? JSON.parse(JSON.stringify(s.look)) : null,
+  };
+}
+
+// Diff two snapshots into human-readable change messages (reference wording).
+function describeChangeDiff(a, b) {
+  const msgs = [];
+  if (!a || !b) return msgs;
+  // Sources — the reference logs "Enabled X" / "Disabled X" per toggle.
+  const srcOn = [], srcOff = [];
+  for (const p of providers()) {
+    const was = !!(a.sources && a.sources[p.key]);
+    const now = !!(b.sources && b.sources[p.key]);
+    if (was === now) continue;
+    (now ? srcOn : srcOff).push(p.name || p.id);
+  }
+  if (srcOn.length === 1) msgs.push("Enabled " + srcOn[0]);
+  else if (srcOn.length > 1) msgs.push(`Enabled ${srcOn.length} sources`);
+  if (srcOff.length === 1) msgs.push("Disabled " + srcOff[0]);
+  else if (srcOff.length > 1) msgs.push(`Disabled ${srcOff.length} sources`);
+  // Qualities — the reference logs "Resolutions: 1080p, 4K" / "none".
+  const qChanged = qualities.some((q) => !!(a.qualities && a.qualities[q.key]) !== !!(b.qualities && b.qualities[q.key]));
+  if (qChanged) {
+    const sel = qualities.filter((q) => b.qualities && b.qualities[q.key]).map((q) => q.label);
+    msgs.push("Resolutions: " + (sel.length ? sel.join(", ") : "none"));
+  }
+  // Per-source caps.
+  const capKeys = new Set([...Object.keys(a.limits || {}), ...Object.keys(b.limits || {})]);
+  let capCount = 0;
+  for (const k of capKeys) {
+    const wa = a.limits ? a.limits[k] : undefined;
+    const wb = b.limits ? b.limits[k] : undefined;
+    if (String(wa ?? "") === String(wb ?? "")) continue;
+    capCount++;
+  }
+  if (capCount === 1) {
+    for (const k of capKeys) {
+      const wa = a.limits ? a.limits[k] : undefined;
+      const wb = b.limits ? b.limits[k] : undefined;
+      if (String(wa ?? "") === String(wb ?? "")) continue;
+      const name = (providers().find((p) => p.key === k) || {}).name || k;
+      msgs.push(wb == null || wb === "" ? `Removed cap for ${name}` : `Capped ${name} at ${wb}`);
+    }
+  } else if (capCount > 1) msgs.push("Per-source caps updated");
+  // Order — the reference logs "Reordered providers".
+  if (JSON.stringify(a.order || []) !== JSON.stringify(b.order || [])) msgs.push("Reordered providers");
+  // Grouping / sort.
+  if (a.groupBy !== b.groupBy) msgs.push("Grouping: " + (!b.groupBy || b.groupBy === "none" ? "Off" : b.groupBy));
+  if (a.sortBy !== b.sortBy) msgs.push("Sort: " + (b.sortBy || "quality"));
+  // Timeout.
+  if (Number(a.timeout) !== Number(b.timeout)) msgs.push(`Timeout: ${b.timeout}s`);
+  // File size range.
+  if (a.minGb !== b.minGb || a.maxGb !== b.maxGb) {
+    const has = (b.minGb != null && b.minGb !== "") || (b.maxGb != null && b.maxGb !== "");
+    msgs.push(has
+      ? `File size range: ${b.minGb ? b.minGb + " GB" : "no min"} – ${b.maxGb ? b.maxGb + " GB" : "no max"}`
+      : "File size range cleared");
+  }
+  // Seekability + subtitles master.
+  if (!!a.noDirect !== !!b.noDirect) msgs.push(b.noDirect ? "Non-seekable files hidden" : "Non-seekable files allowed");
+  if (!!a.subsOff !== !!b.subsOff) msgs.push(b.subsOff ? "Subtitles off" : "Subtitles on");
+  // Subtitle provider keys.
+  for (const sp of SUB_PROVIDERS_UI) {
+    const wa = String((a.keys || {})[sp.id] || "").trim();
+    const wb = String((b.keys || {})[sp.id] || "").trim();
+    if (wa === wb) continue;
+    if (!wa && wb) msgs.push(`Added ${sp.name} key`);
+    else if (wa && !wb) msgs.push(`Removed ${sp.name} key`);
+    else msgs.push(`${sp.name} key updated`);
+  }
+  // Languages / dual / types / HI / platform.
+  const langsEq = (x, y) => JSON.stringify([...(x || [])].sort()) === JSON.stringify([...(y || [])].sort());
+  if (!langsEq(a.pLangs, b.pLangs)) msgs.push("Primary languages: " + ((b.pLangs || []).join(", ") || "none"));
+  if (!langsEq(a.sLangs, b.sLangs)) msgs.push("Secondary languages: " + ((b.sLangs || []).join(", ") || "none"));
+  if (!!a.dual !== !!b.dual) msgs.push(b.dual ? "Dual subtitles on" : "Dual subtitles off");
+  const tKeys = ["translated", "retail", "machine", "forced"];
+  if (tKeys.some((k) => !!(a.types || {})[k] !== !!(b.types || {})[k])) {
+    const on = tKeys.filter((k) => (b.types || {})[k]);
+    msgs.push("Subtitle types: " + (on.length ? on.join(", ") : "none"));
+  }
+  if (a.hi !== b.hi) msgs.push("Hearing impaired: " + (b.hi || "include"));
+  if (a.platform !== b.platform) msgs.push("Install platform: " + (b.platform === "webapp" ? "web app" : "app"));
+  // Task 396 (P3 hunt): the FebBox ui cookie now feeds the snapshot like every
+  // neighboring Sources-tab setting — an add/change/remove gets its row.
+  if (a.febbox !== b.febbox) msgs.push(b.febbox ? (a.febbox ? "FebBox cookie updated" : "FebBox cookie added") : "FebBox cookie removed");
+  // Themes (look) — the reference logs "Theme: <name>" on theme select; the
+  // other look fields get one message per settled change (the 700ms debounce
+  // collapses slider drags into a single entry). Guarded: a missing look on
+  // either side (never in this app — parseLookConfig always fills defaults)
+  // must yield NO look entries, not a NaN-comparison flood.
+  if (a.look && b.look) {
+    const la = a.look, lb = b.look;
+    const themeChanged = (la.theme || null) !== (lb.theme || null);
+    if (themeChanged) msgs.push("Theme: " + (lb.theme ? ((LOOK_THEMES[lb.theme] || {}).n || lb.theme) : "PhoeniX default"));
+    else if (la.bg !== lb.bg) msgs.push("Background: " + (lb.bg === "custom" ? "custom gradient" : lb.bg === "theme" ? "theme" : ((LOOK_BGS[lb.bg] || {}).n || lb.bg)));
+    if (la.bgA !== lb.bgA || la.bgB !== lb.bgB || Number(la.bgAng) !== Number(lb.bgAng)) msgs.push("Background gradient updated");
+    if (Number(la.hue) !== Number(lb.hue)) msgs.push(`Accent hue: ${lb.hue}°`);
+    if (Number(la.sat) !== Number(lb.sat) || Number(la.lit) !== Number(lb.lit)) msgs.push("Accent colour adjusted");
+    if (Number(la.shift) !== Number(lb.shift)) msgs.push(`Gradient partner shift: ${lb.shift}°`);
+    if (la.font !== lb.font) msgs.push("Font: " + ((LOOK_FONTS[lb.font] || {}).n || lb.font || "PhoeniX"));
+    if (Number(la.fs) !== Number(lb.fs)) msgs.push(`Text size: ${lb.fs}%`);
+    if (la.surf !== lb.surf) msgs.push("Surface: " + (lb.surf || "solid"));
+    if (Number(la.rad) !== Number(lb.rad)) msgs.push(`Roundness: ${lb.rad}px`);
+    if (la.dens !== lb.dens) msgs.push("Density: " + (lb.dens || "cozy"));
+    // r26: navPos/navLabels are REMOVED (no UI, no state) — never diffed.
+    if (Number(la.aur) !== Number(lb.aur)) msgs.push(`Aurora glow: ${lb.aur}%`);
+    if (la.anim !== lb.anim) msgs.push("Animation: " + (lb.anim || "none"));
+    if (Number(la.animSpd) !== Number(lb.animSpd)) msgs.push(`Animation speed: ${lb.animSpd}%`);
+    if (!!la.glow !== !!lb.glow) msgs.push(lb.glow ? "Glow on" : "Glow off");
+    if (!!la.tilt !== !!lb.tilt) msgs.push(lb.tilt ? "3D tilt on" : "3D tilt off");
+    // r28: finite-guarded — a snapshot without tiltDeg (raw/hand-built
+    // fixtures, legacy stored looks pre-dating the dial) must stay silent,
+    // never emit a NaN-driven "Tilt degrees" flood.
+    if (Number.isFinite(Number(la.tiltDeg)) && Number.isFinite(Number(lb.tiltDeg)) && Number(la.tiltDeg) !== Number(lb.tiltDeg)) msgs.push(Number(lb.tiltDeg) ? `Tilt degrees: ${lb.tiltDeg}°` : "Tilt degrees: off");
+    // r32: the Snow/Cursor change-log rows are GONE with their sections —
+    // the r24 "no snow, no cursor" exclusion stands.
+  }
+  return msgs;
+}
+
+// ── color helpers (ported: hsl2rgb / luminance / hex conversions) ──
+function lookHsl2rgb(h, s, l) {
+  s /= 100; l /= 100;
+  const k = (n) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [Math.round(255 * f(0)), Math.round(255 * f(8)), Math.round(255 * f(4))];
+}
+function lookLum(rgb) { return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255; }
+function lookRgb2hex(rgb) { return "#" + rgb.map((x) => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, "0")).join(""); }
+// r26: lookHex2hsl is removed with the exact-colour picker (its only
+// consumer). lookRgb2hex/lookHsl2rgb/lookLum still power the palette engine.
+function lookHexNow(look) { return lookRgb2hex(lookHsl2rgb(look.hue, look.sat, look.lit)); }
+
+// The stock PhoeniX palettes — byte-parity with configure.css :root and
+// [data-theme="light"] so look-at-defaults renders EXACTLY the current
+// design (user rule: Reset = our own defaults, no visual change).
+const PHOENIX_PALETTE = {
+  dark: { bg: "#101114", surface: "#17191f", surface2: "#20232b", surface3: "#292d37", text: "#f4f7fb", muted: "#a7afbd", subtle: "#7f8897", line: "#343a46", lineStrong: "#4e5668", accent: "#a9c2ff", accent2: "#c8d6f5", on: "#111827" },
+  light: { bg: "#f4f6fa", surface: "#ffffff", surface2: "#edf1f7", surface3: "#e4eaf3", text: "#151821", muted: "#5d6675", subtle: "#7b8493", line: "#d5dce8", lineStrong: "#aeb8ca", accent: "#6f8fd8", accent2: "#8da4dc", on: "#ffffff" },
+};
+// Derive the full palette for a reference theme + accent HSL. Dark tones use
+// the reference's fixed ink colors; light tones the reference's light ink;
+// surfaces are mixed off the theme bg. `mix` = linear sRGB mix (0..1 toward
+// white), good enough without color-mix in JS.
+const mix = (hex, toWhite, amt) => {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [n >> 16 & 255, n >> 8 & 255, n & 255].map((c) => Math.round(c + (toWhite ? 255 - c : -c) * amt));
+  return "#" + ch.map((c) => c.toString(16).padStart(2, "0")).join("");
+};
+function lookPaletteFor(look, baseTheme, forceTone) {
+  if (!look.theme) {
+    // r35: the ink tone follows the EFFECTIVE canvas (forceTone) — a bg
+    // override that repaints the canvas light must carry light ink even when
+    // the dashboard base is dark (img_5271…5273: white text on Ice). At the
+    // stock defaults forceTone === baseTheme, so look-at-defaults is
+    // byte-identical to the pre-r35 design.
+    const p = PHOENIX_PALETTE[(forceTone || baseTheme) === "light" ? "light" : "dark"];
+    // Byte-parity at the stock accent: when the HSL sliders sit at our
+    // defaults the STOCK accent hex wins (hsl2rgb rounding would drift
+    // #a9c2ff → #a8c7ff). Touch any slider and the computed accent takes
+    // over.
+    const stockAcc = look.hue === LOOK_DEFAULTS.hue && look.sat === LOOK_DEFAULTS.sat && look.lit === LOOK_DEFAULTS.lit;
+    const stockShift = look.shift === LOOK_DEFAULTS.shift;
+    return {
+      ...p,
+      accent: stockAcc ? p.accent : lookHexNow(look),
+      accent2: (stockAcc && stockShift) ? p.accent2 : lookRgb2hex(lookHsl2rgb((look.hue + look.shift) % 360, look.sat, look.lit)),
+    };
+  }
+  const th = LOOK_THEMES[look.theme] || LOOK_THEMES.oled;
+  // r35: forceTone (the effective canvas tone) wins over the preset's own
+  // tone — e.g. OLED + the Ice bg override must read as light ink. Without
+  // an override forceTone carries th.tone anyway, so presets are unchanged.
+  const dark = forceTone ? forceTone === "dark" : th.tone === "dark";
+  const bg = th.bg;
+  const accent = lookRgb2hex(lookHsl2rgb(look.hue, look.sat, look.lit));
+  const accent2 = lookRgb2hex(lookHsl2rgb((look.hue + look.shift) % 360, look.sat, look.lit));
+  return dark ? {
+    bg, surface: mix(bg, true, 0.055), surface2: mix(bg, true, 0.10), surface3: mix(bg, true, 0.16),
+    text: "#eef5ff", muted: "#8e9bb5", subtle: "#71809c",
+    line: "rgba(238,245,255,0.14)", lineStrong: "rgba(238,245,255,0.30)",
+    accent, accent2, on: lookLum(lookHsl2rgb(look.hue, look.sat, look.lit)) > 0.42 ? "#06101f" : "#ffffff",
+  } : {
+    bg, surface: mix(bg, true, 0.5), surface2: mix(bg, true, 0.25), surface3: mix(bg, false, 0.06),
+    text: "#0b1a2e", muted: "#566a87", subtle: "#68789a",
+    line: "rgba(11,26,46,0.16)", lineStrong: "rgba(11,26,46,0.34)",
+    accent, accent2, on: lookLum(lookHsl2rgb(look.hue, look.sat, look.lit)) > 0.42 ? "#06101f" : "#ffffff",
+  };
+}
+
+function parseLookConfig(raw) {
+  const out = { ...LOOK_DEFAULTS };
+  let o = raw;
+  if (typeof raw === "string") { try { o = JSON.parse(raw); } catch { return out; } }
+  if (!o || typeof o !== "object") return out;
+  // r29 one-time migration: any look saved BEFORE the lookV stamp (r28 and
+  // earlier) with tiltDeg === 360 was carrying the old SHIPPED DEFAULT, not a
+  // user choice — r28 lived for hours. Coerce it to the new 0 default. A look
+  // stamped lookV >= 2 (post-r29 saves mirror it everywhere) keeps an explicit
+  // 360 dialed by the user.
+  const legacyLook = !("lookV" in (o || {}));
+  for (const k of Object.keys(LOOK_DEFAULTS)) {
+    if (!(k in o)) continue;
+    const d = LOOK_DEFAULTS[k], v = o[k];
+    if (typeof d === "boolean") { if (typeof v === "boolean") out[k] = v; }
+    else if (typeof d === "number") { const n = Number(v); if (Number.isFinite(n)) out[k] = n; }
+    // Task 366 (user img_5280): "auto" is a first-class theme value — the
+    // Themes pane offers the "Auto — Follows your device" card, but this gate
+    // only accepted null + LOOK_THEMES keys, so every Auto click was silently
+    // reverted to the default (dark) here: the card never showed selected and
+    // the page never followed the device. Accept it; the resolution to
+    // glacier/oled happens at apply time (applyLookToDom) and live via the
+    // prefers-color-scheme listener.
+    else if (k === "theme") { if (v === null || v === "auto" || v in LOOK_THEMES) out.theme = v; }
+    else if (k === "font") { if (v in LOOK_FONTS) out[k] = v; }
+    else if (k === "bg") { if (v === "theme" || v === "custom" || v in LOOK_BGS) out[k] = v; }
+    else if (k === "surf") { if (["glass", "solid", "outline", "liquid"].includes(v)) out[k] = v; }
+    else if (k === "dens") { if (["compact", "cozy", "roomy"].includes(v)) out[k] = v; }
+    else if (k === "anim") { if (LOOK_ANIMS.includes(v)) out[k] = v; }
+    else if (k === "bgA" || k === "bgB") { // r24 hardening: hex-only — these flow into a CSS gradient string; a crafted config must never inject declarations
+      if (typeof v === "string" && /^#[0-9a-fA-F]{3,8}$/.test(v)) out[k] = v;
+    }
+    else { if (typeof v === "string" && v.length < 16 && /^[A-Za-z0-9_.-]*$/.test(v)) out[k] = v; }
+  }
+  // numeric ranges
+  out.hue = ((Math.round(out.hue) % 360) + 360) % 360;
+  out.sat = Math.max(0, Math.min(100, out.sat));
+  out.lit = Math.max(25, Math.min(92, out.lit));
+  out.shift = Math.max(0, Math.min(180, out.shift));
+  out.fs = Math.max(88, Math.min(125, out.fs));
+  out.rad = Math.max(6, Math.min(38, out.rad));
+  out.aur = Math.max(0, Math.min(100, out.aur));
+  out.animSpd = Math.max(40, Math.min(220, out.animSpd));
+  out.bgAng = Math.max(0, Math.min(360, out.bgAng));
+  out.tiltDeg = Math.max(0, Math.min(360, Math.round(out.tiltDeg / 5) * 5)); // r28: 0–360 in 5° steps
+  if (legacyLook && out.tiltDeg === 360) out.tiltDeg = 0; // r29: legacy default → the new 0 default
+  // r32: snow*/cur* keys are DROPPED (the sections are removed — an old
+  // config carrying them must not resurrect the features or leak state).
+  delete out.snow; delete out.snowAmt; delete out.snowSpd; delete out.snowSize; delete out.snowWind; delete out.snowShape; delete out.snowCol;
+  delete out.cur; delete out.curSize; delete out.curTrail;
+  out.lookV = LOOK_DEFAULTS.lookV; // always stamp the CURRENT schema on the parsed result
+  return out;
+}
+// Task 396 (P3 hunt): lookIsDefault DELETED — zero callers since r35 (the look
+// reset path uses setLook({ ...LOOK_DEFAULTS, ... }) directly).
+
+// ── r35 effective-canvas ink (user, img_5265…5273 batch: "after applying
+// themes and all styles options the titles and options are not properly
+// visible … fix for all themes and custom gradients colors setting options
+// to show texts, options, settings and boxes") ──
+// The ink used to key on the THEME/dashboard tone only, so a background
+// override repainting the canvas (Ice / Solid white → light; a custom
+// gradient with a light end) left every label, pill, description and card
+// title in the previous ink — white-on-white on Ice, washed-out over the
+// light end of a viewport-fixed gradient. Three pieces:
+//   1. the effective canvas stops + their luminance (lookBgStops),
+//   2. ink + surfaces follow that canvas (applyLookToDom),
+//   3. a same-geometry readability veil for gradients whose light end
+//      washes the ink, plus a soft text halo while it is active
+//      (lookReadabilityScrim + [data-look-scrim] CSS).
+function lookHex2rgb(hex) {
+  let h = String(hex || "").replace(/^#/, "");
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  h = h.slice(0, 6);
+  if (!/^[0-9a-fA-F]{6}$/.test(h)) return [0, 0, 0];
+  const n = parseInt(h, 16);
+  return [n >> 16 & 255, n >> 8 & 255, n & 255];
+}
+// The effective canvas stops for a bg override (null when bg = "theme"):
+// custom → [bgA, bgB]; preset → the literal gradient stops with their
+// percent hints so the veil can reuse the exact geometry.
+function lookBgStops(look) {
+  if (look.bg === "custom") return [{ hex: look.bgA }, { hex: look.bgB }];
+  if (look.bg === "theme" || !LOOK_BGS[look.bg]) return null;
+  const img = String(LOOK_BGS[look.bg].img || "");
+  const out = [];
+  // alternation binds the % hint to the LAST branch — wrap the hex options
+  const re = /(#[0-9a-fA-F]{8}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})(?:\s+([\d.]+)%)?/g;
+  let m;
+  while ((m = re.exec(img))) {
+    out.push(m[2] !== undefined ? { hex: m[1], pct: parseFloat(m[2]) } : { hex: m[1] });
+  }
+  return out.length ? out : [{ hex: LOOK_BGS[look.bg].c }];
+}
+// The same-geometry veil: dark ink washes where a stop's luminance rises
+// past ~0.22 (white text contrast drops under ~3:1); light ink washes where
+// a stop falls under ~0.44 — keyed on the MUTED shade (#566a87), the weakest
+// text the canvas must carry, not just the primary ink. Each offending stop
+// is nudged back toward the readable band by an rgba overlay at the SAME
+// angle/stop positions as the canvas gradient — the canvas keeps its hues,
+// only the offending luminance range is compressed. Cap 0.62 (dark) / 0.5
+// (light) so a gradient never turns into a flat slab.
+function lookScrimAlphas(tone, lums) {
+  const dark = tone !== "light";
+  const alphaFor = (L) => {
+    if (dark) return L <= 0.22 ? 0 : Math.min(0.62, (L - 0.22) / Math.max(0.05, L - 0.05));
+    return L >= 0.44 ? 0 : Math.min(0.5, (0.44 - L) / 0.44);
+  };
+  return lums.map(alphaFor);
+}
+// r36: the veil overlay's own luminance per tone (white wash vs rgba(8,12,20)).
+const LOOK_VEIL_LUM = { light: 1, dark: (0.2126 * 8 + 0.7152 * 12 + 0.0722 * 20) / 255 };
+// The veiled canvas luminance — what the ink actually sits on after the
+// readability veil compresses the offending stops.
+function lookVeiledLum(tone, lums, alphas) {
+  const t = LOOK_VEIL_LUM[tone !== "light" ? "dark" : "light"];
+  const v = lums.map((L, i) => L + (t - L) * (alphas[i] || 0));
+  return v.reduce((a, b) => a + b, 0) / (v.length || 1);
+}
+// r36 (user img_5276…5278 batch: "fix all background setting options to
+// show visible text even after applied. Most of the text and word are dim
+// using themes and backgrounds settings option"): the r35 ink TONE follows
+// the canvas, but the palette's SECONDARY inks (muted/subtle/accent) are
+// fixed shades per tone — on mid-luminance canvases (a peach custom
+// gradient, a washed preset) they sit at 1.5–2.6:1 = the user's "dim".
+// Each secondary ink walks TOWARD the primary ink (same family, stronger
+// contrast) until it holds its target ratio against the veiled canvas.
+// Accent corrections publish into the SEPARATE --lk-accent-ink token —
+// borders, glows, chips and tints keep the user's chosen --accent byte.
+function lookInkContrast(hex, textHex, canvasLum, minRatio) {
+  const txt = lookHex2rgb(textHex);
+  let rgb = lookHex2rgb(hex);
+  const ratio = (ink) => { const L = lookLum(ink); return (Math.max(L, canvasLum) + 0.05) / (Math.min(L, canvasLum) + 0.05); };
+  if (ratio(rgb) >= minRatio) return lookRgb2hex(rgb);
+  for (let k = 0.08; k <= 0.92; k += 0.04) {
+    const mixed = rgb.map((c, i) => c + (txt[i] - c) * k);
+    if (ratio(mixed) >= minRatio) return lookRgb2hex(mixed);
+  }
+  return lookRgb2hex(txt);
+}
+const LOOK_INK_TARGETS = { muted: 3.4, subtle: 2.8, accent: 3.0, accent2: 2.4 };
+function lookReadabilityScrim(look, stops, lums, tone) {
+  if (!stops || stops.length < 2) return null;
+  const alphas = lookScrimAlphas(tone, lums);
+  if (!alphas.some((a) => a > 0.04)) return null;
+  const img = look.bg === "custom" ? `linear-gradient(${look.bgAng}deg,${look.bgA},${look.bgB})` : String(LOOK_BGS[look.bg]?.img || "");
+  const ang = (img.match(/(-?[\d.]+)deg/) || [])[1];
+  if (ang === undefined) return null;
+  const col = tone !== "light" ? "8,12,20" : "255,255,255";
+  const segs = stops.map((s, i) => `rgba(${col},${Math.max(0, alphas[i]).toFixed(3)})${Number.isFinite(s.pct) ? ` ${s.pct}%` : ""}`);
+  return `linear-gradient(${ang}deg,${segs.join(",")})`;
+}
+
+// ── the DOM applier — mirrors the reference applyLook() ──
+// Sets the --lk-* custom properties + data attributes the look CSS layer
+// keys on. At OUR defaults every var equals the stock palette, so the page
+// renders pixel-identically to the pre-Themes design.
+function applyLookToDom(look, baseTheme) {
+  const R = document.documentElement;
+  // tone resolution: reference preset tone wins; else the dashboard's own
+  // dark/light state; "auto" follows the device (reference eff()).
+  let themeKey = look.theme;
+  if (themeKey === "auto") themeKey = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "glacier" : "oled";
+  const th = themeKey ? LOOK_THEMES[themeKey] : null;
+  // r35: the effective canvas decides the ink. A bg override (Ice, Solid
+  // white, custom gradient) repaints what the user actually SEES — its
+  // average luminance picks the tone; presets (bg = "theme") keep theirs.
+  const bgStops = lookBgStops(look);
+  const stopLums = bgStops ? bgStops.map((s) => lookLum(lookHex2rgb(s.hex))) : null;
+  const avgLum = stopLums ? stopLums.reduce((a, b) => a + b, 0) / stopLums.length : null;
+  const bgTone = stopLums ? (avgLum > 0.45 ? "light" : "dark") : null;
+  const effTone = bgTone || (th ? th.tone : baseTheme);
+  // The dashboard's own theme engine still drives data-theme (native inputs,
+  // color-scheme, the status embed). A look preset implies its tone — and a
+  // bg override implies the canvas tone (r35).
+  if (R.dataset.theme !== effTone) R.dataset.theme = effTone;
+  let pal = lookPaletteFor({ ...look, theme: themeKey }, baseTheme, effTone);
+  // body-level background (theme default / preset gradient / custom).
+  let bgImg = pal.bg, bgc = pal.bg;
+  if (look.bg === "custom") { bgc = look.bgA; bgImg = `linear-gradient(${look.bgAng}deg,${look.bgA},${look.bgB})`; }
+  else if (look.bg !== "theme" && LOOK_BGS[look.bg]) { bgc = LOOK_BGS[look.bg].c; bgImg = LOOK_BGS[look.bg].img; }
+  // r36 publish-order fix (user img_5276…5278): the r35 canvas-mixed
+  // surfaces were computed AFTER the --lk-* setProperty calls below, so the
+  // mixed values never reached the DOM — the selected .on option cards
+  // (.thm.on/.fnt.on fall back to opaque var(--surface-2)) kept the raw
+  // tone-palette surface (pale #edf1f7 on a dark canvas = the white-on-pale
+  // selected card) and no surface ever followed the canvas. The whole
+  // override now resolves BEFORE the publishes.
+  const scrimAlphas = stopLums ? lookScrimAlphas(effTone, stopLums) : null;
+  const canvasLum = stopLums ? lookVeiledLum(effTone, stopLums, scrimAlphas) : null;
+  if (stopLums) {
+    const avgHex = lookRgb2hex([0, 1, 2].map((i) => Math.round(bgStops.reduce((a, s) => a + lookHex2rgb(s.hex)[i], 0) / bgStops.length)));
+    const light = effTone === "light";
+    pal = { ...pal,
+      bg: bgc,
+      surface: light ? mix(avgHex, true, 0.5) : mix(avgHex, true, 0.055),
+      surface2: light ? mix(avgHex, true, 0.25) : mix(avgHex, true, 0.10),
+      surface3: light ? mix(avgHex, false, 0.06) : mix(avgHex, true, 0.16),
+      // r36: secondary inks hold their target contrast against the VEILED
+      // canvas (the primary text tone + veil only guaranteed the PRIMARY
+      // ink). muted/subtle correct in place; accent/accent-2 corrections
+      // publish into --lk-accent-ink/--lk-accent-2-ink so borders, glows,
+      // chips and tint fills keep the user's chosen accent bytes.
+      muted: lookInkContrast(pal.muted, pal.text, canvasLum, LOOK_INK_TARGETS.muted),
+      subtle: lookInkContrast(pal.subtle, pal.text, canvasLum, LOOK_INK_TARGETS.subtle),
+    };
+    pal.accentInk = lookInkContrast(pal.accent, pal.text, canvasLum, LOOK_INK_TARGETS.accent);
+    pal.accent2Ink = lookInkContrast(pal.accent2, pal.text, canvasLum, LOOK_INK_TARGETS.accent2);
+  } else {
+    // no override: the ink tokens mirror the palette (byte-parity).
+    pal.accentInk = pal.accent;
+    pal.accent2Ink = pal.accent2;
+  }
+  R.dataset.look = "on";
+  R.dataset.lookSurf = look.surf;
+  R.dataset.lookFont = look.font;
+  R.dataset.lookAnim = look.anim;
+  R.dataset.lookDens = look.dens;
+  // r26: look-navpos/look-navlabels are GONE with their options — the nav is
+  // permanently stock (top rail, labels on); the CSS hooks were removed.
+  R.dataset.lookGlow = look.glow ? "on" : "off";
+  const S = R.style;
+  S.setProperty("--lk-bg", pal.bg);
+  S.setProperty("--lk-surface", pal.surface);
+  S.setProperty("--lk-surface-2", pal.surface2);
+  S.setProperty("--lk-surface-3", pal.surface3);
+  S.setProperty("--lk-text", pal.text);
+  S.setProperty("--lk-muted", pal.muted);
+  S.setProperty("--lk-subtle", pal.subtle);
+  S.setProperty("--lk-line", pal.line);
+  S.setProperty("--lk-line-strong", pal.lineStrong);
+  S.setProperty("--lk-accent", pal.accent);
+  S.setProperty("--lk-accent-2", pal.accent2);
+  // r36: accent as TEXT rides the contrast-corrected token (see CSS
+  // --accent-ink); --lk-accent itself stays the user's chosen accent.
+  S.setProperty("--lk-accent-ink", pal.accentInk);
+  S.setProperty("--lk-accent-2-ink", pal.accent2Ink);
+  S.setProperty("--lk-on", pal.on);
+  S.setProperty("--lk-radius", look.rad + "px");
+  const pads = { compact: [12, 10], cozy: [16, 12], roomy: [22, 18] }[look.dens] || [16, 12];
+  S.setProperty("--lk-pad", pads[0] + "px");
+  S.setProperty("--lk-gap", pads[1] + "px");
+  S.setProperty("--lk-fs", String(look.fs));
+  const F = LOOK_FONTS[look.font] || LOOK_FONTS.phoenix;
+  S.setProperty("--lk-font-head", F.h + ",system-ui,sans-serif");
+  S.setProperty("--lk-font-body", F.b + ",system-ui,sans-serif");
+  S.setProperty("--lk-accent-hue", String(look.hue));
+  S.setProperty("--lk-anim-spd", String(100 / look.animSpd));
+  S.setProperty("--lk-aur", look.aur === 0 ? "0" : String(Math.min(0.7, (look.aur / 100) * 0.34 * (th ? th.k : 1))));
+  // r35: readability veil — a viewport-FIXED gradient puts its light end
+  // behind the text at EVERY scroll position; when any stop washes the
+  // chosen ink, a same-geometry overlay compresses the offending luminance
+  // back into the readable band (canvas hues preserved), and the
+  // [data-look-scrim] CSS adds a soft ink-contrast text halo while on.
+  const scrim = lookReadabilityScrim(look, bgStops, stopLums, effTone);
+  S.setProperty("--lk-bgscrim", scrim || "none");
+  R.dataset.lookScrim = scrim ? "on" : "off";
+  S.setProperty("--lk-bgimg", bgImg);
+  S.setProperty("--lk-bgc", bgc);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bgc);
+}
+
+// ── Task 198: library transport helpers ──
+// LIB_KEYS are the library fields embedded in the SAVED config payload.
+// They must NEVER appear in: URL-embedded install segments (manifestPath
+// strips them — a version list would balloon the URL past browser limits),
+// version snapshots (stripLibraries — nesting versions inside versions
+// would grow the payload exponentially), or URL store POSTs.
+// Task 386: formatter_active_id records WHICH saved format is applied so a
+// reload/login re-marks it applied even if the pair's exact bytes ever drift
+// (the user law: an applied format stays applied until the user picks
+// another one) — it rides the same library transport rules.
+const LIB_KEYS = ["formatter_templates", "local_versions", "activated_version_id", "formatter_active_id"];
+const LIB_VERSION_CAP = 20;
+const LIB_TEMPLATE_CAP = 100;
+function stripLibraries(config) {
+  if (!config || typeof config !== "object") return {};
+  const out = { ...config };
+  for (const k of LIB_KEYS) delete out[k];
+  return out;
+}
+// Harden server-restored library shapes. Caps mirror buildConfig() so a
+// sanitized restore and a fresh build always compare equal.
+function sanitizeLibraries(config) {
+  const rawT = Array.isArray(config?.formatter_templates) ? config.formatter_templates : [];
+  const templates = rawT
+    .filter((t) => t && typeof t === "object" && typeof t.name === "string" && typeof t.description === "string")
+    .slice(-LIB_TEMPLATE_CAP)
+    .map((t, i) => {
+      const entry = {
+        id: typeof t.id === "string" && t.id ? String(t.id).slice(0, 48) : `t${Date.now().toString(36)}${i}${Math.random().toString(36).slice(2, 6)}`,
+        label: typeof t.label === "string" ? t.label.slice(0, 120) : "",
+        // Task 383: NO character cap on templates (user law — unlimited),
+        // superseding Task 382's 15000 mirror of the reference's
+        // maxFormatterTemplateLength. The old 400/8000 caps MANGLED every
+        // real AIOStreams template (TamTaro's name alone is 829 chars, its
+        // description 5582) on every restore: the saved format unselected on
+        // re-login (exact-match against the active pair failed) and
+        // re-selecting loaded the truncated copy — the reported
+        // save→refresh→login corruption loop. Storage is bounded honestly at
+        // the DURABLE layer by compressed size (userStore gzip bytea gate),
+        // never by mangling user bytes here.
+        name: String(t.name),
+        description: String(t.description),
+      };
+      if (typeof t.savedAt === "string") entry.savedAt = t.savedAt;
+      return entry;
+    });
+  const rawV = Array.isArray(config?.local_versions) ? config.local_versions : [];
+  const versions = rawV
+    .filter((v) => v && typeof v === "object" && typeof v.id === "string" && v.config && typeof v.config === "object")
+    .slice(-LIB_VERSION_CAP)
+    .map((v) => ({
+      id: String(v.id).slice(0, 48),
+      label: typeof v.label === "string" ? v.label.slice(0, 120) : "",
+      createdAt: typeof v.createdAt === "string" ? v.createdAt : new Date(0).toISOString(),
+      config: stripLibraries(v.config), // defensive: never nest libraries
+    }));
+  const active = typeof config?.activated_version_id === "string" && versions.some((v) => v.id === config.activated_version_id)
+    ? config.activated_version_id
+    : null;
+  // Task 386: the applied-format marker restores with the library — it only
+  // counts when the id names a template that actually restored (a deleted or
+  // foreign id degrades to the exact-match fallback in applyServerConfig).
+  const activeTemplateId = typeof config?.formatter_active_id === "string" && templates.some((t) => t.id === config.formatter_active_id)
+    ? config.formatter_active_id
+    : null;
+  return { templates, versions, activeVersionId: active, activeTemplateId };
+}
+
+// Task 232: label → URL slug — the client-side twin of the server's
+// versionLabelSlugOf. Used to resolve ?version= gear deep links that carry a
+// Task 226-era label slug, and to keep id-matching the primary path.
+function versionLabelSlug(label) {
+  return String(label || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
+// Task 243→244 REVISION: the `?r=` freshness stamp is GONE from every
+// install/copy URL. Rationale: Nuvio-class clients VALIDATE the addon URL —
+// nuvioweb throws "Invalid manifest URL (must end with manifest.json)" and
+// RN-builds append '/manifest.json' to whatever they get — so a query-stamped
+// URL silently breaks or is rejected outright at the user's re-install
+// gesture, and the app keeps its OLD stored endpoint (the exact
+// "reinstalled and it still shows all sources" report — the re-add never
+// landed). Clean manifest.json URLs are accepted by every client. Server-side
+// staleness is fully healed by the Task 242/243/244 doctrine (store-wins,
+// owner-map rehydration, honest empties), so transport-cache busting is no
+// longer worth any client-compat risk. withFreshness SURVIVES in exactly one
+// place: the Diagnose link (a /debug/stream URL no client installs).
+function withFreshness(urlStr) {
+  try {
+    const u = new URL(urlStr, window.location.origin);
+    u.searchParams.set("r", Date.now().toString(36));
+    return u.href;
+  } catch { return urlStr; }
+}
+// Task 233: a hint is "installed in the app" while the app talked to that
+// install URL within the last 48 hours (manifest fetch on install / app open /
+// update check, or an actual stream call). The user lived the 30-day window:
+// they removed an addon from the app and the card kept claiming "In app" for
+// weeks. 48h keeps the badge honest for daily-driver installs while fading
+// within a couple of days of a removal or an idle addon.
+const INSTALL_HINT_FRESH_MS = 48 * 60 * 60 * 1000;
+
+// Task 196: canonical comparison form for "did the live settings change
+// since the last save/load". Strips the transport- and server-owned keys —
+// sync_id (client transport), lastModified/configVersion (stale-save
+// guard), and configHash (the md5 integrity tag userStore embeds INSIDE
+// the stored config on every write) — so a loaded server config and a
+// freshly built client config compare equal when the settings match.
+// Missing any of these strips would light "Unsaved changes" right after a
+// clean login/save.
+// Task 198: two hardening passes the library payload demands.
+//   ① canonJson sorts object keys at EVERY depth — the SQL store keeps config_data
+//     as JSONB, which does not preserve nested key order, so a restored
+//     library's nested objects would stringify in a different key order
+//     than the live build and light a false "Unsaved changes" after login.
+//   ② EMPTY library fields canonicalize to ABSENT — configs saved before
+//     Task 198 carry no library keys at all; a client with empty libraries
+//     must compare CLEAN against them (and stay dirty when its libraries
+//     actually hold data, which is the honest unsaved state).
+function canonJson(value) {
+  if (Array.isArray(value)) return value.map(canonJson);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const k of Object.keys(value).sort()) {
+      const v = value[k];
+      if (v === undefined) continue;
+      out[k] = canonJson(v);
+    }
+    return out;
+  }
+  return value;
+}
+function stableConfigJson(cfg) {
+  try {
+    const out = {};
+    for (const k of Object.keys(cfg || {}).sort()) {
+      if (k === "sync_id" || k === "lastModified" || k === "configVersion" || k === "configHash") continue;
+      const v = cfg[k];
+      if (LIB_KEYS.includes(k)) {
+        // empty library field ≡ absent (pre-Task-198 configs)
+        if (k === "activated_version_id" || k === "formatter_active_id") { if (v == null || v === "") continue; }
+        else if (Array.isArray(v) && v.length === 0) continue;
+      }
+      if (v === undefined) continue;
+      out[k] = v;
+    }
+    return JSON.stringify(canonJson(out));
+  } catch { return ""; }
+}
+
+// ── Task 226 (img 5089/5090): restore-faithful settings canonicalizer ──
+// "Save this change" lit on version cards the moment a version was activated
+// or a session loaded, with NOTHING edited. Root cause: the compare ran the
+// RAW buildConfig() output against the version snapshot byte-for-byte, while
+// the RESTORE path (applyServerConfig) is schema-normalizing — absent source/
+// quality keys become OFF, absent max_timeout becomes 15, absent formatter
+// pair becomes the default template, "none"/"quality" collapse to unset. Any
+// snapshot written before a source shipped (or by an older emit rule — the
+// always-on max_timeout, the explicit on/off tiers) held keys the live build
+// newly emits or lacked keys it now always emits, so the raw compare faked a
+// diff. This canonicalizer maps BOTH sides through the restore's own
+// semantics: only settings that would survive a restore→build round-trip
+// differently can light the dirty flag now. A real settings edit still flips
+// it — a toggled source changes the "on" set, a timeout change moves
+// max_timeout, a formatter edit changes the pair.
+function canonicalSettingsForCompare(cfg) {
+  const out = {};
+  const raw = cfg && typeof cfg === "object" ? cfg : {};
+  const sourceKeys = new Set(providers().map((p) => p.key));
+  const qualityKeys = new Set(qualities.map((q) => q.key));
+  for (const [k, v] of Object.entries(raw)) {
+    if (sourceKeys.has(k) || qualityKeys.has(k)) {
+      // restore semantics: "on"/true → selected; everything else → off
+      if (v === "on" || v === true) out[k] = "on";
+      continue;
+    }
+    if (k === "max_timeout") {
+      const n = Number(v);
+      out.max_timeout = Number.isFinite(n) && n > 0 ? n : 15;
+      continue;
+    }
+    if (k === "min_size_gb" || k === "max_size_gb") {
+      const n = Number(v);
+      if (v != null && v !== "" && Number.isFinite(n) && n > 0) out[k] = n;
+      continue;
+    }
+    if (k === "group_by") { const s = String(v || "none"); if (s !== "none") out.group_by = s; continue; }
+    if (k === "sort_by") { const s = String(v || "quality"); if (s !== "quality") out.sort_by = s; continue; }
+    if (k === "provider_order") {
+      const list = typeof v === "string" && v.trim() ? v.split(",").map((id) => id.trim()).filter(Boolean) : [];
+      if (list.length) out.provider_order = list;
+      continue;
+    }
+    if (k === "subtitles_disabled" || k === "disable_direct" || k === "sub_dual") {
+      if (v === "on" || v === true) out[k] = "on";
+      continue;
+    }
+    // Task 266: subtitle provider settings — same restore-faithful shape.
+    // Keys are trimmed strings (absent/empty → dropped, mirrors the emit rule
+    // "only emit non-empty"); language lists keep the USER'S ORDER (it decides
+    // dual pairing), deduped, validated against the known table.
+    if (SUB_CONFIG_KEYS.includes(k)) {
+      const s = String(v || "").trim();
+      if (s) out[k] = s;
+      continue;
+    }
+    // Task 318: the febbox credential participates in dirty-compare exactly
+    // like the subtitle keys (trimmed; empty = dropped on both sides).
+    if (k === "febbox_ui_token") {
+      const s = String(v || "").trim();
+      if (s) out[k] = s;
+      continue;
+    }
+    // Task 396 (P2 hunt): the look rides the saved config AND every version
+    // snapshot (a saved version carries its own look; activation restores it)
+    // — so a Themes-tab edit IS a version diff and must survive the
+    // canonicalizer. Compared PARSED (both sides stringify the same object
+    // shape; canonJson sorts keys) so whitespace/key-order can never fake a
+    // diff; empty/invalid drops like every other restored key.
+    if (k === "look") {
+      let parsed = null;
+      try { parsed = JSON.parse(v); } catch {}
+      if (parsed && typeof parsed === "object") out.look = canonJson(parsed);
+      continue;
+    }
+    if (k === "sub_langs_primary" || k === "sub_langs_secondary") {
+      const arr = Array.isArray(v) ? v : String(v || "").split(",");
+      const codes = [];
+      for (const c of arr) {
+        const code = String(c || "").trim().toLowerCase();
+        if (SUB_LANG_TABLE.some((l) => l.code === code) && !codes.includes(code)) codes.push(code);
+      }
+      if (codes.length) out[k] = codes;
+      continue;
+    }
+    if (k === "formatter_name") {
+      // Task 382: compare the PAIR — the Default state is the empty pair and
+      // the legacy pass-through pair ({stream.provider}/{stream.fullTitle})
+      // migrates to it, so a live Default never phantom-diffs against a
+      // config saved under the old engine (and one-sided keys always emit
+      // together, like buildConfig's committed pair does).
+      const pair = normaliseFormatterPair(v, cfg.formatter_description);
+      if (pair.name.trim() || pair.description.trim()) {
+        out.formatter_name = pair.name;
+        out.formatter_description = pair.description;
+      }
+      continue;
+    }
+    if (k === "formatter_description") continue; // compared with formatter_name above
+    if (k.startsWith("quality_limit_")) {
+      const n = Number(v);
+      if (Number.isFinite(n) && (n > 0 || n === 0)) out[k] = n;
+      continue;
+    }
+    // Unknown keys: snapshot-era noise the live build no longer emits — they
+    // must not fake a diff. Dropped from BOTH sides alike.
+  }
+  return out;
+}
+
+// ── stable SYNC ID for anonymous bootstrap installs ──
+// Every generated install URL embeds this id (config.sync_id) so the
+// URL-embedded bootstrap can seed the store on a miss. Task 196: the page
+// no longer POSTs the live config on every change — the store entry under
+// this id is only ever (re)written by an explicit Save Configuration (the
+// server bridges saved/loaded/updated configs into the store itself), so
+// an installed addon picks up changes ONLY when the user saves. Stable per
+// browser; saved config versions each get their own id (their entry id) so
+// version-link installs stay pinned to their own published snapshot.
 function deviceSyncId() {
   try {
     let id = localStorage.getItem(LS.syncId);
@@ -78,7 +1493,10 @@ function deviceSyncId() {
     }
     return id;
   } catch {
-    return "web" + Date.now().toString(36);
+    // Task 177: add randomness — two browsers falling back in the same
+    // millisecond shared one sync id and last-write-wins clobbered each
+    // other's store entries.
+    return "web" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
 }
 
@@ -97,7 +1515,9 @@ const providerKey = (id) => `source_${id}`;
 // grows. `extraIds` preserves legacy curated members the tag predicate
 // doesn't match (kept until the audits tag them).
 const PRESETS_BY_ID = {
-  dev: { id: "dev", label: "Developer's Choice", ids: ["4khdhub", "moviebox", "cinebyrocks", "hdhub4uv2", "cinewave"] },
+  // Task 185: 4khdhub removed from dev ids — duplicate registration of
+  // fourkhdhubone (same scraper); fourkhdhubone joins via its tags.
+  dev: { id: "dev", label: "Developer's Choice", ids: ["fourkhdhubone", "moviebox", "hdhub4uv2", "cinewave"] },
   "4k": { id: "4k", label: "4K Cinema", match: (p) => p.tags.includes("4K") },
   fast: { id: "fast", label: "Fast & Light", match: (p) => p.tags.includes("Fast") },
   regional: { id: "regional", label: "Regional / South Asian", match: (p) => p.tags.includes("Regional") || p.tags.includes("Hindi") || p.tags.includes("Persian") },
@@ -107,7 +1527,7 @@ const PRESETS_BY_ID = {
     // (both carry the "Anime" tag; animeOnly/contentTypes is belt-and-braces
     // for a future source the audits haven't tagged yet).
     match: (p) => p.tags.includes("Anime") || p.animeOnly === true || (Array.isArray(p.contentTypes) && p.contentTypes.includes("anime")),
-    extraIds: ["4khdhub"],
+    // Task 185: legacy extraIds 4khdhub entry removed with the duplicate source.
   },
 };
 // Resolve a preset's source ids against the CURRENT registry at render time.
@@ -131,7 +1551,10 @@ const presets = () => [
 // Task 136: parse an imported formatter file into template entries — accepts
 // every shape this page exports and the community shares:
 //   ① { name, description }                          shared formatter / Export JSON
-//   ② { templates: [{ label, name, description }] }  Saved-tab export file
+//   ② { templates: [{ label, name, description }] }  LEGACY pre-368 saved-tab
+//                                                    export files still shared
+//                                                    around (import stays
+//                                                    accepting them forever)
 //   ③ [{ name, description }, …]                     array of formatters
 // Returns { templates, error: null } or { templates: [], error: "reason" }.
 function templatesFromFormatterJson(parsed, fallbackLabel) {
@@ -173,6 +1596,288 @@ const timeoutOptions = [
   { value: 45, label: "45s", hint: "Patient" },
 ];
 
+// ── Task 266: official subtitle providers (Subtitles tab) ──
+// Mirror of the server-side SUB_PROVIDERS table (src/utils/subtitleProviders.js).
+// Each provider is integrated DIRECTLY with its official API and gets its own
+// key box; the Test API key button validates every pasted key in real time.
+// Task 270 (user): exactly four providers (OpenSubtitles removed completely)
+// and these Get key URLs.
+const SUB_PROVIDERS_UI = [
+  { id: "subsource", name: "SubSource", site: "https://subsource.net", keyUrl: "https://subsource.net/", configKey: "subsource_api_key", hint: "subsource.net" },
+  { id: "subdl", name: "SubDL", site: "https://subdl.com", keyUrl: "https://subdl.com/", configKey: "subdl_api_key", hint: "subdl.com" },
+  { id: "wyzie", name: "Wyzie Subs", site: "https://sub.wyzie.io", keyUrl: "https://sub.wyzie.io/", configKey: "wyzie_api_key", hint: "free key at sub.wyzie.io" },
+  { id: "jimaku", name: "Jimaku", site: "https://jimaku.cc", keyUrl: "https://jimaku.cc/", configKey: "jimaku_api_key", hint: "jimaku.cc (anime subs — romaji/english/japanese titles)" },
+];
+const SUB_CONFIG_KEYS = SUB_PROVIDERS_UI.map((p) => p.configKey);
+const SUB_KEY_IDS = SUB_PROVIDERS_UI.map((p) => p.id);
+// Task 268 (user): the Subtitles save-gate warning shows this EXACT text,
+// same to same, never reworded — "for subtitle warning only" (no other
+// warning text in the app may change).
+// Task 285 r18: the old SUB_SAVE_GATE_MSG hard blocker is GONE — the keyless
+// layer serves subtitles with zero keys, and rejected keys warn (not block).
+
+// Task 285 r4 (user img_5164/5165 + "login uuid showed 502 first, retried and
+// it logged in"): Render's free tier spins the service down after idle time —
+// the FIRST request after a wake can die with a 502/503/504 from Render's
+// router while the container boots, and a booting service can also just HANG
+// (no response at all). Both dashboard-critical account calls (login, save)
+// previously fired ONE bare fetch: a cold-start 502 surfaced as "Load failed
+// (502)" / "Save failed (502)" and needed a manual retry — and a failed SAVE
+// is the silent killer: the user's typed subtitle settings never reached the
+// account row, so the addon kept serving keys=0/primary=0/secondary=0/dual=0
+// no matter what the screen showed. Every dashboard account call now rides
+// this helper: 30s per-attempt timeout + up to 8 attempts with STAGED backoff,
+// retrying ONLY the cold-start classes (502/503/504 + network/abort errors).
+// Real validation failures (400/401/403) and the stale-save 409 are NEVER
+// retried — they return exactly as before. onRetry(attempt, status) lets the
+// dialogs show "Server waking up — retrying" instead of a dead error.
+//
+// r21 (img_5187 "Server waking up (HTTP 502) — retrying (2/3)"): the r4 retry
+// budget (3 attempts, 1.5s/3s backoff ≈ 5s total) EXHAUSTED long before a
+// real wake completed — Render's free-tier boot runs 30-60s+ (container
+// provision + module import on the 0.1-CPU tier), so all 3 attempts 502'd
+// while the instance was still coming up. The window is now sized for the
+// WORST wake: 8 attempts × 30s timeout with staged backoff (3/5/8/12/15/15/15s
+// ≈ 73s of waits + request time ≈ 80-90s of coverage), and the dialog copy no
+// longer pretends it takes 3 tries. The server ALSO self-pings every 10 min
+// now (r21), making wakes rare in the first place — this is the safety net
+// for deploys and infra hiccups.
+const WAKE_RETRY_STATUS = new Set([502, 503, 504]);
+const WAKE_BACKOFF_MS = [3000, 5000, 8000, 12000, 15000, 15000, 15000];
+async function fetchResilient(url, opts = {}, { attempts = 8, timeoutMs = 30000, onRetry } = {}) {
+  for (let i = 1; ; i++) {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const res = await fetch(url, { ...opts, ...(ctrl ? { signal: ctrl.signal } : {}) });
+      if (WAKE_RETRY_STATUS.has(res.status) && i < attempts) {
+        if (onRetry) onRetry(i, res.status);
+        await new Promise((r) => setTimeout(r, WAKE_BACKOFF_MS[Math.min(i - 1, WAKE_BACKOFF_MS.length - 1)]));
+        continue;
+      }
+      return res;
+    } catch (e) {
+      if (i >= attempts) throw e;
+      if (onRetry) onRetry(i, 0);
+      await new Promise((r) => setTimeout(r, WAKE_BACKOFF_MS[Math.min(i - 1, WAKE_BACKOFF_MS.length - 1)]));
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+}
+// ── Task 384 (user: "Fix the sync properly like before"): the sync TRANSPORT
+// layer for UNLIMITED templates. Task 383 removed every character cap and made
+// the honest boundary the COMPRESSED durable row (512KB gzip-9), but the
+// request itself still traveled as RAW JSON under the server body parser's
+// 4mb cap: a legal dense-template config (measured seed: 74 sources + a
+// 900KB emoji pair + saved formats + version snapshots = 4.9MB raw that
+// gzip-9s to 21KB) died at the parser with an opaque 413 — or mid-upload on a
+// phone (this fetch's 30s abort) — in BOTH cases before the durable gate
+// could run, and the pending-save stash then replayed the same doomed
+// payload on every login ("Unsaved changes" forever). The wire now carries
+// what the durable gate actually measures: bodies over 1MB travel
+// gzip-COMPRESSED (Content-Encoding: gzip — body-parser inflates natively,
+// verified against prod), so a multi-MB dense config uploads in a few
+// hundred KB and the 30s mobile window is safe again.
+function bytesToBase64(buf) {
+  const u = new Uint8Array(buf); let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function base64ToBytes(b64) {
+  const s = atob(b64); const u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return u;
+}
+async function gzipString(jsonString) {
+  const stream = new Blob([jsonString]).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function gunzipBytes(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new TextDecoder().decode(await new Response(stream).arrayBuffer());
+}
+// The request ceiling the SERVER enforces (its body parser's inflated cap —
+// keep in sync with src/index.js express.json limit; the durable compressed
+// gate downstream stays the honest final boundary).
+const MAX_REQUEST_CONFIG_BYTES = 32 * 1024 * 1024;
+async function buildJsonRequest(jsonString) {
+  // ≤64K chars cannot cross any decision threshold in any encoding — skip the
+  // byte measure entirely (byte-identical fast path for the common small save).
+  const bytes = jsonString.length <= 65536 ? jsonString.length : new Blob([jsonString]).size;
+  if (bytes > 1048576 && typeof CompressionStream !== "undefined") {
+    try {
+      const buf = await gzipString(jsonString);
+      return { headers: { "Content-Type": "application/json", "Content-Encoding": "gzip" }, body: buf, bytes };
+    } catch { /* CompressionStream present but failed — raw fallback below */ }
+  }
+  return { headers: { "Content-Type": "application/json" }, body: jsonString, bytes };
+}
+// Task 384: stash entries over ~1MB store gzip+base64 ("gz1:" prefix) —
+// multi-MB raw configs blew the ~5MB localStorage quota at setItem, so the
+// recovery contract silently vanished exactly when it was needed. The flush
+// path reads both shapes. (The function itself lives INSIDE the component —
+// it reads accountRef/accountBaseRef.)
+// Task 285 r4: the canonical "what does this config say about subtitles"
+// summary shared by the server-echo compare (save) and the unsaved-changes
+// banner. keys = provider key COUNT (never values), langs = lowercase code
+// lists, dual = the toggle. The login path feeds it the RAW server config
+// map, the save path feeds it the config the client just built — same shape.
+function subStateFromConfigMap(config) {
+  const keys = SUB_CONFIG_KEYS.filter((k) => typeof config?.[k] === "string" && config[k].trim()).length;
+  const csv = (v) => (Array.isArray(v) ? v : String(v || "").split(",")).map((c) => String(c || "").trim().toLowerCase()).filter(Boolean);
+  return { keys, primary: csv(config?.sub_langs_primary), secondary: csv(config?.sub_langs_secondary), dual: config?.sub_dual === "on" || config?.sub_dual === true };
+}
+function subStatesEqual(a, b) {
+  return !!a && !!b && a.keys === b.keys && a.dual === b.dual
+    && JSON.stringify(a.primary || []) === JSON.stringify(b.primary || [])
+    && JSON.stringify(a.secondary || []) === JSON.stringify(b.secondary || []);
+}
+
+// Language table (canonical server copy: SUB_LANGUAGES in
+// src/utils/subtitleProviders.js). Primary = the languages the addon fetches
+// first and pairs as the dual track's main line; Secondary = dual-subtitle
+// translation line + extra single tracks. Unlimited selection, user order kept.
+const SUB_LANG_TABLE = [
+  { code: "en", name: "English", native: "English" },
+  { code: "es", name: "Spanish", native: "Español" },
+  // Task 285 bug-hunt: the repo's 'spl' language — full repo language-list
+  // parity (every stremio-dual-subtitles language selectable).
+  { code: "es-419", name: "Spanish (Latin America)", native: "Español latino" },
+  { code: "fr", name: "French", native: "Français" },
+  { code: "de", name: "German", native: "Deutsch" },
+  { code: "it", name: "Italian", native: "Italiano" },
+  { code: "pt", name: "Portuguese", native: "Português" },
+  { code: "pt-br", name: "Portuguese (Brazil)", native: "Português (Brasil)" },
+  { code: "ru", name: "Russian", native: "Русский" },
+  { code: "ja", name: "Japanese", native: "日本語" },
+  { code: "ko", name: "Korean", native: "한국어" },
+  { code: "zh", name: "Chinese", native: "中文" },
+  { code: "ar", name: "Arabic", native: "العربية" },
+  { code: "hi", name: "Hindi", native: "हिन्दी" },
+  { code: "tr", name: "Turkish", native: "Türkçe" },
+  { code: "nl", name: "Dutch", native: "Nederlands" },
+  { code: "pl", name: "Polish", native: "Polski" },
+  { code: "sv", name: "Swedish", native: "Svenska" },
+  { code: "no", name: "Norwegian", native: "Norsk" },
+  { code: "da", name: "Danish", native: "Dansk" },
+  { code: "fi", name: "Finnish", native: "Suomi" },
+  { code: "cs", name: "Czech", native: "Čeština" },
+  { code: "el", name: "Greek", native: "Ελληνικά" },
+  { code: "he", name: "Hebrew", native: "עברית" },
+  { code: "hu", name: "Hungarian", native: "Magyar" },
+  { code: "id", name: "Indonesian", native: "Bahasa Indonesia" },
+  { code: "sr", name: "Serbian", native: "Српски" },
+  { code: "sk", name: "Slovak", native: "Slovenčina" },
+  { code: "sl", name: "Slovenian", native: "Slovenščina" },
+  { code: "th", name: "Thai", native: "ไทย" },
+  { code: "uk", name: "Ukrainian", native: "Українська" },
+  { code: "vi", name: "Vietnamese", native: "Tiếng Việt" },
+  { code: "ro", name: "Romanian", native: "Română" },
+  { code: "bg", name: "Bulgarian", native: "Български" },
+  { code: "hr", name: "Croatian", native: "Hrvatski" },
+  { code: "fa", name: "Persian", native: "فارسی" },
+  { code: "bn", name: "Bengali", native: "বাংলা" },
+  { code: "ta", name: "Tamil", native: "தமிழ்" },
+  { code: "te", name: "Telugu", native: "తెలుగు" },
+  { code: "ml", name: "Malayalam", native: "മലയാളം" },
+  { code: "kn", name: "Kannada", native: "ಕನ್ನಡ" },
+  { code: "mr", name: "Marathi", native: "मराठी" },
+  { code: "gu", name: "Gujarati", native: "ગુજરાતી" },
+  { code: "pa", name: "Punjabi", native: "ਪੰਜਾਬੀ" },
+  { code: "ur", name: "Urdu", native: "اردو" },
+  { code: "ne", name: "Nepali", native: "नेपाली" },
+  { code: "si", name: "Sinhala", native: "සිංහල" },
+  { code: "ms", name: "Malay", native: "Bahasa Melayu" },
+  { code: "tl", name: "Filipino", native: "Tagalog" },
+  { code: "km", name: "Khmer", native: "ភាសាខ្មែរ" },
+  { code: "my", name: "Burmese", native: "မြန်မာ" },
+  { code: "ka", name: "Georgian", native: "ქართული" },
+  { code: "hy", name: "Armenian", native: "Հայերեն" },
+  { code: "az", name: "Azerbaijani", native: "Azərbaycan" },
+  { code: "kk", name: "Kazakh", native: "Қазақша" },
+  { code: "uz", name: "Uzbek", native: "Oʻzbekcha" },
+  { code: "et", name: "Estonian", native: "Eesti" },
+  { code: "lv", name: "Latvian", native: "Latviešu" },
+  { code: "lt", name: "Lithuanian", native: "Lietuvių" },
+  { code: "is", name: "Icelandic", native: "Íslenska" },
+  { code: "mk", name: "Macedonian", native: "Македонски" },
+  { code: "sq", name: "Albanian", native: "Shqip" },
+  { code: "bs", name: "Bosnian", native: "Bosanski" },
+  { code: "ca", name: "Catalan", native: "Català" },
+  { code: "eu", name: "Basque", native: "Euskara" },
+  { code: "gl", name: "Galician", native: "Galego" },
+  { code: "af", name: "Afrikaans", native: "Afrikaans" },
+  { code: "sw", name: "Swahili", native: "Kiswahili" },
+  { code: "am", name: "Amharic", native: "አማርኛ" },
+  // Task 285: the 12 repo languages this table lacked (same-to-same with
+  // stremio-dual-subtitles languages.js — full country list parity; mirrors
+  // the server's SUB_LANGUAGES in src/utils/subtitleProviders.js).
+  { code: "be", name: "Belarusian", native: "Беларуская" },
+  { code: "br", name: "Breton", native: "Brezhoneg" },
+  { code: "eo", name: "Esperanto", native: "Esperanto" },
+  { code: "ht", name: "Haitian Creole", native: "Kreyòl Ayisyen" },
+  { code: "ga", name: "Irish", native: "Gaeilge" },
+  { code: "ku", name: "Kurdish", native: "Kurdî" },
+  { code: "lb", name: "Luxembourgish", native: "Lëtzebuergesch" },
+  { code: "mt", name: "Maltese", native: "Malti" },
+  { code: "mn", name: "Mongolian", native: "Монгол" },
+  { code: "so", name: "Somali", native: "Soomaali" },
+  { code: "cy", name: "Welsh", native: "Cymraeg" },
+  { code: "zt", name: "Chinese (Traditional)", native: "繁體中文" },
+];
+const subLangLabel = (code) => {
+  const l = SUB_LANG_TABLE.find((x) => x.code === code);
+  return l ? l.name : code;
+};
+// Task 285: dual-subtitles live preview texts, vendored same-to-same from
+// stremio-dual-subtitles landingTemplate.js previewTexts (the repo keys by
+// "Name [code]" with a few interpolation-typo keys; we key by the SAME table's
+// code so every language resolves — texts themselves verbatim). Languages
+// without a repo sample fall back to the repo's default line.
+const DUAL_PREVIEW_DEFAULT = "Hello, how are you today?";
+const DUAL_PREVIEW_TEXTS = {
+  en: "Hello, how are you today?", tr: "Merhaba, bugün nasılsın?",
+  es: "¿Hola, cómo estás hoy?", "es-419": "¿Qué onda, cómo estás hoy?", fr: "Bonjour, comment allez-vous?",
+  de: "Hallo, wie geht es dir heute?", it: "Ciao, come stai oggi?",
+  pt: "Olá, como você está hoje?", "pt-br": "Olá, como você está hoje?",
+  ru: "Привет, как дела сегодня?", ja: "こんにちは、今日の調子はどう？",
+  ko: "안녕하세요, 오늘 기분이 어때요?", zh: "你好，今天怎么样？",
+  zt: "你好，今天怎麼樣？", ar: "مرحبا، كيف حالك اليوم؟",
+  hi: "नमस्ते, आज आप कैसे हैं?", pl: "Cześć, jak się dziś masz?",
+  nl: "Hallo, hoe gaat het vandaag?", sv: "Hej, hur mår du idag?",
+  no: "Hei, hvordan har du det i dag?", da: "Hej, hvordan har du det i dag?",
+  fi: "Hei, mitä kuuluu tänään?", el: "Γεια σου, πώς είσαι σήμερα;",
+  cs: "Ahoj, jak se dnes máš?", hu: "Szia, hogy vagy ma?",
+  ro: "Bună, ce mai faci azi?", bg: "Здравей, как си днес?",
+  uk: "Привіт, як справи сьогодні?", th: "สวัสดี วันนี้เป็นอย่างไรบ้าง?",
+  vi: "Xin chào, hôm nay bạn thế nào?", id: "Halo, apa kabar hari ini?",
+  ms: "Hai, apa khabar hari ini?", fa: "سلام، امروز حالت چطوره؟",
+  hr: "Bok, kako si danas?", sr: "Здраво, како си данас?",
+  sk: "Ahoj, ako sa máš dnes?", sl: "Živjo, kako si danes?",
+  et: "Tere, kuidas sul täna läheb?", lv: "Sveiki, kā tev šodien klājas?",
+  lt: "Sveiki, kaip sekasi šiandien?", ca: "Hola, com estàs avui?",
+  eu: "Kaixo, zer moduz zaude gaur?", is: "Halló, hvernig hefur þú það í dag?",
+  af: "Hallo, hoe gaan dit vandag?", sq: "Përshëndetje, si jeni sot?",
+  hy: "Բարև, ինչպես եք այսօր?", az: "Salam, bu gün necəsiniz?",
+  be: "Прывітанне, як справы сёння?", bn: "হ্যালো, আজ কেমন আছেন?",
+  bs: "Zdravo, kako si danas?", br: "Demat, penaos emaan ar bed hiziv?",
+  my: "မင်္ဂလာပါ, ဒီနေ့ကျန်းမာပါသလား?", eo: "Saluton, kiel vi fartas hodiau?",
+  ka: "გამარჯობა, როგორ ხარ დღეს?", ga: "Dia duit, conas atá tú inniu?",
+  kn: "ಹಲೋ, ಇಂದು ನೀವು ಹೇಗಿದ್ದೀರಿ?", kk: "Сәлем, бүгін қалдарыңыз?",
+  km: "សួស្តី តើអ្នកសុខសប្បាយទេថ្ងៃនេះ?", ku: "Silav, îro tu çawa yî?",
+  lb: "Moien, wéi geet et Iech haut?", mk: "Здраво, како сте денес?",
+  ml: "ഹലോ, ഇന്ന് സുഖമാണോ?", mt: "Bongu, kif int illum?",
+  mr: "नमस्कार, आज तुम्ही कसे आहात?", mn: "Сайн уу, өнөөдөр ямар байна?",
+  ne: "नमस्ते, आज तपाईंलाई कस्तो छ?", si: "හෙලෝ, අද ඔබට කොහොමද?",
+  so: "Salaan, sidee tahay maanta?", sw: "Habari, hali yako leo?",
+  tl: "Kumusta, kamusta ka ngayon?", ta: "வணக்கம், இன்று எப்படி இருக்கிறீர்கள்?",
+  te: "హలో, మీరు ఈ రోజు ఎలా ఉన్నారు?", ur: "ہیلو، آج آپ کیسے ہیں؟",
+  uz: "Salom, bugun qandaysiz?", cy: "Helo, sut ydych chi heddiw?",
+};
+// Task 267: the dropdown lists every country language ALPHABETICALLY.
+const SUB_LANGS_ALPHA = [...SUB_LANG_TABLE].sort((a, b) => a.name.localeCompare(b.name));
+
 // Community formatter templates — written for the fields this addon's
 // resolver actually provides (see /api/formatter-preview for live truth).
 // Authentic AIOStreams community formatter templates (the reference
@@ -183,25 +1888,30 @@ const timeoutOptions = [
 // implementation's built-in definitions; usenet-release scenarios removed).
 // Rendered by the same engine the resolver runs — see /api/formatter-preview
 // for live truth on this addon's fields.
+// Task 382: SAME-TO-SAME with the reference — these are the REAL AIOStreams
+// BUILTIN_FORMATTER_DEFINITIONS bytes (packages/core/src/utils/formatter-
+// definitions.ts), verified byte-identical by scripts/task382_preset_sync_probe.mjs.
+// The engine that renders them (src/utils/aioformatter) is the same-to-same
+// port, so every chip previews/produces exactly what AIOStreams produces.
 const FORMATTER_PRESETS = {
   "torrentio": {
     label: "Torrentio",
-    name: "{stream.proxied[\"🕵️‍♂️ \"||\"\"]}{stream.private[\"🔑 \"||\"\"]}{stream.type::=p2p[\"[P2P] \"||\"\"]}{service.id::exists[\"[{service.shortName}\"||\"\"]}{service.cached[\"+] \"||\" download] \"]}{source.name} {stream.resolution::exists[\"{stream.resolution}\"||\"Unknown\"]}\n{?{stream.visualTags::join(' | ')}?}",
+    name: "{stream.proxied[\"🕵️‍♂️ \"||\"\"]}{stream.private[\"🔑 \"||\"\"]}{stream.type::=p2p[\"[P2P] \"||\"\"]}{service.id::exists[\"[{service.shortName}\"||\"\"]}{service.cached[\"+] \"||\" download] \"]}{addon.name} {stream.resolution::exists[\"{stream.resolution}\"||\"Unknown\"]}\n{?{stream.visualTags::join(' | ')}?}",
     description: "{?ℹ️{stream.message}?}\n{?{stream.folderName}?}\n{?{stream.filename}?}\n{stream.size::>0[\"💾{stream.size::bytes2} \"||\"\"]}{stream.folderSize::>0[\"/ 💾{stream.folderSize::bytes2}\"||\"\"]}{stream.seeders::>=0[\"👤{stream.seeders} \"||\"\"]}{?📅{stream.age} ?}{?⚙️{stream.indexer}?}\n{?{stream.languageEmojis::join(' / ')}?}{stream.subtitles::exists::and::stream.languageEmojis::exists[\" \"||\"\"]}{stream.subtitles::exists[\"Subs / {stream.subtitleEmojis::join(' / ')}\"||\"\"]}\n",
   },
   "torbox": {
     label: "TorBox",
-    name: "{stream.proxied[\"🕵️‍♂️ \"||\"\"]}{stream.private[\"🔑 \"||\"\"]}{stream.type::=p2p[\"[P2P] \"||\"\"]}{source.name}{stream.library[\" (Your Media) \"||\"\"]}{service.cached[\" (Instant \"||\" (\"]}{service.id::exists[\"{service.shortName})\"||\"\"]}{? ({stream.resolution})?}",
+    name: "{stream.proxied[\"🕵️‍♂️ \"||\"\"]}{stream.private[\"🔑 \"||\"\"]}{stream.type::=p2p[\"[P2P] \"||\"\"]}{addon.name}{stream.library[\" (Your Media) \"||\"\"]}{service.cached[\" (Instant \"||\" (\"]}{service.id::exists[\"{service.shortName})\"||\"\"]}{? ({stream.resolution})?}",
     description: "Quality: {stream.quality::exists[\"{stream.quality}\"||\"Unknown\"]}\nName: {stream.filename::exists[\"{stream.filename}\"||\"Unknown\"]}\nSize: {stream.size::>0[\"{stream.size::bytes} \"||\"\"]}{stream.folderSize::>0[\"/ {stream.folderSize::bytes} \"||\"\"]}{?| Source: {stream.indexer} ?}{stream.duration::>0[\"| Duration: {stream.duration::time} \"||\"\"]}\nLanguages: {?{stream.languages::join(', ')}?}{stream.subtitles::exists::and::stream.languages::exists[\" | \"||\"\"]}{?Subtitles: {stream.subtitles::join(', ')}?}\n{?Message: {stream.message}?}",
   },
   "gdrive": {
     label: "Google Drive",
-    name: "{stream.proxied[\"🕵️ \"||\"\"]}{stream.private[\"🔑 \"||\"\"]}{stream.type::=p2p[\"[P2P] \"||\"\"]}{?[{service.shortName}?}{service.cached[\"⚡] \"||\"⏳] \"]}{source.name}{stream.library[\" (Your Media)\"||\"\"]} {?{stream.resolution}?}{stream.seadexBest[\" (Best)\"||\"\"]}{stream.seadex::and::stream.seadexBest::isfalse[\" (SeaDex Alt.)\"||\"\"]}{stream.rseMatched::exists::and::stream.seadex::isfalse::and::stream.rseMatched::string::~T1::or::stream.rseMatched::string::~T2::or::stream.rseMatched::string::~T3::or::stream.rseMatched::string::~T4::or::stream.rseMatched::string::~T5::or::stream.rseMatched::string::~T6::or::stream.rseMatched::string::~T7::or::stream.rseMatched::string::~T8[\" ({stream.rseMatched::first})\"||\"\"]}{stream.regexMatched::exists::and::stream.rseMatched::exists::isfalse::and::stream.seadex::isfalse[\" ({stream.regexMatched})\"||\"\"]}",
+    name: "{stream.proxied[\"🕵️ \"||\"\"]}{stream.private[\"🔑 \"||\"\"]}{stream.type::=p2p[\"[P2P] \"||\"\"]}{?[{service.shortName}?}{service.cached[\"⚡] \"||\"⏳] \"]}{addon.name}{stream.library[\" (Your Media)\"||\"\"]} {?{stream.resolution}?}{stream.seadexBest[\" (Best)\"||\"\"]}{stream.seadex::and::stream.seadexBest::isfalse[\" (SeaDex Alt.)\"||\"\"]}{stream.rseMatched::exists::and::stream.seadex::isfalse::and::stream.rseMatched::string::~T1::or::stream.rseMatched::string::~T2::or::stream.rseMatched::string::~T3::or::stream.rseMatched::string::~T4::or::stream.rseMatched::string::~T5::or::stream.rseMatched::string::~T6::or::stream.rseMatched::string::~T7::or::stream.rseMatched::string::~T8[\" ({stream.rseMatched::first})\"||\"\"]}{stream.regexMatched::exists::and::stream.rseMatched::exists::isfalse::and::stream.seadex::isfalse[\" ({stream.regexMatched})\"||\"\"]}",
     description: "{?🎥 {stream.quality} ?}{?🎞️ {stream.encode} ?}{?🏷️ {stream.releaseGroup} ?}{?📡 {stream.network} ?}{stream.editions::exists[\"🏆 {stream.editions::join(' | ')} \"||\"\"]}\n{?📺 {stream.visualTags::join(' | ')} ?}{?🎧 {stream.audioTags::join(' | ')} ?}{?🔊 {stream.audioChannels::join(' | ')}?}\n{stream.size::>0[\"📦 {stream.size::sbytes} \"||\"\"]}{stream.folderSize::>0[\"/ {stream.folderSize::sbytes} \"||\"\"]}{stream.bitrate::>0[\"({stream.bitrate::sbitrate})\"||\"\"]}{stream.duration::>0[\"⏱️ {stream.duration::time} \"||\"\"]}{stream.seeders::>0[\"👥 {stream.seeders} \"||\"\"]}{?📅 {stream.age} ?}{?🔍 {stream.indexer}?}\n{?🌎 {stream.languages::join(' | ')}?}{?📝 {stream.subtitles::join(' | ')}?}\n{stream.filename::exists[\"📁\"||\"\"]} {?{stream.folderName}/?}{?{stream.filename}?}\n{?ℹ️ {stream.message}?}\n      ",
   },
   "lightgdrive": {
     label: "Light Google Drive",
-    name: "{stream.proxied[\"🕵️ \"||\"\"]}{stream.private[\"🔑 \"||\"\"]}{stream.type::=p2p[\"[P2P] \"||\"\"]}{?[{service.shortName}?}{stream.library[\"☁️\"||\"\"]}{service.cached[\"⚡] \"||\"⏳] \"]}{source.name}{? {stream.resolution}?}{stream.seadexBest[\" (Best)\"||\"\"]}{stream.seadex::and::stream.seadexBest::isfalse[\" (SeaDex Alt.)\"||\"\"]}{stream.rseMatched::exists::and::stream.seadex::isfalse::and::stream.rseMatched::string::~T1::or::stream.rseMatched::string::~T2::or::stream.rseMatched::string::~T3::or::stream.rseMatched::string::~T4::or::stream.rseMatched::string::~T5::or::stream.rseMatched::string::~T6::or::stream.rseMatched::string::~T7::or::stream.rseMatched::string::~T8[\" ({stream.rseMatched::first})\"||\"\"]}{stream.regexMatched::exists::and::stream.rseMatched::exists::isfalse::and::stream.seadex::isfalse[\" ({stream.regexMatched})\"||\"\"]}",
+    name: "{stream.proxied[\"🕵️ \"||\"\"]}{stream.private[\"🔑 \"||\"\"]}{stream.type::=p2p[\"[P2P] \"||\"\"]}{?[{service.shortName}?}{stream.library[\"☁️\"||\"\"]}{service.cached[\"⚡] \"||\"⏳] \"]}{addon.name}{? {stream.resolution}?}{stream.seadexBest[\" (Best)\"||\"\"]}{stream.seadex::and::stream.seadexBest::isfalse[\" (SeaDex Alt.)\"||\"\"]}{stream.rseMatched::exists::and::stream.seadex::isfalse::and::stream.rseMatched::string::~T1::or::stream.rseMatched::string::~T2::or::stream.rseMatched::string::~T3::or::stream.rseMatched::string::~T4::or::stream.rseMatched::string::~T5::or::stream.rseMatched::string::~T6::or::stream.rseMatched::string::~T7::or::stream.rseMatched::string::~T8[\" ({stream.rseMatched::first})\"||\"\"]}{stream.regexMatched::exists::and::stream.rseMatched::exists::isfalse::and::stream.seadex::isfalse[\" ({stream.regexMatched})\"||\"\"]}",
     description: "{?📁 {stream.title::title}?}{? ({stream.year})?}{? {stream.seasonEpisode::join(' • ')}?}\n{?🎥 {stream.quality} ?}{?🎞️ {stream.encode} ?}{?🏷️ {stream.releaseGroup}?}{?📡 {stream.network} ?}{stream.editions::exists[\" 🏆 {stream.editions::join(' • ')}\"||\"\"]}\n{?📺 {stream.visualTags::join(' • ')} ?}{?🎧 {stream.audioTags::join(' • ')} ?}{?🔊 {stream.audioChannels::join(' • ')}?}\n{stream.size::>0[\"📦 {stream.size::sbytes} \"||\"\"]}{stream.folderSize::>0[\"/ {stream.folderSize::sbytes} \"||\"\"]}{stream.duration::>0[\"⏱️ {stream.duration::time} \"||\"\"]}{?📅 {stream.age} ?}{?🔍 {stream.indexer}?}\n{?🌐 {stream.languageEmojis::join(' / ')}?}{stream.subtitles::exists[\"📝 {stream.subtitleEmojis::join(' / ')}\"||\"\"]}\n{?ℹ️ {stream.message}?}",
   },
   "minimalisticgdrive": {
@@ -212,28 +1922,51 @@ const FORMATTER_PRESETS = {
   "prism": {
     label: "Prism",
     name: "{stream.resolution::exists[\"{stream.resolution::replace('2160p', '🔥4K UHD')::replace('1440p','✨ QHD')::replace('1080p','🚀 FHD')::replace('720p','💿 HD')::replace('576p','💩 Low Quality')::replace('480p','💩 Low Quality')::replace('360p','💩 Low Quality')::replace('240p','💩 Low Quality')::replace('144p','💩 Low Quality')}\"||\"💩 Unknown\"]}",
-    description: "{?🎬 {stream.title::title} ?}{?({stream.year}) ?}{?🍂 {stream.formattedSeasons} ?}{?🎞️ {stream.formattedEpisodes}?}{stream.seadexBest[\"🎚️ Best \"||\"\"]}{stream.seadex::and::stream.seadexBest::isfalse[\"🎚️ Alternative\"||\"\"]}{stream.rseMatched::exists::and::stream.seadex::isfalse::and::stream.rseMatched::string::~T1::or::stream.rseMatched::string::~T2::or::stream.rseMatched::string::~T3::or::stream.rseMatched::string::~T4::or::stream.rseMatched::string::~T5::or::stream.rseMatched::string::~T6::or::stream.rseMatched::string::~T7::or::stream.rseMatched::string::~T8[\" 🎚️ {stream.rseMatched::first}\"||\"\"]}{stream.regexMatched::exists::and::stream.rseMatched::exists::isfalse::and::stream.seadex::isfalse[\"🎚️ {stream.regexMatched} \"||\"\"]}\n{?🎥 {stream.quality} ?}{?📺 {stream.visualTags::join(' | ')} ?}{?🎞️ {stream.encode} ?}{stream.duration::>0[\"⏱️ {stream.duration::time} \"||\"\"]}{stream.editions::exists[\"🏆 {stream.editions::join(' | ')} \"||\"\"]}\n{?🎧 {stream.audioTags::join(' | ')} ?}{?🔊 {stream.audioChannels::join(' | ')} ?}{stream.languages::exists[\"🗣️ {stream.languageEmojis::join(' / ')}\"||\"\"]}{stream.subtitles::exists[\"📝 {stream.subtitleEmojis::join(' / ')}\"||\"\"]}\n{stream.size::>0[\"📦 {stream.size::sbytes} \"||\"\"]}{stream.folderSize::>0[\"/ {stream.folderSize::sbytes} \"||\"\"]}{stream.bitrate::>0[\"📊 {stream.bitrate::sbitrate} \"||\"\"]}{service.cached::isfalse::or::stream.type::=p2p::and::stream.seeders::>0[\"🌱 {stream.seeders} \"||\"\"]}\n{?🏷️ {stream.releaseGroup} ?}{?📡 {stream.indexer} ?}{?🎭 {stream.network}?}\n{service.cached[\"⚡Ready \"||\"❌ Not Ready \"]}{service.id::exists[\"({service.shortName}) \"||\"\"]}{stream.library[\"📌 Library \"||\"\"]}{stream.type::=p2p[\"⚠️ P2P \"||\"\"]}{stream.type::=http[\"💻 Web Link \"||\"\"]}{stream.type::=youtube[\"▶️ Youtube \"||\"\"]}{stream.type::=live[\"📺 Live \"||\"\"]}{stream.proxied[\"🔒 Proxied \"||\"\"]}{stream.private[\"🔑 Private \"||\"\"]}🔍{source.name} \n{?ℹ️ {stream.message}?}\n",
+    description: "{?🎬 {stream.title::title} ?}{?({stream.year}) ?}{?🍂 {stream.formattedSeasons} ?}{?🎞️ {stream.formattedEpisodes}?}{stream.seadexBest[\"🎚️ Best \"||\"\"]}{stream.seadex::and::stream.seadexBest::isfalse[\"🎚️ Alternative\"||\"\"]}{stream.rseMatched::exists::and::stream.seadex::isfalse::and::stream.rseMatched::string::~T1::or::stream.rseMatched::string::~T2::or::stream.rseMatched::string::~T3::or::stream.rseMatched::string::~T4::or::stream.rseMatched::string::~T5::or::stream.rseMatched::string::~T6::or::stream.rseMatched::string::~T7::or::stream.rseMatched::string::~T8[\" 🎚️ {stream.rseMatched::first}\"||\"\"]}{stream.regexMatched::exists::and::stream.rseMatched::exists::isfalse::and::stream.seadex::isfalse[\"🎚️ {stream.regexMatched} \"||\"\"]}\n{?🎥 {stream.quality} ?}{?📺 {stream.visualTags::join(' | ')} ?}{?🎞️ {stream.encode} ?}{stream.duration::>0[\"⏱️ {stream.duration::time} \"||\"\"]}{stream.editions::exists[\"🏆 {stream.editions::join(' | ')} \"||\"\"]}\n{?🎧 {stream.audioTags::join(' | ')} ?}{?🔊 {stream.audioChannels::join(' | ')} ?}{stream.languages::exists[\"🗣️ {stream.languageEmojis::join(' / ')}\"||\"\"]}{stream.subtitles::exists[\"📝 {stream.subtitleEmojis::join(' / ')}\"||\"\"]}\n{stream.size::>0[\"📦 {stream.size::sbytes} \"||\"\"]}{stream.folderSize::>0[\"/ {stream.folderSize::sbytes} \"||\"\"]}{stream.bitrate::>0[\"📊 {stream.bitrate::sbitrate} \"||\"\"]}{service.cached::isfalse::or::stream.type::=p2p::and::stream.seeders::>0[\"🌱 {stream.seeders} \"||\"\"]}{stream.type::=usenet::and::stream.age::exists[\"📅 {stream.age} \"||\"\"]}\n{?🏷️ {stream.releaseGroup} ?}{?📡 {stream.indexer} ?}{?🎭 {stream.network}?}\n{service.cached[\"⚡Ready \"||\"❌ Not Ready \"]}{service.id::exists[\"({service.shortName}) \"||\"\"]}{stream.library[\"📌 Library \"||\"\"]}{stream.type::=Usenet[\"📰 Usenet \"||\"\"]}{stream.type::=p2p[\"⚠️ P2P \"||\"\"]}{stream.type::=http[\"💻 Web Link \"||\"\"]}{stream.type::=youtube[\"▶️ Youtube \"||\"\"]}{stream.type::=live[\"📺 Live \"||\"\"]}{stream.proxied[\"🔒 Proxied \"||\"\"]}{stream.private[\"🔑 Private \"||\"\"]}🔍{addon.name} \n{?ℹ️ {stream.message}?}\n",
   },
   "tamtaro": {
     label: "TamTaro",
-    name: "{stream.resolution::exists[\"{stream.resolution::replace('2160p','   4K ')::replace('1440p','    2K ')::replace('p','P')}‍\"||\"‍     \"]}{?‍{stream.type::replace('debrid','    ')::replace('p2p','⁽ᵖ²ᵖ⁾')::replace('live','⁽ˡᶦᵛᵉ⁾')::replace('http','⁽ʷᵉᵇ⁾')::replace('info','⁽ᶦⁿᶠᵒ⁾')::replace('statistic','⁽ˢᵗᵃᵗˢ⁾')::replace('external','⁽ᵉˣᵗ⁾')::replace('error','⁽ᵉʳʳᵒʳ⁾')::replace('youtube','⁽ʸᵗ⁾')}‍‍‍?}{service.cached[\"⚡\"||\"‍⏳‍​\"||\"\"]}{?‍‍\\n  〈{stream.quality::title::replace('Bluray Remux','Remux')::replace('Web-dl','Web‍-‍dl')::replace('Hc Hd-rip','HC HDRip')::replace('Hdrip','HDRip')}〉‍     ?}{stream.message::~Download[\"{tools.removeLine}\\n\"||\"\"]}{?‍\\n  {stream.nSeScore::star::replace('⯪','☆')}            ?}{stream.message::~Download[\"{tools.removeLine}\\n\"||\"\"]}",
-    description: "{stream.title::exists[\"{stream.library::istrue[\"☁︎\"||\"{stream.preloading::istrue[\"➤\"||\"✎\"]}\"]}  {stream.date::exists[\"{stream.title::title::truncate(20)}\"||\"{stream.title::title::truncate(15)}\"]}\"||\"\"]}{? · {stream.country} ?}{metadata.queryType::~series[\"{stream.date::exists[\" · {stream.date::date('%-d %b %Y')} \"||\"\"]}\"||\"{stream.date::exists[\" · {stream.date::date('%-d %b %Y')} \"||\"{? ({stream.year::replace('-20', '-')::replace('-19', '-')}) ?}\"]}\"]}{?  {stream.seasonEpisode::join('·')::replace('E','ᴇ')::replace('S','s')::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')}?}\n{?▣  {stream.encode}  ?}{stream.visualTags::exists[\"{stream.visualTags::in('DV','HLG','HDR','HDR10','HDR10+')[\"✦  \"||\"✧  \"]}{stream.visualTags::sort::join(' · ')::replace('HDR · HDR','HDR')::replace('HDR10 · HDR10','HDR10')}  \"||\"\"]}{stream.visualTags::length::<=1::and::stream.audioTags::length::=1::and::stream.audioChannels::length::<=1[\"♬  {stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')}{?  ♯ {stream.audioChannels::rsort::join(' · ')}?}\"||\"\"]}\n{stream.visualTags::length::>1::or::stream.audioTags::length::=0::or::stream.audioTags::length::>1::or::stream.audioChannels::length::>1[\"{stream.audioTags::length::>0[\"♬  {stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')}  \"||\"\"]}{stream.audioChannels::length::>0[\"♯  {stream.audioChannels::rsort::join(' · ')} \"||\"\"]}\"||\"\"]}\n{stream.size::>0[\"{stream.seasonPack[\"❖ \"||\"◈ \"||\"\"]}{stream.size::>0::and::stream.folderSize::>0::and::stream.size::sbytes::~GB::and::stream.folderSize::sbytes::~GB[\"{stream.size::sbytes::replace(' GB','')}\"||\"{stream.size::sbytes}\"]}\"||\"\"]}{stream.folderSize::>0[\" / {stream.folderSize::sbytes}\"||\"\"]}{? · {stream.bitrate::sbitrate::replace('Mbps','ᴹᵇᵖˢ')::replace('Kbps','ᴷᵇᵖˢ')} ?}{stream.message::~Download[\"{tools.removeLine}\"||\"\"]}{service.cached::isfalse::or::stream.type::=p2p::and::stream.seeders::>0[\"⇄ {stream.seeders}❦ \"||\"\"]}{?· {stream.age}?}\n{stream.proxied::istrue[\"⛊ \"||\"⛉ \"]}{?[{service.shortName}] ?}{source.name}{stream.private[\" ⚿ ᴘʀɪᴠᴀᴛᴇ \"||\"\"]}{? · {stream.releaseGroup::truncate(13)}?}{stream.message::~Download[\"{tools.removeLine}\n\"||\"\"]}\n{?{stream.subtitles::exists[\"✓\"||\"⛿\"]} {stream.uSmallLanguageCodes::join(' · ')::replace('ꜱ','s')::replace('ᴅᴜᴀʟ ᴀᴜᴅɪᴏ','ᴅᴜᴏ')::replace('ᴅᴜʙʙᴇᴅ','ᴅᴜʙ')} ?}{stream.subbed[\"{stream.uLanguages::exists[\"· sᴜʙ \"||\"⛿ sᴜʙ \"]}\"||\"\"]}{?({stream.uSmallSubtitleCodes::join(' · ')::replace('ꜱ','s')}) ?}{stream.seadex::or::stream.message::length::>0::or::stream.rseMatched::length::>0::or::stream.editions::exists::or::stream.network::exists::or::stream.seScore::>0::or::stream.seScore::<0[\"{stream.uSmallLanguageCodes::length::>2::or::stream.uSmallSubtitleCodes::length::>2::or::stream.rseMatched::remove('TrueHD ATMOS','DD+ ATMOS','ATMOS','TrueHD','DTS-HD MA','FLAC','DTS-HD HRA','DD+','DD','DTS-ES','DTS X','DTS','AAC','Opus','DV (Disk)','DV','HDR10+ Boost','HDR','IMAX Enhanced','IMAX','UHD Streaming Boost','HD Streaming Boost','INTERNAL','No-RlsGroup','FHD','UHD','HD','4K','126811','SiC','FraMeSToR','TheFarm','hallowed','BHDStudio','FLUX','Season Pack')::join(' ')::length::>10[\"\n» \"||\" » \"]}\"||\"\"]}{stream.seadex[\"{stream.seadexBest[\" ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ \"||\" ᴀʟᴛ ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ \"]}\"||\"\"]}{stream.seadex::isfalse::and::stream.rseMatched::length::>0[\"{stream.rseMatched::remove('TrueHD ATMOS','DD+ ATMOS','ATMOS','TrueHD','DTS-HD MA','FLAC','DTS-HD HRA','DD+','DD','DTS-ES','DTS X','DTS','AAC','Opus','DV (Disk)','DV','HDR10+ Boost','HDR','IMAX Enhanced','IMAX','UHD Streaming Boost','HD Streaming Boost','INTERNAL','No-RlsGroup','FHD','UHD','HD','4K','126811','SiC','FraMeSToR','TheFarm','hallowed','BHDStudio','FLUX','Season Pack')::join(' ')::replace('UHD ','')::replace('HD ','')::replace('Movies Anywhere','MA')::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.seadex::isfalse::and::stream.rseMatched::length::>0::isfalse::and::stream.network::exists[\"{stream.network::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.seadex::isfalse::and::stream.rseMatched::length::>0::isfalse::and::stream.network::exists::isfalse::and::stream.editions::exists[\"{stream.editions::join(' ')::remove('Edition')::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.seScore::>0::or::stream.seScore::<0[\"{stream.seScore::string::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')}\"||\"\"]}{stream.message::~Download[\"{tools.removeLine}\"||\"\"]}{service.cached::istrue::and::stream.message::~Download::istrue[\"\n➥ DL Stream\"||\"\"]}",
+    name: "{stream.resolution::exists[\"{stream.resolution::replace('2160p','   4K ')::replace('1440p','    2K ')::replace('p','P')}‍\"||\"‍     \"]}{?‍{stream.type::replace('debrid','    ')::replace('p2p','⁽ᵖ²ᵖ⁾')::replace('live','⁽ˡᶦᵛᵉ⁾')::replace('http','⁽ʷᵉᵇ⁾')::replace('usenet','‍⁽ⁿᶻᵇ⁾‍')::replace('stremio-usenet','‏⁽ⁿᶻᵇ⁾')::replace('info','⁽ᶦⁿᶠᵒ⁾')::replace('statistic','⁽ˢᵗᵃᵗˢ⁾')::replace('external','⁽ᵉˣᵗ⁾')::replace('error','⁽ᵉʳʳᵒʳ⁾')::replace('youtube','⁽ʸᵗ⁾')}‍‍‍?}{service.cached[\"⚡\"||\"‍⏳‍​\"||\"\"]}{?‍‍\n  〈{stream.quality::title::replace('Bluray Remux','Remux')::replace('Web-dl','Web‍-‍dl')::replace('Hc Hd-rip','HC HDRip')::replace('Hdrip','HDRip')}〉‍     ?}{stream.message::~Download[\"{tools.removeLine}\n​\"||\"\"]}{?‍\n  {stream.nSeScore::star::replace('⯪','☆')}            ?}{stream.message::~Download[\"{tools.removeLine}\n​\"||\"\"]}",
+    description: "{stream.title::exists[\"{stream.library::istrue[\"☁︎\"||\"{stream.preloading::istrue[\"➤\"||\"✎\"]}\"]}  {stream.date::exists[\"{stream.title::title::truncate(25)}\"||\"{stream.title::title::truncate(20)}\"]}\"||\"\"]}{? · {stream.country} ?}{metadata.queryType::~series[\"{stream.date::exists[\"\n▦  {stream.date::date('%-d %b %Y')}\"||\"\"]}\"||\"{stream.date::exists[\"▦  {stream.date::date('%-d %b %Y')} \"||\"{? ({stream.year::replace('-20', '-')::replace('-19', '-')}) ?}\"]}\"]}{?  {stream.seasonEpisode::join('·')::replace('E','ᴇ')::replace('S','s')::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')}?}\n{?▣  {stream.encode} ?}{stream.visualTags::exists[\"{stream.visualTags::in('DV','HLG','HDR','HDR10','HDR10+')[\"✦ \"||\"✧ \"]}{stream.visualTags::sort::join(' · ')::replace('HDR · HDR','HDR')::replace('HDR10 · HDR10','HDR10')}  \"||\"\"]}{stream.visualTags::sort::join(' · ')::replace('HDR · HDR','HDR')::replace('HDR10 · HDR10','HDR10')::length::<=6::and::stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')::length::<=10::and::stream.audioChannels::length::<=2[\"{?♬ {stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')}?}{?  ♯ {stream.audioChannels::rsort::join(' · ')}?}\"||\"\"]}\n{stream.visualTags::sort::join(' · ')::replace('HDR · HDR','HDR')::replace('HDR10 · HDR10','HDR10')::length::>6::or::stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')::length::>10::or::stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')::length::>10::or::stream.audioChannels::length::>2[\"{?♬  {stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')}?}{?  ♯ {stream.audioChannels::rsort::join(' · ')}?}\"||\"\"]}\n{stream.size::>0[\"{stream.seasonPack[\"❖ \"||\"◈ \"||\"\"]}{stream.size::>0::and::stream.folderSize::>0::and::stream.size::sbytes::~GB::and::stream.folderSize::sbytes::~GB[\"{stream.size::sbytes::replace(' GB','')}\"||\"{stream.size::sbytes}\"]}\"||\"\"]}{stream.folderSize::>0[\" / {stream.folderSize::sbytes}\"||\"\"]}{? · {stream.bitrate::sbitrate::replace('Mbps','ᴹᵇᵖˢ')::replace('Kbps','ᴷᵇᵖˢ')}?}{stream.message::~Download[\"{tools.removeLine}\"||\"\"]}{service.cached::isfalse::or::stream.type::=p2p::and::stream.seeders::>0[\"⇄ {stream.seeders}❦\"||\"\"]}{? · {stream.age}?}\n{stream.proxied[\"⛊ \"||\"⛉ \"]}{?[{service.shortName}] ?}{addon.name}{stream.private[\" ⚿ ᴘʀɪᴠᴀᴛᴇ \"||\"\"]}{? · {stream.releaseGroup::truncate(13)}?}{stream.indexer::exists[\" · {stream.indexer::truncate(13)}\"||\"\"]}{stream.message::~Download[\"{tools.removeLine}\n\"||\"\"]}\n{?{stream.audioTracks::where('lang={user.languages}')::exists::or::stream.uSmallLanguageCodes::exists::or::stream.subbed::or::stream.subtitleTracks::where('lang={user.subtitles}')::exists::or::stream.uSmallSubtitleCodes::exists[\"{stream.mediaInfoQuality::exists[\"✓\"||\"⛿\"]}\"||\"\"]}{stream.audioTracks::where('lang={user.languages}')::exists[\" {stream.audioTracks::where('lang={user.languages}')::each(\"{track.lang::languageCode::smallcaps::replace('ꜱ','s')}{track.title::~descriptive::or::track.visualImpaired[\"ᵈᵉˢᶜʳⁱᵇᵉᵈ\"||\"\"]}{track.commentary[\"ᶜᵒᵐᵐ\"||\"\"]}\")::unique::join(' · ')}\"||\"{stream.uSmallLanguageCodes::exists[\" {stream.uSmallLanguageCodes::join(' · ')::replace('ꜱ','s')::replace('ᴅᴜᴀʟ ᴀᴜᴅɪᴏ','ᴅᴜᴏ')::replace('ᴅᴜʙʙᴇᴅ','ᴅᴜʙ')}\"||\"\"]}\"]}{stream.subbed[\"{stream.uLanguages::exists[\" · sᴜʙ \"||\" sᴜʙ \"]}\"||\"\"]}{stream.subtitleTracks::where('lang={user.subtitles}')::exists[\"({stream.subtitleTracks::where('lang={user.subtitles}')::each(\"{track.lang::languageCode::smallcaps::replace('ꜱ','s')}{track.title::~dubtitle::or::track.title::~cc[\"{metadata.queryType::~anime[\"ᵈᵘᵇ\"||\"\"]}\"||\"\"]}{track.title::~sign::or::track.forced::or::track.title::~forced[\"ᶠᵒʳᶜᵉᵈ\"||\"\"]}{track.title::~cc::or::track.hearingImpaired::or::track.title::~sdh[\"{metadata.queryType::~anime::isfalse[\"ᶜᶜ\"||\"\"]}\"||\"\"]}\")::unique::join(' · ')})\"||\"{stream.uSmallSubtitleCodes::exists[\"({stream.uSmallSubtitleCodes::join(' · ')::replace('ꜱ','s')})\"||\"\"]}\"]} ?}\n{stream.message::length::>0::or::stream.rseMatched::length::>0::or::stream.editions::exists::or::stream.network::exists::or::stream.seScore::>0::or::stream.seScore::<0[\" » \"||\"\"]}{stream.seadex[\"{stream.seadexBest[\" ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ \"||\" ᴀʟᴛ ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ \"]}\"||\"\"]}{stream.rseMatched::length::>0[\"{stream.rseMatched::remove('TrueHD ATMOS','DD+ ATMOS','ATMOS','TrueHD','DTS-HD MA','FLAC','DTS-HD HRA','DD+','DD','DTS-ES','DTS X','DTS','AAC','Opus','DV (Disk)','DV','HDR10+ Boost','HDR','IMAX Enhanced','IMAX','INTERNAL','No-RlsGroup','FHD','HD','4K','126811','Season Pack')::join(' ')::replace('UHD ','')::replace('HD ','')::replace('Movies Anywhere','MA')::replace('Streaming Boost','')::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.rseMatched::length::>0::isfalse::and::stream.network::exists[\"{stream.network::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.rseMatched::length::>0::isfalse::and::stream.network::exists::isfalse::and::stream.editions::exists[\"{stream.editions::join('  ')::remove('Edition')::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.message::length::>0[\"{stream.message::replace('NZB Health: ✅','✅ ɴᴢʙ')::replace('NZB Health: 🧝','🧝 ɴᴢʙ')::replace('AvailNZB 💚','💚 ɴᴢʙ')::replace('NZB Health: ⚠️','ᴜɴᴠᴇʀɪғɪᴇᴅ ɴᴢʙ')::replace('NZB Health: 🚫','✘ɴᴢʙ')::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.seScore::>0::or::stream.seScore::<0[\"{stream.seScore::string::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')}\"||\"\"]}{stream.message::~Download[\"{tools.removeLine}\"||\"\"]}{service.cached::istrue::and::stream.message::~Download::istrue[\"\n➥ DL Stream\"||\"\"]}",
   },
 };
 
-// Task 103: the Default preset's template text — pass-throughs of the native
-// card builders. The resolver feeds stream.name/stream.title from
-// buildName/buildTitle, so this pair reproduces the pre-formatter-UI format
-// byte-exact (and engine fail-open returns those same strings).
-const DEFAULT_FORMATTER_TEMPLATES = { name: "{stream.provider}", description: "{stream.fullTitle}" };
+// Task 103: the Default preset's template text. Task 382: under the REAL
+// AIOStreams engine (src/utils/aioformatter — the
+// only formatter this addon ships), "Default" means NO custom templates: the
+// resolver skips the engine and the native card builders own the pair, and
+// both preview paths render the native cards (the Task 102 law). The old
+// pass-through pair used PhoeniX-only tokens the reference registry has
+// never heard of — the REAL engine renders those as {invalid_expression(...)}
+// markers (the same-to-same error law the user ordered), so the old pair is
+// now a MIGRATED alias: every load path folds it back to the empty Default.
+const DEFAULT_FORMATTER_TEMPLATES = { name: "", description: "" };
+const LEGACY_DEFAULT_FORMATTER_PAIR = { name: "{stream.provider}", description: "{stream.fullTitle}" };
+const isLegacyDefaultPair = (n, d) =>
+  String(n || "") === LEGACY_DEFAULT_FORMATTER_PAIR.name && String(d || "") === LEGACY_DEFAULT_FORMATTER_PAIR.description;
+// Fold an incoming pair to its canonical editor state: empty-or-legacy → the
+// empty Default; anything else stays verbatim (user templates are never
+// rewritten — the same-to-same law).
+function normaliseFormatterPair(name, description) {
+  const n = String(name || "");
+  const d = String(description || "");
+  if ((!n.trim() && !d.trim()) || isLegacyDefaultPair(n, d)) return { name: "", description: "" };
+  // P3-hunt note: ONE-SIDED legacy fragments ({stream.provider} alone with an
+  // empty description) deliberately do NOT migrate — the old Default flow only
+  // ever shipped the full pair, so a one-sided state is hand-crafted user
+  // content, and the user's same-to-same error law applies (the REAL engine
+  // renders {invalid_expression(stream.provider)}, exactly like AIOStreams).
+  return { name: n, description: d };
+}
 
 function detectFormatterPreset(name, description) {
-  // Default = the pass-through pair above, or legacy both-empty configs
-  // (the resolver renders those identically to the pair).
+  // Default = the empty pair (native cards) or the legacy pass-through pair
+  // (migrated — it rendered exactly those native cards through the old
+  // engine's pass-through tokens).
   const n = String(name || "");
   const d = String(description || "");
   if (!n.trim() && !d.trim()) return "default";
-  if (n === DEFAULT_FORMATTER_TEMPLATES.name && d === DEFAULT_FORMATTER_TEMPLATES.description) return "default";
+  if (isLegacyDefaultPair(n, d)) return "default";
   for (const [presetKey, preset] of Object.entries(FORMATTER_PRESETS)) {
     if (preset.name === n && preset.description === d) return presetKey;
   }
@@ -276,7 +2009,13 @@ const PREVIEW_METADATA_DEFAULTS = {
 // reference's parsed-file equivalent, directly editable here).
 const PREVIEW_PARSED_DEFAULTS = {
   title: "Sample Movie", year: "2024", quality: "BluRay", codec: "HEVC",
-  audioCodec: "TrueHD Atmos", audioChannels: "7.1", hdr: "DV",
+  // Task 177 value forms mirror enrichMeta's REAL outputs ({stream.quality}
+  // reads meta.sourceType: 'WebDL' one-word; {stream.visualTags} splits
+  // meta.hdr: 'Dolby Vision'/'HDR10+'; {stream.audioTags} = meta.audioCodec:
+  // 'TrueHD'/'Atmos'/'DD+') — the old sample forms ('Web-DL', 'DV',
+  // 'TrueHD Atmos') never occur on real cards, so conditionals that looked
+  // right in preview silently missed in production.
+  audioCodec: "TrueHD", audioChannels: "7.1", hdr: "Dolby Vision",
   releaseGroup: "GROUP", network: "", format: "mkv", languages: "en,it",
   subtitles: "",
 };
@@ -286,9 +2025,10 @@ const DEFAULT_PREVIEW_INPUT = {
   folderName: "Movie.Title.2023.2160p.BluRay.HEVC.DV.TrueHD.Atmos.7.1.iTA.ENG-GROUP",
   type: "debrid", serviceId: "none", cached: true,
   addonName: "Torrentio", presetId: "custom", manifestUrl: "http://localhost:2000/manifest.json",
-  // Task 125: the provider that returned the sample stream — drives
-  // {source.name} and {stream.source} in previews. {addon.name} is the addon
-  // display name (official AIOStreams docs semantics).
+  // Task 385 (updated Task 387): the provider that returned the sample
+  // stream — the adapter maps it to parsedStream.addon.name, which is what
+  // {addon.name} renders in previews (the real source: 4KHDHub, NxSHA,
+  // HDHub4u…). The server identity line rides {stream.indexer}.
   sourceLabel: "4KHDHub",
   indexer: "RARBG", seeders: 125, age: "10d", duration: 9120000,
   size: 62500000000, folderSize: 125000000000, bitrate: "",
@@ -370,7 +2110,7 @@ const PREVIEW_SCENARIOS = [
       folderName: "Series.Title.S02.1080p.WEB-DL.DDP5.1.H.264-GROUP",
       size: 3500000000, folderSize: 35000000000, duration: 2700000,
       parsed: {
-        title: "Series Title", year: "2019-2024", quality: "Web-DL",
+        title: "Series Title", year: "2019-2024", quality: "WebDL",
         codec: "H.264", audioCodec: "DD+", audioChannels: "5.1", hdr: "",
         releaseGroup: "GROUP", network: "", format: "mkv", languages: "en",
         subtitles: "",
@@ -394,7 +2134,7 @@ const PREVIEW_SCENARIOS = [
       size: 1400000000, folderSize: 33600000000, duration: 1440000,
       seadex: true,
       parsed: {
-        title: "Anime Title", year: "2024", quality: "Web-DL", codec: "HEVC",
+        title: "Anime Title", year: "2024", quality: "WebDL", codec: "HEVC",
         audioCodec: "AAC", audioChannels: "2.0", hdr: "",
         releaseGroup: "SubsPlease", network: "", format: "mkv",
         languages: "ja,en", subtitles: "en",
@@ -422,8 +2162,8 @@ const PREVIEW_SCENARIOS = [
       size: 84000000000, folderSize: 84000000000, duration: "", type: "p2p",
       seeders: 42,
       parsed: {
-        title: "Series Title", year: "2019", quality: "Web-DL", codec: "H.265",
-        audioCodec: "DD+", audioChannels: "5.1", hdr: "DV,HDR10",
+        title: "Series Title", year: "2019", quality: "WebDL", codec: "H.265",
+        audioCodec: "DD+", audioChannels: "5.1", hdr: "Dolby Vision,HDR10+",
         releaseGroup: "GROUP", network: "", format: "mkv", languages: "en",
         subtitles: "",
       },
@@ -435,6 +2175,18 @@ const PREVIEW_SCENARIOS = [
     },
   },
 ];
+// Task 377: the Preview dropdown's option vdom is built ONCE (lazily, on
+// first render) and reused as a module constant — React reconciliation sees
+// the same element objects on every render of the Formatter component and
+// bails out of the child diff entirely, so commits near a picker presentation
+// touch as little of the select as possible. (Lazy on purpose: the task374
+// fixture extracts this span and evals it outside the module, so `h` must not
+// be referenced at declaration-eval time.)
+let PREVIEW_SCENARIO_OPTIONS = null;
+function getPreviewScenarioOptions() {
+  if (!PREVIEW_SCENARIO_OPTIONS) PREVIEW_SCENARIO_OPTIONS = PREVIEW_SCENARIOS.map((scenario) => h("option", { key: scenario.id, value: scenario.id }, scenario.label));
+  return PREVIEW_SCENARIO_OPTIONS;
+}
 // A scenario replaces the whole input, so switching never leaves stale fields.
 // The scenario id itself is stamped onto the merged input — without this the
 // select (bound to previewInput.scenario) snapped back to "movie" on every
@@ -454,7 +2206,7 @@ const PREVIEW_TAB_FIELDS = {
   source: [["stream.filename"], ["stream.folderName"]],
   stream: [
     ["stream.type"], ["service.id", "service.name", "service.shortName"],
-    ["addon.name"], ["source.name"], ["stream.indexer"], ["stream.seeders"],
+    ["addon.name"], ["stream.indexer"], ["stream.seeders"],
     ["stream.age", "stream.ageHours"], ["stream.duration"], ["stream.size"],
     ["stream.folderSize"], ["stream.message"], ["service.cached"],
     ["stream.library"], ["stream.private"], ["stream.freeleech"],
@@ -769,13 +2521,101 @@ async function compactConfigSegment(json) {
   }
 }
 
+// r32: LOCAL INSTALL-SEGMENT DECODER — the mirror of the server's
+// decodeSegment, for the Import card. The ANONYMOUS install URL embeds the
+// whole configuration in its path segment (h<hex> deflate — the default,
+// Task 117 · z<base64url> deflate · plain URL-encoded JSON), so pasting that
+// form into the Configuration URL box imports WITHOUT any server round-trip.
+async function inflateJsonBytes(bytes) {
+  if (typeof DecompressionStream !== "function") return null;
+  try {
+    // run-6 security-audit fix (confirmed low: decompression bomb): the
+    // server mirror caps output at 1MB (addonConfig decodeSegment) — the
+    // client port never happened, so a hostile h<hex> paste inflated
+    // unbounded in the tab (130KB paste measured 64MB). Count the bytes and
+    // bail past the same server cap; the catch converts it to the honest
+    // decode-failure path.
+    const INFLATE_OUTPUT_CAP = 1024 * 1024;
+    let produced = 0;
+    const counter = new TransformStream({
+      transform(chunk, ctl) {
+        produced += chunk.byteLength;
+        if (produced > INFLATE_OUTPUT_CAP) ctl.error(new Error("inflate output cap"));
+        else ctl.enqueue(chunk);
+      },
+    });
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).pipeThrough(counter);
+    const text = await new Response(stream).text();
+    if (text.length > INFLATE_OUTPUT_CAP) return null;
+    return JSON.parse(text);
+  } catch { return null; }
+}
+async function decodeInstallSegmentJson(seg) {
+  const s = String(seg || "");
+  try {
+    if (/^h[0-9a-f]+$/i.test(s)) {
+      const hex = s.slice(1);
+      if (hex.length % 2) return null;
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+      return await inflateJsonBytes(bytes);
+    }
+    if (/^z[A-Za-z0-9_-]+$/.test(s)) {
+      let b64 = s.slice(1).replace(/-/g, "+").replace(/_/g, "/");
+      while (b64.length % 4) b64 += "=";
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return await inflateJsonBytes(bytes);
+    }
+    const dec = decodeURIComponent(s);
+    if (dec.startsWith("{")) return JSON.parse(dec);
+  } catch { /* fall through */ }
+  return null;
+}
+
+// R14-27 (run-14, low — user ordered implementation): PROTECTED-shaped config
+// values must never ride the decodable install-URL segment. The signed-in
+// flow is already clean (the account URL carries no segment); the anonymous
+// embedded segment previously carried febbox_ui_token and every *_api_key /
+// *_token VALUE in plain (decodable) URL text — browser history, screenshots
+// and share chats leaked working credentials. Every segment emitter funnels
+// through manifestPath, so the strip here covers the anonymous install URL,
+// the version-row copy/install links and the follow-arm links in one place.
+// Vocabulary mirrors the server's PROTECTED_KEY_NAMES + PROTECTED_KEY_FIELD_RE
+// (isApiKeyField's export vocabulary + the bare key/password/secret/jwt/token
+// names). The addon resolves the missing keys honestly (sources honest-skip;
+// the FEBBOX_* env rung still powers the febbox family — Task 350) and the
+// dashboard note under the install box says so plainly.
+const PROTECTED_BARE_NAMES = new Set(['key', 'password', 'passphrase', 'secret', 'credential', 'jwt', 'token', 'authtoken', 'accesstoken', 'refreshtoken', 'febbox_ui_token']);
+function isProtectedConfigField(key) {
+  const k = String(key || '').toLowerCase();
+  if (PROTECTED_BARE_NAMES.has(k)) return true;
+  return /(_api_?key$)|(_token(_id)?$)|(^(auth|access|refresh)token$)/i.test(k);
+}
+
 async function manifestPath(config) {
-  const json = JSON.stringify(config);
+  // Task 198: install URLs embed the config segment — strip the LIBRARY
+  // fields first or a saved-versions list would balloon the URL past
+  // browser/server limits. Libraries sync through /api/config/{save,update}
+  // payloads only, never through URLs.
+  // R14-27: PROTECTED-shaped credential fields are stripped from the segment
+  // too — a decodable install URL must never carry credential VALUES.
+  const base = stripLibraries(config);
+  const json = JSON.stringify(base, (key, value) => (key && isProtectedConfigField(key) ? undefined : value));
   const plain = encodeURIComponent(json);
   const compact = await compactConfigSegment(json);
   const segment = compact && compact.length < plain.length ? compact : plain;
   return `/${segment}/manifest.json`;
 }
+
+// ── Task 230: version install URLs are the ACCOUNT URL ──
+// The per-version slug URL machinery is gone: every config version's Copy
+// link / Install hands out the account's canonical /stremio/<uuid>/manifest
+// (one live addon, main uuid + password login). Versions live on as named
+// snapshots inside the dashboard (Activate / Save this change). The server
+// additionally treats ANY legacy <uuid>-<slug> URL as a live alias of the
+// account URL, so links and installs copied before this change keep working.
 
 // ── shared components ──
 function IconButton({ children, label, onClick, disabled, spinning }) {
@@ -895,45 +2735,697 @@ function QualityDrawer({ open, providers: selectedProviders, qualityLimits, onCh
   );
 }
 
+// ═══════════════════════════ r24 THEMES PANE ═══════════════════════════
+// The reference page's Look section, renamed Themes, ported same-to-same in
+// structure and order — header (Random + Reset) → Looks presets → Theme →
+// Accent colour (hue wheel + fine tune + presets) → Background (+ aurora) →
+// Typography → Style → Motion (page animation + speed + hover glow + 3D
+// tilt). Deliberate user deltas: NO Snow card, NO Cursor card (and no goal-
+// bar style — nothing in this app renders a goal bar, and every option we
+// ship must actually work). NO cursor option box.
+// r26 (user order: "Remove completely Accent colour"): the HueWheel component
+// and the whole Accent colour section (wheel + fine tune + exact colour +
+// presets) are REMOVED from the Themes pane. The accent still exists — the
+// Looks presets / Random / Reset set its HSL — it just has no hand-tuning UI
+// anymore.
+function LookRange({ label, value, min, max, step, unit, onChange }) {
+  // r31 (user, img_5207: "our sliding bars are not smooth, its laggy"): the
+  // old control was a CONTROLLED input firing onChange (→ setLook → full
+  // ThemesPane re-render + applyLookToDom) on EVERY input event — high-rate
+  // touch digitizers emit several events per frame, so React re-rendered
+  // multiple times per frame and the thumb visibly lagged. The input is
+  // UNCONTROLLED now (the browser owns the thumb — native smoothness, the
+  // reference behaves exactly this way), the <output> label updates directly
+  // in the DOM, and setLook commits are rAF-COALESSED (max one render per
+  // frame). External value changes (preset/Random/Reset/save-load/version
+  // activation) still sync the thumb whenever the user is not dragging.
+  const inRef = useRef(null), outRef = useRef(null);
+  const draggingRef = useRef(false), rafRef = useRef(0);
+  useEffect(() => () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); }, []);
+  // r33: the track's accent fill up to the thumb is painted by CSS from the
+  // --rg-fill percentage (custom thumb skin — see configure.css). A plain
+  // style write per input event: no render, no layout, no jank.
+  const paintFill = (el, v) => {
+    if (!el) return;
+    const lo = Number(min), hi = Number(max);
+    const pct = hi > lo ? ((Number(v) - lo) / (hi - lo)) * 100 : 0;
+    el.style.setProperty("--rg-fill", `${Math.max(0, Math.min(100, pct))}%`);
+  };
+  useEffect(() => {
+    if (draggingRef.current) return;
+    const el = inRef.current;
+    if (el && Number(el.value) !== Number(value)) el.value = String(value);
+    paintFill(el, value);
+    if (outRef.current) outRef.current.textContent = `${value}${unit || ""}`;
+  }, [value, unit]);
+  const commit = () => {
+    rafRef.current = 0;
+    const el = inRef.current;
+    if (el) onChange(Number(el.value));
+  };
+  const onInput = () => {
+    draggingRef.current = true;
+    const el = inRef.current;
+    if (el) paintFill(el, el.value);
+    if (outRef.current && el) outRef.current.textContent = `${el.value}${unit || ""}`;
+    if (!rafRef.current) rafRef.current = requestAnimationFrame(commit);
+  };
+  const endDrag = () => {
+    if (rafRef.current) { cancelAnimationFrame(rafRef.current); commit(); }
+    draggingRef.current = false;
+  };
+  return h("div", { className: "lk-rg-wrap" },
+    h("span", { className: "lab" }, label),
+    h("div", { className: "lk-rg" },
+      h("input", { type: "range", min, max, step: step || 1, defaultValue: value, "aria-label": label,
+        ref: inRef, onInput,
+        onPointerDown: () => { draggingRef.current = true; }, onPointerUp: endDrag, onPointerCancel: endDrag,
+        onBlur: endDrag, onKeyUp: endDrag }),
+      h("output", { ref: outRef }, `${value}${unit || ""}`)));
+}
+function LookSeg({ options, value, onChange, labels }) {
+  return h("div", { className: "look-seg" },
+    options.map((o) => h("button", { key: o, type: "button", className: value === o ? "on" : "", onClick: () => onChange(o) },
+      (labels && labels[o]) || (o === "none" ? "None" : o[0].toUpperCase() + o.slice(1)))));
+}
+function LookToggle({ label, desc, on, onChange }) {
+  return h("div", { className: "look-sw" },
+    h("div", { className: "l" }, h("b", null, label), desc ? h("small", null, desc) : null),
+    h("button", { type: "button", className: `toggle-switch${on ? " is-on" : ""}`, role: "switch", "aria-checked": on, "aria-label": label, onClick: () => onChange(!on) }));
+}
+
+// ═══ r28 DEVICE TILT STATUS ROW — the anti-silent-failure control ═══════
+// r27's field report ("Still mobile tilt is not working") was invisible to
+// the user: iOS permission outcomes, dead sensors and blocked WebViews all
+// looked identical to "tilt is on". This row polls the __phxGyro bus (600ms
+// while the Themes pane is open) and states the truth in plain words:
+//   • live (orientation or motion fallback) → green "active"
+//   • iOS permission needed → amber + an in-gesture "Allow motion access"
+//     button (requestPermission fires from THIS click)
+//   • denied → red + the exact iOS recovery steps
+//   • allowed but no data (Low Power Mode pauses sensors) / no sensors
+//     (desktop) → distinct honest messages after a 4s grace window.
+function TiltStatusRow() {
+  const [, tick] = useState(0);
+  const mountedAt = useRef(Date.now());
+  useEffect(() => {
+    const iv = window.setInterval(() => tick((n) => n + 1), 600);
+    return () => window.clearInterval(iv);
+  }, []);
+  const G = window.__phxGyro || {};
+  const D = window.DeviceOrientationEvent;
+  const permApi = !!(D && typeof D.requestPermission === "function");
+  const live = !!G.seen && (Date.now() - G.seen < 3000);
+  const src = G.src === "motion" ? " (motion fallback)" : "";
+  if (live) {
+    return h("div", { className: "tilt-status" },
+      h("span", { className: "provider-status-dot is-up", "aria-hidden": "true" }),
+      h("small", null, `Device tilt active${src} — tilt your phone and watch the cards`));
+  }
+  if (permApi && G.granted === "denied") {
+    return h("div", { className: "tilt-status" },
+      h("span", { className: "provider-status-dot is-down", "aria-hidden": "true" }),
+      h("small", null, "Motion access was denied for this site. It stays denied — no more prompts — until you re-enable it in your device settings (iPhone/iPad: Settings → Safari → Advanced → Website Data → delete this site, reload, then allow motion). The moment it is allowed there, tilt starts working again on its own."));
+  }
+  if (permApi && G.granted !== true) {
+    return h("div", { className: "tilt-status" },
+      h("span", { className: "provider-status-dot is-unknown", "aria-hidden": "true" }),
+      h("small", null, "Motion permission is needed for device tilt on iPhone/iPad — you will be asked only this once; the choice is remembered."),
+      h("button", { type: "button", className: "button ghost tilt-allow", onClick: (e) => { e.stopPropagation(); try { G.ask(true); } catch {} } }, "Allow motion access"));
+  }
+  // Task 367: the grace keys on the ROW's own mount age — NOT on `old` (seen
+  // ever set). The old shape let a session whose sensors delivered earlier
+  // then went quiet fall through BOTH branches into "Waiting for motion
+  // data…" FOREVER (graceOver && !old was required for the honest copy).
+  // Now 4s of no live data shows the honest copy, however the session got
+  // there; the first 4s keep the brief waiting line while sensors spin up.
+  const graceOver = Date.now() - mountedAt.current > 4000;
+  if (graceOver) {
+    return h("div", { className: "tilt-status" },
+      h("span", { className: "provider-status-dot is-unknown", "aria-hidden": "true" }),
+      h("small", null, permApi
+        ? "Motion is allowed (remembered — you will not be asked again) but no sensor data is arriving. Low Power Mode can pause motion sensors; revoking it again is done in your device settings, never here."
+        : "No motion sensors detected here — pointer and touch tilt still work."));
+  }
+  return h("div", { className: "tilt-status" },
+    h("span", { className: "provider-status-dot is-unknown", "aria-hidden": "true" }),
+    h("small", null, "Waiting for motion data…"));
+}
+function ThemesPane({ look, setLook, lookMsg, onReplay }) {
+  const effThemeKey = look.theme === "auto" ? ((window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "glacier" : "oled") : look.theme;
+  const effTone = effThemeKey ? LOOK_THEMES[effThemeKey].tone : (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+  const effBg = effThemeKey ? LOOK_THEMES[effThemeKey].bg : PHOENIX_PALETTE[effTone === "light" ? "light" : "dark"].bg;
+  const bgs = [
+    ["theme", "Theme default", effBg],
+    ...Object.entries(LOOK_BGS).map(([k, v]) => [k, v.n, v.img]),
+    ["custom", "Custom gradient", `linear-gradient(${look.bgAng}deg,${look.bgA},${look.bgB})`],
+  ];
+  const themeEntries = [[null, { n: "PhoeniX", d: "Our own default" }], ...Object.entries(LOOK_THEMES), ["auto", { n: "Auto", d: "Follows your device" }]];
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  return h("div", null,
+    h("div", { className: "tab-head" },
+      h("div", null, h("h2", null, "Themes"), h("p", null, "Make PhoeniX yours. Everything here changes the whole app instantly and syncs on Save.")),
+      h("div", { className: "tab-actions" },
+        h("button", { className: "button ghost", type: "button", onClick: () => {
+          const theme = pick(Object.keys(LOOK_THEMES));
+          const dark = LOOK_THEMES[theme].tone === "dark";
+          setLook({
+            theme, bg: "theme",
+            hue: Math.floor(Math.random() * 360), sat: 70 + Math.floor(Math.random() * 30), shift: 30 + Math.floor(Math.random() * 100),
+            font: pick(Object.keys(LOOK_FONTS).filter((k) => k !== "phoenix")), surf: pick(["glass", "solid", "outline", "liquid"]),
+            rad: 12 + Math.floor(Math.random() * 22), dens: pick(["compact", "cozy", "roomy"]), aur: 20 + Math.floor(Math.random() * 65),
+            anim: pick(["breathe", "slide", "pop", "blur"]), glow: Math.random() > 0.3,
+            lit: dark ? 62 + Math.floor(Math.random() * 16) : 52 + Math.floor(Math.random() * 10),
+          }, { ok: true, text: "Fresh random look" });
+        } }, h(Dices, { size: 15 }), "Random"),
+        h("button", { className: "button ghost", type: "button", onClick: () => setLook({ ...LOOK_DEFAULTS, uiTheme: look.uiTheme }, { ok: true, text: "Themes reset to the PhoeniX defaults" }) }, h(RotateCcw, { size: 15 }), "Reset themes"),
+      ),
+    ),
+    lookMsg ? h("p", { role: "status", style: { margin: "0 0 10px", color: lookMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", fontWeight: 600 } }, lookMsg.text) : null,
+
+    // ── Looks presets (one tap sets theme, accent, font, surfaces together) ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Looks"),
+      h("p", { className: "lk-sub" }, "One tap sets theme, accent, font and surfaces together."),
+      h("div", { className: "lk-grid lk-grid-3" },
+        Object.entries(LOOKS).map(([n, l]) => h("button", { key: n, className: "lk", type: "button", onClick: () => setLook({ ...LOOK_DEFAULTS, ...l }, { ok: true, text: n + " look applied" }) },
+          h("div", { className: "sw3", style: { background: `linear-gradient(90deg,hsl(${l.hue} ${l.sat}% ${l.lit}%),hsl(${(l.hue + l.shift) % 360} ${l.sat}% ${l.lit}%))` } }),
+          h("b", null, n),
+          h("small", null, `${LOOK_THEMES[l.theme].n} · ${LOOK_FONTS[l.font].n}`))),
+      ),
+    ),
+
+    // ── Theme grid ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Theme"),
+      h("p", { className: "lk-sub" }, look.bg !== "theme" ? "A background override is on. Picking a theme switches the background back to the theme." : "Dark, light, or animated."),
+      h("div", { className: "lk-grid lk-grid-4" },
+        themeEntries.map(([k, t]) => h("button", { key: k || "phoenix", className: `thm${look.theme === k ? " on" : ""}`, type: "button", onClick: () => setLook({ theme: k, bg: "theme" }) },
+          h("div", { className: "pv2", style: { background: k === "auto" ? "linear-gradient(90deg,#000 50%,#e4f0fa 50%)" : (k ? t.bg : PHOENIX_PALETTE.dark.bg) } }),
+          h("b", null, t.n),
+          h("small", null, t.d))),
+      ),
+    ),
+
+    // r26: the Accent colour section is REMOVED (user order). hue/sat/lit/
+    // shift remain look state — presets/Random/Reset still drive them — but
+    // there is no hand-tuning UI anymore.
+
+    // ── Background ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Background"),
+      h("p", { className: "lk-sub" }, "Solid colours, gradients, or your own."),
+      h("div", { className: "lk-grid lk-grid-4" },
+        bgs.map(([k, n, img]) => {
+          // r36 (user img_5277/5278: "Solid white"/"Ice" labels unreadable,
+          // light custom gradients always white ink): the label ink follows
+          // the SWATCH's own fill luminance, not the static LOOK_BGS tone
+          // table — solid hexes, preset gradient stops and the custom
+          // pair are all averaged (lookBgStops/lookLum); dark ink over
+          // light swatches, light ink over dark, with a matching halo.
+          // Every preset reproduces the tone-table result byte-identically;
+          // only the custom swatch changes (that was the bug).
+          let lums;
+          if (k === "theme") lums = [lookLum(lookHex2rgb(effBg))];
+          else if (k === "custom") lums = [lookLum(lookHex2rgb(look.bgA)), lookLum(lookHex2rgb(look.bgB))];
+          else { const st = lookBgStops({ bg: k }); lums = st ? st.map((s) => lookLum(lookHex2rgb(s.hex))) : [0]; }
+          const swL = lums.reduce((a, b) => a + b, 0) / (lums.length || 1);
+          const swLight = swL > 0.45;
+          return h("button", {
+            key: k, type: "button", className: `bgo${look.bg === k ? " on" : ""}`,
+            style: {
+              background: img,
+              color: swLight ? "#0b1a2e" : "#fff",
+              textShadow: swLight ? "0 1px 3px rgba(255,255,255,.55)" : "0 1px 3px rgba(0,0,0,.55)",
+            },
+            onClick: () => setLook({ bg: k }),
+          }, n);
+        })),
+      look.bg === "custom" ? h("div", { className: "row", style: { marginTop: 14 } },
+        h("div", { className: "cr" }, h("input", { type: "color", value: look.bgA, "aria-label": "Gradient start", onChange: (e) => setLook({ bgA: e.target.value }) }), h("span", { className: "mut" }, "Start")),
+        h("div", { className: "cr" }, h("input", { type: "color", value: look.bgB, "aria-label": "Gradient end", onChange: (e) => setLook({ bgB: e.target.value }) }), h("span", { className: "mut" }, "End")),
+      ) : null,
+      // r34 (user img_5215: "check its too narrow for angle, create its own
+      // row above of aurora glow"): the Angle control shared one flex row
+      // with the Start/End swatches — on a phone the slider compressed to
+      // ~90px for a 0–360 range (≈3.3°/px, drags felt broken). It now owns a
+      // FULL-WIDTH row directly above the Aurora glow slider (the user's
+      // exact prescription), so the same-to-same reference behaviour stays
+      // and the drag precision matches the reference's full-width sliders.
+      look.bg === "custom" ? h("div", { style: { marginTop: 14 } },
+        h(LookRange, { label: "Angle", value: look.bgAng, min: 0, max: 360, unit: "°", onChange: (v) => setLook({ bgAng: v }) }))
+      : null,
+      h(LookRange, { label: "Aurora glow", value: look.aur, min: 0, max: 100, unit: "%", onChange: (v) => setLook({ aur: v }) }),
+    ),
+
+    // ── Typography ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Typography"),
+      h("p", { className: "lk-sub" }, "Headings and body text."),
+      h("div", { className: "lk-grid lk-grid-3" },
+        Object.entries(LOOK_FONTS).map(([k, f]) => h("button", { key: k, type: "button", className: `fnt${look.font === k ? " on" : ""}`, onClick: () => setLook({ font: k }) },
+          h("div", { className: "fh", style: { fontFamily: f.h + ",system-ui" } }, "Cold streams"),
+          h("div", { className: "fbd", style: { fontFamily: f.b + ",system-ui" } }, "Warm playback for every screen."),
+          h("div", { className: "nm" }, `${f.n} · ${f.d}`))),
+      ),
+      h(LookRange, { label: "Text size", value: look.fs, min: 88, max: 125, unit: "%", onChange: (v) => setLook({ fs: v }) }),
+    ),
+
+    // ── Style ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Style"),
+      h("span", { className: "lab" }, "Surfaces"),
+      h(LookSeg, { options: ["glass", "solid", "outline", "liquid"], value: look.surf, onChange: (v) => setLook({ surf: v }) }),
+      h(LookRange, { label: "Corner roundness", value: look.rad, min: 6, max: 38, unit: "px", onChange: (v) => setLook({ rad: v }) }),
+      h("span", { className: "lab" }, "Spacing"),
+      h(LookSeg, { options: ["compact", "cozy", "roomy"], value: look.dens, onChange: (v) => setLook({ dens: v }) }),
+      // r26 (user order): "Remove completely ... navigate position, navigate
+      // labels" — both controls are GONE. The nav is permanently stock.
+    ),
+
+    // ── Motion ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Motion"),
+      h("p", { className: "lk-sub" }, "How pages and cards arrive."),
+      h("span", { className: "lab" }, "Page animation"),
+      h("div", { className: "row" },
+        LOOK_ANIMS.map((k) => h("button", { key: k, type: "button", className: `lk-chip${look.anim === k ? " on" : ""}`, onClick: () => setLook({ anim: k }) }, k === "none" ? "None" : k[0].toUpperCase() + k.slice(1))),
+        h("button", { type: "button", className: "lk-chip", onClick: onReplay }, h(RotateCcw, { size: 13 }), " Replay"),
+      ),
+      h(LookRange, { label: "Animation speed", value: look.animSpd, min: 40, max: 220, step: 5, unit: "%", onChange: (v) => setLook({ animSpd: v }) }),
+      h(LookToggle, { label: "Hover glow", desc: "A soft light follows your pointer over cards", on: look.glow, onChange: (v) => setLook({ glow: v }) }),
+      // The user's extra feature: tilt on touch AND on device tilt. r28:
+      // the iOS permission ask fires from THIS click via __phxGyro.ask(true)
+      // (force = never throttled), and the "Tilt degrees" slider below dials
+      // the rotation range (volume-slider style, 0–360°).
+      h(LookToggle, { label: "3D tilt", desc: "Cards follow your pointer, your finger and your device's tilt (accelerometer + gyroscope) — calibrated to how you hold your device. Starts at 0°: dial the left/right range with Tilt degrees below; up/down leans up to ±20° at the full dial.", on: look.tilt, onChange: (v) => {
+        setLook({ tilt: v });
+        try { if (v && window.__phxGyro) { window.__phxGyro.want = true; window.__phxGyro.ask(true); } } catch {}
+      } }),
+      // r28 (user ask) + r29 (user order): "give 3D tilt degrees choose same
+      // like volume slider (more tilt or less tilt)" + "Keep 3D tilt to 0
+      // default even if users turn it". The volume-slider row dials the
+      // LEFT/RIGHT rotation range (0–360°); the shipped default is 0 (no
+      // rotation until raised). TOP/BOTTOM never follows the dial (±20° cap,
+      // r31).
+      look.tilt ? h(LookRange, { label: "Tilt degrees", value: look.tiltDeg, min: 0, max: 360, step: 5, unit: "°", onChange: (v) => setLook({ tiltDeg: v }) }) : null,
+      // r28: live device-tilt status — permission state, sensor liveness and
+      // recovery steps in plain words (no more silent dead gyro).
+      look.tilt ? h(TiltStatusRow, null) : null,
+    ),
+  );
+}
+
 // ═══════════════════════════ App ═══════════════════════════
+// ═══ Task 365/366 (img_5274/5275 + img_5282): provider-search RANKING ═══
+// The Task-347 filter matched name OR id OR tags as one flat list, so a
+// "4k" search ranked every 4K-TAGGED source (CineWave, VidLink, …) above
+// the one source whose TITLE is "4KHDHub". Task 365 split title vs tags;
+// Task 366 (user: "show all sources that starts with H … as per
+// alphabetically example: Ha, Hb. Don't show first UHDmovies … then only
+// after those which has the same word in middle") splits the TITLE bucket
+// again: prefix matches (name or id STARTS WITH the query) lead in
+// alphabetical order, mid-title contains matches follow (also
+// alphabetical), and tag-only matches (HLS, 4K, Mainstream, …) stay
+// secondary in registry order. Empty query = the registry wall order.
+// Task 373 (P0-3 search-ranking polish) closes three gaps WITHOUT moving a
+// single pinned example: ① MULTI-WORD — "4k hub" used to match NOTHING (no
+// name contains the literal "4k hub"), so the query now splits on
+// whitespace and a source survives only when EVERY token matches by the
+// same prefix→contains→tag law, landing in the WORST (lowest) tier any of
+// its tokens earned — a tag-only token keeps a prefix token honest
+// ("4k hub": 4KHDHub = prefix+contains → the contains lead; a tag+prefix
+// source falls to the tag bucket). One token reproduces the Task-366
+// buckets exactly. ② ACCENTS — names, ids, tags and the query all fold
+// through NFD + strip combining marks, so "CinéCafé" answers to "cine".
+// ③ DETERMINISM — equal names tie-break on id, so the order never depends
+// on registry insertion order.
+function rankProviders(all, q) {
+  const fold = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const raw = String(q ?? "").trim();
+  if (!raw) return all;
+  const tokens = raw.split(/\s+/).map(fold).filter(Boolean);
+  if (!tokens.length) return all;
+  const prefixHit = [], containsHit = [], tagHit = [];
+  for (const p of all) {
+    const nm = fold(p.name), id = fold(p.id);
+    const tags = fold(Array.isArray(p.tags) ? p.tags.join(" ") : String(p.tags || ""));
+    let worst = -1, matched = true;
+    for (const tok of tokens) {
+      let t;
+      if (nm.startsWith(tok) || id.startsWith(tok)) t = 0;
+      else if (nm.includes(tok) || id.includes(tok)) t = 1;
+      else if (tags.includes(tok)) t = 2;
+      else { matched = false; break; }
+      if (t > worst) worst = t;
+    }
+    if (!matched) continue;
+    if (worst === 0) prefixHit.push(p);
+    else if (worst === 1) containsHit.push(p);
+    else tagHit.push(p);
+  }
+  const byName = (a, b) => fold(a.name || a.id).localeCompare(fold(b.name || b.id))
+    || String(a.id ?? "").localeCompare(String(b.id ?? ""));
+  return [...prefixHit.sort(byName), ...containsHit.sort(byName), ...tagHit];
+}
+
+// ── Task 392 (reworked Task 393; split notices Task 395): LEGAL DISCLAIMER
+// consent gate + Privacy Policy ── User orders: Task 393: "Instead of i agree
+// use I CONSENT / I DO NOT CONSENT … If user press and confirm i do not
+// consent then show 404 landing page. Don't open our configuration ui page …
+// Make sure every time ask this for all users … For privacy and policy show
+// them we don't hold your any of the data related notice … with bold letter
+// highlights." Task 395: "After they press I DO NOT CONSENT, do not show the
+// confirmation again, after they press directly show 404 landing page. Don't
+// add anything else below and above of i consent and i do not consent. …
+// Create its own notice for privacy and policy and disclaimer. First show the
+// privacy and policy beside of that add disclaimer option at the bottom
+// footer."
+// One body component per notice renders the EXACT legal copy in EVERY place
+// (the consent gate + the footer's Disclaimer modal share
+// LegalDisclaimerBody; the footer's Privacy Policy modal renders
+// PrivacyPolicyBody) so the surfaces can never drift. [Our Addon Name] →
+// PhoeniX (the addon's real name, manifest + sidebar brand).
+const LEGAL_ADDON_NAME = "PhoeniX";
+
+// Task 393: the CONSENT KEY — the ONE-LINE version stamp for the legal text.
+// Consent is per-page-load (the gate re-asks EVERY user on EVERY load /
+// refresh / reopen), so a re-prompt after editing the legal copy is inherent;
+// THIS constant is still the single line to bump (v1 → v2 …) whenever the
+// legal text changes — it rides the gate as data-legal-key (visible to tests
+// + audits) and keys any future persistence layer if one ever returns.
+const LEGAL_CONSENT_KEY = "phoenix-legal-consent-v1";
+
+function LegalDisclaimerBody() {
+  const bullet = (text, key) => h("li", { key }, text);
+  // Task 393: bold letter highlights on the load-bearing phrases (user:
+  // "with bold letter highlights") — the copy stays verbatim.
+  return h("div", { className: "legal-doc" },
+    h("p", { className: "legal-doc-p" },
+      h("strong", null, LEGAL_ADDON_NAME), " is a Stremio/Nuvio addon that programmatically retrieves metadata and streaming links from publicly available third-party websites. It ",
+      h("strong", null, "does NOT host, store, upload, encode, or distribute any media files"), "."),
+    h("h4", { className: "legal-doc-h" }, "How it works:"),
+    h("ul", { className: "legal-doc-ul" },
+      bullet("The addon sends requests to third-party sources to retrieve publicly available information (titles, metadata, stream URLs)."),
+      bullet([
+        "All media content is served ",
+        h("strong", { key: "b" }, "directly from those third-party servers"),
+        " to the user's device.",
+      ]),
+      bullet([
+        LEGAL_ADDON_NAME + " has ",
+        h("strong", { key: "b" }, "no control"),
+        " over the content hosted by third parties.",
+      ]),
+    ),
+    h("h4", { className: "legal-doc-h" }, "The developer of " + LEGAL_ADDON_NAME + ":"),
+    h("ul", { className: "legal-doc-ul" },
+      bullet([
+        h("strong", { key: "b" }, "Does not own, host, or control"),
+        " any media content.",
+      ]),
+      bullet([
+        h("strong", { key: "b" }, "Does not upload, store, or process"),
+        " video/audio files.",
+      ]),
+      bullet([
+        "Is ",
+        h("strong", { key: "b" }, "not responsible"),
+        " for the legality or availability of content served by third-party sources.",
+      ]),
+    ),
+    h("h4", { className: "legal-doc-h" }, "User Responsibility:"),
+    h("ul", { className: "legal-doc-ul" },
+      bullet([
+        "Users are ",
+        h("strong", { key: "b" }, "solely responsible"),
+        " for ensuring their use of this addon complies with all applicable laws in their jurisdiction.",
+      ]),
+      bullet([
+        "Access to or use of any content through this addon is at the user's ",
+        h("strong", { key: "b" }, "own discretion and risk"),
+        ".",
+      ]),
+    ),
+    h("h4", { className: "legal-doc-h" }, "DMCA / Copyright Takedown:"),
+    h("p", { className: "legal-doc-p" }, "If you believe that a link or metadata item retrieved by this addon infringes your copyright, please contact ",
+      h("strong", null, "the hosting websites or file hosts rather than to this website"), "."),
+    h("p", { className: "legal-doc-p" }, "We will promptly remove or disable any infringing website upon receipt of a valid notice."),
+    h("p", { className: "legal-doc-p" }, "This addon is provided ",
+      h("strong", null, "\u201CAS IS\u201D"), " without warranty of any kind."),
+  );
+}
+
+// ── Task 393: the plain-language PRIVACY POLICY ("we don't hold your data").
+// User order: "For privacy and policy show them we don't hold your any of the
+// data related notice, create a perfect understanding notice". Honest by
+// construction: the ONE thing stored is the configuration the user types and
+// saves under their own UUID + password (server-side, erasable via Danger
+// Zone → Delete account) — everything else about the user does not exist.
+function PrivacyPolicyBody() {
+  const bullet = (text, key) => h("li", { key }, text);
+  return h("div", { className: "legal-doc" },
+    h("p", { className: "legal-doc-p legal-doc-lead" },
+      h("strong", null, LEGAL_ADDON_NAME + " does not hold your personal data. "),
+      "No sign-up, no email requirement, no tracking, no analytics, no advertising — and no media files on our servers."),
+    h("h4", { className: "legal-doc-h" }, "What we never collect:"),
+    h("ul", { className: "legal-doc-ul" },
+      bullet([
+        "Your identity — ",
+        h("strong", { key: "b" }, "no name, no phone number, no payment details, no ID"),
+        ". Ever.",
+      ]),
+      bullet([
+        "Your behaviour — ",
+        h("strong", { key: "b" }, "no analytics, no trackers, no fingerprinting, no advertising cookies"),
+        ".",
+      ]),
+      bullet([
+        "Your activity — ",
+        h("strong", { key: "b" }, LEGAL_ADDON_NAME + " does not know what you stream"),
+        " and keeps no watch history.",
+      ]),
+    ),
+    h("h4", { className: "legal-doc-h" }, "The only data that exists — your own saved configuration:"),
+    h("ul", { className: "legal-doc-ul" },
+      bullet("When you press Save, the settings you chose (sources, filters, templates and anything you typed) are stored under the UUID + password you created, so you can restore them on any device."),
+      bullet([
+        "It is used for ",
+        h("strong", { key: "b" }, "nothing except serving your own addon back to you"),
+        " — never sold, never shared, never analyzed, never used for advertising.",
+      ]),
+      bullet([
+        h("strong", { key: "b" }, "You hold the only key"),
+        ": it is readable and restorable only with your UUID + password.",
+      ]),
+      bullet([
+        "You can erase everything permanently at any time — ",
+        h("strong", { key: "b" }, "Danger Zone → Delete account"),
+        " removes your account, saved configuration and every version from the server instantly.",
+      ]),
+    ),
+    h("h4", { className: "legal-doc-h" }, "Your browser (your device, not ours):"),
+    h("ul", { className: "legal-doc-ul" },
+      bullet("A harmless device setting (for example a motion-sensor permission decision) may live in your own browser's storage on your own device."),
+      bullet([
+        h("strong", { key: "b" }, "No configuration is ever kept in the browser"),
+        " — after a reload the editor always boots clean until you sign in.",
+      ]),
+    ),
+    h("h4", { className: "legal-doc-h" }, "Third-party content (never us):"),
+    h("ul", { className: "legal-doc-ul" },
+      bullet([
+        LEGAL_ADDON_NAME + " hosts ",
+        h("strong", { key: "b" }, "zero media"),
+        ". When you stream, content flows directly from public third-party websites to your device — under their operators' policies, not ours.",
+      ]),
+      bullet("Those services are not ours to control; the Disclaimer notice in the footer has the full detail."),
+    ),
+    h("p", { className: "legal-doc-p" },
+      h("strong", null, "In one sentence: "),
+      "the only thing on our servers is the configuration you typed yourself, locked behind your own password — everything else about you simply does not exist on our side."),
+  );
+}
+
 function App() {
-  const [theme, setTheme] = useState(() => localStorage.getItem(LS.theme) || "dark");
+  // r30: the base light/dark theme boots to the dark default EVERY load —
+  // memory-only, no localStorage write. A saved configuration's theme
+  // choice returns only through its saved look JSON (config.look.uiTheme)
+  // on login; unsaved theme changes die on reload like every other setting.
+  const [theme, setTheme] = useState("dark");
+  // r24 THEMES: the look state. r30 (user: "don't keep any caches for new
+  // users and new configuration, don't cache or don't keep anything after
+  // user reload or closes the browser and re open again until users saves
+  // anything in the uuid account"): the localStorage MIRROR IS GONE — every
+  // load boots the stock PhoeniX defaults, the DURABLE copy rides the saved
+  // config (config.look JSON): login restores it (applyServerConfig), Save
+  // persists it (buildConfig), and config-version activations/installs
+  // carry their own snapshot's look. Unsaved theme changes now die on
+  // reload exactly like every other unsaved setting.
+  const [look, setLookState] = useState(() => parseLookConfig(null));
+  const [lookMsg, setLookMsg] = useState(null); // { ok, text } — Themes-tab status line
+  const [animNonce, setAnimNonce] = useState(0); // Motion "Replay" bumps this to re-run the page animation
+  // r29: the tilt engine reads tiltDeg/animSpd through this mirror instead of
+  // closing over the state values. WHY: the engine effect used to list
+  // look.tiltDeg + look.animSpd in its deps, so EVERY slider step tore the
+  // whole engine down (all card transforms cleared → the page visibly snapped
+  // flat) and rebuilt every listener/observer — on a phone that reads as
+  // "the website keeps reloading while configuring settings". Now only the
+  // tilt/glow TOGGLES rebuild; dial steps update targets live in place.
+  const lookDynRef = useRef(look);
+  lookDynRef.current = look;
+  // Task 366: the device-flip listener reads the base theme through a ref so
+  // it can re-run the applier without being torn down/rebuilt on every toggle.
+  const themeDynRef = useRef(theme);
+  themeDynRef.current = theme;
+  const setLook = useCallback((next, msg) => {
+    setLookState((prev) => {
+      const v = typeof next === "function" ? next(prev) : { ...prev, ...next };
+      return parseLookConfig(JSON.stringify(v));
+    });
+    if (msg !== undefined) setLookMsg(msg);
+  }, []);
   const [sourcesReady, setSourcesReady] = useState(false);
+  // Task 388 (P3 hunt): terminal registry-fetch failure — an honest error card
+  // with a Retry button replaces the old eternal "Loading sources…" spinner
+  // (one failed fetch used to wedge the whole dashboard until a manual reload).
+  const [sourcesError, setSourcesError] = useState(false);
+  const [sourcesRetryTick, setSourcesRetryTick] = useState(0);
 
-  // Restore the last saved state from this browser (same autosave contract
-  // as the reference page's signed-out mode — here it is the ONLY store).
-  const savedConfig = (() => {
-    try {
-      const raw = localStorage.getItem(LS.config);
-      if (!raw) return null;
-      return JSON.parse(raw);
-    } catch { return null; }
-  })();
-
-  const [selectedSources, setSelectedSources] = useState(savedConfig?.selectedSources || null);
-  // Restore saved quality selections. Saves created before the 1440p option
-  // existed carry no res_1440 entry — QHD used to ride the 1080p tier, so it
-  // inherits the saved 1080p state (faithful restore of the old behavior).
-  const [selectedQualities, setSelectedQualities] = useState(() => {
-    const saved = savedConfig?.selectedQualities;
-    if (!saved) return initialSelectedQualities;
-    if (saved.res_1440 == null) return { ...saved, res_1440: saved.res_1080 ?? true };
-    return saved;
-  });
-  const [subtitlesDisabled, setSubtitlesDisabled] = useState(savedConfig?.subtitlesDisabled ?? false);
-  const [disableDirect, setDisableDirect] = useState(savedConfig?.disableDirect ?? false);
-  const [qualityLimits, setQualityLimits] = useState(savedConfig?.qualityLimits || {});
-  const [groupBy, setGroupBy] = useState(savedConfig?.groupBy || "none");
-  const [sortBy, setSortBy] = useState(savedConfig?.sortBy || "quality");
-  const [providerOrder, setProviderOrder] = useState(Array.isArray(savedConfig?.providerOrder) ? savedConfig.providerOrder : []);
-  const [maxTimeout, setMaxTimeout] = useState(savedConfig?.maxTimeout || 15);
-  const [minSizeGb, setMinSizeGb] = useState(savedConfig?.minSizeGb ?? "");
-  const [maxSizeGb, setMaxSizeGb] = useState(savedConfig?.maxSizeGb ?? "");
+  // Task 196: the live configuration ALWAYS boots to the addon's DEFAULTS —
+  // the browser is not a config store anymore (see the module-top purge).
+  // A saved configuration re-enters the page ONLY through an explicit
+  // UUID+password login, which applies the server copy via
+  // applyServerConfig. This kills the reported cross-contamination class:
+  // a browser that once configured Prism (or anything else) under some UUID
+  // now opens every NEW configuration on clean defaults — new user, old
+  // user, signed out, or fresh page — until that UUID's credentials are
+  // actually entered. selectedSources boots null; the registry-load effect
+  // below turns it into the fail-open all-on default once /sources.json
+  // arrives (first-visit semantics preserved exactly).
+  const [selectedSources, setSelectedSources] = useState(null);
+  const [selectedQualities, setSelectedQualities] = useState(initialSelectedQualities);
+  // Task 285 r14 (user order: "When users create new configuration ui page
+  // keep subtitles toggle off by default"): the master switch starts OFF.
+  // Saved configurations are unaffected — applyServerConfig restores each
+  // row's own subtitles_disabled value on login/activation.
+  const [subtitlesDisabled, setSubtitlesDisabled] = useState(true);
+  // Task 266: official subtitle provider settings (Subtitles tab). The
+  // master switch (subtitlesDisabled inverted) lives at the TOP of the
+  // Subtitles tab ONLY (Task 268 removed the Sources-tab copy);
+  // every setting below is only configurable while it is ON.
+  const [subKeys, setSubKeys] = useState({ subsource: "", subdl: "", wyzie: "", jimaku: "" });
+  // Task 318: the febbox ui cookie — the deployment-level credential that
+  // powers the Aether / 2Peckle / cinecat-FEB source class. Rides the saved
+  // config as febbox_ui_token exactly like the subtitle provider keys.
+  const [febboxToken, setFebboxToken] = useState("");
+  const [subTest, setSubTest] = useState(null); // { <providerId>: {valid, message, latencyMs} }
+  const [subTesting, setSubTesting] = useState(false);
+  // Task 268: per-provider key auto-test — the Valid/Invalid chip beside
+  // each Get key updates as the user types (debounced) and on load.
+  const [subTestingId, setSubTestingId] = useState(null);
+  const [subPrimaryLangs, setSubPrimaryLangs] = useState(["en"]);
+  const [subSecondaryLangs, setSubSecondaryLangs] = useState([]);
+  const [subDual, setSubDual] = useState(false);
+  // Task 285 r5: login-time subtitle rescue — when the SERVER row resolves
+  // all-empty (keys=0/primary=0/secondary=0/dual=0, the img_5164/5165 state)
+  // but this device held a configured subtitle draft, the dashboard offers a
+  // one-click restore+save instead of silently overwriting the device draft
+  // with the empty server copy.
+  const [subRescue, setSubRescue] = useState(null);
+  const subRescueSaveRef = useRef(false);
+  // Task 285 r5: client mirror of the server's account-level subtitle
+  // inheritance — a pre-subtitle-era version snapshot (no sub_* fields, no
+  // sub_era marker) keeps the CURRENT dashboard subtitle state so the editor
+  // is WYSIWYG with what the addon will serve (the server bridge writes the
+  // same inherited bytes into the version's store entry).
+  function withInheritedSubsClient(cfg) {
+    if (!cfg || typeof cfg !== "object") return cfg;
+    if (cfg.sub_era === "account2") return cfg;
+    const hasOwn = SUB_PROVIDERS_UI.some((p) => cfg[p.configKey] !== undefined)
+      || cfg.sub_langs_primary !== undefined || cfg.sub_langs_secondary !== undefined
+      || cfg.sub_dual !== undefined || cfg.sub_types !== undefined || cfg.sub_hi !== undefined
+      || cfg.sub_platform !== undefined || cfg.subtitles_disabled !== undefined;
+    if (hasOwn) return cfg;
+    const live = {};
+    for (const p of SUB_PROVIDERS_UI) {
+      if (String(subKeys?.[p.id] || "").trim()) live[p.configKey] = subKeys[p.id];
+    }
+    if (Array.isArray(subPrimaryLangs) && subPrimaryLangs.length) live.sub_langs_primary = subPrimaryLangs.join(",");
+    if (Array.isArray(subSecondaryLangs) && subSecondaryLangs.length) live.sub_langs_secondary = subSecondaryLangs.join(",");
+    if (subDual) live.sub_dual = "on";
+    // Task 318: the febbox credential joins the account-global inherit set.
+    if (String(febboxToken || "").trim()) live.febbox_ui_token = String(febboxToken).trim();
+    if (subtitlesDisabled) live.subtitles_disabled = "on";
+    if (!Object.keys(live).length) return cfg;
+    return { ...cfg, ...live };
+  }
+  const [subLangQueryP, setSubLangQueryP] = useState("");
+  const [subLangQueryS, setSubLangQueryS] = useState("");
+  // Task 267: subsource-reference preference trio + save-gate state.
+  // subTypes mirrors the SubSource addon exactly (all four on by default);
+  // subHi is include|exclude|only; subPlatform swaps the install deep-link
+  // between the Stremio app (stremio://) and Stremio Web — same-to-same
+  // with the reference addon's Platform control.
+  const [subTypes, setSubTypes] = useState({ translated: true, retail: true, machine: true, forced: true });
+  const [subHi, setSubHi] = useState("include");
+  const [subPlatform, setSubPlatform] = useState("app");
+  // Save gating (user contract): Subtitles ON requires ≥1 provider key that
+  // the live Test API key verdict marks VALID — otherwise Save is refused
+  // for signed-in users and the create-password dialog never opens for new
+  // ones until a valid key exists or Subtitles is toggled off.
+  const [subTestSig, setSubTestSig] = useState("");
+  const [subGateChecking, setSubGateChecking] = useState(false);
+  // Task 268 per-key auto-test machinery: pending debounce timers, a
+  // response sequence guard (an older reply never overwrites a newer
+  // verdict) and the last-tested id:key signatures.
+  const subAutoTimersRef = useRef({});
+  const subAutoSeqRef = useRef({});
+  const subTestedSigsRef = useRef({});
+  // Task 285 r4: the subtitle state of the last config that came from (or
+  // landed on) the SERVER — set at login restore (opts.libraries), after a
+  // successful save, and after account creation. The Subtitle section reads
+  // it every render to fire the unmissable "changed — press Save" banner
+  // when the on-screen subtitle settings differ from what the addon's stored
+  // copy actually carries (the exact keys-typed-but-never-saved class from
+  // img_5164/5165: screen showed 4 valid keys, the account row had zero).
+  const serverSubStateRef = useRef(null);
+  // Task 285 r6 (user: "after saving also its showing this warning … remove
+  // this warning, if not uptodate and not yet saved then only show. For all
+  // main version and config versions"): the banner above used ONE baseline —
+  // the MAIN account's saved subtitle state — even while a config VERSION was
+  // the active edit target. Activating a version restored the version's
+  // snapshot to the screen but kept comparing against the main row, so a
+  // version whose subtitles differ from main showed "NOT saved yet"
+  // forever — INCLUDING right after "Saved into <version>". This map holds
+  // each version's last-known SAVED subtitle state (keyed by version id),
+  // scoped at activation and refreshed by every path that publishes into a
+  // version (Save Configuration follow, Save-this-change). The banner reads
+  // the ACTIVE TARGET's baseline via activeSubBaseline(); main mode is
+  // unchanged (serverSubStateRef).
+  const versionSubBaselineRef = useRef({});
+  const [saveGateMsg, setSaveGateMsg] = useState(null);
+  const [subDdOpen, setSubDdOpen] = useState({ p: false, s: false });
+  const [disableDirect, setDisableDirect] = useState(false);
+  const [qualityLimits, setQualityLimits] = useState({});
+  const [groupBy, setGroupBy] = useState("none");
+  const [sortBy, setSortBy] = useState("quality");
+  const [providerOrder, setProviderOrder] = useState([]);
+  const [maxTimeout, setMaxTimeout] = useState(15);
+  const [minSizeGb, setMinSizeGb] = useState("");
+  const [maxSizeGb, setMaxSizeGb] = useState("");
   // Task 103: the Default preset shows its template text in the editor — the
   // pass-through pair that renders the native pre-UI format byte-exact.
-  const [formatterName, setFormatterName] = useState((savedConfig?.formatter_name || "").trim() ? savedConfig.formatter_name : DEFAULT_FORMATTER_TEMPLATES.name);
-  const [formatterDescription, setFormatterDescription] = useState((savedConfig?.formatter_description || "").trim() ? savedConfig.formatter_description : DEFAULT_FORMATTER_TEMPLATES.description);
-  const [formatterPreset, setFormatterPreset] = useState(() => detectFormatterPreset(savedConfig?.formatter_name || "", savedConfig?.formatter_description || ""));
+  // Task 196: the formatter boots to the DEFAULT pair as well — no local
+  // committed-pair mirror, no draft restore. Unsaved editor text is now
+  // session-ephemeral by design (an unsaved edit belongs to no
+  // configuration, and a fresh page must show defaults "even formatter").
+  // Templates the user SAVED to the library stay listed there (explicit
+  // data) but nothing auto-applies; the real formatter returns with its
+  // UUID's server copy on login.
+  const [formatterName, setFormatterName] = useState(DEFAULT_FORMATTER_TEMPLATES.name);
+  const [formatterDescription, setFormatterDescription] = useState(DEFAULT_FORMATTER_TEMPLATES.description);
+  const [formatterPreset, setFormatterPreset] = useState(() => detectFormatterPreset(DEFAULT_FORMATTER_TEMPLATES.name, DEFAULT_FORMATTER_TEMPLATES.description));
   const [formatterPreview, setFormatterPreview] = useState(null);
   const formatterPreviewTimerRef = useRef(null);
   // Monotonic sequence guards — whichever preview request the user triggered
@@ -941,6 +3433,18 @@ function App() {
   // Render boot, rapid preset clicking) could let an EARLIER request's
   // response overwrite the newer one, freezing the preview on a stale format.
   const formatterPreviewSeqRef = useRef(0);
+  // Task 387 (P3 hunt): the honest-validation verdicts are fire-and-forget —
+  // a STALE verdict (export A still in flight, then export B) must never
+  // clobber the newer action's message (it would read as a false INVALID
+  // claim about B — the exact class the Task-386 truth law outlawed). Every
+  // verdict site captures ++seq and drops its commit when a newer one fired.
+  const formatterVerdictSeqRef = useRef(0);
+  // Task 230: identical-input guard — the preview effect re-fires whenever
+  // the name/description states change, but preset chips, saved-template
+  // applies and unrelated re-renders can schedule the SAME pair repeatedly.
+  // Skip the network round trip when that exact input already rendered (the
+  // card keeps its result — no loading flash, no server hit).
+  const formatterPreviewKeyRef = useRef(null);
   const scenarioPreviewSeqRef = useRef(0);
   // Task 136: the Editor's Import button opens the DEVICE file picker (same
   // proven pattern as the Saved tab's Import file) — no paste box.
@@ -950,13 +3454,20 @@ function App() {
   // Task 149: true while a debounced preview request is scheduled or in flight.
   const [formatterPreviewLoading, setFormatterPreviewLoading] = useState(false);
   // Task 149: the template pair the editor last had APPLIED (preset chip,
-  // saved load, import, default reset, or save). Divergence from it drives
-  // the "Modified" pill — only shown when there is an applied context, so
-  // free-typing without any applied template never nags.
+  // saved load, import, default reset, or save). Every apply path re-bases
+  // it as the discipline record of "which pair the editor was handed".
+  // Task 169b: the Modified pill NO LONGER READS it — it compares the editor
+  // pair against the OWNED saved format's pair (reload-immune; see the
+  // savedEditDirty comment). Retained for the apply-path model and any
+  // future "discard changes" affordance.
   const [editorBaseline, setEditorBaseline] = useState(null);
   const formatterImportRef = useRef(null);
-  // Task 100: saved-template library — unlimited entries in localStorage,
-  // with file export/import so setups can move between browsers/devices.
+  // Task 100: saved-template library. Task 198: SERVER-SIDE ONLY — the
+  // library boots EMPTY on every fresh page, exists in memory for the
+  // session, rides the saved config (config.formatter_templates) on save,
+  // and is restored ONLY by that UUID's login. The old localStorage mirror
+  // is purged at module top — it was leaking a previous UUID's saved
+  // formats into brand-new pages (user img 5051).
   const [savedTemplates, setSavedTemplates] = useState([]);
   const [templateLibraryMsg, setTemplateLibraryMsg] = useState("");
   const importFileRef = useRef(null);
@@ -970,32 +3481,65 @@ function App() {
   const [saveDialogError, setSaveDialogError] = useState("");
   const [activeTemplateId, setActiveTemplateId] = useState(null);
   const saveDialogInputRef = useRef(null);
+  // Task 170: the COMMITTED formatter pair — the template pair that is
+  // actually APPLIED to the addon (buildConfig emits it, config versions
+  // snapshot it, install URLs embed it). The editor state
+  // (formatterName/formatterDescription) is the LIVE pair and may hold an
+  // UNSAVED draft; drafts reach the config/versions ONLY when an
+  // explicit apply/save press commits them. Every apply path (Default,
+  // preset chip, saved load, import, save-new, Save modified, version
+  // activation) re-commits its pair — keystrokes never do.
+  // Task 196: boots to the DEFAULT pair (the browser keeps no committed
+  // mirror anymore).
+  const [committedFormatter, setCommittedFormatter] = useState(() => ({
+    name: DEFAULT_FORMATTER_TEMPLATES.name,
+    description: DEFAULT_FORMATTER_TEMPLATES.description,
+  }));
+  // Task 169: WHICH saved format the editor's template pair currently
+  // belongs to (its provenance). Unlike activeTemplateId — which means
+  // "applied: the pair matches exactly" and is cleared by any hand edit —
+  // provenance SURVIVES edits, so an edited saved format can offer to save
+  // the modification back into THAT actual saved format ("Save modified").
+  // Every apply path re-points or clears it: saved load / import-apply /
+  // save-new set it; preset chip / Default reset / version activation clear
+  // it. Persisted so a reload restores "you were editing <format X>" — the
+  // same persistence model as the activated config version marker.
+  const [editingSavedId, setEditingSavedId] = useState(null);
+  function rememberEditingSaved(id) {
+    // Task 198: memory-only provenance (the localStorage mirror is gone —
+    // it was config-derived data living in the browser).
+    setEditingSavedId(id);
+  }
   // Task 108: the SAME naming dialog doubles as Rename — when renameDialogId
   // is set, confirm renames that saved format instead of saving a new one.
   const [renameDialogId, setRenameDialogId] = useState(null);
   // Task 101: formatter sub-tabs + scenario-driven preview (AIOStreams-style).
   // Task 103: one previewInput object (reference PreviewInput shape) + the
-  // "Used only" filter. Versioned localStorage restore (bump → fresh defaults).
+  // "Used only" filter. r30: the localStorage draft restore is GONE (the
+  // key is boot-purged, never written) — the preview starts at the default
+  // movie input every load, like every other unsaved surface.
   const [formatterUiTab, setFormatterUiTab] = useState("editor");
   const [previewFieldTab, setPreviewFieldTab] = useState("source");
-  const [previewInput, setPreviewInput] = useState(() => {
-    try {
-      // version 4: season-pack no longer inherits the base folderName —
-      // trusting v3 entries would resurrect the old movie folderName under
-      // the Season pack scenario.
-      const raw = JSON.parse(localStorage.getItem(LS.preview) || "null");
-      if (raw?.version === 4 && raw.input && typeof raw.input === "object") {
-        const input = { ...applyScenarioInput(raw.input.scenario || "movie"), ...raw.input };
-        input.parsed = { ...PREVIEW_PARSED_DEFAULTS, ...(raw.input.parsed || {}) };
-        input.metadata = { ...PREVIEW_METADATA_DEFAULTS, ...(raw.input.metadata || {}) };
-        return input;
-      }
-    } catch {}
-    return applyScenarioInput("movie");
-  });
+  const [previewInput, setPreviewInput] = useState(() => applyScenarioInput("movie"));
   const [onlyUsed, setOnlyUsed] = useState(false);
   const [scenarioPreview, setScenarioPreview] = useState(null);
   const scenarioPreviewTimerRef = useRef(null);
+  // Task 377 (iOS one-press, round 2 — img_5295): the Task-376 uncontrolled
+  // select stopped React WRITING the node, but the pick still had a TRAILING
+  // commit — the 80ms-debounced scenarioPreview landed 200-400ms after the
+  // picker dismissed, exactly where the next tap presents the iOS picker, and
+  // a picker presentation that overlaps a layout mutation (the preview card
+  // swap) gets eaten by WebKit: blue focus box, tap twice, or wait. Three
+  // coordinated kills: (a) scenario switches/Reset render the card
+  // SYNCHRONOUSLY inside the pick's own commit — nothing mutates after it;
+  // (b) the live nodes are bound through STABLE useRef refs — inline arrow
+  // refs are detached+reattached by React on EVERY commit of this component;
+  // (c) the dropdown's option vdom is a module constant so child
+  // reconciliation bails outright.
+  const scenarioSyncSkipRef = useRef(false);
+  const previewScenarioSelectRef = useRef(null);
+  const scenarioGridSelectRefsRef = useRef(null);
+  if (!scenarioGridSelectRefsRef.current) scenarioGridSelectRefsRef.current = new Map();
   // Delete confirmation — every saved-template deletion routes through this
   // dialog so a mistapped ✕ can never wipe a template.
   const [deleteConfirm, setDeleteConfirm] = useState(null);
@@ -1003,8 +3547,134 @@ function App() {
   const [copyState, setCopyState] = useState("Copy Addon URL");
   const [qualityDrawerOpen, setQualityDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("overview");
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(LS.sidebar) === "collapsed");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false); // r30: memory-only (was LS.sidebar)
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  // ── r25 RECENT CHANGES: the feed behind the Overview card ──
+  // r30 (user: "don't keep any caches for new users and new configuration,
+  // don't cache or don't keep anything after user reload or closes the
+  // browser and re open again until users saves anything in the uuid
+  // account"): the feed boots EMPTY and lives in MEMORY ONLY — a reload, a
+  // tab close or a browser restart all start a clean feed, for fresh users
+  // AND signed-in users alike. A signed-in account's durable history comes
+  // from the SERVER ledger (pulled on login and by the visibility/poll
+  // syncs), and this device's session entries reach that ledger ONLY after
+  // a successful Save opens the one-shot push gate (activityPushGateRef).
+  const [changeLog, setChangeLog] = useState([]);
+  const changeLogRef = useRef([]);              // render-out-of-band mirror for the sync path
+  const activityPushGateRef = useRef(false);    // r30: one-shot — opened by a successful Save, closed after its push lands
+  const changeBaselineRef = useRef(null);   // last snapshot the diff compared against
+  const changePendingRef = useRef(null);    // latest snapshot during a debounce window
+  const changeTimerRef = useRef(null);      // the 700ms quiet-window timer
+  const changeSuppRef = useRef(false);      // an explicit action swallowed the next diff
+  const [agoTick, setAgoTick] = useState(0); // refreshes the relative times every 30s
+  const logChange = useCallback((m) => {
+    const msg = String(m || "").trim();
+    if (!msg) return;
+    setChangeLog((prev) => [{ m: msg, t: Date.now() }, ...prev].slice(0, CHANGE_LOG_CAP));
+  }, []);
+  // An explicit action (login restore, activation, preset, reset, sign-out…)
+  // owns the change it makes — cancel any pending diff and swallow the next
+  // comparison so the restore's bulk state writes never flood the feed.
+  function suppressChangeLog() {
+    changeSuppRef.current = true;
+    if (changeTimerRef.current) { window.clearTimeout(changeTimerRef.current); changeTimerRef.current = null; }
+  }
+  // r30: the feed lives in MEMORY only — no localStorage write, no reload
+  // survivor (the old writeChangeLogStore effect is gone). The ref mirrors
+  // the state so the sync path can read it outside the render closure.
+  useEffect(() => { changeLogRef.current = changeLog; }, [changeLog]);
+  // 30s tick so "just now" ages into "5m ago" without user interaction.
+  useEffect(() => {
+    if (!changeLog.length) return undefined;
+    const t = window.setInterval(() => setAgoTick((v) => v + 1), 30000);
+    return () => window.clearInterval(t);
+  }, [changeLog.length]);
+
+  // ── r26 RECENT CHANGES: CROSS-DEVICE SYNC ─────────────────────────────
+  // The card's entries now live on the SERVER (per-UUID feed + a shared
+  // server-side ledger of stream-count / provider-health events), so every
+  // device signed into the same UUID sees the same feed. Mechanics: any
+  // local change (or a poll tick / tab re-focus) POSTs the local feed to
+  // /api/activity/<uuid> { password, push } — the server stores the pushed
+  // rows (UNIQUE-deduped, capped) and answers with the MERGED top-8 feed
+  // (this device's entries + other devices' + the addon's own provider
+  // events), which becomes the local feed. Signed-out visitors keep the
+  // pre-r26 local-only behavior. Failures are silent — the scratch feed
+  // never blocks or breaks on the sync path.
+  const activityCredRef = useRef({ uuid: null, password: null }); // set by accountApplyAuth / accountSignOut
+  const activitySyncRef = useRef({ timer: null, busy: false, rerun: false, lastAt: 0 });
+  const activitySame = (a, b) => a.length === b.length && a.every((e, i) => e.t === b[i].t && e.m === b[i].m);
+  const syncChangeLogNow = useCallback(async () => {
+    const S = activitySyncRef.current;
+    if (S.busy) { S.rerun = true; return; }
+    const cred = activityCredRef.current;
+    if (!cred?.uuid || !cred.password) return;
+    S.busy = true;
+    try {
+      // r30: push ONLY through the one-shot save gate — a successful Save
+      // opens it, this push drains it. Unsaved session entries never reach
+      // the server ledger, so they can never re-appear on another device or
+      // after a reload ("don't show any changes … until users saves").
+      const push = activityPushGateRef.current ? changeLogRef.current.slice(0, CHANGE_LOG_CAP) : [];
+      const res = await fetchResilient(`/api/activity/${encodeURIComponent(cred.uuid)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: cred.password, push }),
+      }, { attempts: 2, timeoutMs: 15000 }); // sync is best-effort — never linger
+      if (res.ok) {
+        const j = await res.json().catch(() => null);
+        const merged = Array.isArray(j?.entries)
+          ? j.entries
+            .filter((e) => e && typeof e.m === "string" && e.m.trim() && Number.isFinite(Number(e.t)))
+            .map((e) => ({ m: String(e.m).trim().slice(0, 200), t: Number(e.t) }))
+            .sort((a, b) => b.t - a.t)
+            .slice(0, CHANGE_LOG_CAP)
+          : null;
+        if (merged) setChangeLog((prev) => (activitySame(prev, merged) ? prev : merged));
+        S.lastAt = Date.now();
+        // r30: the gate is ONE-SHOT — the save's entries are now on the
+        // server (deduped by the UNIQUE store), so close it: later unsaved
+        // edits stay local until the NEXT successful Save reopens it.
+        activityPushGateRef.current = false;
+      }
+    } catch { /* offline — the local memory feed stays; the gate stays open for a retry */ }
+    S.busy = false;
+    if (S.rerun) { S.rerun = false; scheduleActivitySync(1200); }
+  }, []);
+  const scheduleActivitySync = useCallback((delay = 2500) => {
+    const cred = activityCredRef.current;
+    if (!cred?.uuid || !cred.password) return; // signed out — local-only feed
+    const S = activitySyncRef.current;
+    if (S.timer) return; // already scheduled (coalesces bursts)
+    S.timer = window.setTimeout(() => { S.timer = null; void syncChangeLogNow(); }, delay);
+  }, [syncChangeLogNow]);
+  // r30: the save-gate drain. A successful Save opens activityPushGateRef
+  // AND schedules this sync; the effect covers the same drain if any other
+  // path re-fires first. Without the gate open, feed changes NEVER push —
+  // pulls (server → device) still run on the visibility/poll schedule so
+  // other devices' saved entries and the addon's provider events arrive.
+  useEffect(() => {
+    if (!changeLog.length || !activityPushGateRef.current) return;
+    scheduleActivitySync(800);
+  }, [changeLog, scheduleActivitySync]);
+  // Poll while visible: other devices' entries + the addon's provider
+  // events (stream-count shifts, health flips) arrive without local edits.
+  useEffect(() => {
+    const tick = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        const cred = activityCredRef.current;
+        if (cred?.uuid && cred.password) void syncChangeLogNow();
+      }
+    }, 90000);
+    const onVis = () => {
+      if (document.visibilityState !== "visible") return;
+      const cred = activityCredRef.current;
+      if (cred?.uuid && cred.password) void syncChangeLogNow();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { window.clearInterval(tick); document.removeEventListener("visibilitychange", onVis); };
+  }, [syncChangeLogNow]);
+
 
   // Real-time status for every source (monitor + passive telemetry), 30s poll
   const [statusData, setStatusData] = useState(null);
@@ -1013,15 +3683,18 @@ function App() {
   // spins for the whole sweep and statuses refresh as each probe lands.
   const [sweepRunning, setSweepRunning] = useState(false);
   const statusPollRef = useRef(null);
+  // Task 297: flips true once the status embed's postMessage height channel
+  // answers — the same-origin scrollHeight fallback nudge then stands down.
+  // Reset on every Status-tab mount (the iframe is recreated each switch,
+  // and the fresh embed may be a cached pre-297 page that needs the nudge).
+  const embedTalkedRef = useRef(false);
 
-  // Local config versions (Account tab) — real snapshots, real links.
-  const [localVersions, setLocalVersions] = useState(() => {
-    try {
-      const raw = localStorage.getItem(LS.versions);
-      const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? arr : [];
-    } catch { return []; }
-  });
+  // Local config versions (Account tab) — Task 198: SERVER-SIDE ONLY, same
+  // model as the formatter library: boots EMPTY, rides the saved config
+  // (config.local_versions), restored ONLY by that UUID's login. The old
+  // localStorage boot leaked a previous UUID's version snapshots (each one
+  // a FULL config) into brand-new pages.
+  const [localVersions, setLocalVersions] = useState([]);
   const [copiedVersion, setCopiedVersion] = useState(null);
   const [versionError, setVersionError] = useState("");
   // Task 130: versions get the formatter section's save UX — a NAMING dialog
@@ -1033,21 +3706,30 @@ function App() {
   const [versionRenameId, setVersionRenameId] = useState(null);
   const versionDialogInputRef = useRef(null);
   const [versionDeleteConfirm, setVersionDeleteConfirm] = useState(null);
-  // Task 131: the Activated marker is REAL state, not a 2.5s flash — it is
-  // persisted (survives reloads) and stays on the version the user activated
-  // LAST. Task 132: editing settings does NOT clear it anymore (the old
-  // divergence auto-clear is what kept unselecting it) — instead the
-  // activated card grows a "Save this change" action while the live settings
-  // differ from its snapshot. The marker only moves when another version is
-  // activated and disappears when its own version is deleted.
-  const [activatedVersionId, setActivatedVersionId] = useState(() => {
-    try { return localStorage.getItem(LS.activeVersion) || null; } catch { return null; }
-  });
-  const activatePushRef = useRef(false);
+  // Task 131: the Activated marker is REAL state, not a 2.5s flash — it
+  // stays on the version the user activated LAST. Task 198: memory-only
+  // within the session (and restored from the saved config on login via
+  // config.activated_version_id) — the localStorage mirror is gone.
+  const [activatedVersionId, setActivatedVersionId] = useState(null);
   const [savedVersionFlash, setSavedVersionFlash] = useState(null);
+  // Task 236: the Task-235 follow ("the activated version follows the saved
+  // draft") may only publish when the version's settings were APPLIED to
+  // this session's draft — a deep-link auto-activation, a manual Activate
+  // press, or an explicit "Save this change". A login RESTORES the marker
+  // (activated_version_id rides the saved config) but the restored draft is
+  // the MAIN config, never the version's snapshot — repro'd (task236_repro
+  // _clobber): plain login → marker = Test (4 anime) restored → edit the
+  // main draft → Save → the follow pushed the MAIN config INTO Test (all
+  // sources + default formatter — the user's exact "resets to default"
+  // report). The marker alone no longer arms the follow; arming happens at
+  // the three real activation gestures, disarming at sign-out and login.
+  // STATE (not a ref) so the render gate can use it too — the "Save this
+  // change" button must not light on a restored marker whose draft is the
+  // MAIN config (pressing it would push the main draft into the version).
+  const [versionFollowArmed, setVersionFollowArmed] = useState(false);
   function clearActivatedVersion() {
     setActivatedVersionId(null);
-    try { localStorage.removeItem(LS.activeVersion); } catch {}
+    setVersionFollowArmed(false);
   }
   // Keep the marker honest about EXISTENCE only: if the activated version is
   // gone from the list (deleted), the marker goes with it.
@@ -1055,36 +3737,423 @@ function App() {
     if (!activatedVersionId) return;
     if (localVersions.length && !localVersions.some((v) => v.id === activatedVersionId)) clearActivatedVersion();
   }, [activatedVersionId, localVersions]);
+  // ── Task 192: UUID credential account (AIOMetadata-parity, server-backed) ──
+  // Memory-only auth, same as the reference page: the UUID + password live for
+  // the page session; the CONFIG lives server-side (via /api/config/{save,
+  // load,update} + the Task 124 store bridge). While signed in, buildConfig()
+  // stamps the account's deterministic sync id, so every change auto-syncs to
+  // every device installed with the account's /stremio/<uuid>/manifest.json.
+  // Task 193 (placement): these hooks MUST live ABOVE the activatedVersionDirty
+  // memo — that memo calls buildConfig() during render, and buildConfig() reads
+  // accountRef.current?.sid. Declared below it, any user with an ACTIVATED
+  // saved version hit a TDZ ReferenceError ("Cannot access 'accountRef' before
+  // initialization") the moment the memo ran after the loading gate: React's
+  // tree died mid-render and the page went permanently black. Fresh browsers
+  // (no saved versions) never activated a version, which is why the crash was
+  // invisible to clean-profile tests.
+  const accountRef = useRef({ uuid: null, sid: null });
+  const accountBaseRef = useRef(null);
+  // Task 285 r7: the server row's durable configVersion as last SEEN by this
+  // session (login/adopt/save echoes). Guards the pending-save recovery: a
+  // stash written BEFORE the server's newest save is stale — publishing it
+  // would re-zero a row another session just healed (the measured r6→r6b
+  // flip-flop: rescue restored keys>0, an older tab's auto-flush reset them).
+  const serverConfigVersionRef = useRef(0);
+  const [account, setAccount] = useState({ uuid: "", password: "", authed: false });
+  const [accountMsg, setAccountMsg] = useState(null);
+  const [accountTick, setAccountTick] = useState(0);
+  const [requiresAddonPassword, setRequiresAddonPassword] = useState(false);
+  const [accountAddonPassword, setAccountAddonPassword] = useState("");
+  // ── Task 404: ACCOUNT PROTECTION — Addon access card state ──
+  // addonAccess mirrors GET /api/config/is-trusted/:uuid ({ trusted, addonProtected });
+  // protectedUrl holds the server-minted Task-211 authenticated install URL
+  // (only the /api/account/addon-mode 'protected' response carries it — it is
+  // never stored anywhere else on the page). Arm = press-then-confirm, the
+  // codebase's destructive-action pattern (sibling: the legal-decline arm).
+  const [addonAccess, setAddonAccess] = useState(null);
+  const [addonAccessBusy, setAddonAccessBusy] = useState(false);
+  const [addonAccessMsg, setAddonAccessMsg] = useState(null); // { ok, text }
+  const [addonAccessArm, setAddonAccessArm] = useState(null); // null | 'protect' | 'open' | 'trust'
+  const [protectedUrl, setProtectedUrl] = useState("");
+  const [protectedUrlCopied, setProtectedUrlCopied] = useState(false);
+  // Task 196: canonical snapshot (stableConfigJson form) of the config as
+  // last saved/loaded for the open session; null = nothing saved yet. Lives
+  // here — ABOVE the render-phase memos — because the configDirty memo
+  // reads it (Task 193 placement lesson).
+  const [savedBaseline, setSavedBaseline] = useState(null);
+  // Task 201 (img 5060): when the login path baselines a LOADED server
+  // config, the raw server JSON is NOT the same shape buildConfig() emits
+  // (schema drift: keys the current build always emits but an older save
+  // lacked — max_timeout; per-source keys for sources added after the
+  // config was saved; JSONB key-order noise). Comparing the rebuilt live
+  // config against the RAW server JSON lit "Unsaved changes" the moment the
+  // user logged in, before they touched anything. The pending flag schedules
+  // ONE post-settle re-baseline below: after applyServerConfig's state
+  // commits, the baseline is recomputed as stableConfigJson(buildConfig()) —
+  // the IDENTICAL canonicalization on the IDENTICAL state — so a fresh
+  // login always reads "All changes saved" and only a REAL settings edit
+  // (which changes buildConfig() output) flips it to "Unsaved changes".
+  const pendingBaselineRef = useRef(false);
+  // Task 395 (rework of the Task-393 gate): the EVERY-LOAD consent gate.
+  // User order: "After they press I DO NOT CONSENT, do not show the
+  // confirmation again, after they press directly show 404 landing page.
+  // Don't add anything else below and above of i consent and i do not
+  // consent. Only remove conformation after pressing i do not consent."
+  // → the gate re-asks EVERY user on EVERY page-load/refresh/reopen
+  // (legalAgreed is IN-MEMORY ONLY, useState(false): fresh visitors,
+  // returning UUID users, reloads and refreshes all re-ask; the browser
+  // keeps NO legal state — the stale Task-392 flag is scrubbed at boot).
+  // I DO NOT CONSENT is SINGLE-PRESS: one press swaps the whole app for the
+  // 404 landing page — no arming, no confirm step, no warning strip (the
+  // button row carries NOTHING above or below it but the two buttons).
+  // noticeOpen drives the footer's TWO SEPARATE notices ("Create its own
+  // notice for privacy and policy and disclaimer. First show the privacy
+  // and policy beside of that add disclaimer option at the bottom footer."):
+  // null | "privacy" | "disclaimer". LEGAL_CONSENT_KEY stamps the legal-text
+  // version on the gate (data-legal-key) — the one-line re-prompt bump.
+  const [legalAgreed, setLegalAgreed] = useState(false);
+  const [legalDeclined, setLegalDeclined] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(null);
+  // ── Task 194: AIO-metadata-parity save/login flow (dialogs) ──
+  // Same hook block as the account state ON PURPOSE (Task 193 lesson): every
+  // hook lives ABOVE any render-phase consumer, and none of the new states is
+  // read by a useMemo factory anyway.
+  const [pwDialogOpen, setPwDialogOpen] = useState(false);   // Create Password
+  const [pw1, setPw1] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [pw1Show, setPw1Show] = useState(false);
+  const [pw2Show, setPw2Show] = useState(false);
+  // Task 285 r13: OPTIONAL security email (user order: "add box for Email
+  // Address below of confirm password ... don't make it required add as
+  // optional"). Empty is fine — but the dialog warns that without it a
+  // forgotten password cannot be reset by the user.
+  const [pwEmail, setPwEmail] = useState("");
+  const [loginOpen, setLoginOpen] = useState(false);         // Load Saved Configuration
+  const [loginUuid, setLoginUuid] = useState("");
+  const [loginPw, setLoginPw] = useState("");
+  const [loginPwShow, setLoginPwShow] = useState(false);
+  // Task 285 r12: SAFE CREDENTIAL RESET — the login dialog's "Forgot
+  // password?" flow. The old addon-URL sign-in (adopt) feature was REMOVED
+  // entirely (user order); the reset replaces it as the recovery path:
+  // r13 TWO-STAGE — verify the account's security email, then set a new
+  // password + confirmation. (The owner's CREDENTIAL_RESET_KEY stays as the
+  // server-side fallback for accounts without a security email.)
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetUuid, setResetUuid] = useState("");
+  // Task 285 r13: the reset dialog is TWO-STAGE — stage 'verify' checks the
+  // account's security email (no password needed, exactly the user's spec);
+  // stage 'set' collects the new password + confirmation. The server ALSO
+  // re-checks the email at the reset call, so stage state is never trusted.
+  const [resetStage, setResetStage] = useState("verify");
+  const [resetEmail, setResetEmail] = useState("");
+  const [resetPw, setResetPw] = useState("");
+  const [resetPw2, setResetPw2] = useState("");
+  const [resetPwShow, setResetPwShow] = useState(false);
+  const [resetPw2Show, setResetPw2Show] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetMsg, setResetMsg] = useState(null);        // { kind: 'err'|'warn', text }
+  const [resetResult, setResetResult] = useState(null);  // { uuid, installUrl } on success
+  const [resetUrlCopied, setResetUrlCopied] = useState(false);
+  const [savingCfg, setSavingCfg] = useState(false);
+  const [loadingCfg, setLoadingCfg] = useState(false);
+  const [copiedField, setCopiedField] = useState(null);
+  // ── Task 285 r14: ACCOUNT SETTINGS — Security Email field (user order:
+  // "add a small Security Email field to the account settings area") ──
+  // Current value as last seen from the server (login response echo), the
+  // editable input draft, and the save/reveal flow state. Empty stored email
+  // renders "Not set" honestly (the signup field is optional); saving an
+  // empty input CLEARS the stored email (the field's label says so).
+  const [securityEmail, setSecurityEmail] = useState("");
+  const [securityEmailDraft, setSecurityEmailDraft] = useState("");
+  const [securityEmailBusy, setSecurityEmailBusy] = useState(false);
+  const [securityEmailMsg, setSecurityEmailMsg] = useState(null); // { ok, text }
+  // Task 351: the Server-storage card state (storageMaintBusy/storageMaintResult)
+  // was removed with the card — the maintenance pass itself still runs at boot
+  // and on the 30-minute sweeps (internal, never a UI option).
+  // Task 285 r14 — SESSION RESUME (user: "after i created uuid and password
+  // and reloaded the page then it doesn't ask for password for that uuid. It
+  // just start again fresh new configuration"): the create/login flow records
+  // the uuid under LS.lastAccount, and a page load with NO active session and
+  // NO gear deep link re-opens the login dialog pre-filled with that uuid and
+  // asks for its password. No extra hint text — Task 285 r15 (user: "Remove
+  // this welcome back texts, just do same like before no unwanted texts and
+  // speeches"): the dialog reads exactly like the manual login one.
+  // Dismissable — cancelling still lands on the default configuration.
+  // Task 198: transient feedback for the sidebar chip's save action (img
+  // 5052) — the chip is visible from every tab, while accountMsg only
+  // renders inside Overview/Account cards. The in-flight "Saving…" state is
+  // derived from savingCfg in the chip render (NOT a timer): the update
+  // route runs bcrypt verify + re-hash and can take many seconds on the
+  // free tier — a fixed auto-clear used to flip the chip back to idle while
+  // the save was still in flight. Only the TERMINAL note auto-clears here.
+  const [chipNote, setChipNote] = useState(null);
+  useEffect(() => {
+    if (!chipNote) return;
+    const t = window.setTimeout(() => setChipNote((cur) => (cur === chipNote ? null : cur)), 3000);
+    return () => window.clearTimeout(t);
+  }, [chipNote]);
+  // ── Task 195: Configure (gear) deep link from an INSTALLED account addon ──
+  // Stremio opens <install-url minus manifest.json>/configure — for account
+  // installs that is /stremio/<uuid>/configure (or /<uuid>/configure). Parse
+  // the UUID out of the path; when present the page auto-opens the Load
+  // Saved Configuration dialog with the UUID LOCKED (grayed, exactly like the
+  // reference flow) so only the password is asked for the uuid that installed
+  // the addon.
+  // Task 226: per-VERSION installs deep-link /stremio/<uuid>-<slug>/configure
+  // — the slug suffix is stripped so a version addon's gear button opens the
+  // MAIN configuration UI with the main uuid locked (all versions live under
+  // that one uuid and its password).
+  const urlConfigUuid = (() => {
+    try {
+      const m = /^\/(?:stremio\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-[a-z0-9][a-z0-9-]*)?\/configure\/?$/i.exec(window.location.pathname);
+      return m ? m[1].toLowerCase() : null;
+    } catch { return null; }
+  })();
+  // Task 272 (user: "i use any if the config versions gear icon and logged in
+  // then show activated"): the SLUG half of the same path —
+  // /stremio/<uuid>-<slug>/configure is a VERSION addon's gear (the Task
+  // 226-era configURL still carried by every addon installed before the Task
+  // 232 ?version= stamp). The server rewrites this path INTERNALLY — it
+  // appends ?version=<slug> to req.url only (index.js
+  // versionInstallMiddleware) — so the browser URL keeps the slug form with
+  // NO query, and this slug is the only client-visible version signal. The
+  // Task 271 main-gear guard saw the slug STRIPPED out of urlConfigUuid and
+  // no ?version=, so every old-form version gear was misread as the MAIN
+  // addon's gear (marker stripped, nothing Activated). The slug makes the
+  // identity explicit: its presence means "this gear belongs to a version
+  // addon", never the main gear.
+  const urlGearSlug = (() => {
+    try {
+      const m = /^\/(?:stremio\/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([a-z0-9][a-z0-9-]*)\/configure\/?$/i.exec(window.location.pathname);
+      return m ? m[1].toLowerCase() : null;
+    } catch { return null; }
+  })();
+  // ── Task 232: the version gear deep link — /stremio/<uuid>/configure?version=<id>
+  // (stamped onto every version manifest's configURL and onto the version
+  // configure rewrite). After the main-UUID login restores the account, THIS
+  // version's saved config is auto-activated (draft + Activated marker), so
+  // the gear on the "Movies & Series" addon opens with the M&S settings, the
+  // AIO gear with AIO, the Anime gear with Anime — each addon's gear opens
+  // its own config, all under the one main uuid login. The pending ref is
+  // consumed by the effect below (it must wait for the login's library
+  // restore to commit); an unknown slug or wrong uuid silently degrades to
+  // the plain login restore.
+  const urlVersionParam = (() => {
+    try { return new URLSearchParams(window.location.search).get("version") || null; } catch { return null; }
+  })();
+  // Task 238: version manifests stamp &label=<slug> next to ?version=<id> —
+  // a version deleted and re-created under the same name gets a NEW stable
+  // id, so an addon installed before the re-create carries a DEAD ?version=
+  // id. The label slug lets the gear deep link still find the re-created
+  // version instead of silently degrading to the plain login restore (the
+  // "opened test, got aio" report class).
+  const urlVersionLabel = (() => {
+    try { return new URLSearchParams(window.location.search).get("label") || null; } catch { return null; }
+  })();
+  // Task 272: the deep link names its version EITHER as ?version=<id|slug>
+  // (Task 232 stamp) OR as the path slug on the Task 226-era gear form —
+  // both resolve through resolveAndActivateVersion (id first, then the
+  // ?label= slug, then the bare slug).
+  const pendingVersionActivateRef = useRef(urlVersionParam || urlGearSlug || null);
+  // Task 240 (user: "Nothing has solved … all the config version are just using
+  // main configured setting, even though i have configured different as per the
+  // config version"): a login-restored Activated marker used to sit as a card
+  // badge over the MAIN draft with the follow disarmed — the user edited
+  // settings, pressed Save Changes, and the save landed in the MAIN config
+  // only while the card still claimed the version was active. The marker now
+  // REACTIVATES for real: the version's own snapshot is applied to the draft
+  // and the follow arms, so Save Changes publishes into THAT version.
+  const pendingMarkerReactivateRef = useRef(null);
+  // Task 241: set on a PLAIN login (no gear deep link) — when the hints
+  // arrive, the version the app JUST (re)installed (freshest manifest-gesture
+  // stamp within the window, unambiguous) is activated over the durable
+  // marker. This is the "added the test manifest, logged in, aio stayed
+  // selected" fix: the add gesture names the version the user cares about.
+  const pendingHintActivateRef = useRef(null);
+  // The MAIN configuration bytes of this session (login copy / last main
+  // save / pre-activation draft) — the Deactivate path restores them so the
+  // user can always get back to editing main.
+  const mainDraftBeforeActivationRef = useRef(null);
+  const [versionNote, setVersionNote] = useState(null);
+  useEffect(() => {
+    if (!versionNote) return;
+    const t = window.setTimeout(() => setVersionNote((cur) => (cur && cur.at === versionNote.at ? null : cur)), 8000);
+    return () => window.clearTimeout(t);
+  }, [versionNote]);
+  // Task 232: "which versions are installed in the app?" — the app's own
+  // traffic on each install URL is the only honest signal (Stremio/Nuvio have
+  // no install callback): the server stamps manifest/stream/subtitle hits per
+  // version id and the dashboard reads them here. Refreshed on every
+  // Account-tab visit and after each login, so an Install pressed minutes ago
+  // shows up without re-signing-in.
+  // Task 241: the response also carries `manifests` — the ADD/re-install
+  // gesture timestamps (the app fetching a version's own manifest.json).
+  // The plain-login activation prefers the version the app JUST installed
+  // over the durable activated marker (the "added the test manifest, logged
+  // in, aio stayed selected" report).
+  const [installHints, setInstallHints] = useState(null);
+  const refreshInstallHints = useCallback(() => {
+    const uuid = accountRef.current?.uuid;
+    if (!uuid) { setInstallHints(null); return; }
+    fetch(`/api/install-hints/${encodeURIComponent(uuid)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("hints"))))
+      .then((j) => setInstallHints(j && j.versions && typeof j.versions === "object" ? { versions: j.versions, manifests: j.manifests && typeof j.manifests === "object" ? j.manifests : {} } : { versions: {}, manifests: {} }))
+      .catch(() => { /* keep the last known hints on the page */ });
+  }, []);
+  useEffect(() => {
+    if (activeTab === "account") refreshInstallHints();
+  }, [activeTab, refreshInstallHints]);
+  const [loginUuidLocked, setLoginUuidLocked] = useState(false);
+  const urlLoginPromptedRef = useRef(false);
+  useEffect(() => {
+    fetch("/api/config/addon-info").then((r) => r.json()).then((j) => {
+      setRequiresAddonPassword(!!j?.requiresAddonPassword);
+      // Task 237: the export stamps the running addon version into the file
+      // (aiometadata-parity) and the import warns on a version mismatch.
+      if (j?.version) setAddonVersion(String(j.version));
+    }).catch(() => {});
+  }, []);
+  // ── Task 237: Import / Export Configuration + Danger Zone ──────────────
+  // aiometadata-parity (user order: "copy same to same … only copy import
+  // and export, import configuration and configuration url to danger zone
+  // all with working same like our other configuration ui settings and
+  // options"). The section lives in the Account tab ABOVE Session and
+  // carries: Export (file download with the include/exclude API-keys
+  // switch — the option exists NOW so the upcoming API-based settings flow
+  // through it), Import from a file or from a Configuration URL (client
+  // fetch first, the SSRF-guarded /api/proxy-config fallback second),
+  // Reset-to-defaults (EVERY user, confirm-gated) and Permanently Delete
+  // Account (signed-in users only, password + warning double-confirm,
+  // removes the account from the server store).
+  const [addonVersion, setAddonVersion] = useState("");
+  const [impexExcludeApiKeys, setImpexExcludeApiKeys] = useState(false);
+  const [impexExporting, setImpexExporting] = useState(false);
+  const [impexImporting, setImpexImporting] = useState(false);
+  const [impexUrl, setImpexUrl] = useState("");
+  const [impexMsg, setImpexMsg] = useState(null); // { ok, text }
+  // Task 346: the import file input must LIVE IN THE DOM (ref-mounted next
+  // to the Import File button). The old build created a DETACHED input and
+  // click()ed it — iOS Safari opens the picker but never delivers the first
+  // `change` on a detached node, so the file had to be selected twice before
+  // it imported. The template-library import (a ref-mounted input, Task 125
+  // era) never had this bug — same pattern adopted here.
+  const impexImportFileRef = useRef(null);
+  // Keys a previous import carried (future API-based settings). They ride
+  // re-exports subject to the same include/exclude switch.
+  const importedApiKeysRef = useRef(null);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [deletePwOpen, setDeletePwOpen] = useState(false);
+  const [deleteFinalOpen, setDeleteFinalOpen] = useState(false);
+  const [deletePw, setDeletePw] = useState("");
+  const [deleteAddonPw, setDeleteAddonPw] = useState("");
+  const [deletePwShow, setDeletePwShow] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  // Task 401: the Task-398 install-URL rotation UI (state + handlers +
+  // Danger Zone card + password dialog) is REMOVED per owner order — the
+  // install UUID is a permanent bearer credential again; the leak response
+  // is account deletion via the Danger Zone.
+  useEffect(() => {
+    if (!impexMsg) return;
+    const t = window.setTimeout(() => setImpexMsg((cur) => (cur === impexMsg ? null : cur)), 7000);
+    return () => window.clearTimeout(t);
+  }, [impexMsg]);
   // Task 132: is the live config different from the activated version's
   // saved snapshot? Drives the "Save this change" button (activated card
-  // only). Order-independent value compare, sync_id excluded.
+  // only). Order-independent value compare, sync_id excluded. Task 198:
+  // library fields are stripped on the live side too — version snapshots
+  // never contain them, so library state must not fake a settings diff.
+  // Task 226: BOTH sides run through canonicalSettingsForCompare first —
+  // the raw byte-compare faked a diff whenever a snapshot predated a schema
+  // emit (new sources, explicit off keys, always-on max_timeout), so the
+  // button lit right after login/activation with nothing edited. Only a
+  // restore→build round-trip difference counts now.
   const activatedVersionDirty = useMemo(() => {
     if (!activatedVersionId || !sourcesReady || !selectedSources) return false;
     const version = localVersions.find((v) => v.id === activatedVersionId);
     if (!version || !version.config) return false;
-    const stableString = (cfg) => JSON.stringify(Object.keys(cfg).sort().map((k) => [k, cfg[k]]));
-    const live = buildConfig(); delete live.sync_id;
-    const saved = { ...version.config }; delete saved.sync_id;
+    const stableString = (cfg) => JSON.stringify(canonJson(cfg));
+    const live = canonicalSettingsForCompare(stripLibraries(buildConfig())); delete live.sync_id;
+    const saved = canonicalSettingsForCompare(stripLibraries({ ...version.config })); delete saved.sync_id;
     return stableString(live) !== stableString(saved);
-  }, [activatedVersionId, localVersions, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
+  // Task 396 (P2 hunt): look/theme/febboxToken join the deps — buildConfig
+  // embeds config.look (JSON of the look + uiTheme) and config.febbox_ui_token,
+  // so a Themes-tab-only edit or a FebBox-cookie-only edit IS a version diff
+  // and MUST light "Save this change" in the same commit (the memos used to
+  // return the cached false and the edit indicator silently lied).
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]);
+  // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
+  // "reload + re-login must reset to the last-saved settings for the main
+  // overview AND all config versions, with no save prompt for discarded
+  // edits"): the Task 235 edit-and-close PUBLISHER is REMOVED. It silently
+  // published the live draft into the activated version + durable library on
+  // visibilitychange→hidden / pagehide, so a draft the user never saved was
+  // persisted server-side and came back on every later login — permanently
+  // "Unsaved changes" (img_5126/5127/5128). Save semantics are explicit-only
+  // now: a draft lives in this tab's memory until the user presses
+  // Save/Save-into-version; closing or reloading the page discards it and
+  // the next load restores the last-saved bytes (version configs restore
+  // from the durable library; the main config from the account config).
+  // Task 196: do the live settings differ from what was last saved/loaded
+  // for this session? Drives the Overview Sync card ("Unsaved changes" vs
+  // "All changes saved"). Same stable-compare shape as activatedVersionDirty;
+  // sync_id/lastModified/configVersion are excluded by stableConfigJson.
+  const configDirty = useMemo(() => {
+    // (guard kept off one line — the Task 193 audit keys on the loading-gate
+    // signature `if (!sourcesReady || !selectedSources) {`)
+    if (!sourcesReady) return false;
+    if (!selectedSources) return false;
+    if (!savedBaseline) return true;
+    return stableConfigJson(buildConfig()) !== savedBaseline;
+  // Task 387 (P3 hunt): activeTemplateId joins the deps — buildConfig emits
+  // formatter_active_id from it, so an apply/clear that changes the build
+  // MUST recompute the dirty verdict in the same commit.
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
+  // Task 231: signed in → the per-version SHORT install URL
+  // /stremio/<uuid>-<versionId>/manifest.json (its own addon); anonymous →
+  // the embedded-segment URL. The map is REFRESHED (not only filled) so an
+  // account sign-in/out rewrites stale anonymous entries and a uuid change
+  // rewrites stale per-version ones.
   const versionUrlsRef = useRef(new Map());
   useEffect(() => {
     const map = versionUrlsRef.current;
+    const uuid = accountRef.current?.uuid || null;
     for (const v of localVersions) {
-      if (!v?.id || map.has(v.id) || !v.config) continue;
-      manifestPath({ ...(v.config || {}), sync_id: v.id })
-        .then((path) => map.set(v.id, new URL(path, window.location.origin).href))
-        .catch(() => {});
+      if (!v?.id || !v.config) continue;
+      if (uuid) {
+        map.set(v.id, new URL(`/stremio/${uuid}-${v.id}/manifest.json`, window.location.origin).href);
+        continue;
+      }
+      if (!map.has(v.id) || String(map.get(v.id) || "").includes("/stremio/")) {
+        manifestPath({ ...(v.config || {}), sync_id: v.id })
+          .then((path) => map.set(v.id, new URL(path, window.location.origin).href))
+          .catch(() => {});
+      }
     }
-  }, [localVersions]);
+  }, [localVersions, accountTick]);
 
   // ── data loads ──
   useEffect(() => {
     let cancelled = false;
-    fetch("/sources.json", { cache: "no-store" })
+    // Task 374: warm the preview engine at page load so the Formatter tab's
+    // first render (and every later one) is instant — the 20KB-gzip bundle
+    // races the user's navigation instead of delaying it.
+    loadFormatterEngine().catch(() => { /* fallback to the server endpoint */ });
+    // Task 388 (P3 hunt): this boot-critical fetch was the ONE data load still
+    // single-shot — one transient failure (Render cold-start 502, mobile
+    // network blip) flipped sourcesReady without ever initializing
+    // selectedSources, and the gate below rendered "Loading sources…" forever
+    // with no error and no retry (every account call has ridden
+    // fetchResilient since Task 285). It now retries through fetchResilient,
+    // and a TERMINAL failure flips sourcesError → the gate renders an honest
+    // error card with a Retry button instead of a spinner. Fail-open to an
+    // editable empty registry is deliberately NOT done: buildConfig emits
+    // source keys FROM the registry, so a save under an empty registry would
+    // drop every explicit source_<id> off-key and the server's fail-open
+    // default would silently re-enable sources the user had turned OFF.
+    fetchResilient("/sources.json", { cache: "no-store" }, { attempts: 4, timeoutMs: 20000 })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("registry"))))
       .then((entries) => {
         if (cancelled) return;
@@ -1096,6 +4165,7 @@ function App() {
           contentTypes: Array.isArray(s.contentTypes) ? s.contentTypes : [],
           key: providerKey(s.id),
         }));
+        setSourcesError(false);
         // First visit: everything selected (the addon's fail-open default).
         // Task 144: a SAVED selection predating a newly-added source used to
         // keep the newcomer UNCHECKED (absent key → Boolean() false at
@@ -1113,9 +4183,29 @@ function App() {
         });
         setSourcesReady(true);
       })
-      .catch(() => { if (!cancelled) setSourcesReady(true); });
+      .catch(() => { if (!cancelled) { setSourcesError(true); setSourcesReady(true); } });
     return () => { cancelled = true; };
-  }, []);
+  }, [sourcesRetryTick]);
+
+  // Task 201: post-settle baseline rebuild — see pendingBaselineRef above.
+  // Runs AFTER applyServerConfig's setStates (and the registry merge effect
+  // above) have committed: effects read the committed render's state, so
+  // buildConfig() here sees the fully-loaded settings. accountTick is in the
+  // deps because accountApplyAuth bumps it on every login/sign-out — that
+  // guarantees the effect re-runs even when the applied config happens to
+  // equal the pre-login state (deps unchanged). The interim RAW baseline set
+  // in loadConfiguration covers the one-commit window; this effect then
+  // replaces it with the rebuilt form. saveToAccount/createConfiguration
+  // already baseline from buildConfig() output and never set the flag.
+  useEffect(() => {
+    if (!pendingBaselineRef.current) return;
+    if (!sourcesReady || !selectedSources) return;
+    pendingBaselineRef.current = false;
+    try {
+      setSavedBaseline(stableConfigJson(buildConfig()));
+    } catch { /* keep the interim baseline */ }
+  // Task 387: activeTemplateId joins the deps (buildConfig emits the marker).
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -1129,6 +4219,9 @@ function App() {
     }
   }, []);
 
+  // Task 351: runStorageMaintenance (the card's Run VACUUM POST) removed with
+  // the Server-storage card — the endpoint is gone too.
+
   // Task 130: the refresh button must trigger a REAL live re-check of every
   // source — not just re-render cached telemetry. POSTs /api/status/refresh
   // (server starts a fast sequential probe sweep) and keeps polling
@@ -1138,7 +4231,10 @@ function App() {
     if (sweepRunning) return;
     setSweepRunning(true);
     try {
-      const r = await fetch("/api/status/refresh", { method: "POST" });
+      // Task 285 fix (user: reload does nothing): sameOriginApiGuard requires
+      // Content-Type application/json on /api POSTs — the bodyless fetch here
+      // 415'd, so the ⚡ live re-check silently degraded to a plain refresh.
+      const r = await fetch("/api/status/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       const body = await r.json().catch(() => ({}));
       if (body && body.ok) {
         if (statusPollRef.current) window.clearInterval(statusPollRef.current);
@@ -1170,41 +4266,503 @@ function App() {
     return () => window.clearInterval(interval);
   }, [loadStatus]);
 
+  // r19 audit fix: the SWEEP poll interval (started in loadStatus's refresh
+  // branch) was cleared only when the sweep ended — a navigation away mid-
+  // sweep left a 4s /api/status poll running on a dead component forever.
+  // Clear it on unmount.
+  useEffect(() => () => {
+    if (statusPollRef.current) { window.clearInterval(statusPollRef.current); statusPollRef.current = null; }
+  }, []);
+
+  // Task 285 (user: "fix exact fitting box with page for this status section")
+  // + r29 (user: "Fix this status box to full size", img_5192/5193) sized this
+  // box by VIEWPORT measurement (innerHeight - top). img_5218 (user: "Fix the
+  // status box to show fitting full") broke that model a THIRD time: a
+  // viewport guess can never equal the embedded document's real height, so
+  // the provider list was cut mid-card or dead space sat under the box.
+  // Task 297 = CONTENT sizing: the embed measures its own document and posts
+  // {type:"phoenix-status-height"} (status.html postEmbedHeight) on every
+  // data pass / resize / font swap; this box grows to exactly that height
+  // (+ borders + slack), the full provider list renders, and the OUTER page
+  // scrolls — no inner scrollbar, no cut, no dead strip. The r29 full-bleed
+  // CSS (edge-to-edge, no radius) is unchanged.
+  useEffect(() => {
+    if (activeTab !== "status") return;
+    embedTalkedRef.current = false;
+    const boxOf = () => document.querySelector(".status-embed-box");
+    const apply = (h) => {
+      const box = boxOf(); if (!box) return;
+      const next = Math.max(420, Math.round(h) + 6); // +2 borders + sub-pixel slack
+      if (Math.abs(box.offsetHeight - next) > 1) box.style.height = next + "px";
+    };
+    const onMsg = (e) => {
+      if (e.origin !== window.location.origin) return;
+      if (!e.data || e.data.type !== "phoenix-status-height") return;
+      embedTalkedRef.current = true;
+      apply(e.data.height);
+    };
+    // Fallback for a cached pre-297 embed (no postMessage channel): same-origin
+    // read every few seconds until the channel answers. Measures the embed's
+    // .app-shell bottom — NEVER documentElement.scrollHeight (it never goes
+    // below the iframe viewport = the box height we set → +6 ratchet loop).
+    const nudge = () => {
+      if (embedTalkedRef.current) return;
+      const fr = boxOf()?.querySelector("iframe");
+      try {
+        const d = fr?.contentDocument;
+        const sh = d && d.querySelector(".app-shell");
+        if (sh) apply(sh.getBoundingClientRect().bottom + (d.defaultView?.scrollY || 0));
+      } catch { /* not same-origin (never on this deployment) — ignore */ }
+    };
+    window.addEventListener("message", onMsg);
+    const t0 = window.setTimeout(nudge, 600);
+    const t1 = window.setTimeout(nudge, 1600);
+    const iv = window.setInterval(nudge, 4000);
+    window.addEventListener("resize", nudge);
+    window.addEventListener("orientationchange", nudge);
+    return () => {
+      window.removeEventListener("message", onMsg);
+      window.clearTimeout(t0); window.clearTimeout(t1); window.clearInterval(iv);
+      window.removeEventListener("resize", nudge);
+      window.removeEventListener("orientationchange", nudge);
+    };
+  }, [activeTab]);
+
   // ── theme ──
+  // r30: memory-only — the dataset/meta effect stays, the localStorage
+  // write is GONE (status.html owns the phoenix-theme key for its own page;
+  // the configure page no longer touches it).
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#101114" : "#f4f6fa");
-    localStorage.setItem(LS.theme, theme);
   }, [theme]);
 
-  // ── formatter preview (debounced; server renders the real engine) ──
-  async function runFormatterPreview(name, description) {
-    // Task 102: empty templates still fetch — the server renders the sample
-    // cards through the native builder so the Default preset previews the
-    // real pre-UI format instead of going blank.
-    const seq = ++formatterPreviewSeqRef.current;
+  // ── r24 THEMES: apply the look to the DOM on every change ──
+  // The look engine owns the CSS custom properties; the dashboard's own
+  // theme state stays the BASE (look.theme null → the stock palette exactly).
+  // r30: the localStorage mirror write is GONE — the look lives in memory
+  // until Save (config.look) or login (applyServerConfig) makes it durable.
+  useEffect(() => {
+    applyLookToDom(look, theme);
+  }, [look, theme]);
+
+  // Task 366 (user img_5280: "auto follows your device … even if i put my
+  // device on light mode its showing dark mode"): with look.theme = "auto"
+  // the glacier/oled resolution happens INSIDE applyLookToDom at apply time,
+  // and this effect only re-ran on look/theme state changes — flipping the
+  // OS light/dark after picking Auto left the page on the stale resolution.
+  // One persistent prefers-color-scheme listener re-applies through the SAME
+  // applyLookToDom path (identical publish order, no extra code paths) while
+  // auto is active; it sleeps otherwise. Legacy addListener covers old
+  // Safari; the effect is mount-once so no listener churn on repaints.
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const onSchemeFlip = () => {
+      if (lookDynRef.current.theme === "auto") applyLookToDom(lookDynRef.current, themeDynRef.current);
+    };
+    if (mq.addEventListener) mq.addEventListener("change", onSchemeFlip);
+    else if (mq.addListener) mq.addListener(onSchemeFlip);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener("change", onSchemeFlip);
+      else if (mq.removeListener) mq.removeListener(onSchemeFlip);
+    };
+  }, []);
+
+  // r27 TILT ENGINE — full rewrite of the r24 runtime (user: "Gyroscope is
+  // not working fix it and also make 3D tilt can rotate upto 360 degree
+  // smoothly for all settings and sections").
+  //  WHAT WAS BROKEN:
+  //   • gyro — no calibration ((beta−45°) hardcoded, so a normally-held phone
+  //     started permanently leaned), gamma≈0 for the common upright-rotate
+  //     motion, and the ±35°×0.26 mapping peaked at ±9.1° — effectively dead;
+  //     plus the one-shot silent iOS permission ask (see the __phxGyro bus).
+  //   • range/smoothness — pointer tilt capped at ±9°, and the
+  //     `html[data-look]` CSS rule transitioned `transform .35s spring` on
+  //     every managed card, fighting the per-frame writes (lag + overshoot).
+  //  WHAT THE ENGINE DOES:
+  //   • FULL 360° RANGE — pointer edge-to-edge across a card maps to ±180°
+  //     (360° of travel); the device maps pitch/roll ×2 from a CALIBRATED
+  //     neutral (the first reading after activation = however you hold the
+  //     phone → a 90° physical tilt = 180° of card, a full flip = 360°).
+  //   • SMOOTH — one rAF loop, frame-time-normalized exponential damping
+  //     (responsiveness scales with Themes "Animation speed"), no CSS
+  //     transition on transform anymore.
+  //   • ALL SECTIONS — every `.section`, `.kpi-card` and `.summary-panel` of
+  //     the active pane leans; a MutationObserver re-scans on pane switches.
+  //   • CHEAP — rects cached in DOCUMENT coordinates (zero layout reads per
+  //     frame), visible-only writes, `will-change` only on actively-tilting
+  //     nodes, and the loop SLEEPS whenever every card is settled at rest.
+  useEffect(() => {
+    const G = window.__phxGyro;
+    const tiltOn = !!look.tilt, glowOn = !!look.glow;
+    if (G) G.want = tiltOn;
+    if (!tiltOn && !glowOn) return;
+    const root = document.documentElement;
+    root.dataset.lookTilt = tiltOn ? "on" : "off";
+    const MANAGED = ".content .section, .content .kpi-card, .content .summary-panel";
+
+    // ── card registry: rects cached in document coords (refreshed lazily) ──
+    let cards = [];
+    let rectsDirty = true;
+    const refreshRects = () => {
+      rectsDirty = false;
+      const sy = window.scrollY, vh = window.innerHeight;
+      cards = [];
+      for (const el of document.querySelectorAll(MANAGED)) {
+        const r = el.getBoundingClientRect();
+        if (!r.width && !r.height) continue;
+        cards.push({ el, top: r.top + sy, bottom: r.bottom + sy, left: r.left, width: r.width, height: r.height });
+      }
+    };
+    // pointer path may touch a card the registry hasn't seen yet (pane just
+    // swapped) — measure once and patch it in rather than missing the lean
+    const rectOf = (el) => {
+      let c = null;
+      for (const x of cards) if (x.el === el) { c = x; break; }
+      if (!c) {
+        const r = el.getBoundingClientRect();
+        c = { el, top: r.top + window.scrollY, bottom: r.bottom + window.scrollY, left: r.left, width: r.width, height: r.height };
+        cards.push(c);
+      }
+      return c;
+    };
+
+    // ── targets + per-card current angles ──
+    let pointerCard = null;
+    let lastPointerAt = 0;
+    const ptrTarget = { rx: 0, ry: 0 };
+    const gyroTarget = { rx: 0, ry: 0 };
+    const cur = new Map(); // el → { rx, ry }
+
+    // ── gyro: calibrated, wrap-safe, range scaled by Themes "Tilt degrees" ──
+    // Task 367: calibration is delegated to createGyroCalibrator (module
+    // scope, fixture-extractable) — stable-pair lock, pegged-start guard and
+    // steady-hold re-baseline replace the r27 lock-from-first-event that
+    // pegged the page at the dial clamp after every login/hold change until
+    // a manual toggle off/on.
+    const calibrator = createGyroCalibrator();
+    // r28: the range dial — read LIVE through lookDynRef (r29): dragging the
+    // slider must never rebuild the engine, only retarget. 360 = the full flip
+    // (±180°); 0 = tilt targets stay flat (the r29 SHIPPED default).
+    // r29 AXIS SPLIT (user order): the dial drives LEFT/RIGHT (rotateY) only.
+    // TOP/BOTTOM (rotateX) stays capped (r31: ±20° at the full dial, user
+    // order "increase the 3D tilt for vertical to max ±20°") no matter
+    // where the dial sits — "for top and bottom only tilt little bit like
+    // default from previous".
+    const wrap180 = (d) => { d = ((d + 180) % 360 + 360) % 360 - 180; return d; };
+    const applyGyroAngles = (beta, gamma, src) => {
+      if (!tiltOn) return;
+      if (!Number.isFinite(beta) && !Number.isFinite(gamma)) return; // desktop null events
+      const G = window.__phxGyro;
+      // r30 self-heal: sensor events FLOWING is the device's own truth. If
+      // the user re-allowed motion for this site in DEVICE settings after a
+      // denial, events start arriving with no prompt anywhere — upgrade the
+      // stale denied record to granted so the status row and future loads
+      // reflect the device's decision ("make it accessible to allow and deny
+      // from the device setting").
+      if (G && G.granted === "denied") { G.granted = true; G.state = "granted"; if (G.store) G.store("granted"); }
+      if (G) { G.seen = Date.now(); G.src = src; } // liveness for the status row
+      const liveDeg = Math.max(0, Math.min(360, Number(lookDynRef.current.tiltDeg) || 0));
+      const amp = liveDeg / 2;                  // max LEFT/RIGHT amplitude
+      const hFactor = liveDeg / 180;            // 180° of physical roll = liveDeg of card
+      // r29: the vertical ceiling scales with the dial so the SHIPPED 0
+      // default is flat on BOTH axes ("keep 3D tilt to 0 default even if
+      // users turn it"), reaching ±20° (r31, user order) at the full dial.
+      const vCap = TILT_VERTICAL_CAP * (liveDeg / 360);
+      const vFactor = vCap / 45;                // 45° of physical pitch = the small ceiling
+      // Task 367: stable-pair calibration — until two consecutive events
+      // agree within ±3°, targets stay flat (a garbage/spike first sample can
+      // never lock a wrong neutral anymore).
+      const res = calibrator.feed(beta, gamma, Date.now());
+      if (!res.locked) return;
+      const N = calibrator.neutral;
+      const dG = wrap180((Number.isFinite(gamma) ? gamma : 0) - N.gamma);
+      const dB = wrap180((Number.isFinite(beta) ? beta : 45) - N.beta);
+      const rawRy = dG * hFactor;
+      // Task 367 PEGGED-START GUARD: the first event after a fresh lock
+      // already pegs the dial clamp — no physical roll goes 0→90° inside one
+      // 60Hz frame, so the LOCK was the bad sample, not this motion. Re-lock
+      // to the current reading and ease flat instead of leaning.
+      if (res.first && amp > 0.5 && Math.abs(rawRy) >= amp - 0.01) {
+        calibrator.relock(Number.isFinite(beta) ? beta : 45, Number.isFinite(gamma) ? gamma : 0);
+        gyroTarget.ry = 0; gyroTarget.rx = 0;
+        wake();
+        return;
+      }
+      // LEFT/RIGHT: 180° of roll sweeps the full dialled range (clamped ±amp).
+      gyroTarget.ry = Math.max(-amp, Math.min(amp, rawRy));
+      // TOP/BOTTOM: gentle capped lean — never follows the 360 dial; flat at 0.
+      gyroTarget.rx = Math.max(-vCap, Math.min(vCap, -dB * vFactor));
+      wake();
+    };
+    const onOrient = (e) => applyGyroAngles(e.beta, e.gamma, "orientation");
+    // r28: absolute variant — some Android/WebView builds deliver (only) the
+    // absolute event; beta/gamma are identical semantics, alpha isn't used.
+    const onOrientAbs = (e) => applyGyroAngles(e.beta, e.gamma, "orientation");
+    // r28 motion fallback: if NO orientation event ever delivers (exotic
+    // WebViews/in-app browsers), derive beta/gamma from the accelerometer —
+    // flat ≈ atan2(ay,az) ≈ 0, upright ≈ ±90. Calibration normalises the
+    // neutral hold, so platform sign quirks only risk a direction inversion
+    // on this last-resort path, never a dead tilt.
+    const onMotion = (e) => {
+      const g = e && e.accelerationIncludingGravity;
+      if (!g || !Number.isFinite(g.x) || !Number.isFinite(g.y) || !Number.isFinite(g.z)) return;
+      const R2D = 180 / Math.PI;
+      const beta = Math.atan2(g.y, g.z) * R2D;
+      const gamma = Math.atan2(g.x, g.z) * R2D;
+      applyGyroAngles(beta, gamma, "motion");
+    };
+    // re-calibrate when the page returns from the background (the phone may
+    // have been put down in a different hold while the tab was hidden).
+    // Task 367: the reset also flattens the held targets — the pre-hide lean
+    // must ease out instead of freezing while the fresh stable pair waits.
+    const onVis = () => { if (!document.hidden) { calibrator.invalidate(); gyroTarget.ry = 0; gyroTarget.rx = 0; if (tiltOn) wake(); } };
+    document.addEventListener("visibilitychange", onVis);
+
+    // ── pointer: glow radial + FULL-RANGE tilt target ──
+    const onMove = (e) => {
+      lastPointerAt = performance.now();
+      const k = e.target && e.target.closest ? e.target.closest(".section, .summary-panel, .kpi-card") : null;
+      pointerCard = k;
+      if (!k) return;
+      const c = rectOf(k);
+      const x = e.clientX - c.left, y = e.clientY - (c.top - window.scrollY);
+      k.style.setProperty("--mx", Math.round(x) + "px");
+      k.style.setProperty("--my", Math.round(y) + "px");
+      if (tiltOn) {
+        const px = x / c.width - 0.5;   // −0.5 … 0.5 across the card
+        const py = y / c.height - 0.5;
+        // r29 AXIS SPLIT: LEFT/RIGHT edge-to-edge = the dialled range (±amp,
+        // up to ±180 at 360); TOP/BOTTOM stays capped (r31: ±20° at the full
+        // dial) and is flat at the shipped 0 default.
+        const liveDeg = Math.max(0, Math.min(360, Number(lookDynRef.current.tiltDeg) || 0));
+        const vCap = TILT_VERTICAL_CAP * (liveDeg / 360);
+        ptrTarget.ry = px * liveDeg;
+        ptrTarget.rx = -py * (vCap * 2);
+        wake();
+      }
+    };
+    const onLeaveWin = () => { pointerCard = null; if (tiltOn) wake(); };
+
+    // ── the loop: damped approach, visible-only, parks when settled ──
+    // Park (stop scheduling) instead of a clearing sleep(): cards whose
+    // TARGET is nonzero (pointer parked at a card edge / phone held tilted)
+    // must HOLD their lean; the per-card settle branch above clears styles
+    // only when both target and angle are at rest.
+    let rafId = 0, lastFrame = 0, heart = 0;
+    const setT = (el, rx, ry) => {
+      el.style.transform = `perspective(800px) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg) scale(1.02)`;
+    };
+    const frame = (now) => {
+      rafId = 0;
+      const dt = lastFrame ? Math.min(0.05, (now - lastFrame) / 1000) : 0.016;
+      lastFrame = now;
+      // responsiveness follows the Themes "Animation speed" setting (40–220%)
+      // — read LIVE through lookDynRef (r29): the speed slider retargets the
+      // damping in place instead of rebuilding the engine.
+      const spd = Math.max(0.6, Math.min(1.8, (Number(lookDynRef.current.animSpd) || 100) / 100));
+      const k = 1 - Math.exp(-dt * 9 * spd);
+      const sy = window.scrollY, vh = window.innerHeight, nowMs = performance.now();
+      let energy = 0;
+      for (const c of cards) {
+        const vis = c.bottom > sy - 90 && c.top < sy + vh + 90;
+        if (!vis) {
+          if (c.el.style.transform) c.el.style.transform = "";
+          if (c.el.style.willChange) c.el.style.willChange = "";
+          cur.delete(c.el);
+          continue;
+        }
+        const isPtr = c.el === pointerCard && (nowMs - lastPointerAt) < 400;
+        const t = isPtr ? ptrTarget : gyroTarget;
+        const s = cur.get(c.el) || { rx: 0, ry: 0 };
+        if (Math.abs(t.rx) < 0.02 && Math.abs(t.ry) < 0.02 && Math.abs(s.rx) < 0.05 && Math.abs(s.ry) < 0.05) {
+          // settled at rest — shed the inline style entirely (the sleep state)
+          if (c.el.style.transform) c.el.style.transform = "";
+          if (c.el.style.willChange) c.el.style.willChange = "";
+          cur.delete(c.el);
+          continue;
+        }
+        s.rx += (t.rx - s.rx) * k;
+        s.ry += (t.ry - s.ry) * k;
+        cur.set(c.el, s);
+        if (!c.el.style.willChange) c.el.style.willChange = "transform";
+        setT(c.el, s.rx, s.ry);
+        energy += Math.abs(t.rx - s.rx) + Math.abs(t.ry - s.ry);
+      }
+      if (energy > 0.05 || (pointerCard && (nowMs - lastPointerAt) < 400)) rafId = requestAnimationFrame(frame);
+      else rafId = 0; // park — transforms hold, next event re-arms via wake()
+    };
+    const wake = () => {
+      if (rafId) return;
+      if (rectsDirty) refreshRects();
+      rafId = requestAnimationFrame(frame);
+    };
+    const markDirty = () => { rectsDirty = true; if (tiltOn) wake(); };
+
+    // pane switches / lazy content mutate the card set — rescan (childList
+    // only: the engine's own style writes never re-trigger this)
+    const mo = new MutationObserver(markDirty);
+    const contentEl = document.querySelector(".content");
+    if (contentEl) mo.observe(contentEl, { childList: true, subtree: true });
+    // heartbeat rescan (covers offset drift the observer misses); wake()
+    // refreshes whenever the flag is set, so parked states catch up too
+    heart = window.setInterval(() => { rectsDirty = true; }, 1200);
+    window.addEventListener("resize", markDirty, { passive: true });
+    if (glowOn || tiltOn) document.addEventListener("pointermove", onMove, { passive: true });
+    document.addEventListener("pointerleave", onLeaveWin);
+    let motionTimer = 0, motionOn = false;
+    if (tiltOn) {
+      window.addEventListener("deviceorientation", onOrient, { passive: true });
+      window.addEventListener("deviceorientationabsolute", onOrientAbs, { passive: true });
+      // r28: if no orientation event EVER delivers (blocked WebViews), fall
+      // back to devicemotion's accelerometer so tilt still responds. Cleared
+      // the moment any orientation event marks liveness.
+      motionTimer = window.setTimeout(() => {
+        const SG = window.__phxGyro;
+        // Task 367: FRESHNESS, not truthiness — a stale `seen` from earlier in
+        // the session used to block the fallback forever once orientation
+        // events stopped delivering.
+        if (!(SG && SG.seen && Date.now() - SG.seen < 3000)) {
+          motionOn = true;
+          window.addEventListener("devicemotion", onMotion, { passive: true });
+        }
+      }, 1200);
+    }
+
+    return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (heart) window.clearInterval(heart);
+      if (motionTimer) window.clearTimeout(motionTimer);
+      if (motionOn) window.removeEventListener("devicemotion", onMotion);
+      mo.disconnect();
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("resize", markDirty);
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerleave", onLeaveWin);
+      window.removeEventListener("deviceorientation", onOrient);
+      window.removeEventListener("deviceorientationabsolute", onOrientAbs);
+      root.dataset.lookTilt = "off";
+      for (const el of document.querySelectorAll(MANAGED)) {
+        el.style.transform = "";
+        el.style.willChange = "";
+        el.style.removeProperty("--mx");
+        el.style.removeProperty("--my");
+      }
+      if (G) G.want = false;
+    };
+  }, [look.tilt, look.glow]); // r29: tiltDeg/animSpd ride lookDynRef — slider steps must NOT rebuild the engine
+
+  // ── formatter preview (Task 374: INSTANT — the SAME engine ships to the
+  // browser as public/formatter-engine.js and renders locally in ~1ms; the
+  // server endpoint stays as the fallback for blocked/legacy loads). The old
+  // 400ms debounce + network round-trip was the whole story behind the
+  // "Rendering preview…" lingering for seconds on phones and the scenario
+  // card lagging behind its dropdown — every keystroke/switch paid one
+  // mobile RTT to Render before the card could change.
+  function renderPreviewLocal(name, description, samples) {
+    const engine = window.PhoenixFormatterEngine;
+    if (!engine) return null;
     try {
-      const response = await fetch("/api/formatter-preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (seq !== formatterPreviewSeqRef.current) return; // a newer request owns the card
-      setFormatterPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
+      return engine.renderTemplates(name, description, samples);
+    } catch (e) {
+      return { ok: false, error: String(e?.message || e) };
+    }
+  }
+  async function runFormatterPreview(name, description) {
+    // Task 102: empty templates still render — the sample cards go through
+    // the native builder (local bundle AND server path both do this) so the
+    // Default preset previews the real pre-UI format instead of going blank.
+    const seq = ++formatterPreviewSeqRef.current;
+    const previewKey = `${name}\u0000${description}`;
+    // Fast path: the shipped engine renders the editor sample set locally —
+    // no network, byte-identical to the endpoint (task374 differential).
+    const local = renderPreviewLocal(name, description, window.PhoenixFormatterEngine?.FORMATTER_SAMPLES);
+    if (local) {
+      if (seq !== formatterPreviewSeqRef.current) return; // a newer render owns the card
+      formatterPreviewKeyRef.current = local.ok ? previewKey : null;
+      setFormatterPreview(local.ok ? local : `Error: ${local.error || "preview failed"}`);
       setFormatterPreviewLoading(false);
-    } catch {
-      if (seq !== formatterPreviewSeqRef.current) return;
+      return;
+    }
+    // Fallback: bundle not loaded (still loading or blocked) — the exact
+    // pre-374 server path. If the bundle is merely LOADING, it wins the race
+    // for future renders; this request still completes honestly.
+    // Task 375 (hunt P3): re-arm the load — a transient mount-time failure
+    // (network blip) used to pin the whole session to the server fallback.
+    // Task 381 (backlog: "Rendering preview…" lingering for seconds on
+    // phones): the engine landing MID-FLIGHT used to be ignored — the card
+    // waited the FULL server RTT (a Render cold start = tens of seconds) for
+    // a render the ~1ms in-browser engine could have produced, and a failed
+    // request painted "Error: preview failed" beside a perfectly good
+    // engine (probe: eng=1 mid=0 err=1). The engine retry now RACES the
+    // server round-trip: whichever renders first owns the card (the seq
+    // guard adjudicates), so a bundle that lands mid-flight renders locally
+    // immediately; a blocked/failed bundle leaves the server path — and its
+    // honest error — exactly as it was.
+    const engineRace = loadFormatterEngine().then(
+      (e) => (e && window.PhoenixFormatterEngine ? "engine" : "never"),
+      () => "never",
+    );
+    const serverRender = (async () => {
+      try {
+        // Task 384: the editor pair rides the gzip transport (an unlimited-
+        // template pair is exactly the multi-MB upload that timed out on
+        // mobile and made the fallback render look broken).
+        const previewReq = await buildJsonRequest(JSON.stringify({ name, description }));
+        const response = await fetch("/api/formatter-preview", {
+          method: "POST",
+          headers: previewReq.headers,
+          body: previewReq.body,
+        });
+        return await response.json().catch(() => ({}));
+      } catch {
+        return null; // network failure — surfaced below exactly as before
+      }
+    })();
+    const winner = await Promise.race([engineRace, serverRender.then(() => "server")]);
+    if (winner === "engine" && seq === formatterPreviewSeqRef.current) {
+      const midFlight = renderPreviewLocal(name, description, window.PhoenixFormatterEngine?.FORMATTER_SAMPLES);
+      if (midFlight) {
+        formatterPreviewKeyRef.current = midFlight.ok ? previewKey : null;
+        setFormatterPreview(midFlight.ok ? midFlight : `Error: ${midFlight.error || "preview failed"}`);
+        setFormatterPreviewLoading(false);
+        return;
+      }
+    }
+    const result = await serverRender;
+    if (seq !== formatterPreviewSeqRef.current) return; // a newer request owns the card
+    if (!result) {
+      formatterPreviewKeyRef.current = null;
       setFormatterPreview("Error: preview failed");
       setFormatterPreviewLoading(false);
+      return;
     }
+    formatterPreviewKeyRef.current = result.ok ? previewKey : null;
+    setFormatterPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
+    setFormatterPreviewLoading(false);
   }
   function scheduleFormatterPreview(overrides) {
     const name = overrides?.name ?? formatterName;
     const description = overrides?.description ?? formatterDescription;
-    setFormatterPreviewLoading(true);
+    // Task 230: identical input that already rendered → no request, no
+    // loading flash (typing pauses and re-applied presets stay instant).
+    // Task 375 (hunt P2): also clear the loading flag here — on the fallback
+    // path a sub-400ms flip-flop between two saved formats could otherwise
+    // leave "Rendering preview…" stuck beside the already-rendered card.
+    if (formatterPreviewKeyRef.current === `${name}\u0000${description}` && formatterPreview != null) {
+      setFormatterPreviewLoading(false);
+      return;
+    }
+    // Task 374: the loading label is HONEST now — it only shows while the
+    // engine bundle has not loaded yet (first visit or blocked script). Once
+    // loaded, renders are synchronous-fast and never flash the label.
+    if (!window.PhoenixFormatterEngine) setFormatterPreviewLoading(true);
     if (formatterPreviewTimerRef.current) clearTimeout(formatterPreviewTimerRef.current);
-    formatterPreviewTimerRef.current = setTimeout(() => runFormatterPreview(name, description), 400);
+    // 80ms coalesces keystrokes into one render without being perceptible;
+    // the server fallback keeps the old 400ms cadence (rate-limit friendly).
+    const debounce = window.PhoenixFormatterEngine ? 80 : 400;
+    formatterPreviewTimerRef.current = setTimeout(() => runFormatterPreview(name, description), debounce);
   }
   useEffect(() => {
     scheduleFormatterPreview();
@@ -1212,8 +4770,28 @@ function App() {
     return () => { if (formatterPreviewTimerRef.current) clearTimeout(formatterPreviewTimerRef.current); };
   }, [formatterName, formatterDescription]);
   // Preview-input edits (and switching scenarios) refresh the scenario card.
+  // Task 377: scenario switches and Reset already rendered the card inside
+  // their own commit (renderScenarioCardSync) — the skip flag makes this
+  // effect stand down so NO debounced second commit lands in the window where
+  // the next tap opens the iOS picker. The same pass re-syncs the uncontrolled
+  // selects ONLY when state and DOM disagree (Reset / scenario swap / invalid
+  // id) — a committed pick leaves DOM===state, so the live nodes are never
+  // written while the user drives them.
   useEffect(() => {
-    scheduleScenarioPreview();
+    if (scenarioSyncSkipRef.current) {
+      scenarioSyncSkipRef.current = false;
+    } else {
+      scheduleScenarioPreview();
+    }
+    const topNode = previewScenarioSelectRef.current;
+    if (topNode && topNode.value !== previewInput.scenario) topNode.value = previewInput.scenario;
+    for (const [refKey, gridRef] of scenarioGridSelectRefsRef.current) {
+      const node = gridRef.current;
+      if (!node) continue;
+      const sep = refKey.indexOf("\u0000");
+      const expected = String(fieldGetter(refKey.slice(0, sep), refKey.slice(sep + 1)) ?? "");
+      if (node.value !== expected) node.value = expected;
+    }
     return () => { if (scenarioPreviewTimerRef.current) clearTimeout(scenarioPreviewTimerRef.current); };
   }, [previewInput]);
   useEffect(() => {
@@ -1225,10 +4803,13 @@ function App() {
   // {stream.fullTitle}) which the resolver renders from the REAL native
   // builders, byte-exact with the pre-UI look.
   function handleUseDefaultFormatter() {
+    logChange("Format reset to default"); // r25 Recent changes
     setFormatterName(DEFAULT_FORMATTER_TEMPLATES.name);
     setFormatterDescription(DEFAULT_FORMATTER_TEMPLATES.description);
+    setCommittedFormatter({ name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description }); // Task 170: Default IS a press — it applies
     setFormatterPreset("default");
     setActiveTemplateId(null);
+    rememberEditingSaved(null); // Task 169: the built-in format owns the editor now, no saved format does
     setEditorBaseline({ name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description });
     setFormatterPreview(null);
     scheduleFormatterPreview({ name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description });
@@ -1237,20 +4818,65 @@ function App() {
   function applyFormatterPreset(presetKey) {
     const preset = FORMATTER_PRESETS[presetKey];
     if (!preset) return;
+    logChange(`Format preset: ${preset.label || presetKey}`); // r25 Recent changes
     setFormatterName(preset.name);
     setFormatterDescription(preset.description);
+    setCommittedFormatter({ name: preset.name, description: preset.description }); // Task 170: a preset chip IS a press — it applies
     setFormatterPreset(presetKey);
     setActiveTemplateId(null);
+    rememberEditingSaved(null); // Task 169: preset chips never offer in-place saves — only saved formats do
     setEditorBaseline({ name: preset.name, description: preset.description });
     scheduleFormatterPreview({ name: preset.name, description: preset.description });
   }
 
+  // Task 386: honest format validation for every create/import path. The
+  // SAME real engine that renders the cards (the shipped bundle's
+  // validateTemplate; /api/formatter-normalize as the engine-absent
+  // fallback) decides validity — a format carrying real invalid tokens
+  // reports INVALID at import/create time ("don't show working if it's
+  // invalid"), and an ENGINE-INTERNAL failure is NEVER reported as an
+  // invalid template (that would be a false claim about the user's bytes —
+  // the exact bug class the Task-225 {stream.server} injector created).
+  // Returns { validated, diagnostics } — validated=false means "validation
+  // unavailable", never "invalid".
+  async function formatterTemplateDiagnostics(name, description) {
+    const engine = window.PhoenixFormatterEngine;
+    if (engine && typeof engine.validateTemplate === "function") {
+      try {
+        const diagnostics = [];
+        for (const d of (engine.validateTemplate(String(name || "")) || [])) diagnostics.push({ template: "name", message: String(d?.message || d) });
+        for (const d of (engine.validateTemplate(String(description || "")) || [])) diagnostics.push({ template: "description", message: String(d?.message || d) });
+        return { validated: true, diagnostics };
+      } catch {
+        return { validated: false, diagnostics: null }; // engine bug — never claim invalid
+      }
+    }
+    try {
+      const previewReq = await buildJsonRequest(JSON.stringify({ name: String(name || ""), description: String(description || "") }));
+      const response = await fetch("/api/formatter-normalize", { method: "POST", headers: previewReq.headers, body: previewReq.body });
+      const data = await response.json().catch(() => ({}));
+      if (data && data.ok) {
+        return {
+          validated: true,
+          diagnostics: (Array.isArray(data.diagnostics) ? data.diagnostics : []).map((d) => ({ template: d.template === "description" ? "description" : "name", message: String(d?.message || d) })),
+        };
+      }
+      return { validated: false, diagnostics: null };
+    } catch {
+      return { validated: false, diagnostics: null };
+    }
+  }
+  function formatInvalidDiagnostics(diagnostics, total) {
+    const shown = diagnostics.slice(0, 3).map((d) => `${d.template}: ${d.message}`).join(" · ");
+    const more = total > 3 ? ` …+${total - 3} more` : "";
+    return `${total} problem${total === 1 ? "" : "s"} — ${shown}${more}`;
+  }
   // Task 136: Import in the Editor — a REAL file pick from the phone/computer.
-  // Every usable format in the selected file(s) lands in the Saved library
-  // (deduped by template pair) and the FIRST one is applied to the editor
-  // immediately, so importing a shared formatter is one tap: pick file → it
-  // renders. Shapes: {name,description}, {templates:[…]}, [{…},…], several
-  // files at once.
+  // Task 203: editor import is APPLY-ONLY. The first usable format lands in
+  // the editor and goes live for streams, but the Saved library is NOT
+  // touched — only the editor's Save tool (naming dialog) adds it there.
+  // Importing from the Saved tab keeps its own auto-add path. Shapes:
+  // {name,description}, {templates:[…]}, [{…},…], several files at once.
   async function importFormatterFiles(e) {
     const files = Array.from(e.target?.files || []);
     e.target.value = ""; // allow re-picking the same file
@@ -1280,100 +4906,139 @@ function App() {
       setFormatterImportMsg(errors.join(" · ") || "Nothing usable in that file.");
       return;
     }
-    const seenKey = (t) => `${t.name}\u0000${t.description}`;
-    const idByKey = new Map(savedTemplates.map((t) => [seenKey(t), t.id]));
-    const added = [];
-    let applied = null;
-    for (const { base, templates } of imported) {
-      templates.forEach((tpl, i) => {
-        const key = seenKey(tpl);
-        const existingId = idByKey.get(key);
-        const entry = {
-          id: existingId || `t${Date.now()}f${added.length}${Math.random().toString(36).slice(2, 6)}`,
-          label: tpl.label || `${base}${templates.length > 1 ? ` ${i + 1}` : ""}`,
-          name: tpl.name, description: tpl.description,
-          savedAt: new Date().toISOString(),
-        };
-        if (!existingId) { idByKey.set(key, entry.id); added.push(entry); }
-        if (!applied) applied = entry;
-      });
-    }
-    if (added.length) persistTemplates([...savedTemplates, ...added]);
+    const applied = imported[0].templates[0];
     setFormatterName(applied.name);
     setFormatterDescription(applied.description);
+    setCommittedFormatter({ name: applied.name, description: applied.description }); // Task 170: import-apply IS a press — it applies
     setFormatterPreset(null);
-    setActiveTemplateId(applied.id);
+    setActiveTemplateId(null); // Task 203: not a saved-library row — nothing is selected in Saved
+    rememberEditingSaved(null); // Task 203: not a saved entry — Save goes through the naming dialog
     setEditorBaseline({ name: applied.name, description: applied.description });
     scheduleFormatterPreview({ name: applied.name, description: applied.description });
+    const count = imported.reduce((n, r) => n + r.templates.length, 0);
     const failed = errors.length ? ` (${errors.length} file${errors.length === 1 ? "" : "s"} failed)` : "";
-    const msg = added.length
-      ? `Imported ${added.length} format${added.length === 1 ? "" : "s"} from ${imported.length} file${imported.length === 1 ? "" : "s"}${failed} — applied "${applied.label}".`
-      : `Already in your saved formats — applied "${applied.label}".`;
     setFormatterImportOk(true);
-    setFormatterImportMsg(msg);
-    setTemplateLibraryMsg(msg);
+    setFormatterImportMsg(`Imported ${count} format${count === 1 ? "" : "s"} from ${imported.length} file${imported.length === 1 ? "" : "s"}${failed} — applied "${applied.label}". Press Save to add them to Saved formats.`);
+    // Task 386: honest validity verdict on the applied pair — real invalid
+    // tokens say INVALID right here at import time (never "working"), and
+    // engine trouble claims nothing either way. Task 387: seq-guarded.
+    const importVerdictSeq = ++formatterVerdictSeqRef.current;
+    formatterTemplateDiagnostics(applied.name, applied.description).then((verdict) => {
+      if (importVerdictSeq !== formatterVerdictSeqRef.current) return;
+      if (!verdict.validated) return; // validation unavailable — no claim
+      if (verdict.diagnostics.length) {
+        setFormatterImportOk(false);
+        setFormatterImportMsg(`Imported "${applied.label}" — INVALID format: ${formatInvalidDiagnostics(verdict.diagnostics, verdict.diagnostics.length)}. Fix the templates before saving.`);
+      }
+    });
   }
   // Task 103: editor Export — same file shape the reference page writes
   // (pretty-printed { name, description } as formatter.json).
+  // Task 213: the download name carries a timestamp (formatter-<ts>.json) —
+  // repeated exports overwrote one "formatter.json" in the Downloads folder
+  // and a STALE earlier download kept being re-opened (the reported "export
+  // drops {addon.name}" could never reproduce on the wire: the exported
+  // bytes are the raw editor state, verified live). A unique name makes the
+  // fresh file unmissable. Import accepts any file name — shape is what
+  // matters, unchanged.
+  // Task 382/387: the pair exports AS-IS (raw editor state) — the Task-369
+  // normalize-before-download step is RETIRED (the route is validate-only
+  // since Task 382; the rewrite law it served is gone) and the download is
+  // synchronous so the tap can never die inside a network await.
   function exportFormatterFile() {
-    const data = { name: formatterName, description: formatterDescription };
+    downloadCrossAddonFormat(
+      { name: formatterName, description: formatterDescription },
+      "formatter",
+      "Exported formatter.json — ready to import into AIOStreams and friends."
+    );
+  }
+  // Task 369: shared cross-addon export downloader — RETIRED NETWORK PATH.
+  // Task 387 (user: "export option tools doesn't work time to time, sometime
+  // have to press more than 5-6 times to export the saved formats"): this
+  // used to await a /api/formatter-normalize round-trip BEFORE the anchor
+  // click — but Task 382 made that route validate-ONLY (it returns the SAME
+  // bytes; the cross-addon rewrite it once performed is gone), and an await
+  // BREAKS the user-gesture call stack iOS Safari requires for programmatic
+  // downloads: after the network RTT (a Render cold start = tens of seconds,
+  // or a 15/min rate-limit window) the tap was dead and every press died in
+  // the fetch. The download is now SYNCHRONOUS — the raw pair goes into the
+  // blob inside the gesture, the network is out of the path entirely — and
+  // the honest validity verdict rides AFTER as a non-blocking message update
+  // (an invalid format's export says so, per the Task-386 truth law;
+  // validation can never delay or break the download again).
+  function downloadCrossAddonFormat(data, fileLabel, doneMsg) {
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "formatter.json";
+    a.download = `${fileLabel}-${stamp}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setTemplateLibraryMsg("Exported formatter.json.");
+    setTemplateLibraryMsg(doneMsg);
+    // Task 387 (P3 hunt): the Editor tab renders formatterImportMsg, not the
+    // Saved-tab banner — export feedback must land on BOTH surfaces or the
+    // Editor export (and its INVALID verdict) is invisible.
+    setFormatterImportOk(true);
+    setFormatterImportMsg(doneMsg);
+    const verdictSeq = ++formatterVerdictSeqRef.current;
+    formatterTemplateDiagnostics(data.name, data.description).then((verdict) => {
+      if (verdictSeq !== formatterVerdictSeqRef.current) return; // a newer action owns the banners
+      if (!verdict.validated) return; // validation unavailable — no claim
+      if (verdict.diagnostics.length) {
+        const msg = `Exported — but the format is INVALID: ${formatInvalidDiagnostics(verdict.diagnostics, verdict.diagnostics.length)}`;
+        setTemplateLibraryMsg(msg);
+        setFormatterImportOk(false);
+        setFormatterImportMsg(msg);
+      }
+    });
   }
 
   // ── Task 100: saved-template library (no limit) ──
+  // Task 198: no localStorage boot — the library starts EMPTY every page.
+  // Only the editor's applied-baseline initialization remains.
   useEffect(() => {
-    let list = [];
-    try {
-      const raw = localStorage.getItem(LS.savedTemplates);
-      list = raw ? JSON.parse(raw) : [];
-      list = Array.isArray(list) ? list.filter((t) => t && typeof t.name === "string" && typeof t.description === "string") : [];
-    } catch { list = []; }
-    setSavedTemplates(list);
-    // Task 107: if the restored config's templates exactly match a saved
-    // format, that format starts out as the applied/selected one.
-    const hit = list.find((t) => t.name === formatterName && t.description === formatterDescription);
-    if (hit) setActiveTemplateId(hit.id);
-    // Task 149: the restored config pair is the initial "applied" baseline —
-    // the Modified pill only lights up once the user actually diverges.
+    // Task 107: the boot pair is the initial "applied" baseline — the
+    // Modified pill only lights up once the user actually diverges.
     setEditorBaseline({ name: formatterName, description: formatterDescription });
   }, []);
   function persistTemplates(list) {
+    // Task 198: memory-only — the library reaches the server through the
+    // saved config (buildConfig embeds it) on the next Save press.
     setSavedTemplates(list);
-    try { localStorage.setItem(LS.savedTemplates, JSON.stringify(list)); } catch {}
   }
-  // Task 109: the Saved tab no longer carries its own inline save controls
-  // (the old label input + quick-save button are gone) — the ONE saving flow
-  // is the Save button beside Export JSON in the Editor, which opens the
-  // naming dialog. Export moved into each saved row (⤓ beside ✎), one file
-  // per format, so the old bulk-export button is gone too.
+  // Task 109: no bulk-export button — Export moved into each saved row
+  // (⤓ beside ✎), one file per format.
+  // Task 368 (user img_5284/5285/5286): the old saved-row export wrapped the
+  // pair in OUR PhoeniX envelope ({app, kind, version, templates:[…]}) — and
+  // every OTHER formatter consumer rejected that file on import:
+  //   • AIOStreams (+ every fork/instance) handleImport:
+  //       `typeof data.name === 'string' && typeof data.description === 'string'`
+  //       else toast "Invalid formatter format"
+  //   • duck-tools quackstart upload:
+  //       `if (!def.name || !def.description) throw "Missing name or description"`
+  // Both read ONLY top-level name/description, and the community lingua
+  // franca is the bare pair AIOStreams' own export writes. The saved-row
+  // export now writes exactly that editor-grade envelope (same shape the
+  // Editor's Export JSON has written since Task 103) — byte-shape like the
+  // working formatter.json the owner shared. PhoeniX→PhoeniX round-trip is
+  // untouched: our import parses the bare pair (Task 136 shape ① / Saved-tab
+  // normalizeTemplateEntry), and the download NAME still carries the label.
   function exportTemplateFile(id) {
     const entry = savedTemplates.find((t) => t.id === id);
     if (!entry) return;
-    const payload = {
-      app: "PhoeniX", kind: "formatter-templates", version: 1,
-      exportedAt: new Date().toISOString(),
-      templates: [{ id: entry.id, label: entry.label, name: entry.name, description: entry.description, savedAt: entry.savedAt }],
-    };
+    // Task 382/387: the raw saved pair IS the export — the old cross-addon
+    // normalisation rewrite is retired (Task 382 law: any template that works
+    // in AIOStreams works here byte-identically, no rewriting), and the
+    // download is synchronous/gesture-safe (no network on the click path).
     const safe = (entry.label || "format").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "format";
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `phoenix-format-${safe}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setTemplateLibraryMsg(`Exported "${entry.label}" as a JSON file.`);
+    downloadCrossAddonFormat(
+      { name: entry.name, description: entry.description },
+      `phoenix-format-${safe}`,
+      `Exported "${entry.label}" — ready to import into AIOStreams and friends.`
+    );
   }
   // Task 107: Save beside Export JSON — opens the naming dialog for the
   // CURRENT editor templates. One flow for saving: tap Save → name it →
@@ -1421,34 +5086,99 @@ function App() {
       if (entry) {
         persistTemplates(savedTemplates.map((t) => (t.id === renameDialogId ? { ...t, label } : t)));
         setTemplateLibraryMsg(`Renamed "${entry.label}" to "${label}".`);
+        logChange(`Renamed format to "${label}"`); // r25 Recent changes
       }
       setRenameDialogId(null);
       setSaveDialogOpen(false);
       return;
     }
     const entry = {
+      // Task 383: commit side is UNCAPPED like sanitizeLibraries (unlimited
+      // templates; the durable compressed gate is the only size boundary).
       id: `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
       label, name: formatterName, description: formatterDescription,
       savedAt: new Date().toISOString(),
     };
     persistTemplates([...savedTemplates, entry]);
     setActiveTemplateId(entry.id);
+    rememberEditingSaved(entry.id); // Task 169: the new entry owns the editor — later edits offer to update it in place
     // Task 149: the saved pair IS the editor's current pair — after saving,
     // the editor matches the applied baseline again.
     setEditorBaseline({ name: formatterName, description: formatterDescription });
+    setCommittedFormatter({ name: formatterName, description: formatterDescription }); // Task 170: Save-new IS the press that makes this pair live
     setSaveDialogOpen(false);
     setFormatterUiTab("saved");
+    logChange(`Saved format "${label}"`); // r25 Recent changes
     setTemplateLibraryMsg(`Saved "${label}" — applied and selected in your saved formats.`);
+    // Task 386: honest validity verdict on the created format — real invalid
+    // tokens mark the save INVALID in both banners (never a silent "working").
+    // Task 387: seq-guarded.
+    const saveVerdictSeq = ++formatterVerdictSeqRef.current;
+    formatterTemplateDiagnostics(formatterName, formatterDescription).then((verdict) => {
+      if (saveVerdictSeq !== formatterVerdictSeqRef.current) return;
+      if (!verdict.validated) return; // validation unavailable — no claim
+      if (verdict.diagnostics.length) {
+        const invalidMsg = `Saved "${label}" — INVALID format: ${formatInvalidDiagnostics(verdict.diagnostics, verdict.diagnostics.length)}`;
+        setFormatterImportOk(false);
+        setFormatterImportMsg(invalidMsg);
+        setTemplateLibraryMsg(invalidMsg);
+      }
+    });
+  }
+  // Task 169: "Save modified" — the editor pair was loaded from a saved
+  // format and edited, so Save writes the modified pair back into THAT
+  // actual saved format (id and label untouched, templates + savedAt
+  // refreshed) instead of minting a new entry. Re-applies it, re-bases the
+  // dirty state (the pill hides), and re-pushes the config. NOT offered for
+  // editor templates (preset chips / Default): those are built-in starting
+  // points, their Save path stays the naming dialog.
+  // Task 170: this press is ALSO the only thing that puts the modified pair
+  // into the live config / store — edits autosync NOTHING until it lands
+  // (buildConfig emits the committed pair, which only apply paths change).
+  function updateSavedTemplateInPlace() {
+    const entry = editingSaved;
+    if (!entry) return;
+    if (!formatterName.trim() && !formatterDescription.trim()) {
+      setFormatterImportOk(false);
+      setFormatterImportMsg("Nothing to save — both templates are empty.");
+      return;
+    }
+    persistTemplates(savedTemplates.map((t) => (t.id === entry.id ? { ...t, name: formatterName, description: formatterDescription, savedAt: new Date().toISOString() } : t))); // Task 383: commit side UNCAPPED (unlimited templates)
+    setActiveTemplateId(entry.id);
+    setEditorBaseline({ name: formatterName, description: formatterDescription });
+    setCommittedFormatter({ name: formatterName, description: formatterDescription }); // Task 170: THE press that makes the modified pair live
+    setFormatterImportOk(true);
+    setFormatterImportMsg(`Updated "${entry.label}" — your modified templates are saved in that format.`);
+    setTemplateLibraryMsg(`Updated "${entry.label}" with your modified templates.`);
+    logChange(`Updated format "${entry.label}"`); // r25 Recent changes
+    // Task 386: honest validity verdict on the updated pair. Task 387: seq-guarded.
+    const updateVerdictSeq = ++formatterVerdictSeqRef.current;
+    formatterTemplateDiagnostics(formatterName, formatterDescription).then((verdict) => {
+      if (updateVerdictSeq !== formatterVerdictSeqRef.current) return;
+      if (!verdict.validated) return; // validation unavailable — no claim
+      if (verdict.diagnostics.length) {
+        const invalidMsg = `Updated "${entry.label}" — INVALID format: ${formatInvalidDiagnostics(verdict.diagnostics, verdict.diagnostics.length)}`;
+        setFormatterImportOk(false);
+        setFormatterImportMsg(invalidMsg);
+        setTemplateLibraryMsg(invalidMsg);
+      }
+    });
+    // Task 196: no store POST here — the updated committed pair is a config
+    // change like any other; it reaches the server only via Save
+    // Configuration.
   }
   function loadTemplate(id) {
     const entry = savedTemplates.find((t) => t.id === id);
     if (!entry) return;
     setFormatterName(entry.name || "");
     setFormatterDescription(entry.description || "");
+    setCommittedFormatter({ name: entry.name || "", description: entry.description || "" }); // Task 170: loading a saved format IS a press — it applies
     setFormatterPreset(null);
     setActiveTemplateId(id);
+    rememberEditingSaved(id); // Task 169: this saved format now owns the editor's pair
     setEditorBaseline({ name: entry.name || "", description: entry.description || "" });
     scheduleFormatterPreview({ name: entry.name || "", description: entry.description || "" });
+    logChange(`Applied format "${entry.label}"`); // r25 Recent changes
     setTemplateLibraryMsg(`Applied "${entry.label}" — this format is now active.`);
   }
   function deleteTemplate(id) {
@@ -1466,6 +5196,9 @@ function App() {
     persistTemplates(savedTemplates.filter((t) => t.id !== id));
     // A deleted format can no longer be the applied one.
     setActiveTemplateId((current) => (current === id ? null : current));
+    // Task 169: …and can no longer own the editor's provenance (any unsaved
+    // edit to it stays in the live config but loses its "Save modified" path).
+    if (editingSavedId === id) rememberEditingSaved(null);
     setTemplateLibraryMsg(entry ? `Deleted "${entry.label ?? label}".` : "Template deleted.");
   }
   function normalizeTemplateEntry(raw, index) {
@@ -1497,7 +5230,20 @@ function App() {
         seen.add(key);
         added.push(entry);
       });
-      if (added.length) persistTemplates([...savedTemplates, ...added]);
+      if (added.length) {
+        persistTemplates([...savedTemplates, ...added]);
+        // Task 386: honest validity verdict for the imported library rows —
+        // a real invalid token says INVALID in the Saved tab right away.
+        // Task 387: seq-guarded (a rapid second import owns the banner).
+        const savedImportSeq = ++formatterVerdictSeqRef.current;
+        Promise.all(added.map((t) => formatterTemplateDiagnostics(t.name, t.description))).then((verdicts) => {
+          if (savedImportSeq !== formatterVerdictSeqRef.current) return;
+          const bad = verdicts.filter((v) => v.validated && v.diagnostics.length);
+          if (!bad.length) return;
+          const first = added[verdicts.indexOf(bad[0])];
+          setTemplateLibraryMsg(`Imported ${added.length} template${added.length === 1 ? "" : "s"} — ${bad.length} of them INVALID: "${first.label}" has ${formatInvalidDiagnostics(bad[0].diagnostics, bad[0].diagnostics.length)}`);
+        });
+      }
       setTemplateLibraryMsg(added.length
         ? `Imported ${added.length} template${added.length === 1 ? "" : "s"}${skipped ? ` (${skipped} skipped)` : ""}.`
         : `Nothing new imported${skipped ? ` (${skipped} skipped)` : ""}.`);
@@ -1507,11 +5253,8 @@ function App() {
   }
 
   // ── Task 103: scenario-driven preview (reference PreviewInput shape) ──
-  // Persist the edited preview input (bump the stored version when the shape
-  // changes — stale entries fall back to the default movie input).
-  useEffect(() => {
-    try { localStorage.setItem(LS.preview, JSON.stringify({ version: 4, input: previewInput })); } catch {}
-  }, [previewInput]);
+  // r30: the localStorage persist is GONE (memory-only surface — the draft
+  // dies on reload like every other unsaved state).
   function updatePreview(partial) {
     setPreviewInput((prev) => ({ ...prev, ...partial }));
   }
@@ -1521,15 +5264,52 @@ function App() {
   function updateMetadataField(key, value) {
     setPreviewInput((prev) => ({ ...prev, metadata: { ...prev.metadata, [key]: value } }));
   }
+  // Task 377: scenario switches and Reset render the preview card
+  // SYNCHRONOUSLY through the local engine (~2ms) and commit it in the SAME
+  // React batch as the scenario state — one commit, then silence. The old
+  // debounced follow-up commit (80ms + render) landed 200-400ms after the
+  // picker dismissed, inside the next tap's picker-presentation window, and
+  // WebKit eats a presentation that overlaps a layout mutation (img_5295).
+  function renderScenarioCardSync(name, description, input) {
+    const seq = ++scenarioPreviewSeqRef.current;
+    const local = renderPreviewLocal(name, description, scenarioPreviewSamples(input));
+    if (!local) return false; // engine absent — applyScenario/resetPreview fire the render immediately (Task 378)
+    setScenarioPreview(local.ok ? local : `Error: ${local.error || "preview failed"}`);
+    return true;
+  }
   function applyScenario(id) {
     // A scenario replaces the whole input, so switching never leaves stale
     // values behind (same semantics as the reference preview).
-    setPreviewInput(applyScenarioInput(id));
+    const nextInput = applyScenarioInput(id);
+    if (scenarioPreviewTimerRef.current) { clearTimeout(scenarioPreviewTimerRef.current); scenarioPreviewTimerRef.current = null; }
+    if (renderScenarioCardSync(formatterName, formatterDescription, nextInput)) {
+      scenarioSyncSkipRef.current = true;
+    } else {
+      // Task 378 (img_5296): engine absent — the old path fell back to the
+      // [previewInput] effect's 400ms-debounced SERVER render, whose commit
+      // landed 0.5-3s after the picker dismissed (Render round-trip) —
+      // exactly the user's "wait a few seconds" window. Fire the render NOW
+      // instead (runScenarioPreview retries the local engine first, so a
+      // bundle that finished loading mid-pick still renders locally) and
+      // set the skip flag so the effect never schedules a second render.
+      scenarioSyncSkipRef.current = true;
+      runScenarioPreview(formatterName, formatterDescription, nextInput);
+    }
+    setPreviewInput(nextInput);
   }
   function resetPreview() {
     // Same-to-same with the reference Reset: restores ALL preview inputs (the
     // default movie scenario), not just the current scenario's edits.
-    setPreviewInput(applyScenarioInput("movie"));
+    const nextInput = applyScenarioInput("movie");
+    if (scenarioPreviewTimerRef.current) { clearTimeout(scenarioPreviewTimerRef.current); scenarioPreviewTimerRef.current = null; }
+    if (renderScenarioCardSync(formatterName, formatterDescription, nextInput)) {
+      scenarioSyncSkipRef.current = true;
+    } else {
+      // Task 378: same immediate engine-absent fire as applyScenario.
+      scenarioSyncSkipRef.current = true;
+      runScenarioPreview(formatterName, formatterDescription, nextInput);
+    }
+    setPreviewInput(nextInput);
   }
   // Only the SELECTED scenario gets a preview card — Movies selected shows
   // the Movies preview, Series / Anime / Season pack likewise — and that card
@@ -1543,29 +5323,69 @@ function App() {
     return [buildScenarioSample(selectedInput, scenario.label)];
   }
   async function runScenarioPreview(name, description, input) {
-    // The endpoint fills stream.name/title through the REAL native builders,
-    // so the Default pass-through pair previews the native look.
+    // The native builders fill stream.name/title (local bundle AND server
+    // path), so the Default pass-through pair previews the native look.
     const seq = ++scenarioPreviewSeqRef.current;
-    try {
-      const response = await fetch("/api/formatter-preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, samples: scenarioPreviewSamples(input) }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (seq !== scenarioPreviewSeqRef.current) return; // a newer request owns the card
-      setScenarioPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
-    } catch {
-      if (seq !== scenarioPreviewSeqRef.current) return;
-      setScenarioPreview("Error: preview failed");
+    const samples = scenarioPreviewSamples(input);
+    // Task 374 fast path: the scenario card re-renders INSTANTLY on every
+    // dropdown switch through the shipped engine — the stale-card-on-switch
+    // bug was the old 400ms debounce + one mobile round-trip per switch.
+    const local = renderPreviewLocal(name, description, samples);
+    if (local) {
+      if (seq !== scenarioPreviewSeqRef.current) return; // a newer render owns the card
+      setScenarioPreview(local.ok ? local : `Error: ${local.error || "preview failed"}`);
+      return;
     }
+    // Task 381: same mid-flight race as runFormatterPreview — the scenario
+    // card is the user's "scenarios switch doesn't update" face. The old
+    // path committed to the server fetch the moment the engine was absent,
+    // so a bundle that landed mid-flight was ignored (the card waited the
+    // full server RTT or painted "Error: preview failed" beside a loaded
+    // engine). The retry now races the round-trip; the seq guard makes the
+    // loser harmless, and a blocked bundle keeps the honest server error.
+    const engineRace = loadFormatterEngine().then(
+      (e) => (e && window.PhoenixFormatterEngine ? "engine" : "never"),
+      () => "never",
+    );
+    const serverRender = (async () => {
+      try {
+        // Task 384: gzip transport — same law as the editor preview fallback.
+        const scenReq = await buildJsonRequest(JSON.stringify({ name, description, samples }));
+        const response = await fetch("/api/formatter-preview", {
+          method: "POST",
+          headers: scenReq.headers,
+          body: scenReq.body,
+        });
+        return await response.json().catch(() => ({}));
+      } catch {
+        return null; // network failure — surfaced below exactly as before
+      }
+    })();
+    const winner = await Promise.race([engineRace, serverRender.then(() => "server")]);
+    if (winner === "engine" && seq === scenarioPreviewSeqRef.current) {
+      const midFlight = renderPreviewLocal(name, description, samples);
+      if (midFlight) {
+        setScenarioPreview(midFlight.ok ? midFlight : `Error: ${midFlight.error || "preview failed"}`);
+        return;
+      }
+    }
+    const result = await serverRender;
+    if (seq !== scenarioPreviewSeqRef.current) return; // a newer request owns the card
+    if (!result) {
+      setScenarioPreview("Error: preview failed");
+      return;
+    }
+    setScenarioPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
   }
   function scheduleScenarioPreview(overrides) {
     const name = overrides?.name ?? formatterName;
     const description = overrides?.description ?? formatterDescription;
     const input = overrides?.input ?? previewInput;
     if (scenarioPreviewTimerRef.current) clearTimeout(scenarioPreviewTimerRef.current);
-    scenarioPreviewTimerRef.current = setTimeout(() => runScenarioPreview(name, description, input), 400);
+    // Task 374: 80ms once the engine bundle is loaded (keystroke coalescing,
+    // imperceptible); the server fallback keeps the old 400ms cadence.
+    const debounce = window.PhoenixFormatterEngine ? 80 : 400;
+    scenarioPreviewTimerRef.current = setTimeout(() => runScenarioPreview(name, description, input), debounce);
   }
   // ── scenario field components (reference labels; each binds to one
   // PreviewInput path via a setter) ──
@@ -1573,6 +5393,29 @@ function App() {
     return section === "metadata" ? (v) => updateMetadataField(key, v)
       : section === "parsed" ? (v) => updateParsed(key, v)
       : (v) => updatePreview({ [key]: v });
+  }
+  // Task 378: the GRID FIELD SELECTS (Stream type / Service / Container /
+  // Bit depth / Resolution label / metadata Type) present the SAME native
+  // iOS picker as the top scenario dropdown, so their change must render the
+  // card SYNCHRONOUSLY too — the 80ms-debounced follow-up commit landed
+  // inside the picker-dismissal window of the next presentation (the same
+  // img_5295/5296 class). Keystroke INPUTS keep the debounced path: no
+  // picker is involved and typing wants coalescing.
+  function applyFieldSelect(section, key, value) {
+    const nextInput = section === "metadata"
+      ? { ...previewInput, metadata: { ...previewInput.metadata, [key]: value } }
+      : section === "parsed"
+        ? { ...previewInput, parsed: { ...previewInput.parsed, [key]: value } }
+        : { ...previewInput, [key]: value };
+    if (scenarioPreviewTimerRef.current) { clearTimeout(scenarioPreviewTimerRef.current); scenarioPreviewTimerRef.current = null; }
+    if (renderScenarioCardSync(formatterName, formatterDescription, nextInput)) {
+      scenarioSyncSkipRef.current = true;
+    } else {
+      // Engine absent — same immediate fire as applyScenario (Task 378).
+      scenarioSyncSkipRef.current = true;
+      runScenarioPreview(formatterName, formatterDescription, nextInput);
+    }
+    fieldSetter(section, key)(value);
   }
   function fieldGetter(section, key) {
     const source = section === "metadata" ? previewInput.metadata : section === "parsed" ? previewInput.parsed : previewInput;
@@ -1593,16 +5436,36 @@ function App() {
     );
   }
   function scenarioSelect(section, key, label, options, hint) {
+    // Task 376 (iOS two-tap): uncontrolled like the top scenario select —
+    // no controlled restore write after the picker commits.
+    // Task 377: the ref is a STABLE object cached per section.key — inline
+    // arrow refs get detached+reattached by React on every commit, and these
+    // field selects re-render on every preview-input keystroke. Mismatch sync
+    // (Reset / scenario swap) lives in the shared [previewInput] effect.
+    const refKey = `${section}\u0000${key}`;
+    let stableRef = scenarioGridSelectRefsRef.current.get(refKey);
+    if (!stableRef) { stableRef = { current: null }; scenarioGridSelectRefsRef.current.set(refKey, stableRef); }
+    const expected = String(fieldGetter(section, key) ?? "");
     return h("label", { key, className: "scenario-field" },
       h("span", { className: "scenario-field-label" }, label),
-      h("select", { value: String(fieldGetter(section, key) ?? ""), onChange: (e) => fieldSetter(section, key)(e.target.value), "aria-label": label },
+      // Task 378: same first-responder release as the top scenario dropdown —
+      // these field selects present the same native picker on touch, and their
+      // change renders the card synchronously via applyFieldSelect (no
+      // debounced trailing commit inside the picker-dismissal window).
+      // Task 379: data-phoenix-picker opts them into the coarse-pointer
+      // overlay picker (native picker no longer presented on touch).
+      h("select", { defaultValue: expected, ref: stableRef, onChange: (e) => { blurAfterCoarsePick(e.target); applyFieldSelect(section, key, e.target.value); }, "aria-label": label, "data-phoenix-picker": "1" },
         options.map(([value, text]) => h("option", { key: value, value }, text))),
       hint ? h("span", { className: "scenario-field-hint" }, hint) : null,
     );
   }
   function scenarioSwitch(section, key, label, hint, disabled) {
     const on = Boolean(fieldGetter(section, key));
-    return h("label", { key, className: "scenario-field", style: disabled ? { opacity: 0.45 } : undefined },
+    // div, not <label>: a wrapping label would forward clicks on the field
+    // name/hint to the switch (implicit label-control association) — the
+    // toggle must respond ONLY to taps on the switch itself (Task 175, same
+    // tap-target contract as the Filtering section's switches).
+    return h("div", { key, className: "scenario-field", style: disabled ? { opacity: 0.45 } : undefined },
       h("span", { className: "scenario-field-label" }, label),
       h("button", { type: "button", className: `toggle-switch${on ? " is-on" : ""}`, role: "switch", "aria-checked": on, "aria-label": label, disabled, onClick: () => !disabled && fieldSetter(section, key)(!on) }),
       hint ? h("span", { className: "scenario-field-hint" }, hint) : null,
@@ -1640,8 +5503,41 @@ function App() {
   // applied template (preset chip, saved load, import, default reset, save).
   // Shown only when something IS applied — free-typing without an applied
   // template never nags.
-  const editorDirty = editorBaseline != null && (formatterName !== editorBaseline.name || formatterDescription !== editorBaseline.description);
+  // Task 169b (browser-hunt fix): the saved-format affordance must NOT key
+  // off editorBaseline. On a page load with UNSAVED edits, the boot baseline
+  // IS the modified config pair (autosave restored it), so "pair vs
+  // baseline" went false and the Modified pill silently absorbed the edit —
+  // the exact nagging-free state the config version card never enters
+  // (activatedVersionDirty compares live vs the VERSION's snapshot, not vs
+  // itself). The pill therefore compares the editor pair directly against
+  // the OWNED saved format's pair — value-based and reload-immune by
+  // construction. Session behavior is identical (loading a format re-bases
+  // the baseline to its pair anyway); preset chips / Default / free-typing
+  // have no provenance and never nag.
+  const editingSaved = editingSavedId ? (savedTemplates.find((t) => t.id === editingSavedId) || null) : null;
+  const savedEditDirty = Boolean(editingSaved) && (formatterName !== (editingSaved.name || "") || formatterDescription !== (editingSaved.description || ""));
+  // Task 169: while the editor belongs to a saved format, hand-editing away
+  // un-marks the row (applied = exact match) and hand-editing BACK to that
+  // format's templates re-marks it — the pair's VALUE decides, not the
+  // keystroke history. Same rule the activated config version follows.
+  useEffect(() => {
+    if (!editingSavedId || activeTemplateId === editingSavedId) return;
+    const entry = savedTemplates.find((t) => t.id === editingSavedId);
+    if (!entry) return;
+    if (formatterName === (entry.name || "") && formatterDescription === (entry.description || "")) {
+      setActiveTemplateId(editingSavedId);
+    }
+  }, [editingSavedId, activeTemplateId, savedTemplates, formatterName, formatterDescription]);
   const selectedProviderCount = providers().filter(({ key }) => selectedSources?.[key]).length;
+  // Task 347 (img 5258): search over the provider wall — match the card's
+  // visible text (name + tags, plus the id) so "hindi", "4k", "anime"
+  // narrow 77 cards to a tappable few. Select/Deselect-shown act ONLY on
+  // the filtered list (a search result set is the scope the user sees).
+  // Task 365 (img 5274/5275): the matches are RANKED — title (name/id)
+  // matches lead, tag-only matches (HLS, 4K, …) follow as secondary.
+  const [providerSearch, setProviderSearch] = useState("");
+  const providerSearchQ = providerSearch.trim().toLowerCase();
+  const filteredProviders = rankProviders(providers(), providerSearchQ);
   const selectedQualityCount = qualities.filter(({ key }) => selectedQualities[key]).length;
   const canGenerate = selectedProviderCount > 0 && selectedQualityCount > 0;
   const status = selectedProviderCount === 0
@@ -1664,9 +5560,23 @@ function App() {
     // Task 124: stamp the stable sync id into EVERY generated config — the
     // segment bootstrap carries it so even a store-less server can see the
     // id, and matching POSTs keep the live config under the same key.
-    config.sync_id = deviceSyncId();
+    // Task 192: while a UUID account is signed in, the ACCOUNT's deterministic
+    // sync id ('u<uuid-without-dashes>') is stamped instead of the browser-local
+    // one — every device signed into the same account pushes AND resolves the
+    // same store entry, so the account install URL live-syncs across devices.
+    config.sync_id = accountRef.current?.sid || deviceSyncId();
+    // Task 168: emit source_<id> EXPLICITLY for unselected sources too ("off").
+    // Until now only selected sources emitted a key, so an ABSENT key meant
+    // either "deliberately off" or "did not exist at save time" — the exact
+    // ambiguity that let newly-added sources (dexter) stay invisible for
+    // installs whose snapshots predated them (server-side mirror of the
+    // Task 144 rule). With explicit offs, absence now means ONLY "the source
+    // did not exist when this config was built", which the addon's new-source
+    // fail-open resolves to on. restore paths treat "off" as unselected
+    // (applyServerConfig compares against "on"/true), and normalizeConfig
+    // only picks "on" keys, so selection semantics are unchanged.
     for (const provider of providers()) {
-      if (selectedSources?.[provider.key]) config[provider.key] = "on";
+      config[provider.key] = selectedSources?.[provider.key] ? "on" : "off";
     }
     // Every quality tier is emitted explicitly (on AND off): the server
     // treats an ABSENT res_1440 key as "pre-1440p install — inherit the
@@ -1675,6 +5585,30 @@ function App() {
       config[quality.key] = selectedQualities[quality.key] ? "on" : "off";
     }
     if (subtitlesDisabled) config.subtitles_disabled = "on";
+    // Task 266: subtitle provider settings ride the saved config exactly like
+    // every other section (sync model: server touched ONLY by Save). Keys are
+    // emitted only when non-empty; language lists keep the user's order (it
+    // decides dual pairing); dual only when on.
+    for (const p of SUB_PROVIDERS_UI) {
+      if (subKeys?.[p.id]) config[p.configKey] = subKeys[p.id];
+    }
+    if (Array.isArray(subPrimaryLangs) && subPrimaryLangs.length) config.sub_langs_primary = subPrimaryLangs.join(",");
+    if (Array.isArray(subSecondaryLangs) && subSecondaryLangs.length) config.sub_langs_secondary = subSecondaryLangs.join(",");
+    if (subDual) config.sub_dual = "on";
+    // Task 318: the febbox ui cookie rides the saved config (deployment-level
+    // credential — emitted only when non-empty, mirroring the key emit rule).
+    if (String(febboxToken || "").trim()) config.febbox_ui_token = String(febboxToken).trim();
+    // Task 285 r5: era marker — from this save onward, ABSENT subtitle fields
+    // mean a deliberate cleared state; the server never inherits account
+    // subtitle settings into a snapshot carrying this marker.
+    config.sub_era = "account2";
+    // Task 267: subsource-reference preference trio rides the saved config —
+    // types as a csv subset (empty = all, the subsource type:0 semantics),
+    // HI mode and Platform always (they have fixed defaults).
+    const subTypesCsv = Object.entries(subTypes || {}).filter(([, v]) => v).map(([k]) => k).join(",");
+    if (subTypesCsv) config.sub_types = subTypesCsv;
+    if (subHi && subHi !== "include") config.sub_hi = subHi;
+    if (subPlatform && subPlatform !== "app") config.sub_platform = subPlatform;
     if (disableDirect) config.disable_direct = "on";
     if (minSizeGb !== "" && Number(minSizeGb) > 0) config.min_size_gb = Number(minSizeGb);
     if (maxSizeGb !== "" && Number(maxSizeGb) > 0) config.max_size_gb = Number(maxSizeGb);
@@ -1686,96 +5620,1253 @@ function App() {
     // must actually run with that timeout — omitting the key would silently
     // fall back to the server's 40s default while the UI claims 15s.
     if (maxTimeout) config.max_timeout = maxTimeout;
-    if (formatterName && formatterName.trim()) config.formatter_name = formatterName;
-    if (formatterDescription && formatterDescription.trim()) config.formatter_description = formatterDescription;
+    // Task 170: the COMMITTED pair ships, never the live editor pair — an
+    // unsaved draft must not ride along when an unrelated setting syncs.
+    // Task 383: the commit side is UNCAPPED and byte-identical to the
+    // restore side (sanitizeLibraries) — any cap here would save INTACT and
+    // restore TRUNCATED, the exact corruption-loop shape Task 382 killed.
+    // Size is bounded honestly by the durable compressed gate (413), never
+    // by silently rewriting user bytes.
+    if (committedFormatter.name && committedFormatter.name.trim()) config.formatter_name = committedFormatter.name;
+    if (committedFormatter.description && committedFormatter.description.trim()) config.formatter_description = committedFormatter.description;
     for (const [limitKey, limit] of Object.entries(qualityLimits)) {
       if (limit > 0 || limit === 0) config[`quality_limit_${limitKey}`] = String(limit);
     }
+    // Task 198: the LIBRARIES ride the saved config — server-side sync only.
+    // They reach the server through /api/config/{save,update} payloads; every URL
+    // path strips them (manifestPath) and every version snapshot strips them
+    // (no recursive nesting). Empty libraries emit empty arrays — which
+    // stableConfigJson canonicalizes to absent so pre-198 configs compare
+    // clean.
+    config.formatter_templates = savedTemplates.slice(-LIB_TEMPLATE_CAP).map((t) => {
+      const entry = { id: t.id, label: t.label || "", name: t.name, description: t.description };
+      if (t.savedAt) entry.savedAt = t.savedAt;
+      return entry;
+    });
+    config.local_versions = localVersions.slice(-LIB_VERSION_CAP).map((v) => ({
+      id: v.id,
+      label: v.label || "",
+      createdAt: v.createdAt,
+      config: stripLibraries(v.config || {}),
+    }));
+    if (activatedVersionId) config.activated_version_id = activatedVersionId;
+    // Task 386 (user law: "make sure the saved and applied/activated formats
+    // is activated until user select other formats"): the APPLIED saved
+    // format is persisted explicitly, so a reload/login re-marks it applied
+    // by ID — no dependence on the pair's bytes matching the library entry
+    // exactly (the Task-225 injector drift made that compare fail and the
+    // Saved tab show unselected on every login). Absent = nothing applied;
+    // every apply/clear path already maintains activeTemplateId.
+    if (activeTemplateId) config.formatter_active_id = activeTemplateId;
+    // r24 THEMES: the look rides the saved config (single compact JSON key,
+    // emitted ALWAYS so a cleared/reset look is an explicit value, not an
+    // ambiguity). Version snapshots include it (stripLibraries keeps it), so
+    // every config version carries its own look and a version gear
+    // activation restores it — the user's "sync perfectly after saving the
+    // configuration for main addons and other config version".
+    // r30: the base light/dark choice rides the same JSON (uiTheme from the
+    // live theme state, not the possibly-stale look mirror) — saved configs
+    // restore it on login; fresh/reloaded pages boot dark until then.
+    config.look = JSON.stringify({ ...look, uiTheme: theme });
     return config;
   }
 
-  function saveToLocalStorage() {
-    try {
-      localStorage.setItem(LS.config, JSON.stringify({
-        selectedSources, selectedQualities, subtitlesDisabled, disableDirect,
-        qualityLimits, groupBy, sortBy, providerOrder, maxTimeout,
-        minSizeGb, maxSizeGb, formatter_name: formatterName, formatter_description: formatterDescription,
-      }));
-    } catch {}
-  }
-
-  // Autosave on every change (once sources are loaded)
-  const skipFirstAutosaveRef = useRef(true);
-  // Task 124: AUTO-SYNC — debounced POST of the live config under the stable
-  // sync id. This is what makes an ALREADY-INSTALLED addon pick up every UI
-  // change: the server store wins over the URL-embedded bootstrap, so the
-  // next manifest/stream request the player makes uses the new settings —
-  // no re-add needed. Also refreshes the precomputed install URL.
-  const serverSyncTimerRef = useRef(null);
-  const lastSyncedConfigRef = useRef("");
+  // ── Task 196: sync model — the server is touched ONLY by Save ──
+  // The Overview Save Configuration press is the ONLY path that persists
+  // anything: createConfiguration → POST /api/config/save (new UUID),
+  // saveToAccount → PUT /api/config/update/<uuid> (update-in-place), and
+  // loadConfiguration → POST /api/config/load/<uuid> (session open). The
+  // SERVER bridges each saved/loaded config into the live sync-store itself
+  // (configSync.setConfig in those routes), so installed addons pick up a
+  // save with zero client-side POSTs. There is NO per-edit auto-sync
+  // anymore: unsaved edits stay on this page until the user presses Save —
+  // the exact behavior the user asked for ("don't sync any new changes
+  // until they press save configuration"). savedBaseline (declared with
+  // the account hooks, above the render-phase memos) holds the canonical
+  // snapshot of the config as last saved/loaded for the open session, and
+  // the configDirty memo drives the Overview Sync card.
   const installUrlTimerRef = useRef(null);
-  // Task 129: track the last auto-sync POST outcome so the Overview card can
-  // show the pengu.uk-style status row: ✓ All changes saved / ✗ Not synced.
-  // Every config-store POST (debounced or immediate) updates it.
-  const [syncState, setSyncState] = useState("pending"); // pending | synced | failed
-  function trackSync(res) { setSyncState(res && res.ok ? "synced" : "failed"); }
-  function trackSyncError() { setSyncState("failed"); }
-  function queueServerSync() {
-    if (serverSyncTimerRef.current) window.clearTimeout(serverSyncTimerRef.current);
-    serverSyncTimerRef.current = window.setTimeout(() => {
-      serverSyncTimerRef.current = null;
-      try {
-        const config = buildConfig();
-        const json = JSON.stringify(config);
-        if (json === lastSyncedConfigRef.current) return;
-        lastSyncedConfigRef.current = json;
-        fetch(`/api/config/${config.sync_id}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: json,
-          keepalive: true,
-        }).then(trackSync).catch(trackSyncError);
-      } catch {}
-    }, 1200);
+
+  function accountApplyAuth(uuid, password) {
+    accountRef.current = { uuid, sid: "u" + String(uuid).replace(/-/g, "") };
+    setAccount({ uuid, password: password || "", authed: true });
+    // r26: the activity feed syncs from (and to) the server for this account
+    // — the sync path reads its credentials here, never from render state.
+    activityCredRef.current = { uuid, password: password || "" };
+    scheduleActivitySync(1200); // pull the merged feed right away
+    // Task 194: the DEVICE sync id is no longer overwritten with the account
+    // sid (the Task 192 behavior) — a browser can hold several saved
+    // configurations, and clobbering the device id made the pre-account
+    // install URL drift. buildConfig() stamps the account sid while a session
+    // is open; on sign-out the device id returns untouched.
+    rememberSavedAccount(uuid);
+    setAccountTick((t) => t + 1);
+    // Task 285 r5: a save that died to a cold-start 5xx / dead network in an
+    // earlier session flushes here — the freshly signed-in session replays it
+    // through the same verified update path before anything else can drift.
+    if (password) void flushPendingAccountSave(uuid, password);
   }
-  function pushServerSyncNow() {
-    try {
-      if (serverSyncTimerRef.current) { window.clearTimeout(serverSyncTimerRef.current); serverSyncTimerRef.current = null; }
-      const config = buildConfig();
-      const json = JSON.stringify(config);
-      lastSyncedConfigRef.current = json;
-      fetch(`/api/config/${config.sync_id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: json,
-        keepalive: true,
-      }).then(trackSync).catch(trackSyncError);
-    } catch {}
+  // Task 194: local record of every configuration this browser saved or
+  // loaded — r30: RETIRED. The registry had no reader since the r18
+  // session-resume removal, and the user's "don't keep anything until the
+  // user saves in the uuid account" order makes browser-side account
+  // trails unwanted. The keys are boot-purged; the delete-account flow
+  // still clears them for legacy browsers.
+  function rememberSavedAccount() {
+    /* r30: intentional no-op — the saved-accounts registry is gone. */
   }
-  useEffect(() => {
-    if (skipFirstAutosaveRef.current) {
-      skipFirstAutosaveRef.current = false;
+  function copyPlain(text, field) {
+    // Task 285 r11 (user: "sometimes I can't copy both uuid and install url
+    // using that copy icon. It get stuck no matter how much i press it does
+    // nothing. I have to refresh again to make it work"): the old chain went
+    // ASYNC-clipboard-FIRST. On iOS Safari / Brave-in-webview the writeText
+    // promise can hang forever (never resolves, never rejects) once the
+    // page's focus/activation state has gone stale — every press re-hangs:
+    // no copy, no feedback, until a full refresh. The Task 124 gesture-safe
+    // chain fixes exactly this class: execCommand runs SYNCHRONOUSLY inside
+    // the click gesture first (copies + reports on every press), the async
+    // API is only a backup, and a watchdog turns a hung backup into feedback
+    // instead of a dead button.
+    const done = () => { setCopiedField(field); window.setTimeout(() => setCopiedField((f) => (f === field ? null : f)), 1400); };
+    let res = null;
+    try { res = copyTextSync(text); } catch {}
+    if (res && res.legacyOk) { done(); return; }
+    if (res && res.asyncOk) {
+      const settled = { v: false };
+      res.asyncOk.then(() => { settled.v = true; done(); }, () => { settled.v = true; done(); });
+      window.setTimeout(() => { if (!settled.v) done(); }, 1200);
       return;
     }
-    if (!sourcesReady) return;
-    saveToLocalStorage();
-    // Task 130: an activation restores many states at once — when that
-    // happens, push the restored config to the store IMMEDIATELY (no 1.2s
-    // debounce) so the installed addon switches to the activated version
-    // right away. Normal edits keep the debounced path.
-    if (activatePushRef.current) {
-      activatePushRef.current = false;
-      pushServerSyncNow();
-    } else {
-      queueServerSync();
+    done();
+  }
+  // Task 194: requestSave — same-to-same with the reference SaveContext:
+  // an open session saves straight to ITS uuid (update-in-place); otherwise
+  // the Create Password dialog opens and the server mints a BRAND-NEW uuid
+  // for this configuration (never reused). Task 198: the sidebar chip is
+  // wired to this exact flow (user img 5052) — tapping "Default
+  // configuration" opens the same create-password Save dialog a fresh
+  // configuration gets from the Overview button, and tapping "Saved
+  // configuration" saves in place to that uuid.
+  //
+  // Task 267 save gate (user contract): with Subtitles ON, saving requires
+  // at least ONE provider API key whose live Test verdict says VALID.
+  //  • no key pasted → refused with the exact issue
+  //  • keys pasted but untested / changed since the last test → a fresh
+  //    real-time POST /api/subtitles/test-keys runs right here (the verdicts
+  //    the user sees update with it)
+  //  • all set keys rejected → refused with the exact issue
+  // New users never see the create-password dialog until the gate passes or
+  // Subtitles is toggled off; signed-in users get the warning message.
+  function subKeysSignature() {
+    return JSON.stringify(SUB_KEY_IDS.map((id) => (subKeys?.[id] || "").trim()));
+  }
+  async function runLiveKeyTest() {
+    const r = await fetchResilient("/api/subtitles/test-keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, subKeys?.[id] || ""]))),
+    });
+    const data = await r.json();
+    const verdicts = data?.results || {};
+    setSubTest(verdicts);
+    setSubTestSig(subKeysSignature());
+    return verdicts;
+  }
+  // Task 268: live test of ONE provider's key (the chip beside its Get key).
+  // Only that provider's verdict is merged back — a partial response can
+  // never clobber the other providers' verdicts. A per-provider sequence
+  // guard means an older in-flight reply never overwrites a newer verdict.
+  async function autoTestSubKey(id, value) {
+    const seq = (subAutoSeqRef.current[id] || 0) + 1;
+    subAutoSeqRef.current[id] = seq;
+    setSubTestingId(id);
+    try {
+      const r = await fetchResilient("/api/subtitles/test-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ [id]: value }),
+      });
+      const data = await r.json();
+      if (subAutoSeqRef.current[id] !== seq) return;
+      setSubTest((prev) => ({ ...(prev || {}), [id]: data?.results?.[id] || { provider: id, valid: false, message: "Test request failed", latencyMs: 0 } }));
+    } catch {
+      if (subAutoSeqRef.current[id] !== seq) return;
+      setSubTest((prev) => ({ ...(prev || {}), [id]: { provider: id, valid: false, message: "Test request failed", latencyMs: 0 } }));
+    } finally {
+      if (subAutoSeqRef.current[id] === seq) setSubTestingId((cur) => (cur === id ? null : cur));
     }
-  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
+  }
+  // Task 268: key edits (paste/type/clear/restore) drive the chip in real
+  // time — 900ms after the last keystroke the key is tested against its
+  // provider; an emptied box drops the verdict immediately (chip reads
+  // Invalid). Disabled tab ⇒ no calls (chips are greyed); the pending
+  // signature is NOT marked tested, so re-enabling fires the tests.
+  useEffect(() => {
+    SUB_KEY_IDS.forEach((id) => {
+      const value = (subKeys?.[id] || "").trim();
+      const sig = `${id}:${value}`;
+      if (subTestedSigsRef.current[id] === sig) return;
+      clearTimeout(subAutoTimersRef.current[id]);
+      if (!value) {
+        subTestedSigsRef.current[id] = sig;
+        setSubTest((prev) => {
+          if (!prev || !(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        return;
+      }
+      if (subtitlesDisabled) return; // greyed — will test when re-enabled
+      subAutoTimersRef.current[id] = setTimeout(() => {
+        subTestedSigsRef.current[id] = sig;
+        autoTestSubKey(id, value);
+      }, 900);
+    });
+  }, [subKeys, subtitlesDisabled]);
+  async function ensureSubtitleSaveReady() {
+    if (subtitlesDisabled) return null;
+    const setIds = SUB_KEY_IDS.filter((id) => (subKeys?.[id] || "").trim());
+    if (!setIds.length) {
+      // Task 285 r18 (user): the keyless layer (granite + natsuki + subtitlecat
+      // + anonymous OpenSubtitles) serves subtitle tracks with ZERO API keys —
+      // a zero-key, subtitles-ON save is a VALID configuration now. The old
+      // hard gate ("add at least one valid API key … or disable subtitles")
+      // forced every keyless user into zero-subtitle installs — the exact
+      // "not showing any single subtitles for any languages from all the
+      // subtitle sources" report. Removed.
+      return null;
+    }
+    let verdicts = subTest;
+    const fresh = subTestSig === subKeysSignature();
+    if (!verdicts || !fresh) {
+      try { verdicts = await runLiveKeyTest(); }
+      catch {
+        verdicts = Object.fromEntries(SUB_KEY_IDS.map((id) => [id, { provider: id, valid: false, message: "Test request failed", latencyMs: 0 }]));
+        setSubTest(verdicts);
+        setSubTestSig(subKeysSignature());
+      }
+    }
+    const anyValid = setIds.some((id) => verdicts?.[id]?.valid);
+    if (!anyValid) {
+      // Keys present but ALL rejected: no longer a save BLOCKER — the keyless
+      // layers still cover every selected language. Non-blocking warning:
+      // the save proceeds and the user is told the keys need fixing.
+      return { warn: "Saved — but every pasted API key was rejected by its provider. The built-in keyless layers still serve subtitles; fix or remove the keys in the Subtitles tab for deeper coverage." };
+    }
+    return null;
+  }
+  // Task 267: the language dropdown — a closed box showing the chosen
+  // country languages, opening an alphabetical list with accent-colored tick
+  // marks beside the selected rows (tick sits in a reserved slot so it never
+  // covers the label). Unlimited multi-select; both language lists use it.
+  // Task 285 r6 (user, img_5167): a "Clear all" button now sits BESIDE the
+  // filter input inside the open panel — one tap wipes every selected
+  // language of THIS picker (primary or secondary) and the filter text, with
+  // the panel staying open so the user can immediately re-select from the
+  // full alphabetical list. Draft-only until Save, exactly like every edit.
+  function subLangDropdown({ selected, onToggle, onClear, open, setOpen, query, setQuery, label }) {
+    const chosen = selected.map(subLangLabel).join(", ");
+    const rows = SUB_LANGS_ALPHA.filter((l) => !query || `${l.name} ${l.native} ${l.code}`.toLowerCase().includes(query.toLowerCase()));
+    return h("div", { style: { position: "relative" } },
+      h("button", {
+        type: "button",
+        className: "sub-dd-box",
+        "aria-haspopup": "listbox",
+        "aria-expanded": open,
+        title: chosen || undefined,
+        onClick: () => { setOpen(!open); if (!open) setQuery(""); },
+      },
+        h("span", { className: "sub-dd-value", style: !chosen ? { color: "var(--muted)" } : null }, chosen || label),
+        h(ChevronDown, { size: 15, style: { flex: "none", color: "var(--muted)", transform: open ? "rotate(180deg)" : "none", transition: "transform .15s" } }),
+      ),
+      open ? h("div", { className: "sub-dd-backdrop", onClick: () => setOpen(false) }) : null,
+      open ? h("div", { className: "sub-dd-panel", role: "listbox", "aria-multiselectable": "true", "aria-label": label },
+        h("div", { className: "sub-dd-filterrow" },
+          h("input", { type: "text", value: query, placeholder: "Filter languages…", "aria-label": `Filter ${label}`, className: "sub-dd-filter", autoFocus: true, onChange: (e) => setQuery(e.target.value) }),
+          h("button", {
+            type: "button",
+            className: "sub-dd-clear",
+            disabled: !selected.length,
+            title: "Remove every selected language in this list — then pick again from scratch",
+            "aria-label": `Clear all selected ${label}`,
+            onClick: () => { if (onClear) onClear(); setQuery(""); },
+          }, selected.length ? `Clear all (${selected.length})` : "Clear all"),
+        ),
+        rows.length ? rows.map((l) => {
+          const active = selected.includes(l.code);
+          return h("div", {
+            key: l.code,
+            role: "option",
+            "aria-selected": active,
+            className: `sub-dd-row${active ? " is-active" : ""}`,
+            title: `${l.name} — ${l.native} (${l.code})`,
+            onClick: () => onToggle(l.code),
+          },
+            h("span", { className: "sub-dd-name" }, l.name, h("span", { className: "sub-dd-native" }, l.native)),
+            h("span", { className: "sub-dd-tick" }, active ? h(Check, { size: 15 }) : null),
+          );
+        }) : h("div", { className: "sub-dd-empty" }, "No language matches that filter"),
+      ) : null,
+    );
+  }
+  // Task 267: one shared subtitle-draft reset — used by sign-out AND
+  // reset-to-defaults. Fixes the Task 266 gap where provider keys, language
+  // lists and the dual toggle survived both paths (a reset that kept API
+  // keys was never a reset).
+  function resetSubtitleDraftSettings() {
+    setSubKeys({ subsource: "", subdl: "", wyzie: "", jimaku: "" });
+    setSubTest(null);
+    setSubTestSig("");
+    setSubPrimaryLangs(["en"]);
+    setSubSecondaryLangs([]);
+    setSubDual(false);
+    setSubTypes({ translated: true, retail: true, machine: true, forced: true });
+    setSubHi("include");
+    setSubPlatform("app");
+    setSubLangQueryP("");
+    setSubLangQueryS("");
+    setSaveGateMsg(null);
+    setSubDdOpen({ p: false, s: false });
+  }
+  // Task 285 r5: PENDING-SAVE RECOVERY. A Save whose PUT died to a cold-start
+  // 5xx or a dead network AFTER the payload was built is stashed here and
+  // auto-flushed on the next signed-in session open — the "I typed 4 keys and
+  // toggled dual, the row still resolves zeros" incident can then never leave
+  // data stranded on the device with no trace and no recovery path.
+  // (Task 384: stashPendingAccountSave moved next to fetchResilient — it is
+  // async now and stores huge configs gzip+base64 so the localStorage quota
+  // can no longer silently eat the recovery contract.)
+  function clearPendingAccountSave() {
+    try { localStorage.removeItem(LS.pendingSave); } catch {}
+  }
+  // Task 384: the async stash — huge configs store gzip+base64 ("gz1:")
+  // so the ~5MB localStorage quota cannot silently eat the recovery
+  // contract exactly when it is needed; the flush reads both shapes and
+  // the callers report honestly whether the stash actually persisted.
+  async function stashPendingAccountSave(config) {
+    try {
+      const uuid = accountRef.current?.uuid;
+      if (!uuid || !config) return false;
+      const json = JSON.stringify({ uuid, config, baseVersion: accountBaseRef.current || null, at: Date.now() });
+      if (json.length > 1048576 && typeof CompressionStream !== "undefined") {
+        try { localStorage.setItem(LS.pendingSave, "gz1:" + bytesToBase64(await gzipString(json))); return true; }
+        catch { /* fall through to the raw form */ }
+      }
+      localStorage.setItem(LS.pendingSave, json);
+      return true;
+    } catch { return false; }
+  }
+  async function flushPendingAccountSave(uuid, password) {
+    let entry = null;
+    try {
+      const rawStash = localStorage.getItem(LS.pendingSave) || "null";
+      // Task 384: v2 stashes are gzip+base64 ("gz1:…") — decode before parse.
+      // A gz1 stash cannot exist on a browser without DecompressionStream (the
+      // writer requires CompressionStream, the same gate class), so this guard
+      // never orphans a decodable entry.
+      if (rawStash.startsWith("gz1:")) {
+        if (typeof DecompressionStream === "undefined") return;
+        entry = JSON.parse(await gunzipBytes(base64ToBytes(rawStash.slice(4))));
+      } else {
+        entry = JSON.parse(rawStash);
+      }
+    } catch { entry = null; }
+    if (!entry || typeof entry !== "object") return;
+    if (entry.uuid !== uuid || !entry.config || typeof entry.config !== "object") { clearPendingAccountSave(); return; }
+    // Task 285 r7: STALE-STASH GUARD. The stash replays a payload that was
+    // typed at `entry.at`; if the server row has moved PAST that moment (a
+    // rescue save, another device, the tab that actually succeeded), the
+    // stash is OLDER STATE — publishing it would silently re-zero the row
+    // (the measured r6→r6b flip-flop: keys>0 observed, then zeros again).
+    // The server's configVersion is epoch-ms stamped on every save, so a
+    // simple clock compare decides; a stale stash is dropped with a visible
+    // note instead of overwriting newer bytes.
+    if (Number(entry.at || 0) > 0 && Number(serverConfigVersionRef.current || 0) > Number(entry.at)) {
+      clearPendingAccountSave();
+      setAccountMsg({ kind: "warn", text: "An earlier change that failed to save was kept on this device, but the server already holds a newer configuration — the older copy was discarded to protect it." });
+      return;
+    }
+    try {
+      // Task 384: the replayed payload rides the gzip transport like a live
+      // save (the user's stuck device stash predates the fix and is exactly
+      // the multi-MB class that could never land as raw JSON). A stash beyond
+      // the server's own ceiling is dropped with the honest reason instead of
+      // retrying a payload that can never land.
+      const flushReq = await buildJsonRequest(JSON.stringify({ config: entry.config, password, baseVersion: entry.baseVersion || undefined }));
+      if (flushReq.bytes > MAX_REQUEST_CONFIG_BYTES) {
+        clearPendingAccountSave();
+        setAccountMsg({ kind: "warn", text: "An earlier change that failed to save was larger than the server accepts, so it was discarded — press Save Configuration to store your current settings." });
+        return;
+      }
+      const res = await fetchResilient(`/api/config/update/${encodeURIComponent(uuid)}`, {
+        method: "PUT", headers: flushReq.headers,
+        body: flushReq.body,
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — recovering your last save (retry ${n + 1}/8)…` }) });
+      if (res.ok) {
+        const j = await res.json().catch(() => ({}));
+        if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
+        if (Number(j.configVersion)) serverConfigVersionRef.current = Number(j.configVersion);
+        clearPendingAccountSave();
+        // r30: the recovered save is a real save — its entries may push.
+        activityPushGateRef.current = true;
+        scheduleActivitySync(800);
+        const landed = j.subtitleState || null;
+        if (landed) serverSubStateRef.current = landed;
+        setSavedBaseline(stableConfigJson(entry.config));
+        setAccountMsg({ kind: "ok", text: "Recovered the configuration change that failed to save earlier — it is now on the server and every device using this UUID is up to date." + (landed ? ` Subtitles: ${landed.keys} key(s) · primary ${landed.primary.join(", ") || "none"} · secondary ${landed.secondary.join(", ") || "none"} · dual ${landed.dual ? "on" : "off"}.` : "") });
+      } else {
+        // 401/403/409/413: stale base, wrong password, or a size refusal — the
+        // stash can never land as-is (413 is DETERMINISTIC, not a cold start);
+        // drop it and let the user's next explicit Save (which sees the fresh
+        // on-screen state) do the durable write.
+        clearPendingAccountSave();
+        if (res.status === 409) setAccountMsg({ kind: "warn", text: "A change from an earlier session could not be recovered (the account changed elsewhere meanwhile) — press Save Configuration to store the current settings." });
+        else if (res.status === 413) setAccountMsg({ kind: "warn", text: (await res.json().catch(() => ({})))?.error || "An earlier change was too large to recover and was discarded — press Save Configuration to store the current settings." });
+      }
+    } catch { /* keep the stash — the next signed-in open flushes it */ }
+  }
+  // Task 285 r5: the login-time rescue card's action — put the device's
+  // subtitle settings back into the editor and immediately run the normal
+  // Save flow (requestSave → live key test gate → update-in-place), so the
+  // account row is repaired through the exact same verified path as a manual
+  // save. State setters batch → the effect watching subRescue fires once on
+  // the fresh render and presses Save with the restored values.
+  function restoreSubRescue() {
+    if (!subRescue) return;
+    setSubKeys({ subsource: "", subdl: "", wyzie: "", jimaku: "", ...(subRescue.keys || {}) });
+    setSubPrimaryLangs(Array.isArray(subRescue.primary) && subRescue.primary.length ? subRescue.primary : ["en"]);
+    setSubSecondaryLangs(Array.isArray(subRescue.secondary) ? subRescue.secondary : []);
+    setSubDual(!!subRescue.dual);
+    setSubtitlesDisabled(!!subRescue.disabled);
+    subRescueSaveRef.current = true;
+    setSubRescue(null);
+    setAccountMsg({ kind: "warn", text: "Restoring your subtitle settings to the account…" });
+  }
+  useEffect(() => {
+    if (!subRescueSaveRef.current) return;
+    subRescueSaveRef.current = false;
+    if (!canGenerate) {
+      setAccountMsg({ kind: "warn", text: "Subtitle settings restored into this draft — select at least one source and one quality, then press Save Configuration to publish them to your account." });
+      return;
+    }
+    void requestSave();
+  }, [subRescue]);
+  // The card itself — rendered at the top of the Overview save area and the
+  // Subtitles tab so it is unmissable right after the login that found it.
+  const subRescueCard = () => !subRescue ? null : h("div", { className: "auth-error", role: "status", style: { marginBottom: "12px", borderColor: "var(--warn, #d97706)" } },
+    h("div", { style: { display: "grid", gap: "10px" } },
+      h("span", { style: { display: "block", lineHeight: 1.55 } },
+        `Your account has NO subtitle settings saved on the server (0 keys · no languages · dual off), but this device still holds your settings: ${subRescue.keys ? Object.values(subRescue.keys).filter((v) => String(v || "").trim()).length : 0} API key(s) · primary ${(subRescue.primary || []).join(", ") || "none"} · secondary ${(subRescue.secondary || []).join(", ") || "none"} · dual ${subRescue.dual ? "on" : "off"}. They were never saved — restore them to your account so your addon picks them up.`),
+      // Task 285 r6: name the target account — the divined failure class is
+      // a dashboard signed into UUID A while the installed addon serves UUID
+      // B (B's row stays zeros no matter how often A saves). Showing the
+      // uuid lets the user match it against their addon URL before pressing
+      // Restore.
+      subRescue.uuid ? h("span", { style: { display: "block", color: "var(--muted)", fontSize: "0.78rem", wordBreak: "break-all" } }, `Target account: ${subRescue.uuid} — if your installed addon URL shows a different UUID, log into that one instead (or re-install the addon from this account's Install URL).`) : null,
+      h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+        h("button", { type: "button", className: "button primary", style: { padding: "8px 14px" }, onClick: restoreSubRescue }, "Restore subtitle settings to account"),
+        h("button", { type: "button", className: "button", style: { padding: "8px 14px" }, onClick: () => setSubRescue(null) }, "Dismiss"),
+      ),
+    ));
+  // Task 285 r6: the banner's baseline is TARGET-AWARE. While a version is
+  // the armed edit target, compare the screen against THAT version's last
+  // known saved subtitle state; otherwise compare against the main account's
+  // server copy exactly as before. A missing version entry (never activated
+  // this session) falls back to the main state — conservative, and the
+  // activation path below always fills it before the screen can diverge.
+  function activeSubBaseline() {
+    if (versionFollowArmed && activatedVersionId) {
+      const v = versionSubBaselineRef.current[activatedVersionId];
+      if (v) return v;
+    }
+    return serverSubStateRef.current;
+  }
+  const subSaveWarnRef = useRef(null);
+  async function requestSave() {
+    if (!canGenerate || savingCfg || subGateChecking) return;
+    setAccountMsg(null);
+    setSaveGateMsg(null);
+    subSaveWarnRef.current = null;
+    setSubGateChecking(true);
+    let gate = null;
+    try { gate = await ensureSubtitleSaveReady(); } catch { gate = null; } // keyless layers make the gate non-fatal
+    setSubGateChecking(false);
+    if (gate && gate.block) {
+      setSaveGateMsg(gate.block);
+      setAccountMsg({ kind: "err", text: gate.block });
+      return;
+    }
+    if (gate && gate.warn) subSaveWarnRef.current = gate.warn;
+    if (accountRef.current?.uuid) { void saveToAccount(); }
+    else { setPw1(""); setPw2(""); setPw1Show(false); setPw2Show(false); setPwDialogOpen(true); }
+  }
+  async function saveToAccount() {
+    setSavingCfg(true); setAccountMsg(null);
+    let builtConfig = null;
+    try {
+      // Task 240 (user: "Make only show and get configured as per the config
+      // version … all the config version are just using main configured
+      // setting"): an ACTIVATED version targets THE VERSION ONLY. The old
+      // behavior also saved the version's draft into the MAIN config — every
+      // version edit stomped the main AIO bytes and every copy converged to
+      // the same settings. Now: armed → publish into the version (its own
+      // store entry + the durable library), main untouched. Deactivate on
+      // the card returns to editing the main configuration.
+      if (versionFollowArmed && activatedVersionId) {
+        const version = localVersions.find((v) => v.id === activatedVersionId);
+        const follow = draftSnapshotForActivatedVersion();
+        if (!version || !follow) {
+          // Task 285 r6: "already up to date" means the screen IS the saved
+          // copy — re-scope this version's unsaved-banner baseline from the
+          // live draft so a stale baseline (e.g. the version was edited on
+          // another device and re-synced) can never keep the banner up after
+          // an honest press of Save.
+          if (version) {
+            versionSubBaselineRef.current = { ...versionSubBaselineRef.current, [version.id]: subStateFromConfigMap(applyLiveFormatterPair(buildConfig())) };
+          }
+          setAccountMsg({ kind: "ok", text: `"${version?.label || "This version"}" is already up to date — its addon serves exactly these settings.` });
+          setChipNote({ kind: "ok", text: "Version up to date ✓" });
+          setSavingCfg(false);
+          return;
+        }
+        const followRes = await applyVersionFollow(follow);
+        const ok = followRes?.libOk;
+        const label = version.label || "version";
+        if (ok) {
+          logChange(`Saved into "${label}"`); // r25 Recent changes
+          setAccountMsg({ kind: "ok", text: `Saved into "${label}" — its addon now serves exactly these settings. Your main configuration was not changed.` });
+          setChipNote({ kind: "ok", text: `Saved into ${label} ✓` });
+        } else if (followRes?.stale) {
+          // Task 388 (P3 hunt): honest 409 — the library changed in another
+          // session while this tab was armed; this write was REFUSED (the
+          // other session's rename/delete survives) — same message class as
+          // persistLibraryToServer's r19 guard.
+          setAccountMsg({ kind: "warn", text: `The version library changed in another tab or device, so "${label}" was not updated — reload the page to pick up the latest versions, then press Save into it again.` });
+          setChipNote({ kind: "err", text: "Library changed elsewhere" });
+        } else {
+          setAccountMsg({ kind: "err", text: `Saved into "${label}" on the live addon store, but the server library could not be updated — the change may revert on the next restart. Check your connection and press Save again.` });
+          setChipNote({ kind: "err", text: "Library save failed" });
+        }
+        setSavingCfg(false);
+        return;
+      }
+      const config = applyLiveFormatterPair(buildConfig());
+      builtConfig = config;
+      // Task 384: the durable save rides the gzip transport — pre-flight the
+      // server's own ceiling with an honest message (never a doomed send),
+      // then send (compressed when large). See buildJsonRequest above.
+      const updateReq = await buildJsonRequest(JSON.stringify({ config, password: account.password, baseVersion: accountBaseRef.current || undefined }));
+      if (updateReq.bytes > MAX_REQUEST_CONFIG_BYTES) {
+        setAccountMsg({ kind: "err", text: `Configuration too large to save — the request is ${(updateReq.bytes / 1048576).toFixed(1)}MB, over the ${Math.round(MAX_REQUEST_CONFIG_BYTES / 1048576)}MB limit. Shorten templates or trim config-version snapshots, then save again.` });
+        setChipNote({ kind: "err", text: "Config too large" }); setSavingCfg(false); return;
+      }
+      const res = await fetchResilient(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
+        method: "PUT", headers: updateReq.headers,
+        body: updateReq.body,
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
+      const j = await res.json().catch(() => ({}));
+      if (res.status === 409) { setAccountMsg({ kind: "err", text: j?.error || "This configuration changed on another device — load it first, then save again." }); setChipNote({ kind: "err", text: "Changed elsewhere — load it first" }); setSavingCfg(false); return; }
+      if (res.status === 413) {
+        // Task 384: a size refusal is DETERMINISTIC — the payload can never
+        // land, so next-login auto-recovery would only replay the failure.
+        // Drop any pending stash and say what to do instead.
+        clearPendingAccountSave();
+        setAccountMsg({ kind: "err", text: (j?.error || "Save failed (413).") + " Nothing was lost — your settings stay in this editor; shorten templates or trim version snapshots, then save again." });
+        setChipNote({ kind: "err", text: "Save failed" }); setSavingCfg(false); return;
+      }
+      if (!res.ok) {
+        // Task 285 r5: a cold-start 5xx that exhausted every retry must not
+        // swallow the payload — stash it so the next signed-in open auto-
+        // recovers, and say so instead of a bare "Save failed".
+        if (res.status >= 500) {
+          const stashed = await stashPendingAccountSave(config);
+          setAccountMsg({ kind: "err", text: (j?.error || `Save failed (${res.status}).`) + (stashed ? " Your change is kept on this device and will be saved to the server automatically the next time you open the dashboard signed in." : " Your change is still in this editor — press Save Configuration again to retry.") });
+        } else {
+          setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` });
+        }
+        setChipNote({ kind: "err", text: "Save failed" }); setSavingCfg(false); return;
+      }
+      clearPendingAccountSave();
+      accountBaseRef.current = Number(j.configVersion) || accountBaseRef.current;
+      if (Number(j.configVersion)) serverConfigVersionRef.current = Number(j.configVersion);
+      // Task 196: the server bridged the saved config into the live store
+      // (configSync.setConfig inside the update route) — no client POST.
+      // Record the baseline so the Sync card flips to "All changes saved".
+      setSavedBaseline(stableConfigJson(config));
+      // Task 240: keep the Deactivate restore point fresh — the next
+      // activation must return to the JUST-SAVED main bytes.
+      mainDraftBeforeActivationRef.current = config;
+      // Task 285 r4 (img_5164/5165): VERIFY what actually landed. The server
+      // echoes the persisted config's subtitle summary; if it disagrees with
+      // what this client just sent, the save is NOT silent-good — say so and
+      // ask for another save. Otherwise enumerate what the account now
+      // carries, so "saved" can never again mean "the screen had 4 valid keys
+      // while the row stored zero".
+      const sent = subStateFromConfigMap(config);
+      const landed = j.subtitleState || null;
+      serverSubStateRef.current = sent;
+      if (landed && !subStatesEqual(landed, sent)) {
+        setAccountMsg({ kind: "err", text: `Saved, but your subtitle settings did NOT fully reach the server (server has: ${landed.keys} keys · ${landed.primary.join(", ") || "none"} · ${landed.secondary.join(", ") || "no secondary"} · dual ${landed.dual ? "on" : "off"}). Press Save again.` });
+        setChipNote({ kind: "err", text: "Subtitle settings missing — save again" });
+        setSavingCfg(false);
+        return;
+      }
+      const subSummary = sent.keys || sent.primary.length || sent.secondary.length || sent.dual
+        ? ` Subtitles: ${sent.keys} provider key${sent.keys === 1 ? "" : "s"} · primary ${sent.primary.join(", ") || "none"} · secondary ${sent.secondary.join(", ") || "none"} · dual ${sent.dual ? "ON" : "off"}.`
+        : "";
+      logChange("Saved configuration to server"); // r25 Recent changes
+      // r30: THIS save's session entries (the changes it covers + this line)
+      // may now reach the server ledger — open the one-shot push gate.
+      activityPushGateRef.current = true;
+      scheduleActivitySync(800);
+      setAccountMsg({ kind: "ok", text: `Configuration saved — every device using this UUID is up to date.${subSummary}` });
+      setChipNote({ kind: "ok", text: "Saved ✓" });
+      if (subSaveWarnRef.current) { setAccountMsg({ kind: "warn", text: subSaveWarnRef.current }); subSaveWarnRef.current = null; }
+    } catch (e) {
+      // Task 285 r5: network-class death after retries — the payload was
+      // fully built; stash it for the next-session auto-recovery.
+      if (builtConfig) {
+        const stashed = await stashPendingAccountSave(builtConfig);
+        setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) + (stashed ? " Your change is kept on this device and will be saved to the server automatically the next time you open the dashboard signed in." : " Your change is still in this editor — press Save Configuration again to retry.") });
+      } else {
+        setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) });
+      }
+      setChipNote({ kind: "err", text: "Save failed" });
+    }
+    setSavingCfg(false);
+  }
+  async function createConfiguration() {
+    if (savingCfg || pw1.length < 6 || pw1 !== pw2) return;
+    setSavingCfg(true); setAccountMsg(null);
+    try {
+      // Task 235: same follow as saveToAccount — a fresh account save also
+      // publishes the activated version's snapshot (anonymous sessions can
+      // hold local versions; the created account must carry the healed copy).
+      const follow = draftSnapshotForActivatedVersion();
+      const config = withFollowedLibrary(applyLiveFormatterPair(buildConfig()), follow);
+      // Task 384: the create flow rides the same gzip transport + honest
+      // pre-flight as the update-in-place save above.
+      const createReq = await buildJsonRequest(JSON.stringify({ config, password: pw1, addonPassword: accountAddonPassword || undefined, securityEmail: pwEmail.trim() || undefined }));
+      if (createReq.bytes > MAX_REQUEST_CONFIG_BYTES) {
+        setAccountMsg({ kind: "err", text: `Configuration too large to save — the request is ${(createReq.bytes / 1048576).toFixed(1)}MB, over the ${Math.round(MAX_REQUEST_CONFIG_BYTES / 1048576)}MB limit. Shorten templates or trim config-version snapshots, then try again.` });
+        setSavingCfg(false); return;
+      }
+      // Task 285 r4: cold-start resilient (same contract as saveToAccount).
+      const res = await fetchResilient("/api/config/save", {
+        method: "POST", headers: createReq.headers,
+        // Task 285 r13: the OPTIONAL security email rides along (empty →
+        // undefined → server stores null; the account then simply can't use
+        // the email reset path — the dialog warned about that at signup).
+        body: createReq.body,
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setSavingCfg(false); return; }
+      accountBaseRef.current = Number(j.configVersion) || null;
+      if (Number(j.configVersion)) serverConfigVersionRef.current = Number(j.configVersion);
+      // Task 196: baseline from the exact config that was saved; the server
+      // bridged it into the store already. Task 235: the baseline is the
+      // PATCHED payload (healed library) — the state follows via
+      // applyVersionFollow below, so the Sync card must compare against
+      // what actually landed on the server.
+      accountApplyAuth(j.userUUID, pw1);
+      // r30: account CREATION is itself a save — this session's entries (the
+      // changes the new account was created from) may reach the ledger.
+      activityPushGateRef.current = true;
+      setSavedBaseline(stableConfigJson(config));
+      // Task 285 r4: the freshly created account's server copy is exactly
+      // this payload — baseline the banner compare against it too.
+      serverSubStateRef.current = subStateFromConfigMap(config);
+      if (follow) applyVersionFollow(follow);
+      setPwDialogOpen(false); setPw1(""); setPw2(""); setPwEmail("");
+      logChange("Created account — configuration saved"); // r25 Recent changes
+      setAccountMsg({ kind: "ok", text: "Configuration saved to the server under a fresh UUID. Store the UUID and password somewhere safe — you need both to get back in." });
+      if (subSaveWarnRef.current) { subSaveWarnRef.current = null; } // fresh UUID has no keys yet — the Subtitles tab copy covers it
+    } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
+    setSavingCfg(false);
+  }
+  function openLogin(prefillUuid) {
+    setLoginUuid(prefillUuid || ""); setLoginPw(""); setLoginPwShow(false); setAccountMsg(null);
+    setLoginUuidLocked(false);
+    // r19 P0 fix: the leftover setResumeLogin call here referenced a state
+    // REMOVED with the r18 session-resume teardown — openLogin threw a
+    // ReferenceError on EVERY login path (gear deep link effect, topbar
+    // Log-in, Overview Load Configuration). The gear effect crash unmounted
+    // the whole tree (permanent blank page); button paths never opened the
+    // dialog. Line deleted; behavior = plain login dialog only.
+    setLoginOpen(true);
+  }
+  async function loadConfiguration() {
+    const uuid = loginUuid.trim();
+    if (loadingCfg || !uuid || !loginPw) return;
+    setLoadingCfg(true); setAccountMsg(null);
+    try {
+      // Task 285 r4: cold-start resilient login — the user-reported "first
+      // attempt 502, second attempt logged in" flow now self-heals with a
+      // visible waking note instead of dying on attempt one.
+      const res = await fetchResilient(`/api/config/load/${encodeURIComponent(uuid)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: loginPw, addonPassword: accountAddonPassword || undefined }),
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Load failed (${res.status}).` }); setLoadingCfg(false); return; }
+      // Task 285 r7: stamp the server's durable version — the stale-stash
+      // guard compares every pending stash against this the moment the
+      // session signs in.
+      serverConfigVersionRef.current = Number(j.config?.configVersion) || serverConfigVersionRef.current;
+      // Task 240: capture the login-time bytes BEFORE the restore — the MAIN
+      // config becomes the Deactivate path's restore point, and a restored
+      // Activated marker schedules its GENUINE reactivation (the version's
+      // own settings become the draft; the card stops lying). A gear deep
+      // link skips the marker reactivation — the deep link names its own
+      // version and that activation wins.
+      const restoredMarker = (typeof j.config?.activated_version_id === "string"
+        && Array.isArray(j.config?.local_versions)
+        && j.config.local_versions.some((v) => v && v.id === j.config.activated_version_id))
+        ? j.config.activated_version_id
+        : null;
+      mainDraftBeforeActivationRef.current = j.config || null;
+      // Task 271 (user: "i opened the gear icon from main addon not the
+      // configured id … showing the another configured movies and series
+      // config version which i installed later"): the MAIN addon's own gear
+      // deep link — /stremio/<uuid>/configure with NO ?version= (exactly the
+      // configURL the main manifest advertises) — is an identity just like a
+      // version deep link: this gear belongs to the MAIN addon, so the login
+      // must land on the MAIN configuration. A version installed LATER used
+      // to hijack this login twice over: the durable Activated marker
+      // restored its badge and reactivated its snapshot (Task 240 path, incl.
+      // the library restore inside applyServerConfig), and the freshest
+      // manifest add-gesture stamp activated it again (Task 241 path). Both
+      // stay DORMANT here and the marker is stripped from the IN-MEMORY
+      // restore only — the saved marker in the database is untouched, and
+      // each version addon's own gear still names itself (?version= since
+      // Task 232, the path slug since Task 226 — Task 272) and activates
+      // itself exactly as before. A foreign-uuid login on this page keeps
+      // the plain-login behavior (the gear identity names its own account).
+      // Task 272: urlGearSlug present means a VERSION addon's gear on the old
+      // path form — NEVER the main gear (the main configURL has no slug).
+      const mainGearDeepLink = Boolean(urlConfigUuid) && !urlVersionParam && !urlGearSlug && uuid === urlConfigUuid;
+      const restoreConfig = mainGearDeepLink && j.config && typeof j.config === "object"
+        ? { ...j.config, activated_version_id: null }
+        : (j.config || null);
+      // Task 285 r5: capture the DEVICE's subtitle state BEFORE the server
+      // restore overwrites it. If the server row resolves all-empty while
+      // this device held a configured draft (the img_5164/5165 data-loss
+      // class), the login offers a one-click restore+save instead of
+      // silently clobbering the device's settings with the empty copy.
+      const preLoginSubRescue = {
+        keys: { ...(subKeys || {}) },
+        primary: [...(subPrimaryLangs || [])],
+        secondary: [...(subSecondaryLangs || [])],
+        dual: !!subDual,
+        disabled: !!subtitlesDisabled,
+      };
+      const serverSubState = j.subtitleState || subStateFromConfigMap(restoreConfig || {});
+      // Task 285 r6: the rescue must fire only when the DEVICE holds settings
+      // that are WORTH restoring — not the boot defaults. The old check
+      // counted primary=["en"] (the factory default every fresh page boots
+      // with) as "configured", so a user who opened the dashboard fresh and
+      // logged into a zero-row account got a rescue card offering to
+      // "restore" defaults — noise that dilutes the one real card. Now:
+      // a provider key, a secondary language, dual on, or a non-default
+      // primary list (anything beyond the lone "en") counts as configured.
+      const deviceKeysSet = Object.values(preLoginSubRescue.keys || {}).some((v) => String(v || "").trim());
+      const primaryIsBareDefault = preLoginSubRescue.primary.length === 1 && preLoginSubRescue.primary[0] === "en";
+      const deviceHasSubs = deviceKeysSet
+        || preLoginSubRescue.secondary.length > 0
+        || preLoginSubRescue.dual
+        || (preLoginSubRescue.primary.length > 0 && !primaryIsBareDefault);
+      const serverHasSubs = (serverSubState.keys || 0) > 0 || (serverSubState.secondary || []).length > 0
+        || !!serverSubState.dual
+        || ((serverSubState.primary || []).length > 0 && !(serverSubState.primary.length === 1 && serverSubState.primary[0] === "en"));
+      setSubRescue(deviceHasSubs && !serverHasSubs ? { ...preLoginSubRescue, uuid: j.userUUID || uuid } : null);
+      pendingMarkerReactivateRef.current = (!urlVersionParam && !urlGearSlug && !mainGearDeepLink && restoredMarker) ? restoredMarker : null;
+      // Task 241: a plain login (no gear deep link) defers to the ADD-gesture
+      // hint — the version whose manifest the app just fetched activates once
+      // the hints response lands (the effect below). A gear deep link skips
+      // this: the deep link already names its own version (version gear) or
+      // the main addon (main gear — Task 271).
+      pendingHintActivateRef.current = (!urlVersionParam && !urlGearSlug && !mainGearDeepLink) ? Date.now() : null;
+      // Task 198: libraries:true — the login is the ONE path that restores
+      // the saved config's formatter templates, versions and activated
+      // marker (server copy only).
+      applyServerConfig(restoreConfig || {}, { libraries: true });
+      // Task 285 r14: stash the account's stored security email — the Account
+      // tab's field shows THIS ("Not set" when null) and edits save through
+      // the dedicated /api/account/security-email endpoint.
+      const loginEmail = typeof j.securityEmail === "string" ? j.securityEmail : "";
+      setSecurityEmail(loginEmail);
+      setSecurityEmailDraft(loginEmail);
+      setSecurityEmailMsg(null);
+      // Task 236: a fresh login disarms the draft-follow — the restored
+      // draft is the MAIN config; the restored activated marker alone must
+      // never publish the main draft into the version (the Task 236 clobber
+      // repro). Arming happens only at real activation gestures.
+      setVersionFollowArmed(false);
+      accountBaseRef.current = Number(j.config?.configVersion) || null;
+      accountApplyAuth(j.userUUID || uuid, loginPw);
+      refreshInstallHints(); // Task 232: badge the version cards with what's actually in the app
+      // Task 196 + 201: interim baseline from the SERVER copy (transport
+      // keys stripped by stableConfigJson) covers the one-commit window
+      // until the pendingBaselineRef effect re-baselines from the REBUILT
+      // live config — the raw server JSON is not byte-comparable with
+      // buildConfig() output (schema drift), and comparing across shapes
+      // lit a false "Unsaved changes" on every fresh login (img 5060).
+      pendingBaselineRef.current = true;
+      setSavedBaseline(stableConfigJson(restoreConfig || {}));
+      logChange("Signed in"); // r25 Recent changes (the restore itself is suppressed)
+      setLoginOpen(false); setLoginPw("");
+      setAccountMsg({ kind: "ok", text: mainGearDeepLink
+        ? "Configuration loaded — this gear belongs to your main PhoeniX addon, so your MAIN configuration is active. Each config version keeps its own settings on its own addon's gear."
+        : "Configuration loaded — this device now syncs with that UUID." });
+    } catch (e) { setAccountMsg({ kind: "err", text: "Load failed: " + (e?.message || e) }); }
+    setLoadingCfg(false);
+  }
+  // ── Task 285 r12+r13: SAFE CREDENTIAL RESET (the login dialog's "Forgot
+  // password?" flow). Replaces the REMOVED addon-URL adopt feature as the
+  // account-recovery path. r13 (user order): TWO-STAGE — stage 1 verifies the
+  // account's SECURITY EMAIL (the optional signup field; no password needed,
+  // "just to verify"), stage 2 sets the new password with a confirmation.
+  // The success state surfaces a FRESH install URL because every previously
+  // minted install URL (old PHX1 credential) stops authenticating by
+  // design — a credential reset also revokes leaked addon URLs.
+  function openResetDialog() {
+    setResetUuid(loginUuid.trim());
+    // Task 285 r13: two-stage flow always opens at the email verify stage.
+    setResetStage("verify");
+    setResetEmail(""); setResetPw(""); setResetPw2("");
+    setResetPwShow(false); setResetPw2Show(false);
+    setResetMsg(null); setResetResult(null); setResetUrlCopied(false);
+    setLoginOpen(false);
+    setResetOpen(true);
+  }
+  // Task 285 r13 — STAGE 1: verify the account's security email. No password
+  // required (the user's exact spec: "no password required for email address,
+  // just to verify"). The server's error text is shown verbatim — including
+  // the mismatch error the user dictated: "Email address not verified with
+  // your added security email address."
+  async function verifyResetEmail() {
+    if (resetBusy) return;
+    const uuid = resetUuid.trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid)) {
+      setResetMsg({ kind: "err", text: "Enter the account UUID — it is the segment of your addon URL right after /stremio/ (Stremio → Addons → PhoeniX → Details → copy the URL)." });
+      return;
+    }
+    if (!resetEmail.trim()) {
+      setResetMsg({ kind: "err", text: "Enter the security email address you added when creating this account." });
+      return;
+    }
+    setResetBusy(true); setResetMsg(null);
+    try {
+      const res = await fetchResilient("/api/credential/reset/verify", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uuid, email: resetEmail.trim() }),
+      }, { onRetry: (n, st) => setResetMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setResetMsg({ kind: "err", text: j?.error || `Verification failed (${res.status}).` }); setResetBusy(false); return; }
+      setResetStage("set"); setResetMsg(null); setResetBusy(false);
+    } catch (e) {
+      setResetMsg({ kind: "err", text: "Verification failed: " + (e?.message || e) });
+      setResetBusy(false);
+    }
+  }
+  // Task 285 r13 — STAGE 2: set the new password (+ confirmation, the user's
+  // "users can add new password with confirmation password again"). The email
+  // rides along and the SERVER re-verifies it — the verify stage is only UX.
+  async function submitCredentialReset() {
+    if (resetBusy) return;
+    const uuid = resetUuid.trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid)) {
+      setResetMsg({ kind: "err", text: "Enter the account UUID — it is the segment of your addon URL right after /stremio/ (Stremio → Addons → PhoeniX → Details → copy the URL)." });
+      return;
+    }
+    if (!resetPw || resetPw.length < 6) {
+      setResetMsg({ kind: "err", text: "Choose a new password of at least 6 characters." });
+      return;
+    }
+    if (resetPw !== resetPw2) {
+      setResetMsg({ kind: "err", text: "The confirmation password does not match the new password." });
+      return;
+    }
+    if (!resetEmail.trim()) {
+      setResetStage("verify");
+      setResetMsg({ kind: "err", text: "Verify your security email first." });
+      return;
+    }
+    setResetBusy(true); setResetMsg(null);
+    try {
+      const res = await fetchResilient("/api/credential/reset", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uuid, newPassword: resetPw, email: resetEmail.trim() }),
+      }, { onRetry: (n, st) => setResetMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setResetMsg({ kind: "err", text: j?.error || `Reset failed (${res.status}).` }); setResetBusy(false); return; }
+      setResetResult({ uuid: j.uuid || uuid, installUrl: j.installUrl || null });
+      setResetBusy(false);
+    } catch (e) {
+      setResetMsg({ kind: "err", text: "Reset failed: " + (e?.message || e) });
+      setResetBusy(false);
+    }
+  }
+  function backToLoginAfterReset() {
+    setLoginUuid(resetResult?.uuid || resetUuid.trim());
+    setLoginPw("");
+    setAccountMsg({ kind: "warn", text: "Password reset — sign in with your NEW password. Re-install the addon from the fresh Install URL the reset gave you: your previously installed addon URLs no longer work." });
+    setResetOpen(false);
+    setLoginOpen(true);
+    window.setTimeout(() => {
+      const el = document.getElementById("login-pw-input");
+      if (el) { try { el.focus({ preventScroll: true }); } catch { el.focus(); } }
+    }, 60);
+  }
+  // Gesture-safe copy (the r11 contract): execCommand runs synchronously
+  // inside the click, so the button can never go dead like the old
+  // clipboard-first handlers did. Task 396 (P3 hunt): the async clipboard
+  // backup is now CONSUMED (legacy-fail + async-success reports "Copied!")
+  // and a watchdog turns a hung backup into feedback — the same shape as
+  // copyPlain's chain, so this button matches the site-wide contract.
+  function copyResetInstallUrl() {
+    if (!resetResult?.installUrl) return;
+    const done = () => { setResetUrlCopied(true); window.setTimeout(() => setResetUrlCopied(false), 1400); };
+    let res = null;
+    try { res = copyTextSync(resetResult.installUrl); } catch {}
+    if (res && res.legacyOk) { done(); return; }
+    if (res && res.asyncOk) {
+      const settled = { v: false };
+      res.asyncOk.then(() => { settled.v = true; done(); }, () => { settled.v = true; done(); });
+      window.setTimeout(() => { if (!settled.v) done(); }, 1200);
+      return;
+    }
+    done();
+  }
+  function accountSignOut() {
+    suppressChangeLog(); // r25: the bulk default reset is one "Signed out" entry
+    accountRef.current = { uuid: null, sid: null };
+    activityCredRef.current = { uuid: null, password: null }; // r26: stop the feed sync
+    accountBaseRef.current = null;
+    setAccount({ uuid: "", password: "", authed: false });
+    // Task 285 r14: the security-email field belongs to the signed-in account
+    // — sign-out clears it (like every other account-scoped state here).
+    setSecurityEmail(""); setSecurityEmailDraft(""); setSecurityEmailMsg(null);
+    // Task 196: signing out returns the page to a clean DEFAULT
+    // configuration. The settings on screen belonged to the signed-in UUID's
+    // server copy — without the session there is nothing authenticated to
+    // show, and a logged-out (or new-configuration) page must never display
+    // another configuration's settings. The saved configuration stays in
+    // the database untouched and comes back only when its UUID + password
+    // are entered again.
+    // Task 198: the LIBRARIES are server-side data now — sign-out empties
+    // them too (they belonged to that UUID's saved config and come back
+    // with its next login). Nothing config-derived survives in the browser.
+    setSelectedSources(Object.fromEntries(providers().map((p) => [p.key, true])));
+    setSelectedQualities(initialSelectedQualities);
+    setSubtitlesDisabled(true); // Task 285 r14: default configuration = subtitles off (new-configuration parity)
+    resetSubtitleDraftSettings(); // Task 267: keys/languages/dual/trio die with the session
+    // Task 396 (P2 hunt): the FebBox ui cookie is ACCOUNT-SCOPED config data
+    // (restored per-account at sign-in, persisted at save) — it dies with the
+    // session too, or the next Save would silently publish the signed-out
+    // account's credential into the next account's config (the exact
+    // cross-contamination class the Task-198 purge was built to kill).
+    setFebboxToken("");
+    setDisableDirect(false);
+    setQualityLimits({});
+    setGroupBy("none");
+    setSortBy("quality");
+    setProviderOrder([]);
+    setMaxTimeout(15);
+    setMinSizeGb("");
+    setMaxSizeGb("");
+    const defPair = { name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description };
+    setFormatterName(defPair.name);
+    setFormatterDescription(defPair.description);
+    setCommittedFormatter(defPair);
+    setFormatterPreset(detectFormatterPreset(defPair.name, defPair.description));
+    setActiveTemplateId(null);
+    rememberEditingSaved(null);
+    setEditorBaseline(defPair);
+    setSavedTemplates([]); // Task 198: library reset — server-side data of the signed-out uuid
+    setLocalVersions([]);  // Task 198: library reset — server-side data of the signed-out uuid
+    setInstallHints(null); // Task 232: hints belong to the signed-out uuid too
+    clearActivatedVersion(); // nothing is activated anymore — settings are defaults
+    setVersionFollowArmed(false); // Task 236: sign-out disarms the draft-follow
+    pendingMarkerReactivateRef.current = null; // Task 240: no marker survives sign-out
+    pendingHintActivateRef.current = null; // Task 241: no add-gesture survives sign-out
+    mainDraftBeforeActivationRef.current = null; // Task 240: the main bytes belonged to that session
+    setSavedBaseline(null);
+    // r30: the Themes look and the base theme belonged to the signed-in
+    // session's view — sign-out returns them to the stock defaults too
+    // (nothing config-derived survives in the browser).
+    setLook({ ...LOOK_DEFAULTS });
+    setTheme("dark");
+    setAccountTick((t) => t + 1);
+    // r30: the feed's entries belonged to that account/session — clear it;
+    // the "Signed out" line below becomes the fresh feed's only entry, and
+    // the push gate closes (nothing unsaved may reach the server).
+    setChangeLog([]);
+    activityPushGateRef.current = false;
+    logChange("Signed out"); // r25 Recent changes (reference wording)
+    setAccountMsg({ kind: "ok", text: "Signed out — this page is back to the default configuration. The saved configuration stays on the server; installed addons keep working." });
+  }
+  // ── Task 195: auto-open the Load Saved Configuration dialog on a gear deep
+  // link. Waits for sourcesReady so the dialog appears over the REAL dashboard
+  // (the loading gate would otherwise swallow it), prompts exactly once per
+  // page load, and stays quiet when the very uuid is already signed in.
+  useEffect(() => {
+    if (!urlConfigUuid || urlLoginPromptedRef.current || !sourcesReady) return;
+    urlLoginPromptedRef.current = true;
+    if (accountRef.current?.uuid === urlConfigUuid) return;
+    openLogin(urlConfigUuid);
+    setLoginUuidLocked(true);
+  }, [sourcesReady]);
+
+  // ── r25 RECENT CHANGES: the diff engine ──
+  // Runs after every commit. While the page boots (registry still loading) it
+  // only re-baselines — the boot's null→all-on registry flip is not a user
+  // change. A suppress flag (set by named actions) re-baselines silently.
+  // Otherwise the latest snapshot is staged and a 700ms quiet window diffs
+  // baseline-vs-latest ONCE, so typing, dragging sliders and rapid toggles
+  // each produce exactly one settled entry.
+  useEffect(() => {
+    if (!sourcesReady || !selectedSources) return;
+    const snap = changeSnapshot({
+      sources: selectedSources,
+      qualities: selectedQualities,
+      limits: qualityLimits,
+      order: providerOrder,
+      groupBy, sortBy,
+      timeout: maxTimeout,
+      minGb: minSizeGb, maxGb: maxSizeGb,
+      noDirect: disableDirect,
+      subsOff: subtitlesDisabled,
+      keys: subKeys,
+      pLangs: subPrimaryLangs, sLangs: subSecondaryLangs,
+      dual: subDual, types: subTypes, hi: subHi, platform: subPlatform,
+      febbox: febboxToken,
+      look,
+    });
+    if (changeSuppRef.current) {
+      changeSuppRef.current = false;
+      changeBaselineRef.current = snap;
+      changePendingRef.current = null;
+      return;
+    }
+    if (!changeBaselineRef.current) { changeBaselineRef.current = snap; return; }
+    changePendingRef.current = snap;
+    if (changeTimerRef.current) return;
+    changeTimerRef.current = window.setTimeout(() => {
+      changeTimerRef.current = null;
+      const next = changePendingRef.current;
+      const prev = changeBaselineRef.current;
+      changePendingRef.current = null;
+      if (!next || !prev) return;
+      changeBaselineRef.current = next;
+      for (const m of describeChangeDiff(prev, next)) logChange(m);
+    }, CHANGE_DEBOUNCE_MS);
+  });
+
+  // ── Task 285 r18 (user order): LOGIN GATE SCOPE — the login prompt exists
+  // ONLY when the URL carries a uuid (the gear deep link above). A plain
+  // https://<addon>/ open must land on the FRESH default configuration like
+  // the r6 era — the r14 session-resume auto-prompt (which re-opened the
+  // login dialog on every plain reload via LS.lastAccount) is REMOVED. The
+  // manual "Log in with a saved configuration's UUID + password" button in
+  // the sidebar stays for users who want to restore an account by hand.
+  // ("make same for this configuration login only, not for other settings")
+
+  // ── Task 285 r14: Account-tab Security Email save ──
+  // POST /api/account/security-email verifies the session password and writes
+  // ONLY the email columns (never the config). Empty input = REMOVE the
+  // stored email (the field's helper text says so — honest, since a cleared
+  // email means the reset-by-email path goes away for that account).
+  async function saveSecurityEmail() {
+    if (securityEmailBusy || !accountRef.current?.uuid || !account.password) return;
+    setSecurityEmailBusy(true); setSecurityEmailMsg(null);
+    try {
+      const res = await fetchResilient("/api/account/security-email", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          uuid: accountRef.current.uuid,
+          password: account.password,
+          securityEmail: securityEmailDraft.trim() || null,
+        }),
+      }, { onRetry: (n, st) => setSecurityEmailMsg({ ok: false, text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setSecurityEmailMsg({ ok: false, text: j?.error || `Save failed (${res.status}).` }); setSecurityEmailBusy(false); return; }
+      const stored = typeof j.securityEmail === "string" ? j.securityEmail : "";
+      setSecurityEmail(stored);
+      setSecurityEmailDraft(stored);
+      setSecurityEmailMsg({ ok: true, text: stored
+        ? "Security email saved — use it to verify a password reset in the Forgot password dialog."
+        : "Security email removed — this account can no longer reset its password by email." });
+    } catch (e) {
+      setSecurityEmailMsg({ ok: false, text: "Save failed: " + (e?.message || e) });
+    }
+    setSecurityEmailBusy(false);
+  }
+
+  // ── Task 404: ACCOUNT PROTECTION — Addon access handlers ──
+  // refreshAddonAccess mirrors the is-trusted identity GET (trusted + the
+  // account's current addon auth mode) whenever a session exists on the
+  // Account tab. setAddonMode / revokeAddonTrust post the session's real
+  // password (the same credential the save + activity-sync paths send) with
+  // the /update gate shape server-side; the addon-password second factor
+  // rides accountAddonPassword exactly like the delete flow. Actions are
+  // press-then-confirm armed (destructive-action pattern).
+  const refreshAddonAccess = useCallback(async () => {
+    const uuid = accountRef.current?.uuid;
+    if (!uuid) { setAddonAccess(null); return; }
+    try {
+      const res = await fetch(`/api/config/is-trusted/${encodeURIComponent(uuid)}`).then((r) => (r.ok ? r.json() : null));
+      if (res && typeof res === "object") setAddonAccess({ trusted: !!res.trusted, addonProtected: !!res.addonProtected });
+    } catch { /* keep the last known state */ }
+  }, []);
+  useEffect(() => {
+    if (activeTab === "account" && accountRef.current?.uuid) void refreshAddonAccess();
+  }, [activeTab, accountTick, refreshAddonAccess]);
+  async function postAddonAccess(path, body) {
+    const cred = activityCredRef.current;
+    if (!cred?.uuid || !cred.password) { setAddonAccessMsg({ ok: false, text: "Sign in first — this action verifies your account password." }); return null; }
+    setAddonAccessBusy(true); setAddonAccessMsg(null);
+    try {
+      const res = await fetch(path, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: cred.password, addonPassword: accountAddonPassword || undefined, ...body }),
+      });
+      const j = await res.json().catch(() => null);
+      if (!res.ok || !j?.success) {
+        setAddonAccessMsg({ ok: false, text: j?.error || `Request failed (${res.status}).` });
+        setAddonAccessArm(null);
+        setAddonAccessBusy(false);
+        return null;
+      }
+      setAddonAccessArm(null);
+      setAddonAccessBusy(false);
+      return j;
+    } catch {
+      setAddonAccessMsg({ ok: false, text: "Network error — try again." });
+      setAddonAccessBusy(false);
+      return null;
+    }
+  }
+  async function setAddonMode(mode) {
+    const uuid = activityCredRef.current?.uuid;
+    if (!uuid) return;
+    const j = await postAddonAccess(`/api/account/addon-mode/${encodeURIComponent(uuid)}`, { mode });
+    if (!j) return;
+    setAddonAccess((prev) => ({ trusted: prev?.trusted || false, addonProtected: !!j.addonProtected }));
+    if (j.protectedInstallUrl) { setProtectedUrl(j.protectedInstallUrl); setProtectedUrlCopied(false); }
+    setAddonAccessMsg({ ok: true, text: mode === "protected"
+      ? "Addon protected — the open install URL has stopped working. Copy the protected URL below and reinstall it in Stremio."
+      : "Addon unlocked — the open install URL works again (no reinstall needed on previously installed open URLs)." });
+  }
+  async function revokeAddonTrust() {
+    const uuid = activityCredRef.current?.uuid;
+    if (!uuid) return;
+    const j = await postAddonAccess(`/api/account/trust/revoke/${encodeURIComponent(uuid)}`, {});
+    if (!j) return;
+    setAddonAccess((prev) => ({ addonProtected: prev?.addonProtected || false, trusted: false }));
+    setAddonAccessMsg({ ok: true, text: "Trusted status revoked — every device is asked for the addon password again on the next account action. It re-grants after your next password-verified save." });
+  }
+  function copyProtectedUrl() {
+    if (!protectedUrl) return;
+    let res = false;
+    try { res = copyTextSync(protectedUrl); } catch { res = false; }
+    setProtectedUrlCopied(res);
+    if (res) window.setTimeout(() => setProtectedUrlCopied(false), 1500);
+  }
+
+  // Task 232: consume the pending ?version= activation once the login has
+  // restored this uuid's library. Fires only when (a) a version param is
+  // pending, (b) the library commit landed (localVersions non-empty), and
+  // (c) the signed-in uuid matches the deep link's uuid. Matching is the
+  // stable version id first (what every dashboard-emitted URL carries), then
+  // the stamped label slug (Task 238 — the delete+re-create class), then the
+  // Task 226-era label-slug param. Activation is EXACTLY the card's
+  // Activate button — applyServerConfig(settings only) + the Activated
+  // marker; libraries are never touched. Unknown slug / deleted version /
+  // wrong uuid: the ref clears and the plain login restore stays — now with
+  // an honest note instead of a silent aio-looking surprise (Task 238).
+  useEffect(() => {
+    const want = pendingVersionActivateRef.current;
+    if (!want || !sourcesReady || !localVersions.length) return;
+    const uuid = accountRef.current?.uuid;
+    if (!uuid || (urlConfigUuid && uuid !== urlConfigUuid)) return;
+    pendingVersionActivateRef.current = null;
+    void resolveAndActivateVersion(want, { fromDeepLink: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localVersions, sourcesReady, accountTick]);
+
+  // Task 240: the login-restored Activated marker REACTIVATES for real —
+  // the version's own snapshot is applied to the draft (the WYSIWYG store
+  // read, the exact bytes its addon serves) and the follow arms, so Save
+  // Changes publishes into THAT version. The Task 236 clobber class is then
+  // structurally impossible: the draft IS the version's bytes, so an
+  // ordinary save can never push the main config into the version, and the
+  // card's "Activated ✓" finally means what it says. Skipped when a gear
+  // deep link is pending — the deep link names its own version.
+  useEffect(() => {
+    const marker = pendingMarkerReactivateRef.current;
+    if (!marker || !sourcesReady || !localVersions.length) return;
+    pendingMarkerReactivateRef.current = null;
+    if (!accountRef.current?.uuid) return;
+    void (async () => {
+      const ok = await resolveAndActivateVersion(marker, { fromDeepLink: false });
+      if (ok) {
+        setVersionNote({ text: "Restored your last activated version — its own saved settings are the active draft and Save Configuration stores changes into it. Deactivate on its card returns to your main configuration.", at: Date.now() });
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localVersions, sourcesReady, accountTick]);
+
+  // Task 241: the ADD-gesture activation. When the app just fetched a
+  // version's own manifest.json (the user added/re-installed THAT version's
+  // addon) and the user then logs in WITHOUT a gear deep link, the durable
+  // marker (an older activation, e.g. AIO) used to win — "added the test
+  // manifest url and login … still aio is selected". Now the freshest
+  // UNAMBIGUOUS manifest stamp within the window activates instead. Guards:
+  // a gear deep link wins (the ref is never set), ambiguous stamps (two
+  // versions fetched within 5s of each other — an app-wide manifest
+  // revalidation) keep the marker, and an unknown/stale hint is a no-op.
+  useEffect(() => {
+    if (!pendingHintActivateRef.current) return;
+    const hints = installHints && installHints.manifests ? installHints.manifests : null;
+    if (!hints || !sourcesReady || !localVersions.length) return;
+    if (!accountRef.current?.uuid) { pendingHintActivateRef.current = null; return; }
+    pendingHintActivateRef.current = null;
+    if (urlVersionParam) return; // a deep link always names its own version
+    const WINDOW_MS = 15 * 60 * 1000;   // the add→login window
+    const AMBIGUITY_MS = 5 * 1000;      // two stamps this close = app-wide refresh
+    const fresh = Object.entries(hints)
+      .filter(([vid, ts]) => vid && vid !== "__main__" && Number(ts) > 0 && (Date.now() - Number(ts)) < WINDOW_MS)
+      .sort((a, b) => Number(b[1]) - Number(a[1]));
+    if (!fresh.length) return;
+    const [topVid, topTs] = fresh[0];
+    const tied = fresh.some(([, ts]) => Math.abs(Number(ts) - Number(topTs)) < AMBIGUITY_MS && ts !== topTs)
+      || fresh.slice(1).some(([vid, ts]) => Math.abs(Number(ts) - Number(topTs)) < AMBIGUITY_MS);
+    if (tied) return; // a revalidation wave, not a targeted add — keep the marker
+    const version = localVersions.find((v) => v && v.id === topVid);
+    if (!version) return; // unknown id (deleted/re-created) — keep the marker
+    if (activatedVersionId === version.id) return; // already the active draft
+    void (async () => {
+      const ok = await resolveAndActivateVersion(version.id, { fromDeepLink: false });
+      if (ok) {
+        setVersionNote({ text: `Your app just installed the "${version.label || "version"}" addon — its saved settings are now the active draft. Save Configuration stores changes into it.`, at: Date.now() });
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [installHints, localVersions, sourcesReady, accountTick]);
 
   // Task 124: precompute the install URL on every config change so the Copy
   // button never has to await anything inside the click gesture.
   const [installUrl, setInstallUrl] = useState("");
   useEffect(() => {
     if (!sourcesReady) return;
+    // Task 192: an account session installs the ACCOUNT URL — the same UUID
+    // always resolves the same server-side config on every device.
+    if (accountRef.current?.uuid) {
+      setInstallUrl(new URL(`/stremio/${accountRef.current.uuid}/manifest.json`, window.location.origin).href);
+      return;
+    }
     if (installUrlTimerRef.current) window.clearTimeout(installUrlTimerRef.current);
     installUrlTimerRef.current = window.setTimeout(() => {
       installUrlTimerRef.current = null;
@@ -1784,7 +6875,18 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
+  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme]);
+  // Task 226 (img 5086/5087): the copied overview URL and the Install
+  // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
+  // before the effect re-ran (or on a restored tab) handed out the giant
+  // ANONYMOUS embedded segment even while signed in, and that URL opens a
+  // fresh unconfigured dashboard nobody can log into. The account URL is now
+  // DERIVED at render time from the session itself — the state is only the
+  // anonymous fallback. Whatever Install PhoeniX opens, the box shows and the
+  // copy buttons hand out the very same reconfigurable account URL.
+  const overviewInstallUrl = accountRef.current?.uuid
+    ? new URL(`/stremio/${accountRef.current.uuid}/manifest.json`, window.location.origin).href
+    : installUrl;
 
   // Task 132: keep the Activated marker on the version the user activated
   // LAST — editing settings never unselects it. The old divergence auto-clear
@@ -1795,7 +6897,12 @@ function App() {
   function toggleSource(key) {
     setSelectedSources((value) => ({ ...value, [key]: !value[key] }));
   }
-  function applyPreset(ids) {
+  // r25: presets log like the reference ("<Preset> (N sources)") and own
+  // their bulk flip — the diff is suppressed for this press.
+  function applyPreset(ids, presetLabel) {
+    suppressChangeLog();
+    const count = providers().filter((p) => ids.includes(p.id)).length;
+    logChange(presetLabel ? `${presetLabel} (${count} source${count === 1 ? "" : "s"})` : `Preset applied (${count} source${count === 1 ? "" : "s"})`);
     const next = {};
     for (const provider of providers()) next[provider.key] = ids.includes(provider.id);
     setSelectedSources(next);
@@ -1804,6 +6911,8 @@ function App() {
     return providers().every(({ id, key }) => Boolean(selectedSources?.[key]) === preset.ids.includes(id));
   }
   function clearAll() {
+    suppressChangeLog(); // the action's own message covers the bulk reset (r25)
+    logChange("Cleared all sources");
     const noSources = {};
     for (const provider of providers()) noSources[provider.key] = false;
     const noQualities = {};
@@ -1827,6 +6936,14 @@ function App() {
   }
 
   const selectedProvidersList = providers().filter(({ key }) => selectedSources?.[key]);
+
+  // Task 240: the armed targeting — when a version is ACTIVATED and armed,
+  // every save affordance targets THAT version (the main config is never
+  // touched). The Sync card, the Overview button and the sidebar chip all
+  // name the version so the user always knows where a save lands.
+  const armedVersion = (versionFollowArmed && activatedVersionId)
+    ? (localVersions.find((v) => v.id === activatedVersionId) || null)
+    : null;
 
   // Provider display order: the user's explicit ordering first, then any
   // selected provider they never ranked, in registry order (/sources.json).
@@ -1863,56 +6980,116 @@ function App() {
   }
 
   // ── install / copy ──
-  // Task 124: installAddon + copyAddonUrl push the config to the sync store
-  // FIRST (keepalive POST — survives the navigation), so the very install is
-  // already live-synced: change the UI later → the installed addon updates.
+  // Task 196: NO store POST on install/copy — nothing syncs outside an
+  // explicit Save Configuration. An anonymous install bootstraps from the
+  // config embedded in the generated URL itself (store-miss seed), and a
+  // signed-in install deep-links the account URL, which serves the last
+  // SAVED server copy — so an installed addon reflects the database
+  // configuration, never the unsaved draft.
   function installAddon() {
     if (!canGenerate) return;
-    saveToLocalStorage();
-    pushServerSyncNow();
+    // Task 194: an open session installs the ACCOUNT URL — the same UUID
+    // resolves the same server-side config on every device. The embedded
+    // segment URL stays the pre-account fallback.
+    // Task 267: the Subtitles tab's Platform control decides HOW the install
+    // opens — same-to-same with the reference SubSource addon: APP → the
+    // Stremio app deep link, WEBAPP → the addon's page on web.stremio.com.
+    const openByPlatform = (httpsUrl) => {
+      if (subPlatform === "webapp") {
+        window.location.href = `https://web.stremio.com/#/addons?addon=${encodeURIComponent(httpsUrl)}`;
+      } else {
+        window.location.href = `stremio://${httpsUrl.replace(/^https?:\/\//, "")}`;
+      }
+    };
+    if (accountRef.current?.uuid) {
+      openByPlatform(`${window.location.origin}/stremio/${accountRef.current.uuid}/manifest.json`);
+      return;
+    }
     const config = buildConfig();
     manifestPath(config).then((path) => {
-      window.location.href = `stremio://${window.location.host}${path}`;
+      openByPlatform(`${window.location.origin}${path}`);
     }).catch(() => {});
   }
 
   function copyAddonUrl() {
     if (!canGenerate) return;
-    saveToLocalStorage();
-    // Pengu.uk functioning: persistence starts WITHOUT awaiting so the
-    // clipboard write below runs synchronously inside the click gesture.
-    pushServerSyncNow();
     const finish = (state, ms = 1600) => {
       setCopyState(state);
       window.setTimeout(() => setCopyState("Copy Addon URL"), ms);
     };
-    // Clipboard-write fully blocked (rare strict webviews): no URL box is
-    // shown anywhere anymore — surface the failure on the button itself.
-    const manualFallback = () => finish("Copy failed — try again", 2400);
-    // Legacy chain when ClipboardItem is unavailable or rejected: the
-    // iOS-hardened execCommand textarea first (strict webviews), then the
-    // async Clipboard API as backup.
+    // r32 (img 5210, user: "press the copy addon url its not copying and
+    // showing this error"): the old order tried clipboard.write() FIRST, so
+    // its rejection landed AFTER the click gesture had unwound — the
+    // execCommand fallback then ran outside the gesture, iOS Brave/Safari
+    // refused it, the writeText backup was refused too, and the button
+    // dead-ended at "Copy failed — try again" on EVERY press. Two fixes:
+    //   1. GESTURE-FIRST — when the URL is available synchronously (signed
+    //      in: ALWAYS the account URL, Task 226), copyTextSync runs inside
+    //      THIS call stack (execCommand first, writeText issued in-gesture
+    //      as its backup). A blocked write() can no longer push the legacy
+    //      chain out of the gesture.
+    //   2. USEFUL dead-end — when every programmatic write is refused
+    //      (strict-webview shields), the Install URL box is focused +
+    //      selected so a long-press → Copy finishes the job; the button
+    //      says so instead of just "try again".
+    const manualFallback = () => {
+      const box = document.querySelector('input[aria-label="Install URL"]');
+      if (box) { try { box.focus({ preventScroll: true }); box.select(); } catch {} }
+      finish(box ? "Copy blocked — long-press the selected URL, tap Copy" : "Copy failed — try again", 3600);
+    };
+    // Legacy chain when the URL is NOT synchronously available (anonymous:
+    // the compressed segment must be built async) or write() was refused:
+    // the iOS-hardened execCommand textarea first (strict webviews), then
+    // the async Clipboard API as backup, then the watchdog.
     const legacyThenManual = () => {
       urlPromise.then((url) => {
         const res = copyTextSync(url);
         if (res.legacyOk) { finish("Copied"); return; }
-        res.asyncOk.then((ok) => { if (ok) finish("Copied"); else manualFallback(); }).catch(manualFallback);
+        // Task 285 r11: a hung asyncOk promise (iOS stale-activation class)
+        // must not leave the button silent — the watchdog surfaces the
+        // manual-copy notice instead. A late settle after the watchdog is
+        // harmless (it only upgrades the notice back to "Copied").
+        const settled = { v: false };
+        res.asyncOk.then((ok) => { settled.v = true; if (ok) finish("Copied"); else manualFallback(); }, () => { settled.v = true; manualFallback(); });
+        window.setTimeout(() => { if (!settled.v) manualFallback(); }, 2000);
       }).catch(() => finish("Tap the button again to copy", 2200));
     };
-    // Pengu.uk pattern: on mobile Safari/Chrome any await between the click
-    // and clipboard.writeText drops the user activation. Passing a PROMISE
-    // into ClipboardItem is the documented workaround — write() itself runs
-    // synchronously in the click handler while the URL (precomputed when
-    // available, compressed otherwise) resolves a tick later.
-    const urlPromise = installUrl
-      ? Promise.resolve(installUrl)
-      : manifestPath(buildConfig()).then((path) => new URL(path, window.location.origin).href);
+    // Pengu.uk pattern for the ANONYMOUS path only: on mobile Safari/Chrome
+    // any await between the click and clipboard.writeText drops the user
+    // activation. Passing a PROMISE into ClipboardItem is the documented
+    // workaround — write() itself runs synchronously in the click handler
+    // while the URL (compressed) resolves a tick later.
+    if (overviewInstallUrl) {
+      let res = null;
+      try { res = copyTextSync(overviewInstallUrl); } catch { res = null; }
+      if (res && res.legacyOk) { finish("Copied"); return; }
+      if (res && res.asyncOk) {
+        // copyTextSync already issued writeText INSIDE the gesture — iOS
+        // evaluates activation at call time, so this path copies even where
+        // execCommand was refused.
+        const settled = { v: false };
+        res.asyncOk.then((ok) => { settled.v = true; if (ok) finish("Copied"); else manualFallback(); }, () => { settled.v = true; manualFallback(); });
+        window.setTimeout(() => { if (!settled.v) manualFallback(); }, 2000);
+        return;
+      }
+      manualFallback();
+      return;
+    }
+    const urlPromise = manifestPath(buildConfig()).then((path) => new URL(path, window.location.origin).href);
     if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
       try {
+        // Task 285 r11: a HUNG write() promise (iOS stale-activation class —
+        // the same root cause as the stuck UUID / Install-URL copy icons)
+        // never reaches .then or .catch, so the button used to go silent
+        // forever; the watchdog falls back to the gesture-safe chain.
+        // A late settle after the fallback is harmless — both paths write
+        // the SAME url into the clipboard.
+        const settled = { v: false };
         navigator.clipboard
           .write([new ClipboardItem({ "text/plain": urlPromise.then((url) => new Blob([url], { type: "text/plain" })) })])
-          .then(() => finish("Copied"))
-          .catch(legacyThenManual);
+          .then(() => { settled.v = true; finish("Copied"); })
+          .catch(() => { settled.v = true; legacyThenManual(); });
+        window.setTimeout(() => { if (!settled.v) legacyThenManual(); }, 2500);
         return;
       } catch { legacyThenManual(); return; }
     }
@@ -1921,8 +7098,622 @@ function App() {
 
   // ── local config versions ──
   function persistVersions(list) {
+    // Task 198: memory-only — the list reaches the server through the
+    // saved config (buildConfig embeds it) on the next Save press.
     setLocalVersions(list);
-    try { localStorage.setItem(LS.versions, JSON.stringify(list)); } catch {}
+  }
+  // ── Task 235: the ACTIVATED version follows the saved draft ──
+  // User contract ("i selected these 4 anime sources, and its showing
+  // streams from cinewave and other soucres. Fix it properly"): a version
+  // addon serves its durable LIBRARY snapshot — and the ONLY gesture that
+  // used to refresh that snapshot was the version card's small "Save this
+  // change" button on the Account tab. The real user flow (open the gear on
+  // the Test addon → login → Test auto-activates → fix the sources → press
+  // the ordinary Save Changes / just close the page) left the durable
+  // library stale, every post-deploy seed resurrected the old all-sources
+  // copy (prod-reproduced: the Test addon streamed 54 cinewave-class cards
+  // while the UI showed 4 anime sources), and nothing told the user a
+  // second, hidden save was missing. From now on the version the user
+  // ACTIVATED follows the same gestures that already mean "this draft is
+  // what I want":
+  //   • Save Configuration (createConfiguration / saveToAccount) refreshes
+  //     the activated version's snapshot from the draft BEFORE it saves —
+  //     the payload carries the healed library and the server's Task-234
+  //     bridge converges the version's own store sid, so the version addon
+  //     serves the fixed whitelist on its very next round;
+  //   • hiding/closing the page with an edited activated version publishes
+  //     the draft into it too (version store POST + durable library PUT,
+  //     keepalive) — REMOVED in Task 256: unsaved edits are session-ephemeral,
+  //     a reload/login restores the last-saved bytes;
+  //   • the explicit "Save this change" button keeps working unchanged.
+  // With NO version activated nothing auto-publishes: the MAIN config
+  // still syncs only on Save (Task 196 contract untouched). The compare is
+  // the SAME restore-faithful one that drives "Save this change"
+  // (canonicalSettingsForCompare, sync_id excluded) so the follow fires
+  // exactly when that button would have been needed.
+  // Task 241 (user: "if i change formatters, or any settings and do save
+  // changes again, then it will reset to default automatically"): a SAVE
+  // press IS a formatter press. buildConfig() ships the COMMITTED pair
+  // (Task 170) — free-typed editor edits were silently dropped by every
+  // save gesture, so the user's formatter change vanished (read back as the
+  // old/default templates) even though the save reported success. Every
+  // explicit save gesture now commits the live editor pair first (the
+  // removed hide-follow never ships a draft — Task 256).
+  // Non-save builds (install URLs, embeds, precomputes) keep Task 170's
+  // committed-pair semantics — a half-typed draft never rides those.
+  function applyLiveFormatterPair(config) {
+    const live = { name: typeof formatterName === "string" ? formatterName : "", description: typeof formatterDescription === "string" ? formatterDescription : "" };
+    if ((committedFormatter.name || "") !== live.name || (committedFormatter.description || "") !== live.description) {
+      setCommittedFormatter(live);
+      if (live.name.trim()) config.formatter_name = live.name; else delete config.formatter_name;
+      if (live.description.trim()) config.formatter_description = live.description; else delete config.formatter_description;
+    }
+    return config;
+  }
+  function draftSnapshotForActivatedVersion() {
+    if (!activatedVersionId || !sourcesReady) return null;
+    // Task 236: the follow only publishes when THIS session applied the
+    // version's settings to the draft (deep link / Activate / Save this
+    // change). A login-restored marker with the MAIN draft is NOT a follow
+    // candidate — publishing there reset the version to the main config on
+    // every ordinary save (the Task 236 repro). Nothing else changes: an
+    // armed session keeps following on every save/close exactly as before.
+    if (!versionFollowArmed) return null;
+    const version = localVersions.find((v) => v.id === activatedVersionId);
+    if (!version) return null;
+    const stableString = (cfg) => JSON.stringify(canonJson(cfg));
+    // Task 241: compare + snapshot ship the LIVE editor pair (see
+    // applyLiveFormatterPair) — a typed-but-uncommitted formatter edit
+    // registers as dirty and lands in the version like every other change.
+    const liveDraft = applyLiveFormatterPair(buildConfig());
+    const live = canonicalSettingsForCompare(stripLibraries({ ...liveDraft })); delete live.sync_id;
+    const saved = canonicalSettingsForCompare(stripLibraries({ ...version.config })); delete saved.sync_id;
+    if (stableString(live) === stableString(saved)) return null; // draft matches — nothing to follow
+    const snapshot = { ...stripLibraries(liveDraft), sync_id: version.id };
+    return {
+      version,
+      snapshot,
+      nextList: localVersions.map((v) => (v.id === version.id ? { ...v, config: snapshot } : v)),
+    };
+  }
+  // The durable half of a follow: the version's own store entry (its addon
+  // resolves every stream through it) + the account's durable library (what
+  // gear auto-activation and post-deploy seeds read). The library PUT
+  // patches ONLY local_versions/activated_version_id server-side — the
+  // account's settings stay Save-only (Task 196/233 contracts). The PUT
+  // response carries the bumped configVersion — rebased into
+  // accountBaseRef exactly like persistLibraryToServer, so the NEXT save's
+  // baseVersion never goes stale (a missed rebase would 409 every later
+  // save after any library write).
+  async function publishVersionFollow(follow, { keepalive } = {}) {
+    // Task 285 r6: the store write is no longer fire-and-forget — the unsaved
+    // banner baselines the version from THIS write landing, so "Saved into X"
+    // with a dead store POST must keep the banner honestly showing. Retried
+    // through fetchResilient like every account call (cold-start 5xx class).
+    let storeOk = false;
+    try {
+      // Task 384: snapshots ride the gzip transport (an unlimited-template
+      // version snapshot is exactly the multi-MB class the raw wire could
+      // not carry — keepalive bodies especially, browsers cap those hard).
+      const storeReq = await buildJsonRequest(JSON.stringify({ ...follow.snapshot, ...versionStoreAuthFields() }));
+      if (storeReq.bytes > MAX_REQUEST_CONFIG_BYTES) { storeOk = false; }
+      else {
+        const r = await fetchResilient(`/api/config/${follow.version.id}`, {
+          method: "POST", headers: storeReq.headers,
+          body: storeReq.body, keepalive: !!keepalive,
+        });
+        storeOk = !!r && r.ok;
+      }
+    } catch { storeOk = false; }
+    const uuid = accountRef.current?.uuid;
+    if (!uuid) return { storeOk, libOk: false };
+    try {
+      // Task 384: the library PUT carries every version snapshot — the same
+      // gzip transport as the durable save (multi-MB snapshot lists were the
+      // raw-413 class that broke sync).
+      // Task 388 (P3 hunt): this PUT now carries baseVersion like its
+      // persistLibraryToServer sibling (r19) — without it the server's
+      // stale-write guard (409 when the stored configVersion is newer than
+      // this tab's base) was silently bypassed on the armed-save path, so a
+      // device that last saved BEFORE another device's rename/delete could
+      // last-write-wins the older library back and rebase its own base (no
+      // later 409 either). The 409 propagates as { stale: true } so the
+      // callers show the honest reload-and-re-apply message.
+      const libReq = await buildJsonRequest(JSON.stringify({
+        local_versions: follow.nextList.slice(-LIB_VERSION_CAP).map((v) => ({ id: v.id, label: v.label || "", createdAt: v.createdAt, config: stripLibraries(v.config || {}) })),
+        activated_version_id: activatedVersionId || null,
+        baseVersion: accountBaseRef.current || undefined,
+        password: account.password,
+      }));
+      if (libReq.bytes > MAX_REQUEST_CONFIG_BYTES) return { storeOk, libOk: false };
+      const res = await fetchResilient(`/api/config/library/${encodeURIComponent(uuid)}`, {
+        method: "PUT", headers: libReq.headers,
+        body: libReq.body,
+        keepalive: !!keepalive,
+      });
+      if (res.ok) {
+        const j = await res.json().catch(() => ({}));
+        if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
+        return { storeOk, libOk: true };
+      }
+      return { storeOk, libOk: false, stale: res.status === 409 };
+    } catch { return { storeOk, libOk: false }; }
+  }
+  // Task 240: returns the durable half's result so the armed Save can tell
+  // "saved everywhere" from "store-only" honestly.
+  // Task 285 r6: a landed store write also re-scopes THIS version's unsaved-
+  // banner baseline to the snapshot just published — "Saved into <label>" now
+  // clears the Subtitles tab banner for that version (the user's "after
+  // saving also its showing this warning" report). A failed store write
+  // leaves the stale baseline in place, so the banner keeps truthfully
+  // saying the version's addon copy does not match the screen.
+  async function applyVersionFollow(follow) {
+    if (!follow) return false;
+    persistVersions(follow.nextList);
+    const { storeOk, libOk, stale } = await publishVersionFollow(follow);
+    if (storeOk) {
+      versionSubBaselineRef.current = { ...versionSubBaselineRef.current, [follow.version.id]: subStateFromConfigMap(follow.snapshot) };
+    }
+    // The embed-URL changed with the config — drop the stale cached link
+    // (same refresh as saveChangesToVersion).
+    versionUrlsRef.current.delete(follow.version.id);
+    manifestPath(follow.snapshot)
+      .then((path) => versionUrlsRef.current.set(follow.version.id, new URL(path, window.location.origin).href))
+      .catch(() => {});
+    setSavedVersionFlash(follow.version.id);
+    window.setTimeout(() => setSavedVersionFlash((c) => (c === follow.version.id ? null : c)), 2400);
+    setVersionNote({ text: `"${follow.version.label || "Version"}" now follows the saved configuration — its addon serves these settings.`, at: Date.now() });
+    // Task 388: the armed-save caller distinguishes the stale-409 case (the
+    // library changed in another session) from a generic transport failure —
+    // return the structured result instead of the bare libOk boolean.
+    return { storeOk, libOk, stale };
+  }
+  // The save payload with the followed version's healed snapshot in place
+  // of the stale library copy (buildConfig() closed over the old state).
+  function withFollowedLibrary(config, follow) {
+    if (!follow) return config;
+    return {
+      ...config,
+      local_versions: follow.nextList.slice(-LIB_VERSION_CAP).map((v) => ({ id: v.id, label: v.label || "", createdAt: v.createdAt, config: stripLibraries(v.config || {}) })),
+    };
+  }
+  // Task 233: library STRUCTURE changes (Delete / Rename / Save-as-new) must
+  // be durable IMMEDIATELY — persistVersions() is memory-only, so a deleted
+  // version silently came back after a reload+login unless the user happened
+  // to press Save Configuration (the exact "i removed the movies series
+  // config version and reloaded the page still showing" report). This PUTs
+  // ONLY the library keys; the server patches the STORED config's
+  // local_versions/activated_version_id and never touches its settings, so
+  // the Task 196 "server touched only by Save" contract still holds for
+  // settings (a delete here can never publish draft settings). On success the
+  // saved baseline's library keys are re-based, so the Sync card stays honest
+  // (a config that only differed by this deletion is clean again; unsaved
+  // SETTINGS edits stay dirty exactly as they should). Fail-soft: on an error
+  // the old draft behavior remains and the next Save Configuration still
+  // persists everything. Returns true when the server accepted the change.
+  async function persistLibraryToServer(list, activatedId) {
+    const uuid = accountRef.current?.uuid;
+    if (!uuid) return false; // signed out → draft-only (unchanged behavior)
+    const payload = {
+      local_versions: list.slice(-LIB_VERSION_CAP).map((v) => ({
+        id: v.id, label: v.label || "", createdAt: v.createdAt, config: stripLibraries(v.config || {}),
+      })),
+      activated_version_id: activatedId || null,
+      // r19 audit fix: stale-write guard — the library PUT was last-write-wins,
+      // so two tabs/devices renaming or deleting versions silently clobbered
+      // each other. The server now 409s when its stored configVersion is newer
+      // than the base this tab signed in / last saved against.
+      baseVersion: accountBaseRef.current || undefined,
+    };
+    try {
+      // Task 384: the library PUT carries every version snapshot — the same
+      // gzip transport as the durable save.
+      const libReq = await buildJsonRequest(JSON.stringify({ ...payload, password: account.password }));
+      if (libReq.bytes > MAX_REQUEST_CONFIG_BYTES) {
+        setAccountMsg({ kind: "err", text: "The version library is too large to save — trim the snapshots stored in your config versions, then try again." });
+        return false;
+      }
+      const res = await fetchResilient(`/api/config/library/${encodeURIComponent(uuid)}`, {
+        method: "PUT", headers: libReq.headers,
+        body: libReq.body,
+      });
+      if (res.status === 409) {
+        // The library changed elsewhere (another tab/device saved first).
+        // Refuse THIS write (the other tab's versions survive) and tell the
+        // user honestly — their settings draft is untouched and a full Save
+        // Configuration still publishes everything once they reload.
+        setAccountMsg({ kind: "warn", text: "Version library changed in another tab or device — reload the page to pick up the latest versions, then press Save Configuration to apply your changes." });
+        return false;
+      }
+      if (!res.ok) return false;
+      const j = await res.json().catch(() => ({}));
+      if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
+      const canonList = canonJson(payload.local_versions);
+      // Task 387 (P2 hunt): the baseline is a stableConfigJson STRING at every
+      // other writer — the old object spread corrupted it into a char-indexed
+      // object, and the string-vs-object dirty compare then read "always
+      // dirty" after EVERY signed-in library write (the sync-trust card's
+      // false alarm). Re-base in the same string form.
+      setSavedBaseline((base) => {
+        let parsed = {};
+        try { parsed = JSON.parse(base || "{}") || {}; } catch { parsed = {}; }
+        if (canonList.length) parsed.local_versions = canonList; else delete parsed.local_versions;
+        if (activatedId) parsed.activated_version_id = activatedId; else delete parsed.activated_version_id;
+        return stableConfigJson(parsed);
+      });
+      return true;
+    } catch { return false; }
+  }
+  // ── Task 237: Import / Export Configuration (aiometadata-parity) ────────
+  // Export shape mirrors the reference engine byte-for-byte:
+  //   { version, exportedAt, config, metadata: { apiKeysExcluded, … } }
+  // The config is the FULL buildConfig() output — every setting, every
+  // quality/format/timeout/subtitle option, every saved formatter template
+  // and every config version (with its activated marker). API keys: the
+  // option ships NOW so the upcoming API-based settings flow through it —
+  // known key-shaped fields (and any stashed import) are stripped when
+  // "Exclude API keys" is on and kept when it is off.
+  const API_KEY_FIELD_NAMES = new Set([
+    "api_key", "apikey", "tmdb_api_key", "gemini_api_key", "tvdb_api_key", "fanart_api_key",
+    "rpdb_api_key", "topposter_api_key", "mdblist_api_key", "openrouter_api_key",
+    "trakt_token", "trakt_token_id", "simkl_token", "simkl_token_id", "anilist_token", "anilist_token_id",
+  ]);
+  function isApiKeyField(key) {
+    const k = String(key || "").toLowerCase();
+    return API_KEY_FIELD_NAMES.has(k) || /_api_?key$/.test(k) || /_token(_id)?$/.test(k);
+  }
+  function exportConfigurationFile() {
+    setImpexExporting(true);
+    try {
+      const base = buildConfig();
+      delete base.sync_id; // identity rides the session/device, not the file
+      // Merge the stashed API-key fields of a previous import (subject to
+      // the same switch below) so a round-trip keeps them.
+      const withStashed = { ...(importedApiKeysRef.current || {}), ...base };
+      const configToExport = {};
+      for (const [k, v] of Object.entries(withStashed)) {
+        if (impexExcludeApiKeys && isApiKeyField(k)) continue;
+        configToExport[k] = v;
+      }
+      // run-6 security-audit mirror fix: the server's manifest-config strip
+      // now walks ARRAYS (version snapshots carry the account's real keys in
+      // local_versions[i].config) — the exporter's "Exclude API keys" claim
+      // must be true for the same shapes.
+      if (impexExcludeApiKeys) {
+        for (const v of (Array.isArray(configToExport.local_versions) ? configToExport.local_versions : [])) {
+          if (v && typeof v === "object" && v.config && typeof v.config === "object") {
+            for (const k of Object.keys(v.config)) {
+              if (isApiKeyField(k)) delete v.config[k];
+            }
+          }
+        }
+      }
+      const versions = Array.isArray(base.local_versions) ? base.local_versions : [];
+      const templates = Array.isArray(base.formatter_templates) ? base.formatter_templates : [];
+      const sourcesOn = Object.entries(base).filter(([k, v]) => k.startsWith("source_") && (v === "on" || v === true)).length;
+      const exportData = {
+        version: addonVersion || "unknown",
+        exportedAt: new Date().toISOString(),
+        config: configToExport,
+        metadata: {
+          app: "phoenix",
+          apiKeysExcluded: impexExcludeApiKeys,
+          versions: versions.length,
+          templates: templates.length,
+          sourcesOn,
+        },
+      };
+      const stamp = new Date().toISOString().slice(0, 10);
+      const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `phoenix-config-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      logChange("Exported configuration"); // r25 Recent changes
+      setImpexMsg({ ok: true, text: impexExcludeApiKeys
+        ? `Exported ${versions.length} version${versions.length === 1 ? "" : "s"}, ${templates.length} format${templates.length === 1 ? "" : "s"} and every setting — API keys were excluded.`
+        : `Full configuration exported (API keys included) — ${versions.length} version${versions.length === 1 ? "" : "s"}, ${templates.length} format${templates.length === 1 ? "" : "s"}.` });
+    } catch (e) {
+      setImpexMsg({ ok: false, text: "Export failed: " + (e?.message || e) });
+    } finally {
+      setImpexExporting(false);
+    }
+  }
+  // Import core: validates the shape, warns on a version mismatch, applies
+  // EVERYTHING (settings + libraries) into the live draft. The server is
+  // NOT touched — the imported configuration becomes the current draft and
+  // reaches the server (and every device) only through Save Configuration
+  // (Task 196 contract). A login-restored/activated marker inside the file
+  // never arms the version-follow (Task 236 gate — an import is not an
+  // activation gesture).
+  function importConfigurationData(data, sourceLabel) {
+    suppressChangeLog(); // r25: the applied import is one "Imported" entry
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Not a PhoeniX configuration file");
+    const hasConfigKey = !!(data.config && typeof data.config === "object" && !Array.isArray(data.config));
+    const config = hasConfigKey ? data.config : data;
+    if (!config || typeof config !== "object") throw new Error("Invalid configuration file format");
+    // Task 245: reference-parity shape gate (the reference requires a config
+    // object). A bare non-config JSON — an addon manifest, sources.json, any
+    // random link's payload — used to be accepted as "the config itself" and
+    // silently WIPED the draft (applyServerConfig with no source_ keys = every
+    // source off). Accept a bare object ONLY when it actually looks like a
+    // PhoeniX config (source keys / formatter / a library array / sync_id);
+    // anything else is refused honestly, exactly like the reference engine.
+    const looksLikeConfig = typeof config.sync_id !== "undefined"
+      || Array.isArray(config.local_versions)
+      || Array.isArray(config.formatter_templates)
+      || typeof config.formatter_name === "string"
+      || Object.keys(config).some((k) => k.startsWith("source_"));
+    if (!looksLikeConfig) throw new Error("Invalid configuration file format");
+    // Task 354 rider (measured on the one-shot-import battery): the manifest
+    // vocabulary passes this gate (source_ prefix) but reads as NEITHER "on"
+    // nor true in applyServerConfig — a Stremio-native manifest-config file
+    // (source_x: "checked"/"unchecked") imported "successfully" and silently
+    // ZEROED every selection. Normalize that vocabulary into booleans before
+    // the apply; the app's own export shape ("on"/true) is untouched.
+    for (const k of Object.keys(config)) {
+      if ((k.startsWith("source_") || k.startsWith("res_") || k === "subtitles_disabled")
+        && (config[k] === "checked" || config[k] === "unchecked")) {
+        config[k] = config[k] === "checked";
+      }
+    }
+    const fileVersion = typeof data.version === "string" ? data.version : "";
+    const keysExcluded = !!(data.metadata && data.metadata.apiKeysExcluded);
+    // Stash key-shaped fields the file carried (future API-based settings)
+    // so re-exports can keep them; nothing unknown reaches the draft state.
+    const stash = {};
+    for (const [k, v] of Object.entries(config)) {
+      if (isApiKeyField(k) && v != null && v !== "") stash[k] = v;
+    }
+    importedApiKeysRef.current = keysExcluded ? (importedApiKeysRef.current || null) : (Object.keys(stash).length ? stash : null);
+    // Version mismatch is a WARNING, not a blocker (aiometadata-parity).
+    const mismatch = fileVersion && addonVersion && fileVersion !== addonVersion;
+    applyServerConfig(config, { libraries: true });
+    // The import is a draft-level restore of ANOTHER config: the follow must
+    // not ride it (the restored activated marker is data, not a gesture).
+    setVersionFollowArmed(false);
+    setSavedBaseline(null); // nothing was saved — the Sync card must read "Unsaved changes"
+    const versions = Array.isArray(config.local_versions) ? config.local_versions.length : 0;
+    const templates = Array.isArray(config.formatter_templates) ? config.formatter_templates.length : 0;
+    const keysNote = keysExcluded ? " API keys were not in the file — re-enter them after import." : "";
+    logChange("Imported configuration"); // r25 Recent changes
+    setImpexMsg({ ok: true, text: `Imported from ${sourceLabel}: ${versions} version${versions === 1 ? "" : "s"}, ${templates} format${templates === 1 ? "" : "s"} and every setting.${mismatch ? ` (File was exported from v${fileVersion}; this addon runs v${addonVersion} — check your settings.)` : ""}${keysNote} Press Save Configuration to store it on the server.` });
+  }
+  function importConfigurationFile() {
+    // Task 346 (img 5257): opener only — the real input is ref-mounted in
+    // the DOM (impex card, impexImportFileRef). The old detached-input build
+    // dropped the FIRST selection on iOS Safari (change never fired on the
+    // detached node); the ref-mounted template-library import never had that
+    // bug. value is reset in the handler, so picking the SAME file again
+    // still re-fires change.
+    impexImportFileRef.current?.click();
+  }
+  async function handleImpexImportFileChange(event) {
+    const file = event.target?.files?.[0];
+    event.target.value = ""; // reset BEFORE any await — a same-file re-pick always re-fires
+    if (!file) return;
+    setImpexImporting(true);
+    try {
+      const parsed = JSON.parse(await file.text());
+      importConfigurationData(parsed, `the file "${file.name}"`);
+    } catch (e) {
+      setImpexMsg({ ok: false, text: e?.message === "Not a PhoeniX configuration file" || e?.message === "Invalid configuration file format" ? e.message : `Could not import "${file.name}": not valid JSON.` });
+    } finally {
+      setImpexImporting(false);
+    }
+  }
+  async function readJsonTarget(target) {
+    const response = await fetch(target, { cache: "no-store" });
+    const body = await response.text();
+    if (!response.ok) {
+      let message = `The link returned ${response.status}`;
+      try { message = JSON.parse(body)?.error || message; } catch {}
+      throw new Error(message);
+    }
+    try {
+      const parsed = JSON.parse(body);
+      return typeof parsed === "string" ? JSON.parse(parsed) : parsed;
+    } catch {
+      throw new Error("That link did not return JSON");
+    }
+  }
+  async function importConfigurationFromUrl() {
+    const raw = impexUrl.trim();
+    // r32 (img 5212, user: "even if i put this whole json copy and pasted it
+    // its not working"): the box accepts the PASTED EXPORT ITSELF — a config
+    // JSON copy no longer trips the "has to start with http://" URL gate.
+    if (raw.startsWith("{")) {
+      try {
+        importConfigurationData(JSON.parse(raw), "the pasted JSON");
+        setImpexUrl("");
+      } catch (e) {
+        setImpexMsg({ ok: false, text: e?.message === "Not a PhoeniX configuration file" || e?.message === "Invalid configuration file format" ? e.message : "That paste is not valid JSON — copy the whole configuration export (it starts with { and ends with })." });
+      }
+      return;
+    }
+    // r32 (img 5211, user: the /stremio/<uuid>/manifest.json paste answered
+    // "Invalid configuration file format"): the addon's OWN install URL is
+    // generated FROM the stored account configuration — bridge to the new
+    // /api/manifest-config/<uuid> (export-shaped JSON, keys stripped
+    // server-side; same trust level as the manifest itself) instead of
+    // failing the shape gate on the manifest document.
+    const stremioMatch = raw.match(/^(https?:\/\/[^/]+)\/stremio\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:\.manifest\.json|\/manifest\.json)\/?$/i);
+    if (stremioMatch) {
+      setImpexImporting(true);
+      try {
+        const bridgeUrl = `${stremioMatch[1]}/api/manifest-config/${stremioMatch[2].toLowerCase()}`;
+        let data;
+        try {
+          data = await readJsonTarget(bridgeUrl);
+        } catch (error) {
+          // Cross-origin dashboard → bridge: the same proxy ladder as the
+          // generic flow (CORS refuses the direct fetch, the server-side
+          // proxy fetches it instead).
+          if (!(error instanceof TypeError)) throw error;
+          data = await readJsonTarget(`/api/proxy-config?url=${encodeURIComponent(bridgeUrl)}`);
+        }
+        importConfigurationData(data, "the addon URL");
+        setImpexUrl("");
+      } catch (e) {
+        setImpexMsg({ ok: false, text: "Could not import from that link: " + (e?.message || e) });
+      } finally {
+        setImpexImporting(false);
+      }
+      return;
+    }
+    // r32: the COMPACT install URL form — /<segment>/manifest.json carries
+    // the configuration embedded in the segment; decode it locally (no
+    // server round-trip) exactly like the addon boot does.
+    const segMatch = raw.match(/^https?:\/\/[^/]+\/([^/?#]+)\/manifest\.json\/?$/i);
+    if (segMatch && !/^stremio$/i.test(segMatch[1])) {
+      const decoded = await decodeInstallSegmentJson(decodeURIComponent(segMatch[1]));
+      if (decoded) {
+        try {
+          importConfigurationData(decoded, "the install URL");
+          setImpexUrl("");
+        } catch (e) {
+          setImpexMsg({ ok: false, text: e?.message || "That install URL did not carry a usable configuration." });
+        }
+        return;
+      }
+      // not a decodable segment — fall through to the generic fetch flow
+    }
+    try {
+      const { protocol } = new URL(raw);
+      if (protocol !== "http:" && protocol !== "https:") throw new Error("unsupported protocol");
+    } catch {
+      setImpexMsg({ ok: false, text: "Enter a valid link — it has to start with http:// or https:// (or paste the exported JSON itself)." });
+      return;
+    }
+    setImpexImporting(true);
+    try {
+      let data;
+      try {
+        data = await readJsonTarget(raw);
+      } catch (error) {
+        // CORS/network blocks fall back to the server-side proxy (same
+        // ladder as the reference engine's proxy-manifest fallback).
+        if (!(error instanceof TypeError)) throw error;
+        data = await readJsonTarget(`/api/proxy-config?url=${encodeURIComponent(raw)}`);
+      }
+      importConfigurationData(data, "the configuration URL");
+      setImpexUrl("");
+    } catch (e) {
+      // r32: a plain MANIFEST document pasted as a generic link gets an
+      // honest pointer instead of the bare shape-gate error.
+      const shapeMsg = String(e?.message || e);
+      setImpexMsg({ ok: false, text: shapeMsg === "Invalid configuration file format"
+        ? "That link returned an addon manifest, not a configuration export — paste YOUR addon's /stremio/<uuid>/manifest.json link, its /<segment>/manifest.json install URL, or the exported JSON itself."
+        : "Could not import from that link: " + shapeMsg });
+    } finally {
+      setImpexImporting(false);
+    }
+  }
+  // ── Task 237: Danger Zone ────────────────────────────────────────────────
+  // Reset: EVERY user gets it (fresh + signed-in). It resets the working
+  // configuration — every setting, both libraries and the activated marker —
+  // back to the defaults. The SERVER copy is only ever touched by Save
+  // (Task 196): a signed-in user who resets and then presses Save
+  // Configuration publishes the reset; who closes instead loses nothing on
+  // the server. Delete: signed-in users only; the password is asked again
+  // (irreversible), the final warning confirms, and the server removes the
+  // account and every stored byte of it.
+  function requestResetConfiguration() {
+    setResetConfirmOpen(true);
+  }
+  function confirmResetConfiguration() {
+    suppressChangeLog(); // r25: the bulk default reset is one "Reset" entry
+    setResetConfirmOpen(false);
+    // Same reset shape as accountSignOut's "back to the default
+    // configuration" block, minus the session teardown — Reset keeps the
+    // user signed in (their saved configuration is one Load away).
+    setSelectedSources(Object.fromEntries(providers().map((p) => [p.key, true])));
+    setSelectedQualities(initialSelectedQualities);
+    setSubtitlesDisabled(true); // Task 285 r14: the DEFAULT is now subtitles off (new-configuration parity)
+    resetSubtitleDraftSettings(); // Task 267: a defaults reset includes the whole Subtitles draft
+    setDisableDirect(false);
+    setQualityLimits({});
+    setGroupBy("none");
+    setSortBy("quality");
+    setProviderOrder([]);
+    setMaxTimeout(15);
+    setMinSizeGb("");
+    setMaxSizeGb("");
+    const defPair = { name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description };
+    setFormatterName(defPair.name);
+    setFormatterDescription(defPair.description);
+    setCommittedFormatter(defPair);
+    setFormatterPreset(detectFormatterPreset(defPair.name, defPair.description));
+    setActiveTemplateId(null);
+    rememberEditingSaved(null);
+    setEditorBaseline(defPair);
+    setSavedTemplates([]); // Task 198: libraries reset — the server copy comes back with the next login/Load
+    setLocalVersions([]);
+    clearActivatedVersion();
+    setVersionFollowArmed(false); // Task 236: nothing is armed on a fresh default draft
+    setInstallHints(null);
+    setSavedBaseline(null);
+    importedApiKeysRef.current = null;
+    // Task 285 r5: a deliberate reset discards the draft — a pending-save
+    // stash (r5 recovery slot) must never re-publish the discarded config on
+    // the next signed-in open.
+    clearPendingAccountSave();
+    setAccountTick((t) => t + 1);
+    logChange("Reset to defaults"); // r25 Recent changes
+    setImpexMsg({ ok: true, text: "Configuration reset to defaults. Press Save Configuration to publish the reset to your saved configuration on the server — or Load your saved configuration to get everything back." });
+  }
+  function requestDeleteAccount() {
+    if (!accountRef.current?.uuid) { setImpexMsg({ ok: false, text: "You must be signed in to delete your account." }); return; }
+    setDeletePw(""); setDeleteAddonPw(""); setDeletePwShow(false);
+    setImpexMsg(null);
+    setDeletePwOpen(true);
+  }
+  function confirmDeletePassword() {
+    if (!deletePw.trim()) return;
+    if (requiresAddonPassword && !deleteAddonPw.trim()) return;
+    setDeletePwOpen(false);
+    setDeleteFinalOpen(true);
+  }
+  async function confirmDeleteAccountFinal() {
+    const uuid = accountRef.current?.uuid;
+    if (!uuid || deletingAccount) return;
+    setDeletingAccount(true);
+    try {
+      // Task 285 r4: cold-start resilient like every other account call — a
+      // render-router 502 means the request never executed, so the retry is
+      // safe for this destructive op too.
+      const res = await fetchResilient(`/api/config/delete-user/${encodeURIComponent(uuid)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: deletePw, addonPassword: deleteAddonPw || undefined }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j?.error || `Delete failed (${res.status}).`);
+      // The account is gone server-side: forget the LEGACY local registry
+      // keys (r30: boot-purged anyway — these lines only serve browsers that
+      // still carried them) and return the page to a clean anonymous default
+      // (accountSignOut's reset).
+      try { localStorage.removeItem(LS.savedAccounts); } catch {}
+      // Task 285 r14: the deleted account must not come back as a
+      // reload-resume prompt — clear the pointer when it names this uuid.
+      try { localStorage.removeItem(LS.lastAccount); } catch {}
+      accountSignOut();
+      setDeleteFinalOpen(false); setDeletePw(""); setDeleteAddonPw("");
+      setAccountMsg({ kind: "ok", text: "Account permanently deleted — your saved configuration and every setting were removed from the server." });
+    } catch (e) {
+      // Honest recovery: a rejected delete (wrong password / gate) returns
+      // to the password step with the server's error — the final warning
+      // never lingers as a dead end.
+      setDeleteFinalOpen(false);
+      setDeletePwOpen(true);
+      setImpexMsg({ ok: false, text: "Delete failed: " + (e?.message || e) });
+    } finally {
+      setDeletingAccount(false);
+    }
   }
   // Task 130: versions get the formatter section's save UX — the SAME naming
   // dialog handles Save (empty name) and Rename (prefilled).
@@ -1950,47 +7741,94 @@ function App() {
     if (versionRenameId) {
       const entry = localVersions.find((v) => v.id === versionRenameId);
       if (entry) {
-        persistVersions(localVersions.map((v) => (v.id === versionRenameId ? { ...v, label } : v)));
+        const next = localVersions.map((v) => (v.id === versionRenameId ? { ...v, label } : v));
+        persistVersions(next);
+        // Task 233: renames survive a reload immediately too.
+        void persistLibraryToServer(next, activatedVersionId).then((ok) => {
+          if (!ok) setVersionError("Renamed here — press Save Configuration to store the new name on the server copy too.");
+        });
+        logChange(`Renamed version to "${label}"`); // r25 Recent changes
       }
       setVersionRenameId(null);
       setVersionDialogOpen(false);
       return;
     }
     const config = buildConfig();
+    // Task 198: the snapshot strips the LIBRARY fields — versions nest
+    // inside versions otherwise, growing the payload on every save.
     const version = {
-      id: `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      // Task 239: +2 chars of entropy — the id is the capability token for
+      // the version's store sid (streams resolve through it), so a longer
+      // random tail keeps timestamp-adjacent ids from being enumerable.
+      id: `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
       label,
       createdAt: new Date().toISOString(),
-      config,
+      config: stripLibraries(config),
     };
     // Task 124 semantics kept: the version's OWN sync id, so its install
     // link live-syncs to that version's config, cross-device.
-    version.config = { ...config, sync_id: version.id };
+    version.config.sync_id = version.id;
     try {
       fetch(`/api/config/${version.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(version.config),
+        body: JSON.stringify({ ...version.config, ...versionStoreAuthFields() }),
         keepalive: true,
       }).catch(() => {});
     } catch {}
     persistVersions([...localVersions, version]);
+    // Task 233: a newly saved version is durable immediately — a reload right
+    // after saving must not lose it (same report class as Delete).
+    void persistLibraryToServer([...localVersions, version], activatedVersionId).then((ok) => {
+      if (!ok) setVersionError("Saved here — press Save Configuration to store this version on the server copy too.");
+    });
+    logChange(`Saved a config version "${label}"`); // r25 Recent changes (reference wording)
     setVersionDialogOpen(false);
   }
   function installVersionLink(id) {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
     if (!version) { setVersionError("Could not build that version's link."); return; }
-    try {
-      fetch(`/api/config/${version.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...(version.config || {}), sync_id: version.id }),
-        keepalive: true,
-      }).catch(() => {});
-    } catch {}
+    // Task 241: the copy/install store-POST previously wrote the version's
+    // LIBRARY embed over its own store entry on EVERY gesture — a stale or
+    // historically-poisoned embed (the pre-238 all-on era) silently
+    // re-poisoned a healthy store copy and the addon went back to serving
+    // off-list sources. Signed-in installs resolve through the version URL,
+    // whose middleware seeds the store ABSENT-ONLY/STALE-ONLY (Task 239) —
+    // the gesture POST is redundant there and only ever harmful. Version
+    // CREATION (confirmVersionSaveDialog), the armed save and "Save this
+    // change" remain the writers of fresh bytes. Anonymous installs (the
+    // embedded-segment URL) keep the POST — their store entry drives live-sync.
+    if (!accountRef.current?.uuid) {
+      try {
+        fetch(`/api/config/${version.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...(version.config || {}), sync_id: version.id }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    }
+    // Task 231 (direct user order, superseding the Task 230 alias): every
+    // version installs ITS OWN addon — the per-version install URL
+    // /stremio/<uuid>-<versionId>/manifest.json — running THAT version's
+    // saved settings, so separate versions can sit side by side in the app
+    // instead of "That addon is already installed". The gear button on any
+    // of them still opens the MAIN account dashboard (main uuid login).
+    // Anonymous falls back to the embedded segment (no account exists to
+    // hang the version URL on).
+    // Task 267: version installs honor the Platform control too — WEBAPP
+    // opens the version's manifest on web.stremio.com, APP deep-links the app.
+    const versionUrl = (path) => `${window.location.origin}${path}`;
+    if (accountRef.current?.uuid) {
+      const u = `/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`;
+      if (subPlatform === "webapp") window.location.href = `https://web.stremio.com/#/addons?addon=${encodeURIComponent(versionUrl(u))}`;
+      else window.location.href = `stremio://${window.location.host}${u}`;
+      return;
+    }
     manifestPath({ ...(version.config || {}), sync_id: version.id }).then((path) => {
-      window.location.href = `stremio://${window.location.host}${path}`;
+      if (subPlatform === "webapp") window.location.href = `https://web.stremio.com/#/addons?addon=${encodeURIComponent(versionUrl(path))}`;
+      else window.location.href = `stremio://${window.location.host}${path}`;
     }).catch(() => setVersionError("Could not build that version's link."));
   }
   async function copyVersionLink(id) {
@@ -2003,15 +7841,34 @@ function App() {
     };
     // Task 124: gesture-safe copy — precompute at save time, copy
     // synchronously from the click, async clipboard as backup.
-    try {
-      const payload = JSON.stringify({ ...(version.config || {}), sync_id: version.id });
-      fetch(`/api/config/${version.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-        keepalive: true,
-      }).catch(() => {});
-    } catch {}
+    // Task 241: the store POST here is now ANONYMOUS-ONLY — same reasoning
+    // as installVersionLink above (a stale embed must never overwrite the
+    // version's own store copy on a mere copy gesture).
+    if (!accountRef.current?.uuid) {
+      try {
+        fetch(`/api/config/${version.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...(version.config || {}), sync_id: version.id }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    }
+    // Task 231 (direct user order, superseding the Task 230 alias):
+    // signed-in → the VERSION'S OWN install URL /stremio/<uuid>-<versionId>/
+    // manifest.json — installs as a separate addon running this version's
+    // saved settings (distinct addon id), gear still opens the main account
+    // dashboard. The store POST above still refreshes the version's own
+    // entry (the addon resolves its snapshot through it).
+    if (accountRef.current?.uuid) {
+      const shortUrl = new URL(`/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`, window.location.origin).href;
+      const res = copyTextSync(shortUrl);
+      if (res.legacyOk) { done(); return; }
+      const ok = await res.asyncOk.catch(() => false);
+      if (ok) { done(); return; }
+      setVersionError("Could not copy — long-press the URL box to copy it.");
+      return;
+    }
     const cached = versionUrlsRef.current.get(id);
     if (cached) {
       const res = copyTextSync(cached);
@@ -2034,12 +7891,11 @@ function App() {
       setVersionError("Could not build that version's link.");
     }
   }
-  // Task 131: push one config payload into the store under SEVERAL sync ids.
-  // Activation uses this so EVERY install the user has ever made from this
-  // browser follows the activation — the Overview install (device sync id)
-  // AND any addon added from a version-row link (that install's segment
-  // carries the version id, so without this push it would stay pinned to the
-  // version's save-time snapshot and never see activations).
+  // Task 196 (replacing Task 131's activation multi-push): push one config
+  // payload into the store under SEVERAL sync ids. Reserved for explicit
+  // per-version publish gestures (version-row copy/install links) — never
+  // used by the live configuration anymore: nothing syncs outside an
+  // explicit Save Configuration press.
   function pushConfigToSyncIds(config, ids) {
     const seen = new Set();
     for (const raw of ids) {
@@ -2052,67 +7908,239 @@ function App() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...(config || {}), sync_id: sid }),
           keepalive: true,
-        }).then(trackSync).catch(trackSyncError);
+        }).catch(() => {});
       } catch {}
     }
   }
-  // Activate = restore EVERY saved option/source/format into the live UI and
-  // sync the installed addon to it. Task 130: "Activated ✓" feedback + an
-  // immediate store push (via activatePushRef in the autosave effect, because
-  // the state setters above apply asynchronously).
-  // Task 131: the Activated marker is PERSISTENT, and the activation is
-  // pushed under EVERY known sync id so installs made from version links
-  // follow activations too.
-  // Task 132: the marker survives later edits — it only moves when another
-  // version is activated, never when settings change.
-  // Task 135: the DEVICE sync id is now pushed here unconditionally too —
-  // previously it relied on the autosave effect re-running after the state
-  // flush, which only happens when applyServerConfig actually CHANGED some
-  // state. Activating a version whose snapshot already equals the live state
-  // (re-activate after reload, re-activate after a server redeploy wiped the
-  // store) fired NO device push, so the main install kept the store's stale
-  // snapshot until an unrelated edit. Pushing here is idempotent with the
-  // effect's push (same payload, last-write-wins).
+  // Task 242: version-store writes made by the SIGNED-IN dashboard carry the
+  // account credentials — the server proves the password and marks the entry
+  // VERIFIED (the user's own durable write). Verified entries win over the
+  // durable library embed until the account itself moves past them; anything
+  // unverified (old clients, stale tabs, anonymous copy gestures) is
+  // re-aligned to the library by the version-install path — the sticky-poison
+  // leak class (img_5109: a 7-source version serving all 74) is dead.
+  function versionStoreAuthFields() {
+    if (!accountRef.current?.uuid || !account.password) return {};
+    return { auth_uuid: accountRef.current.uuid, auth_password: account.password };
+  }
+  // Activate = restore EVERY saved option/source/format into the live UI as
+  // the current draft. Task 196: activation NO LONGER syncs anything — no
+  // store push under the device id or version ids. Like every other edit,
+  // the activated snapshot reaches the server (and installed addons) ONLY
+  // when the user presses Save Configuration. The marker + in-session
+  // "Save this change" affordance below are unchanged.
+  // Task 238 — ONE activation path for the gear deep link AND the card's
+  // Activate button. Resolution: stable version id → stamped label slug
+  // (&label=, the delete+re-create class) → param-as-label-slug (Task 226-era
+  // links). WYSIWYG: the applied snapshot is the version's OWN STORE entry —
+  // the exact bytes its addon resolves every stream through (GET
+  // /api/config/<id>) — falling back to the account's library embed when the
+  // store misses (fresh account, purged entry). The old code applied the
+  // LIBRARY embed, so a diverged dual copy made the dashboard disagree with
+  // the addon's real behavior ("opened test, got aio"): the library is what
+  // logins/seeds read, the store is what streams read — the gear must mirror
+  // the streams. Divergence between the two copies is then healed by the
+  // armed follow (Task 235/236): the applied draft differs from the library
+  // embed, so the next save/close publishes the store bytes into BOTH.
+  // Task 241: activations are SERIALIZED. The login path can legitimately
+  // trigger two in sequence (the durable marker restore, then the
+  // ADD-gesture hint when the hints response lands) and both are async
+  // (the WYSIWYG store read) — without the chain, interleaved applies made
+  // the FINAL draft depend on network timing (the marker's bytes could land
+  // after the hint's). Chained: strictly the LAST-REQUESTED activation
+  // wins, the earlier one is transient. All callers ride the same chain
+  // (deep link, card Activate, marker restore, add-gesture hint).
+  const activationChainRef = useRef(Promise.resolve());
+  async function resolveAndActivateVersion(keyRaw, { fromDeepLink } = {}) {
+    const run = async () => {
+    suppressChangeLog(); // r25: the snapshot restore is one "Activated" entry
+    const key = String(keyRaw || "").trim().toLowerCase();
+    if (!key) return false;
+    const labelKey = urlVersionLabel ? String(urlVersionLabel).trim().toLowerCase() : "";
+    const version = localVersions.find((v) => String(v.id || "").toLowerCase() === key)
+      || (labelKey ? localVersions.find((v) => versionLabelSlug(v.label) === labelKey) : null)
+      || localVersions.find((v) => versionLabelSlug(v.label) === key);
+    if (!version || !version.config) {
+      if (fromDeepLink) setVersionNote({ text: "This version link doesn't match a saved version — your saved configuration stays active.", at: Date.now() });
+      return false;
+    }
+    // WYSIWYG store read — bounded so a stalled request can't hang the
+    // activation; any failure falls back to the library embed.
+    let appliedConfig = version.config;
+    let storeReadOk = false;
+    try {
+      const storeRead = await Promise.race([
+        fetch(`/api/config/${encodeURIComponent(version.id)}`, { cache: "no-store" })
+          .then((r) => (r.ok ? r.json().catch(() => null) : null))
+          .catch(() => null),
+        new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
+      ]);
+      if (storeRead && storeRead.config && storeRead.config.sync_id === version.id) {
+        appliedConfig = storeRead.config;
+        storeReadOk = true;
+      }
+    } catch { /* library fallback */ }
+    // Task 285 r5: WYSIWYG subtitle inheritance — a pre-subtitle-era snapshot
+    // (no sub_* fields, no sub_era marker) keeps the dashboard's current
+    // subtitle settings, exactly mirroring what the server bridge writes into
+    // the version's store entry. The editor therefore shows what the addon
+    // will serve instead of an empty Subtitles tab over a serving addon.
+    appliedConfig = withInheritedSubsClient(appliedConfig);
+    // Task 242 ACTIVATION HEAL: when the store read failed, 404'd (wiped by a
+    // deploy/spin-down) or carried a mismatched sync_id, the bytes the addon
+    // would serve are NOT the bytes being applied — publish the applied bytes
+    // into the version's own store entry right now (with account verification
+    // when signed in), so the dashboard and the addon agree from this very
+    // session on. Fire-and-forget: the activation never blocks on it.
+    if (!storeReadOk && accountRef.current?.uuid) {
+      try {
+        fetch(`/api/config/${encodeURIComponent(version.id)}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...(appliedConfig || {}), sync_id: version.id, ...versionStoreAuthFields() }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    }
+    // Task 240: the FIRST activation of a session snapshots the current
+    // draft (the main configuration) so Deactivate restores exactly those
+    // bytes. Switching versions keeps the ORIGINAL main snapshot.
+    if (!versionFollowArmed) mainDraftBeforeActivationRef.current = buildConfig();
+    applyServerConfig(appliedConfig);
+    // r22 security-audit run-1 (sid-holder-reads-api-keys): the store GET now
+    // redacts provider key VALUES. The WYSIWYG activation needs them live in
+    // the Subtitles tab — restore from the password-verified account load
+    // (the same authority that authored them), so a subsequent "Save this
+    // change" can never strip the account's keys out of the version snapshot.
+    // Best-effort: if the account session is unavailable the inputs stay
+    // blank and the user re-enters keys — never a broken save, only an
+    // explicit one.
+    if (storeReadOk && accountRef.current?.uuid && account.password) {
+      try {
+        const keyRescue = await Promise.race([
+          fetchResilient(`/api/config/load/${encodeURIComponent(accountRef.current.uuid)}`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: account.password }),
+          }).then((r) => (r.ok ? r.json().catch(() => null) : null)).catch(() => null),
+          new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
+        ]);
+        const kc = keyRescue && typeof keyRescue.config === "object" ? keyRescue.config : null;
+        if (kc) {
+          const rescued = {
+            subsource: typeof kc.subsource_api_key === "string" ? kc.subsource_api_key : "",
+            subdl: typeof kc.subdl_api_key === "string" ? kc.subdl_api_key : "",
+            wyzie: typeof kc.wyzie_api_key === "string" ? kc.wyzie_api_key : "",
+            jimaku: typeof kc.jimaku_api_key === "string" ? kc.jimaku_api_key : "",
+          };
+          if (rescued.subsource || rescued.subdl || rescued.wyzie || rescued.jimaku) {
+            setSubKeys((prev) => ({
+              subsource: prev.subsource || rescued.subsource,
+              subdl: prev.subdl || rescued.subdl,
+              wyzie: prev.wyzie || rescued.wyzie,
+              jimaku: prev.jimaku || rescued.jimaku,
+            }));
+            suppressChangeLog(); // r25: the rescue belongs to the activation entry
+          }
+          // Task 321 (security audit run-1, config-sid-get-echo-misses-febbox-
+          // ui-token-redaction client half): the server-side sid-read redaction
+          // now covers febbox_ui_token too — without this rescue the activation
+          // flow would populate a BLANK token box and "Save this change" (which
+          // emits only non-empty values) would silently strip the credential
+          // from re-saved version snapshots. Same contract as the sub keys:
+          // restore from the password-verified account load when blank.
+          if (typeof kc.febbox_ui_token === "string" && kc.febbox_ui_token) {
+            setFebboxToken((prev) => prev || kc.febbox_ui_token);
+          }
+        }
+      } catch { /* keys stay blank — an explicit re-entry or account load covers it */ }
+    }
+    // Task 285 r6: the version's own snapshot is now BOTH the screen and the
+    // unsaved-banner baseline — activating a version whose subtitles differ
+    // from main no longer shows a false "NOT saved yet" (the banner compares
+    // the ACTIVE target, and this target is exactly in sync right here).
+    versionSubBaselineRef.current = { ...versionSubBaselineRef.current, [version.id]: subStateFromConfigMap(appliedConfig) };
+    setVersionFollowArmed(true); // Task 236: a real activation gesture arms the draft-follow
+    setActivatedVersionId(version.id);
+    logChange(`Activated "${version.label}"`); // r25 Recent changes (reference wording)
+    if (fromDeepLink) setVersionNote({ text: `Opened from the "${version.label}" addon — its saved settings are now the active draft.`, at: Date.now() });
+    return true;
+    };
+    const chained = activationChainRef.current.then(run, run);
+    activationChainRef.current = chained.catch(() => {});
+    return chained;
+  }
+  // Task 240: the explicit way back to the main configuration. Clears the
+  // Activated marker (memory + durable library), restores the session's main
+  // bytes into the draft and disarms the follow — Save Changes then edits
+  // the main config again. The version keeps serving its own saved settings.
+  async function deactivateVersion() {
+    const markerId = activatedVersionId;
+    if (!markerId) return;
+    const label = (localVersions.find((v) => v.id === markerId) || {}).label || "version";
+    const mainBytes = mainDraftBeforeActivationRef.current;
+    clearActivatedVersion();
+    if (mainBytes && typeof mainBytes === "object") applyServerConfig(mainBytes);
+    logChange(`Deactivated "${label}"`); // r25 Recent changes
+    setVersionNote({ text: `Deactivated "${label}" — the editor is back to your main configuration. Save Configuration stores changes into it. The version keeps serving its own saved settings.`, at: Date.now() });
+    const uuid = accountRef.current?.uuid;
+    if (uuid) {
+      const ok = await persistLibraryToServer(localVersions, null);
+      if (!ok) setVersionError("Deactivated here — the Activated marker clears on the server copy after your next Save Configuration.");
+    }
+  }
   function activateVersion(id) {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
     if (!version || !version.config) { setVersionError("That version is gone."); return; }
-    applyServerConfig(version.config);
-    activatePushRef.current = true;
-    setActivatedVersionId(id);
-    try { localStorage.setItem(LS.activeVersion, id); } catch {}
-    // The snapshot IS the restored config (applyServerConfig just applied it);
-    // the autosave effect pushes it under the device id after the state flush,
-    // this covers every version id as well — plus the device id directly so
-    // the push never depends on the state flush differing at all.
-    pushConfigToSyncIds(version.config, [deviceSyncId(), ...localVersions.map((v) => v.id)]);
+    void resolveAndActivateVersion(version.id);
   }
   // Task 132: "Save this change" — offered ONLY on the activated version's
   // card while the live settings differ from its snapshot. Saves the current
   // settings INTO that version as its new full snapshot, updates its store
   // entry (so installs made from its link serve the update too), refreshes
   // the cached copy link, and keeps the Activated marker on it.
+  // Task 234 (user: "test source also returning streams from cinewave,
+  // 4khdhub ... its still not selected to test, its selected to aio"): the
+  // old path updated the CLIENT list and the version's own STORE entry but
+  // never the account's DURABLE library (server local_versions) — the two
+  // copies diverged and the gear's auto-activation + the install seeds kept
+  // serving the stale library snapshot (all-sources) while streams ran the
+  // fresh one. persistLibraryToServer() (Task 233 machinery) makes the save
+  // durable immediately; fail-soft keeps the Save-Configuration fallback.
   function saveChangesToVersion(id) {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
     if (!version) return;
     if (activatedVersionId !== id) return; // safety: activated card only
-    const config = buildConfig();
-    const updated = { ...version, config: { ...config, sync_id: version.id } };
-    persistVersions(localVersions.map((v) => (v.id === id ? updated : v)));
+    setVersionFollowArmed(true); // Task 236: an explicit save INTO the version owns the draft
+    const config = applyLiveFormatterPair(buildConfig());
+    // Task 198: snapshots never carry the library fields (no recursive
+    // nesting — see confirmVersionSaveDialog).
+    const updated = { ...version, config: { ...stripLibraries(config), sync_id: version.id } };
+    // Task 285 r6: the card's flash says "Saved ✓" — the unsaved banner must
+    // agree with it. Baseline this version's subtitle state from the exact
+    // snapshot that was just written.
+    versionSubBaselineRef.current = { ...versionSubBaselineRef.current, [id]: subStateFromConfigMap(updated.config) };
+    const nextList = localVersions.map((v) => (v.id === id ? updated : v));
+    persistVersions(nextList);
     try {
       fetch(`/api/config/${version.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updated.config),
+        body: JSON.stringify({ ...updated.config, ...versionStoreAuthFields() }),
         keepalive: true,
-      }).then(trackSync).catch(trackSyncError);
+      }).catch(() => {});
     } catch {}
+    // Task 234: the durable library copy must follow — the gear auto-activation
+    // and the server's post-deploy seeds read the library, not this store POST.
+    void persistLibraryToServer(nextList, activatedVersionId).then((ok) => {
+      if (!ok) setVersionError("Saved here — press Save Configuration to store this version's new settings on the server copy too.");
+    });
     // The embed-URL changed with the config — drop the stale cached link.
     versionUrlsRef.current.delete(version.id);
     manifestPath(updated.config)
       .then((path) => versionUrlsRef.current.set(version.id, new URL(path, window.location.origin).href))
       .catch(() => {});
+    logChange(`Saved changes into "${version.label}"`); // r25 Recent changes
     setSavedVersionFlash(id);
     window.setTimeout(() => setSavedVersionFlash((current) => (current === id ? null : current)), 2200);
   }
@@ -2124,16 +8152,33 @@ function App() {
   }
   function confirmDeleteVersion() {
     if (!versionDeleteConfirm) return;
+    const delId = versionDeleteConfirm.id;
+    const delLabel = versionDeleteConfirm.label;
+    logChange(`Deleted "${delLabel}"`); // r25 Recent changes
+    const nextActivated = activatedVersionId === delId ? null : activatedVersionId;
     // Task 131: deleting the ACTIVE version clears the Activated marker too.
-    if (activatedVersionId === versionDeleteConfirm.id) clearActivatedVersion();
-    persistVersions(localVersions.filter((v) => v.id !== versionDeleteConfirm.id));
+    if (activatedVersionId === delId) clearActivatedVersion();
+    const next = localVersions.filter((v) => v.id !== delId);
+    persistVersions(next);
     setVersionDeleteConfirm(null);
+    // Task 233: the deletion is durable immediately — no Save Configuration
+    // detour, so a reload+login can never resurrect the version.
+    void persistLibraryToServer(next, nextActivated).then((ok) => {
+      if (ok) setVersionNote({ text: `"${delLabel}" deleted — removed from the saved configuration on the server too.`, at: Date.now() });
+      else setVersionError("Deleted here — press Save Configuration to remove it from the server copy too.");
+    });
   }
 
   // Apply a flat config map (a saved version) back into UI state — the local
   // equivalent of the reference page's server-config restore.
-  function applyServerConfig(config) {
+  // Task 198: opts.libraries — ONLY the login path (loadConfiguration) passes
+  // it, and when it does the SAVED CONFIG'S libraries (formatter templates,
+  // versions, activated marker) replace the in-memory ones — that is the ONE
+  // restore path. Version activation deliberately omits it: activating a
+  // snapshot restores SETTINGS, never wipes your library.
+  function applyServerConfig(config, opts = {}) {
     if (!config || typeof config !== "object") return;
+    suppressChangeLog(); // r25: restores (login/activation/import/deactivate) are never per-setting entries
     const sources = {};
     for (const provider of providers()) {
       sources[provider.key] = config[provider.key] === "on" || config[provider.key] === true;
@@ -2145,6 +8190,47 @@ function App() {
     }
     setSelectedQualities(selectedQualitiesObj);
     setSubtitlesDisabled(config.subtitles_disabled === "on" || config.subtitles_disabled === true);
+    // Task 266: restore the subtitle provider settings (same flat-map shape
+    // they were emitted with).
+    setSubKeys({
+      subsource: typeof config.subsource_api_key === "string" ? config.subsource_api_key : "",
+      subdl: typeof config.subdl_api_key === "string" ? config.subdl_api_key : "",
+      wyzie: typeof config.wyzie_api_key === "string" ? config.wyzie_api_key : "",
+      jimaku: typeof config.jimaku_api_key === "string" ? config.jimaku_api_key : "",
+    });
+    // Task 318: restore the febbox credential with the same flat-map shape.
+    setFebboxToken(typeof config.febbox_ui_token === "string" ? config.febbox_ui_token : "");
+    setSubPrimaryLangs(
+      (Array.isArray(config.sub_langs_primary) ? config.sub_langs_primary : String(config.sub_langs_primary || "").split(","))
+        .map((c) => String(c || "").trim().toLowerCase())
+        .filter((c) => SUB_LANG_TABLE.some((l) => l.code === c))
+    );
+    setSubSecondaryLangs(
+      (Array.isArray(config.sub_langs_secondary) ? config.sub_langs_secondary : String(config.sub_langs_secondary || "").split(","))
+        .map((c) => String(c || "").trim().toLowerCase())
+        .filter((c) => SUB_LANG_TABLE.some((l) => l.code === c))
+    );
+    setSubDual(config.sub_dual === "on" || config.sub_dual === true);
+    // Task 267: the subsource-reference preference trio restores exactly like
+    // the rest of the subtitle settings (all config sync paths share this).
+    setSubTypes((() => {
+      const csv = Array.isArray(config.sub_types) ? config.sub_types : String(config.sub_types || "").split(",");
+      const ids = csv.map((s) => String(s || "").trim().toLowerCase()).filter((s) => ["translated", "retail", "machine", "forced"].includes(s));
+      const next = { translated: false, retail: false, machine: false, forced: false };
+      for (const id of ids) next[id] = true;
+      // Absent/empty → all four (subsource type:0 semantics — the server's
+      // sanitizeSubTypes does the same for installs).
+      return ids.length ? next : { translated: true, retail: true, machine: true, forced: true };
+    })());
+    setSubHi(["exclude", "only"].includes(String(config.sub_hi || "")) ? String(config.sub_hi) : "include");
+    setSubPlatform(String(config.sub_platform || "") === "webapp" ? "webapp" : "app");
+    setSubTest(null); // stale verdicts never survive a restore
+    setSubTestSig("");
+    // Task 285 r4: login restores are the one place the SERVER's own bytes
+    // enter the screen — snapshot their subtitle summary so the banner
+    // compares the live UI against what the account actually carries (version
+    // activations without opts.libraries deliberately don't touch this).
+    if (opts.libraries) serverSubStateRef.current = subStateFromConfigMap(config);
     setDisableDirect(config.disable_direct === "on" || config.disable_direct === true);
     setGroupBy(config.group_by || "none");
     setSortBy(config.sort_by || "quality");
@@ -2156,9 +8242,21 @@ function App() {
     setMaxTimeout(config.max_timeout || 15);
     setMinSizeGb(config.min_size_gb != null && config.min_size_gb !== "" ? String(config.min_size_gb) : "");
     setMaxSizeGb(config.max_size_gb != null && config.max_size_gb !== "" ? String(config.max_size_gb) : "");
-    setFormatterName((config.formatter_name || "").trim() ? config.formatter_name : DEFAULT_FORMATTER_TEMPLATES.name);
-    setFormatterDescription((config.formatter_description || "").trim() ? config.formatter_description : DEFAULT_FORMATTER_TEMPLATES.description);
-    setFormatterPreset(detectFormatterPreset(config.formatter_name || "", config.formatter_description || ""));
+    // Task 169: a version activation IS an apply path for the formatter pair —
+    // it re-bases the editor's dirty baseline (the stale one would light the
+    // Modified pill against a pair the user never touched), clears the
+    // applied marker and the saved-format provenance (no saved format owns
+    // the editor's pair after the snapshot overwrote it).
+    const pair = normaliseFormatterPair(config.formatter_name, config.formatter_description);
+    const fmtName = pair.name;
+    const fmtDesc = pair.description;
+    setFormatterName(fmtName);
+    setFormatterDescription(fmtDesc);
+    setCommittedFormatter({ name: fmtName, description: fmtDesc }); // Task 170: activation IS a press — the snapshot's pair becomes live
+    setFormatterPreset(detectFormatterPreset(fmtName, fmtDesc));
+    setActiveTemplateId(null);
+    rememberEditingSaved(null);
+    setEditorBaseline({ name: fmtName, description: fmtDesc });
     const limits = {};
     for (const [key, value] of Object.entries(config)) {
       if (key.startsWith("quality_limit_")) {
@@ -2167,6 +8265,35 @@ function App() {
       }
     }
     setQualityLimits(limits);
+    // r24 THEMES: a saved config's look restores on every load/activation
+    // path (login, version activate, gear deep link) — the durable copy is
+    // the saved config. r30: the base light/dark choice rides the same JSON
+    // (uiTheme) and restores with it; everything else stays memory-only.
+    const restoredLook = parseLookConfig(config.look);
+    setLook(restoredLook);
+    if (restoredLook.uiTheme === "light" || restoredLook.uiTheme === "dark") setTheme(restoredLook.uiTheme);
+    // Task 198: the login path restores THIS uuid's libraries from its saved
+    // config — formatter templates, config versions and the activated marker
+    // all come from the server, never from localStorage. Legacy
+    // configs without library fields restore EMPTY libraries (the saved
+    // truth owns everything), and a template exactly matching the loaded
+    // formatter pair starts as the applied one (old boot parity).
+    if (opts.libraries) {
+      const libs = sanitizeLibraries(config);
+      setSavedTemplates(libs.templates);
+      setLocalVersions(libs.versions);
+      if (libs.activeVersionId) setActivatedVersionId(libs.activeVersionId);
+      else setActivatedVersionId(null);
+      // Task 386: the persisted applied-format marker WINS (the applied
+      // format stays applied until the user picks another one, exactly as
+      // saved); the exact-match compare remains only as the fallback for
+      // configs saved before the marker existed.
+      if (libs.activeTemplateId) setActiveTemplateId(libs.activeTemplateId);
+      else {
+        const hit = libs.templates.find((t) => t.name === fmtName && t.description === fmtDesc);
+        if (hit) setActiveTemplateId(hit.id);
+      }
+    }
   }
 
   const statusById = useMemo(() => {
@@ -2183,7 +8310,17 @@ function App() {
     // reference page's menu order), migrated out of Playback.
     { id: "formatter", label: "Formatter", icon: WandIcon, badge: savedTemplates.length ? String(savedTemplates.length) : null },
     { id: "playback", label: "Playback", icon: SlidersHorizontal, badge: null },
-    { id: "status", label: "Status", icon: Gauge, badge: null },
+    // Task 266: Subtitles gets its own tab, after Playback and before Status
+    // (user order), carrying the official provider keys, the Test API key
+    // button and the language/dual settings. The master switch lives at the
+    // TOP of the Sources tab (renamed from the old Playback "Hide subtitles").
+    { id: "subtitles", label: "Subtitles", icon: CaptionsIcon, badge: null },
+    // r24 THEMES (user order): the reference page's Look section, renamed
+    // Themes, as its own tab right before Status.
+    { id: "themes", label: "Themes", icon: LookIcon, badge: null },
+    // r24 (user order: "change the icon of status section same to same from
+    // that website"): the Status tab now carries the reference's pulse icon.
+    { id: "status", label: "Status", icon: ActivityPulse, badge: null },
     { id: "account", label: "Account", icon: Settings2, badge: localVersions.length ? String(localVersions.length) : null },
   ];
 
@@ -2213,8 +8350,77 @@ function App() {
     font: "inherit",
   };
 
+  // ── Task 393: the 404 landing page (declined consent) ──
+  // User order: "If user press and confirm i do not consent then show 404
+  // landing page. Don't open our configuration ui page." A convincing,
+  // generic not-found landing — no branding, no links back, no footer: the
+  // configuration UI is simply not there. The ONLY exit is the browser's
+  // reload (which re-asks the disclaimer — exactly the ordered behavior).
+  // NOTE the order: this check sits ABOVE the gate check — a declined user
+  // has !legalAgreed too, and the 404 must win.
+  if (legalDeclined) {
+    return h("div", { className: "legal-notfound" },
+      h("div", { className: "legal-notfound-inner" },
+        h("div", { className: "legal-notfound-code", "aria-hidden": "true" }, "404"),
+        h("h1", { className: "legal-notfound-title" }, "Page Not Found"),
+        h("p", { className: "legal-notfound-sub" }, "The page you are looking for doesn't exist or may have been moved."),
+      ),
+    );
+  }
+
+  // ── Task 395 (rework of the Task-393 gate): the EVERY-LOAD consent gate
+  // (LEGAL DISCLAIMER) ── User order: "Instead of i agree use I CONSENT /
+  // I DO NOT CONSENT. If user press and confirm i do not consent then show
+  // 404 landing page. Don't open our configuration ui page. And if user
+  // reloads the page then again show the disclaimer and let them choose
+  // again … Make sure every time ask this for all users." + Task 395:
+  // "After they press I DO NOT CONSENT, do not show the confirmation again,
+  // after they press directly show 404 landing page. Don't add anything else
+  // below and above of i consent and i do not consent."
+  // Renders INSTEAD of the whole dashboard (this early return sits above the
+  // loading gate) until the user presses I CONSENT — on EVERY page-load, for
+  // EVERY user (fresh visitor or returning UUID: consent is in-memory only).
+  // Opaque backdrop (the app tree is not rendered behind it at all), no
+  // backdrop-dismiss and no ✕ — a consent gate cannot be bypassed.
+  // "I DO NOT CONSENT" is SINGLE-PRESS: one press swaps the entire app for
+  // the 404 landing page below — no arming, no confirm step, no warning
+  // strip; the actions row carries NOTHING above or below it but the two
+  // buttons. Above every other layer: install-modal-backdrop is z-index
+  // 1000, the gate sits at 2000 if any future overlay ever races it.
+  if (!legalAgreed) {
+    return h("div", { className: "legal-gate-backdrop", role: "dialog", "aria-modal": "true", "aria-labelledby": "legal-gate-title" },
+      h("section", { className: "install-modal legal-gate-modal", "aria-labelledby": "legal-gate-title", "data-legal-key": LEGAL_CONSENT_KEY },
+        h("div", { className: "install-modal-header" },
+          h("h2", { id: "legal-gate-title", className: "install-modal-title" }, "LEGAL DISCLAIMER"),
+        ),
+        h("div", { className: "legal-gate-body" }, h(LegalDisclaimerBody)),
+        h("div", { className: "legal-gate-actions" },
+          h("button", { className: "button primary legal-consent-btn", type: "button", autoFocus: true, onClick: () => setLegalAgreed(true) }, "I CONSENT"),
+          h("button", { className: "button legal-decline-btn", type: "button", onClick: () => {
+            try { document.title = "404 Not Found"; } catch { /* nothing */ }
+            setLegalDeclined(true);
+          } }, "I DO NOT CONSENT"),
+        ),
+      ),
+    );
+  }
+
   // ── loading gate (sources registry) ──
+  // Task 388 (P3 hunt): a TERMINAL registry failure is honest — the user gets
+  // what happened, a Retry button (sourcesRetryTick re-runs the load effect),
+  // and the manual-reload escape hatch — never an eternal spinner. The page
+  // still cannot render editable with an empty registry (see the fetch effect:
+  // a save under an empty registry would silently re-enable turned-OFF
+  // sources via the server's fail-open default).
   if (!sourcesReady || !selectedSources) {
+    if (sourcesError) {
+      return h("div", { style: { minHeight: "100vh", display: "grid", placeItems: "center", background: "var(--bg)", color: "var(--muted)", gap: "12px", padding: "24px", textAlign: "center" } },
+        h(AlertTriangleIcon, { size: 28 }),
+        h("span", { style: { fontSize: "0.95rem", fontWeight: 600, color: "var(--text)" } }, "Couldn't load the source registry"),
+        h("p", { style: { margin: 0, fontSize: "0.82rem", lineHeight: 1.5, maxWidth: "420px" } }, "The server did not respond after several retries — it may be waking up or offline. Your saved configuration is safe on the server; nothing was changed."),
+        h("button", { className: "button", type: "button", onClick: () => { setSourcesError(false); setSourcesReady(false); setSourcesRetryTick((t) => t + 1); } }, "Try again"),
+      );
+    }
     return h("div", { style: { minHeight: "100vh", display: "grid", placeItems: "center", background: "var(--bg)", color: "var(--muted)", gap: "12px" } },
       h("div", { style: { width: "36px", height: "36px", border: "3px solid var(--line)", borderTopColor: "var(--accent)", borderRadius: "999px", animation: "spin 0.7s linear infinite" } }),
       h("span", { style: { fontSize: "0.88rem", fontWeight: 600 } }, "Loading sources…"),
@@ -2226,11 +8432,22 @@ function App() {
     : tabId === "sources" ? `${selectedProviderCount} sources · ${selectedQualityCount} qualities`
     : tabId === "filtering" ? "Filesize bounds & stream filters"
     : tabId === "formatter" ? "Templates, saved formats & live preview"
-    : tabId === "playback" ? "Subtitles, grouping & timeouts"
+    : tabId === "playback" ? "Grouping & timeouts"
+    : tabId === "themes" ? "Looks, colors & motion"
     : tabId === "status" ? "Provider health"
-    : "Local versions & session";
+    : "Versions & session";
 
   return h("div", { className: `app-layout${sidebarCollapsed ? " is-collapsed" : ""}` },
+    // r24 THEMES: the aurora glow layer (fixed, behind everything; opacity
+    // driven by --lk-aur, 0 = invisible at our defaults).
+    // r34 (user img_5215): the fixed gradient layer — the reference paints
+    // its background IMAGE on a position:fixed inset:0 element (#bg,
+    // z-index:-3) with the body carrying only the SOLID colour, so the
+    // gradient is always viewport-sized and the Angle slider reads instantly.
+    // Painting it on the body box stretched it over the whole document and
+    // the visible slice barely moved (the reported "angle not working").
+    h("div", { className: "look-bg", "aria-hidden": "true" }),
+    h("div", { className: "look-aur", "aria-hidden": "true" }, h("i"), h("i"), h("i")),
     // ── sidebar ──
     h("aside", { className: `sidebar${mobileOpen ? " is-open" : ""}` },
       h("div", { className: "sidebar-head" },
@@ -2241,7 +8458,7 @@ function App() {
             h("span", { className: "brand-subtitle" }, "Source control"),
           ),
         ),
-        h("button", { className: "collapse-btn", onClick: () => { if (window.innerWidth <= 980) { setMobileOpen((v) => !v); } else { setSidebarCollapsed((v) => !v); localStorage.setItem(LS.sidebar, !sidebarCollapsed ? "collapsed" : "expanded"); } }, "aria-label": sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar", title: sidebarCollapsed ? "Expand" : "Collapse" },
+        h("button", { className: "collapse-btn", onClick: () => { if (window.innerWidth <= 980) { setMobileOpen((v) => !v); } else { setSidebarCollapsed((v) => !v); } }, "aria-label": sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar", title: sidebarCollapsed ? "Expand" : "Collapse" },
           h(Menu, { size: 16 }),
         ),
       ),
@@ -2259,13 +8476,37 @@ function App() {
         )),
       ),
       h("div", { className: "sidebar-foot" },
-        h("div", { className: "account-chip", style: { borderStyle: "dashed" } },
-          h("span", { className: "account-avatar", style: { background: "var(--surface-3)", color: "var(--subtle)" } }, h(Settings2, { size: 16 })),
-          h("div", { className: "account-meta" },
-            h("span", { className: "account-name" }, "Local config"),
-            h("span", { className: "account-sub" }, "Saved in this browser"),
-          ),
-        ),
+        // Task 198 (user img 5052): the corner chip is the Save Configuration
+        // shortcut — a NEW configuration opens the exact same create-password
+        // dialog the Overview button opens, an ALREADY CONFIGURED session
+        // saves in place to its uuid (requestSave already branches exactly
+        // that way). Buttons, not divs: keyboard + screen-reader reachable.
+        accountRef.current?.uuid
+          ? h("button", {
+              type: "button", className: "account-chip is-clickable", style: { borderStyle: "dashed", width: "100%" },
+              onClick: requestSave, disabled: savingCfg,
+              title: savingCfg ? "Saving…" : "Save Configuration to this UUID",
+              "aria-label": "Save Configuration to this UUID",
+            },
+              h("span", { className: "account-avatar", style: { background: "var(--surface-3)", color: "var(--success)" } }, h(AccountIcon, { size: 16 })),
+              h("div", { className: "account-meta" },
+                h("span", { className: "account-name" }, armedVersion ? `Saving into "${armedVersion.label}"` : "Saved configuration"),
+                h("span", { className: "account-sub", style: !savingCfg && chipNote ? { color: chipNote.kind === "err" ? "var(--danger, #ef4444)" : chipNote.kind === "warn" ? "var(--warn, #d97706)" : chipNote.kind === "ok" ? "var(--success)" : "var(--subtle)" } : undefined },
+                  savingCfg ? "Saving…" : chipNote ? chipNote.text : armedVersion ? `Tap to save this version — main config untouched` : `${String(accountRef.current.uuid).slice(0, 8)}… · Stored on server · tap to save`),
+              ),
+            )
+          : h("button", {
+              type: "button", className: "account-chip is-clickable", style: { borderStyle: "dashed", width: "100%" },
+              onClick: requestSave, disabled: savingCfg,
+              title: "Save Configuration — opens the create-password dialog",
+              "aria-label": "Save Configuration — opens the create-password dialog",
+            },
+              h("span", { className: "account-avatar", style: { background: "var(--surface-3)", color: "var(--subtle)" } }, h(Settings2, { size: 16 })),
+              h("div", { className: "account-meta" },
+                h("span", { className: "account-name" }, "Default configuration"),
+                h("span", { className: "account-sub" }, "Not saved — tap to save it"),
+              ),
+            ),
       ),
     ),
     h("div", { className: `drawer-backdrop${mobileOpen ? " is-open" : ""}`, onClick: () => setMobileOpen(false), "aria-hidden": "true" }),
@@ -2283,46 +8524,162 @@ function App() {
           ),
         ),
         h("div", { className: "top-actions" },
-          IconButton({ label: theme === "dark" ? "Use light mode" : "Use dark mode", onClick: () => setTheme(theme === "dark" ? "light" : "dark"), children: theme === "dark" ? h(Sun, { size: 18 }) : h(Moon, { size: 18 }) }),
+          // r24 THEMES: quickTheme — when a look preset is active the toggle
+          // switches between the last dark/light PRESETS (the reference's
+          // behavior); on the stock design it keeps the plain dark/light flip.
+          IconButton({
+            label: theme === "dark" ? "Use light mode" : "Use dark mode",
+            onClick: () => {
+              if (look.theme) {
+                const effTone = (LOOK_THEMES[look.theme === "auto" ? ((window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "glacier" : "oled") : look.theme] || LOOK_THEMES.oled).tone;
+                setLook({ theme: effTone === "dark" ? "glacier" : "oled" }, { ok: true, text: (effTone === "dark" ? "Light" : "Dark") + " preset on" });
+              } else setTheme(theme === "dark" ? "light" : "dark");
+            },
+            children: theme === "dark" ? h(Sun, { size: 18 }) : h(Moon, { size: 18 }),
+          }),
           IconButton({ label: sweepRunning ? "Live re-check running…" : "Refresh status (live re-check of every source)", onClick: forceRefreshStatus, spinning: statusRefreshing || sweepRunning, disabled: sweepRunning, children: h(Zap, { size: 17 }) }),
+          // Task 194: same-to-same with the reference header — Log in (→]) opens
+          // the Load Saved Configuration dialog; an open session switches it to Sign out.
+          accountRef.current?.uuid
+            ? IconButton({ label: "Sign out (the saved configuration stays on the server)", onClick: accountSignOut, children: h(LogOutIcon, { size: 17 }) })
+            : IconButton({ label: "Log in with a saved configuration's UUID + password", onClick: () => openLogin(""), children: h(LogInIcon, { size: 17 }) }),
         ),
       ),
-      h("div", { className: "content" },
+      h("div", { className: "content", key: `pane-${activeTab}-${animNonce}`, "data-look-anim": look.anim },
 
         activeTab === "overview" ? h("div", null,
           h("div", { className: "kpi-grid" },
             h("div", { className: "kpi-card" }, h("span", { className: "kpi-label" }, "Sources"), h("span", { className: "kpi-value" }, String(selectedProviderCount)), h("span", { className: "kpi-hint" }, `${providers().length} available`)),
             h("div", { className: "kpi-card" }, h("span", { className: "kpi-label" }, "Qualities"), h("span", { className: "kpi-value" }, String(selectedQualityCount)), h("span", { className: "kpi-hint" }, "4K → 360p")),
             h("div", { className: "kpi-card" },
-              h("span", { className: "kpi-label" }, "Auto sync"),
+              h("span", { className: "kpi-label" }, "Sync"),
               h("span", { className: "kpi-value", style: { fontSize: "1rem", display: "flex", alignItems: "center", gap: "7px" } },
-                h("span", { style: { color: syncState === "failed" ? "var(--danger)" : "var(--success)", fontWeight: 700 } },
-                  syncState === "synced" ? "✓" : syncState === "failed" ? "✗" : "…"),
+                h("span", { style: { color: !accountRef.current?.uuid ? "var(--muted)" : (armedVersion ? activatedVersionDirty : configDirty) ? "#d97706" : "var(--success)", fontWeight: 700 } },
+                  !accountRef.current?.uuid ? "•" : (armedVersion ? activatedVersionDirty : configDirty) ? "!" : "✓"),
                 h("span", { style: { color: "var(--muted)", fontSize: "0.92rem" } },
-                  syncState === "synced" ? "All changes saved" : syncState === "failed" ? "Not synced" : "Syncing…"),
+                  !accountRef.current?.uuid ? "Draft — not saved" : (armedVersion ? activatedVersionDirty : configDirty) ? "Unsaved changes" : "All changes saved"),
               ),
-              h("span", { className: "kpi-hint" }, "Config store"),
+              h("span", { className: "kpi-hint" }, !accountRef.current?.uuid ? "Save Configuration to store it"
+                : armedVersion
+                  ? (activatedVersionDirty ? `Press Save into "${armedVersion.label}" — the version's addon gets these settings` : `Saved into "${armedVersion.label}" — its addon serves these settings`)
+                : configDirty ? "Press Save Configuration to sync" : "Stored on server"),
             ),
           ),
           h("div", { className: "overview-grid", style: { gridTemplateColumns: "1fr" } },
             h("div", { className: "stack" },
+              // ── Task 194: Configuration Status (same-to-same with the reference) ──
+              // The ONLY card shown on a fresh load — the install box is hidden
+              // until a configuration is saved/loaded (the reference flow).
               h("section", { className: "section" },
-                h("div", { className: "summary-title" }, h(Play, { size: 14 }), "Install PhoeniX"),
-                h("p", { className: status === "Configuration ready." ? "status-line" : "status-line is-warning", style: { marginTop: 0 } }, status),
-                h("div", { className: "action-row" },
-                  h("button", { className: "button primary", type: "button", disabled: !canGenerate, onClick: installAddon }, h(Play, { size: 17, fill: "currentColor" }), "Install PhoeniX"),
-                  h("div", { style: { display: "flex", gap: "8px" } },
-                    h("button", { className: "button", type: "button", disabled: !canGenerate, onClick: copyAddonUrl, style: { flex: 1 } }, h(Clipboard, { size: 16 }), copyState),
-                    h("button", { className: "button ghost", type: "button", onClick: clearAll, title: "Clear all selections" }, "Clear"),
+                h("div", { className: "summary-title" }, h(KeyIcon, { size: 14 }), "Configuration Status"),
+                h("p", { style: { margin: "0 0 10px", color: "var(--muted)", fontSize: "0.88rem" } },
+                  "Check your configuration status and save it to the server"),
+                h("div", { style: { display: "grid", gap: "6px", fontSize: "0.88rem" } },
+                  h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
+                    h("span", { style: { color: canGenerate ? "var(--success)" : "#d97706", display: "flex" } }, canGenerate ? h(Check, { size: 16 }) : h(Zap, { size: 16 })),
+                    h("span", { style: { color: "var(--text)", fontWeight: 600 } }, canGenerate ? "All required settings are configured" : "Pick at least one source and one quality"),
+                  ),
+                  h("div", { style: { color: "var(--muted)", paddingLeft: "24px" } },
+                    `Ready: ${selectedProviderCount} sources · ${selectedQualityCount} qualities`),
+                ),
+                h("div", { style: { borderTop: "1px solid var(--line)", marginTop: "12px", paddingTop: "12px", display: "grid", gap: "10px" } },
+                  h("p", { style: { margin: 0, textAlign: "center", color: "var(--muted)", fontSize: "0.86rem" } },
+                    armedVersion
+                      ? `Stores these settings into the activated "${armedVersion.label}" version — your main configuration is not changed.`
+                      : accountRef.current?.uuid
+                        ? "Updates your saved configuration on the server."
+                        : "You'll create a password, then get a UUID and install URL."),
+                  h("button", { className: "button primary", type: "button", style: { width: "100%", justifyContent: "center", padding: "12px 16px", fontSize: "0.98rem" }, disabled: !canGenerate || savingCfg || subGateChecking, onClick: requestSave },
+                    savingCfg
+                      ? "Saving…"
+                      : subGateChecking
+                        ? "Checking subtitle keys…"
+                        : h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px" } }, h(SaveIcon, { size: 17 }), armedVersion ? `Save into "${armedVersion.label}"` : "Save Configuration")),
+                  accountMsg ? h("p", { style: { margin: 0, fontSize: "0.86rem", color: accountMsg.kind === "err" ? "var(--danger)" : accountMsg.kind === "warn" ? "var(--warn, #d97706)" : "var(--success)" } }, accountMsg.text) : null,
+                  // Task 285 r5: the login found an all-empty server row while
+                  // this device held configured subtitle settings — offer the
+                  // one-click restore+save instead of silent data loss.
+                  subRescueCard(),
+                ),
+              ),
+              // ── Task 194: Your Configuration (appears after save or load) ──
+              // The native install box moved in here VERBATIM (user: keep our
+              // Install PhoeniX + Copy Addon URL + Clear, same to same).
+              accountRef.current?.uuid ? h("section", { className: "section" },
+                h("div", { className: "summary-title" }, h(AccountIcon, { size: 14 }), "Your Configuration"),
+                h("p", { style: { margin: "0 0 10px", color: "var(--muted)", fontSize: "0.88rem" } },
+                  "Save these credentials to access your configuration later"),
+                h("div", { style: { display: "grid", gap: "10px" } },
+                  h("div", null,
+                    h("div", { style: { fontSize: "0.82rem", fontWeight: 600, marginBottom: "4px" } }, "Your UUID"),
+                    h("div", { style: { display: "flex", gap: "8px" } },
+                      h("input", { readOnly: true, value: accountRef.current.uuid, onFocus: (e) => e.target.select(), spellCheck: false, "aria-label": "Your UUID", style: { ...inputModalStyle, flex: 1, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.85rem" } }),
+                      h("button", { className: "button", type: "button", onClick: () => copyPlain(accountRef.current.uuid, "uuid"), "aria-label": "Copy UUID", style: { flex: "0 0 auto" } },
+                        copiedField === "uuid" ? h(Check, { size: 15 }) : h(Clipboard, { size: 15 })),
+                    ),
+                  ),
+                  h("div", null,
+                    h("div", { style: { fontSize: "0.82rem", fontWeight: 600, marginBottom: "4px" } }, "Install URL"),
+                    h("div", { style: { display: "flex", gap: "8px" } },
+                      // Task 226: the SAME manifest URL Install PhoeniX opens —
+                      // your account URL, reconfigurable with your uuid +
+                      // password. Never the anonymous embedded segment.
+                      h("input", { readOnly: true, value: overviewInstallUrl, onFocus: (e) => e.target.select(), spellCheck: false, "aria-label": "Install URL", style: { ...inputModalStyle, flex: 1, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.85rem" } }),
+                      h("button", { className: "button", type: "button", onClick: () => copyPlain(overviewInstallUrl, "url"), "aria-label": "Copy install URL", style: { flex: "0 0 auto" } },
+                        copiedField === "url" ? h(Check, { size: 15 }) : h(Clipboard, { size: 15 })),
+                    ),
+                    // R14-27: the honest note — anonymous install links carry NO
+                    // credential values (they were stripped from the URL
+                    // segment; the addon rides the instance env token for the
+                    // febbox family until you sign in).
+                    !accountRef.current?.uuid ? h("p", { style: { margin: "6px 0 0", color: "var(--subtle)", fontSize: "0.74rem", lineHeight: 1.5 } },
+                      "Anonymous install links never carry credential values (API keys, febbox token) — those stay out of the URL on purpose. Sign in and press Save Configuration to bind them to your account.") : null,
+                  ),
+                  h("div", { style: { border: "1px solid rgba(96,145,250,0.45)", background: "rgba(96,145,250,0.08)", borderRadius: "10px", padding: "10px 12px", fontSize: "0.85rem", color: "var(--muted)" } },
+                    h("strong", { style: { color: "var(--text)" } }, "Important: "), "Save your UUID and password. You'll need both to access your configuration later."),
+                  h("div", { className: "action-row", style: { flexWrap: "wrap" } },
+                    h("button", { className: "button", type: "button", disabled: loadingCfg, onClick: () => openLogin(accountRef.current.uuid) }, "Load Configuration"),
+                  ),
+                  h("p", { className: status === "Configuration ready." ? "status-line" : "status-line is-warning", style: { marginTop: 0 } }, status),
+                  h("div", { className: "action-row" },
+                    h("button", { className: "button primary", type: "button", disabled: !canGenerate, onClick: installAddon }, h(Play, { size: 17, fill: "currentColor" }), "Install PhoeniX"),
+                    h("div", { style: { display: "flex", gap: "8px" } },
+                      h("button", { className: "button", type: "button", disabled: !canGenerate, onClick: copyAddonUrl, style: { flex: 1 } }, h(Clipboard, { size: 16 }), copyState),
+                      h("button", { className: "button ghost", type: "button", onClick: clearAll, title: "Clear all selections" }, "Clear"),
+                    ),
                   ),
                 ),
+              ) : null,
+              // ── r25: Recent changes (ported same-to-same from the reference
+              // page's overview) — sits BELOW Save Configuration for fresh
+              // (no-uuid) visitors, BELOW the Install PhoeniX + Copy Addon URL
+              // box once a UUID session exists, and ALWAYS above Quick stats.
+              // Rows are the exact changes of settings and options: a diff of
+              // every loggable setting (700ms settled) + named action presses,
+              // capped at 8 with the last 5 shown, relative times exactly like
+              // the reference's ago() ("just now" → "5m ago" → "3h ago").
+              h("section", { className: "section", "data-recent-changes": "1" },
+                h("div", { className: "section-header" },
+                  h("h3", { className: "section-title" }, h(HistoryIcon, { size: 14 }), "Recent changes"),
+                  changeLog.length ? h("span", { className: "section-meta" }, `${changeLog.length} recent`) : null,
+                ),
+                changeLog.length ? h("div", { style: { marginTop: "8px" } },
+                  changeLog.slice(0, CHANGE_LOG_SHOW).map((entry, i) => h("div", {
+                    key: `${entry.t}-${i}`,
+                    style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "14px", padding: "9px 0", borderBottom: "1px solid var(--line)" },
+                  },
+                    h("span", { style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, entry.m),
+                    h("span", { className: "mut", style: { flex: "none", fontSize: "0.8rem" } }, agoLabel(entry.t)),
+                  )),
+                ) : h("p", { style: { margin: 0, padding: "8px 0", color: "var(--muted)", fontSize: "0.86rem" } },
+                  "Nothing yet. Change a source or a setting and it shows up here."),
               ),
               h("section", { className: "section" },
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(SlidersHorizontal, { size: 14 }), "Quick stats")),
                 h("div", { style: { display: "grid", gap: "8px", fontSize: "0.88rem", color: "var(--muted)" } },
                   h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Grouping"), h("strong", { style: { color: "var(--text)" } }, groupBy === "none" ? "Off" : groupBy)),
                   h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Timeout"), h("strong", { style: { color: "var(--text)" } }, `${maxTimeout}s`)),
-                  h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Subtitles"), h("strong", { style: { color: "var(--text)" } }, subtitlesDisabled ? "Hidden" : "Shown")),
+                  h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Subtitles"), h("strong", { style: { color: "var(--text)" } }, subtitlesDisabled ? "Built-in (keyless)" : "Built-in + API keys")),
                   h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Non-seekable Files"), h("strong", { style: { color: "var(--text)" } }, disableDirect ? "Filtered" : "Allowed")),
                   h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "File size"), h("strong", { style: { color: "var(--text)" } }, fileSizeLabel)),
                 ),
@@ -2336,22 +8693,44 @@ function App() {
             h("div", null, h("h2", null, "Sources"), h("p", { style: { whiteSpace: "nowrap" } }, "Select providers and resolutions. The dot on each card is its live status.")),
             h("div", { className: "tab-actions" }, h("button", { className: "clear-button", onClick: clearAll }, "Clear all")),
           ),
+          // Task 268 (user): the extra Subtitles on/off switch that sat here
+          // in the Sources section is REMOVED COMPLETELY — the one master
+          // switch now lives ONLY at the top of the Subtitles tab (bare,
+          // no written title). div-not-label wrapping and the Task 150
+          // switch-only tap rule still govern the surviving switch.
           h("section", { className: "section" },
             h("div", { className: "section-header" },
               h("h3", { className: "section-title" }, h(MonitorPlay, { size: 14 }), "Providers"),
               h("span", { className: "section-meta" }, `${selectedProviderCount} selected`),
             ),
             h("div", { className: "preset-bar" },
-              presets().map((preset) => h("button", { key: preset.id, className: `preset-chip${isPresetActive(preset) ? " is-active" : ""}`, title: `${preset.ids.length} source${preset.ids.length === 1 ? "" : "s"}${typeof preset.match === "function" ? " — follows the registry tags, so new matching sources join automatically" : ""}`, onClick: () => applyPreset(preset.ids) }, preset.label)),
+              presets().map((preset) => h("button", { key: preset.id, className: `preset-chip${isPresetActive(preset) ? " is-active" : ""}`, title: `${preset.ids.length} source${preset.ids.length === 1 ? "" : "s"}${typeof preset.match === "function" ? " — follows the registry tags, so new matching sources join automatically" : ""}`, onClick: () => applyPreset(preset.ids, preset.label) }, preset.label)),
             ),
-            h("div", { className: "provider-grid" },
-              providers().map((provider) => h(ProviderCard, {
-                key: provider.key, provider,
-                selected: Boolean(selectedSources[provider.key]),
-                status: statusById[provider.id]?.status,
-                onToggle: () => toggleSource(provider.key),
-              })),
+            // Task 347 (img 5258): search + scoped select/deselect for the
+            // provider grid. The actions touch ONLY the cards the filter
+            // currently shows, each guarded so it flips just the cards that
+            // still need flipping (idempotent per card).
+            // Task 360 (img 5265): the search row sat 2px above the provider
+            // grid — raised to 12px for a small breathing gap (user ask: "a
+            // little bit of space… not too much").
+            h("div", { style: { display: "flex", gap: "8px", margin: "10px 0 12px", flexWrap: "wrap", alignItems: "center" } },
+              h("input", { type: "search", value: providerSearch, onChange: (e) => setProviderSearch(e.target.value), placeholder: "Search providers (name or tag)…", "aria-label": "Search providers", style: { flex: "1 1 170px", minWidth: "130px" } }),
+              providerSearchQ ? h(React.Fragment, null,
+                h("button", { className: "clear-button", type: "button", title: "Select every provider matching the search", onClick: () => filteredProviders.forEach((p) => { if (!selectedSources[p.key]) toggleSource(p.key); }) }, `Select ${filteredProviders.length} shown`),
+                h("button", { className: "clear-button", type: "button", title: "Deselect every provider matching the search", onClick: () => filteredProviders.forEach((p) => { if (selectedSources[p.key]) toggleSource(p.key); }) }, "Deselect shown"),
+                h("button", { className: "clear-button", type: "button", "aria-label": "Clear provider search", onClick: () => setProviderSearch("") }, "Clear"),
+              ) : null,
             ),
+            filteredProviders.length
+              ? h("div", { className: "provider-grid" },
+                  filteredProviders.map((provider) => h(ProviderCard, {
+                    key: provider.key, provider,
+                    selected: Boolean(selectedSources[provider.key]),
+                    status: statusById[provider.id]?.status,
+                    onToggle: () => toggleSource(provider.key),
+                  })),
+                )
+              : h("p", { style: { margin: "10px 0", color: "var(--subtle)", fontSize: "0.84rem" } }, `No providers match "${providerSearch.trim()}" — clear the search to see all ${providers().length}.`),
             h("div", { style: { marginTop: "12px", color: "var(--subtle)", fontSize: "0.78rem" } }, "Tip: pick 4–7 sources for best speed vs coverage. Add more if you watch regional or anime."),
           ),
           h("section", { className: "section", style: { marginTop: "16px" } },
@@ -2370,6 +8749,28 @@ function App() {
               ),
               h(QualityDrawer, { open: qualityDrawerOpen, providers: selectedProvidersList, qualityLimits, onChange: handleQualityLimitChange }),
             ) : h("p", { style: { marginTop: "12px", color: "var(--subtle)", fontSize: "0.84rem" } }, "Select at least one source to set per-source caps."),
+          ),
+          // Task 318: deployment-level source credentials — the febbox ui
+          // cookie powers the Aether / 2Peckle / cinecat-FEB class. Same
+          // febbox_ui_token config key the native Stremio screen and the
+          // owner-sync fallback feed; saved/RESTORED with the config so it
+          // syncs across devices and versions.
+          h("section", { className: "section", style: { marginTop: "16px" } },
+            h("div", { className: "section-header" },
+              h("h3", { className: "section-title" }, h(KeyRound, { size: 14 }), "Source credentials"),
+              h("span", { className: "section-meta" }, String(febboxToken || "").trim() ? "FebBox cookie set" : "optional"),
+            ),
+            h("div", { style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },
+              h("span", { style: { fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } }, "FebBox ui cookie"),
+              h("input", {
+                type: "text",
+                value: febboxToken || "",
+                placeholder: "Paste your FebBox ui cookie (the eyJ… JWT)",
+                "aria-label": "FebBox ui cookie",
+                onChange: (e) => setFebboxToken(e.target.value),
+              }),
+              h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, "Powers Aether, 2Peckle and Cinecat's febbox leg (the febbox/MovieBox app class, 4K incl.). Log in at febbox.com, copy the ui cookie value from your browser, paste it here, Save. Saved once, synced to every install and version."),
+            ),
           ),
         ) : null,
 
@@ -2397,7 +8798,11 @@ function App() {
               ),
               h("section", { className: "section" },
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Zap, { size: 14 }), "Seekability")),
-                h("label", { className: "option-row" },
+                // div, not <label>: a wrapping label would forward clicks on the
+                // option name / (?) icon to the switch (implicit label-control
+                // association) — the toggle must respond ONLY to taps on the
+                // switch itself (Task 150 user fix).
+                h("div", { className: "option-row" },
                   h("span", { className: "option-label" }, "Filter non-seekable files", h("span", { className: "help-icon", "data-tooltip": "Hides streams that open a web page instead of playing inline — a player cannot seek inside those." }, "?")),
                   h("button", { type: "button", role: "switch", "aria-checked": disableDirect, className: `switch${disableDirect ? " is-on" : ""}`, onClick: () => setDisableDirect((v) => !v) }),
                 ),
@@ -2431,7 +8836,12 @@ function App() {
               h("section", { className: "section" },
                 h("div", { className: "section-header" },
                   h("h3", { className: "section-title" }, h(WandIcon, { size: 14 }), "Formatter selection"),
-                  h("div", { className: "segmented", role: "tablist", "aria-label": "Formatter sections" },
+                  // Task 306 (user img 5226): .formatter-tabs grows the tool
+                  // box — bigger touch targets, the box stretches beside the
+                  // section title (full-width row on phones), and the Preview
+                  // tab owns the widest share via data-tab. Order stays:
+                  // Editor first, Saved in the middle, Preview last.
+                  h("div", { className: "segmented formatter-tabs", role: "tablist", "aria-label": "Formatter sections" },
                     [
                       ["editor", "Editor"],
                       // Task 110: the count suffix ("Saved (2)") is noise — the
@@ -2439,7 +8849,7 @@ function App() {
                       // formats exist. Plain "Saved" at all times.
                       ["saved", "Saved"],
                       ["preview", "Preview"],
-                    ].map(([tabId, label]) => h("button", { type: "button", key: tabId, role: "tab", "aria-selected": formatterUiTab === tabId, className: `segmented-btn${formatterUiTab === tabId ? " is-active" : ""}`, onClick: () => setFormatterUiTab(tabId) }, label)),
+                    ].map(([tabId, label]) => h("button", { type: "button", key: tabId, role: "tab", "data-tab": tabId, "aria-selected": formatterUiTab === tabId, className: `segmented-btn${formatterUiTab === tabId ? " is-active" : ""}`, onClick: () => setFormatterUiTab(tabId) }, label)),
                   ),
                 ),
                 // ── Editor tab — Task 140 layout (user-ordered): the
@@ -2456,13 +8866,32 @@ function App() {
                   // icons on every action, Save promoted to the accent
                   // primary, and an inline "Modified" pill when the editor
                   // diverges from the applied template.
-                  h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "12px" } },
-                    h("button", { className: "tool-button", type: "button", onClick: () => formatterImportRef.current?.click(), title: "Open your device's file picker and import a formatter .json file — it is read and applied right away" }, h(Upload, { size: 13 }), "Import"),
+                  // Task 150: user report — the actions could wrap onto two
+                  // lines (flexWrap + the pill crowding the row). The four
+                  // buttons now live in a dedicated .editor-toolbar-actions
+                  // line that NEVER wraps (nowrap + tightened padding), and
+                  // the Modified pill owns its own line below it.
+                  h("div", { className: "editor-toolbar" },
+                    h("div", { className: "editor-toolbar-actions" },
+                    h("button", { className: "tool-button", type: "button", onClick: () => formatterImportRef.current?.click(), title: "Open your device's file picker and import a formatter .json file — it is applied to the editor right away; press Save to keep it in Saved formats" }, h(Upload, { size: 13 }), "Import"),
                     h("input", { ref: formatterImportRef, type: "file", multiple: true, accept: "application/json,.json", style: { display: "none" }, "aria-hidden": "true", tabIndex: -1, onChange: importFormatterFiles }),
                     h("button", { className: "tool-button", type: "button", onClick: exportFormatterFile, title: "Download the current templates as formatter.json" }, h(Download, { size: 13 }), "Export"),
-                    h("button", { className: "tool-button is-primary", type: "button", onClick: openSaveDialog, title: "Save these templates to your Saved formats — you'll pick a name" }, h(Bookmark, { size: 13 }), "Save"),
-                    h("button", { className: "tool-button", type: "button", onClick: handleUseDefaultFormatter, title: "Restore the built-in PhoeniX format" }, h(RotateCcw, { size: 13 }), "Reset to Default"),
-                    editorDirty ? h("span", { className: "dirty-pill", title: "The templates in the editor differ from the applied format — press Save to keep your changes, or re-apply a saved format / preset to discard them" }, "Modified — Save to keep") : null,
+                    // Task 169: when the editor pair belongs to a saved format
+                    // and diverges from it, Save writes the modification into
+                    // THAT saved format (one tap, no dialog) — the saved
+                    // format itself is kept, only its templates are replaced.
+                    // Editor templates (preset chips / Default / free-typing)
+                    // keep the naming-dialog flow via openSaveDialog.
+                    h("button", { className: "tool-button is-primary", type: "button", onClick: savedEditDirty ? updateSavedTemplateInPlace : openSaveDialog, title: savedEditDirty ? `Update "${editingSaved?.label}" with your modified templates — the saved format itself is kept, only its templates are replaced` : "Save these templates to your Saved formats — you'll pick a name" }, h(Bookmark, { size: 13 }), savedEditDirty ? "Save modified" : "Save"),
+                    h("button", { className: "tool-button", type: "button", onClick: handleUseDefaultFormatter, title: "Reset to the built-in PhoeniX format — replaces the templates in the editor" }, h(RotateCcw, { size: 13 }), "Reset"),
+                    ),
+                    // Task 169: the pill is a real button now (it used to be
+                    // a passive span) and shows ONLY for an edited saved
+                    // format — tapping it saves the modification into that
+                    // actual saved format. Reverting the pair to the saved
+                    // templates removes it, exactly like the config version's
+                    // "Save this change".
+                    savedEditDirty ? h("div", { className: "editor-toolbar-status" }, h("button", { type: "button", className: "dirty-pill", onClick: updateSavedTemplateInPlace, title: `The templates in the editor differ from "${editingSaved?.label}" — tap to save your changes into that saved format, or re-apply it from the Saved tab to discard them` }, "Modified — Save to keep")) : null,
                   ),
                   formatterImportMsg ? h("p", { style: { margin: "8px 0 0", color: formatterImportOk ? "var(--accent)" : "var(--danger)", fontSize: "0.78rem" } }, formatterImportMsg) : null,
                   h("div", { className: "preset-bar", role: "group", "aria-label": "Formatter template", style: { marginTop: "10px" } },
@@ -2477,8 +8906,14 @@ function App() {
                     h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Description Template"),
                     h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 10, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
                   ),
-                  h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
-                    "Type {debug.jsonf} to see all available variables. Template syntax: {stream.resolution}, {config.addonName}, {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format."),
+                  // Task 230 (user order): the long syntax paragraph is
+                  // collapsed out of the editor — a one-line "Template syntax
+                  // help" summary, expandable on demand, so the editor stays
+                  // clean (user img 5095).
+                  h("details", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } },
+                    h("summary", { style: { cursor: "pointer", color: "var(--muted)", fontSize: "0.78rem", userSelect: "none" } }, "Template syntax help"),
+                    h("span", { style: { display: "block", marginTop: "6px", lineHeight: 1.5 } },
+                      "Type {debug.jsonf} to see the variables filled on this card. Template syntax: {stream.resolution}, {addon.name} (the source that returned the stream: 4KHDHub, NxSHA, HDHub4u, Videasy…) / {config.addonName} (this addon's instance name), {stream.indexer} (server: FSL, Pixeldrain, R2, MegaPlay…), {stream.title} / {stream.year} (parsed title and year), {stream.season} / {stream.episode} (series S/E), {stream.mediaInfoQuality} (probed quality), {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format.")),
                   formatterPreviewLoading ? h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.76rem" }, role: "status", "aria-live": "polite" }, "Rendering preview…") : null,
                   formatterPreview != null && typeof formatterPreview === "object" && formatterPreview.ok && Array.isArray(formatterPreview.samples)
                     ? h("div", { className: "formatter-preview" },
@@ -2540,8 +8975,33 @@ function App() {
                   h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", justifyContent: "space-between", marginTop: "12px", padding: "10px", border: "1px solid var(--line)", borderRadius: "8px", background: "var(--surface-2)" } },
                     h("div", { style: { display: "flex", alignItems: "center", gap: "8px", minWidth: 0 } },
                       h("span", { style: { fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "var(--subtle)" } }, "Scenario"),
-                      h("select", { value: previewInput.scenario, "aria-label": "Preview scenario", onChange: (e) => applyScenario(e.target.value), style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
-                        PREVIEW_SCENARIOS.map((scenario) => h("option", { key: scenario.id, value: scenario.id }, scenario.label)),
+                      // Task 376 (iOS two-tap): this select is UNCONTROLLED — React 18's
+                      // controlled-select restore (updateOptions) rewrites option.selected
+                      // on the live node right after the iOS picker commits, which makes
+                      // Safari eat the NEXT tap (first tap only unwinds the committed
+                      // focus state — the img_5294 "two presses to select a scenario").
+                      // The DOM owns its value while the user drives it; sync happens
+                      // ONLY on mismatch (Reset / external scenario swap).
+                      // Task 377 (img_5295): Task 376 killed the value writes but the
+                      // INLINE arrow ref was still detached+reattached by React on EVERY
+                      // commit of this component, and the pick's own card render landed
+                      // one debounced commit AFTER the pick — both ride the window where
+                      // the next tap presents the iOS picker. The ref is now a stable
+                      // useRef object (React never calls it after mount), the options
+                      // vdom is a module constant (child diff bails), and the switch
+                      // renders synchronously inside the pick's own commit — see
+                      // applyScenario / renderScenarioCardSync.
+                      // Task 378 (img_5296): iOS ALSO keeps the picked select as first
+                      // responder — the stuck system focus ring (the "blue box") plus
+                      // the eaten next tap. blurAfterCoarsePick resigns first
+                      // responder once the picker dismissal settles (touch only).
+                      // Task 379: data-phoenix-picker opts this select into the
+                      // coarse-pointer OVERLAY picker — the native picker is no longer
+                      // presented on touch at all (rounds 376/377/378 proved WebKit's
+                      // picker-dismissal state eats the next tap no matter how clean
+                      // the commit is). Fine pointers keep the untouched native select.
+                      h("select", { defaultValue: previewInput.scenario, ref: previewScenarioSelectRef, "aria-label": "Preview scenario", "data-phoenix-picker": "1", onChange: (e) => { blurAfterCoarsePick(e.target); applyScenario(e.target.value); }, style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
+                        getPreviewScenarioOptions(),
                       ),
                     ),
                     h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
@@ -2578,8 +9038,8 @@ function App() {
                     : previewFieldTab === "stream" ? [
                       scenarioSelect("", "type", "Stream type", PREVIEW_STREAM_TYPES.map((t) => [t, t.charAt(0).toUpperCase() + t.slice(1)])),
                       scenarioSelect("", "serviceId", "Service", [["none", "None"], ...PREVIEW_SERVICES.map(([id, name]) => [id, name])], "Preview input only — the addon itself serves streams without a debrid service"),
-                      scenarioInput("", "addonName", "Addon name", "{addon.name} — this addon's display name"),
-                      scenarioInput("", "sourceLabel", "Source name", "{source.name} — the provider that returned the stream (4KHDHub, Videasy, …)"),
+                      scenarioInput("", "addonName", "Addon name", "{config.addonName} — this addon's instance name (ADDON_NAME)"),
+                      scenarioInput("", "sourceLabel", "Source name", "{addon.name} — the provider that returned the stream (4KHDHub, NxSHA, HDHub4u, Videasy, …)"),
                       scenarioInput("", "indexer", "Indexer", "{stream.indexer}"),
                       scenarioNumber("", "seeders", "Seeders", "{stream.seeders}"),
                       scenarioInput("", "age", "Age", "e.g. 30m, 12h, 10d, 2y — {stream.age} / {stream.ageHours}"),
@@ -2605,11 +9065,11 @@ function App() {
                     : previewFieldTab === "parsed" ? [
                       scenarioInput("parsed", "title", "Title", "{stream.title}"),
                       scenarioInput("parsed", "year", "Year", "{stream.year}"),
-                      scenarioInput("parsed", "quality", "Quality type", "BluRay Remux / Web-DL — {stream.quality}"),
+                      scenarioInput("parsed", "quality", "Quality type", "BluRay Remux / WebDL — {stream.quality}"),
                       scenarioInput("parsed", "codec", "Video codec", "HEVC / AVC / x264 — {stream.encode}"),
                       scenarioInput("parsed", "audioCodec", "Audio codec", "TrueHD / DD+ / AAC — {stream.audioTags}"),
                       scenarioInput("parsed", "audioChannels", "Audio channels", "5.1 / 7.1 / 2.0 — {stream.audioChannels}"),
-                      scenarioInput("parsed", "hdr", "HDR tags", "DV,HDR10 — {stream.visualTags}"),
+                      scenarioInput("parsed", "hdr", "HDR tags", "Dolby Vision,HDR10+ — {stream.visualTags}"),
                       scenarioInput("parsed", "releaseGroup", "Release group", "FRAM — {stream.releaseGroup}"),
                       scenarioSelect("parsed", "format", "Container", [["", "Unknown"], ["mp4", "MP4"], ["mkv", "MKV"], ["hls", "HLS"], ["ts", "TS"], ["webm", "WebM"]], "{stream.container}"),
                       scenarioInput("parsed", "network", "Network", "Netflix — {stream.network}"),
@@ -2714,18 +9174,12 @@ function App() {
 
         activeTab === "playback" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Playback"), h("p", { style: { whiteSpace: "nowrap" } }, "Subtitles, grouping and timeout settings for playback.")),
+            h("div", null, h("h2", null, "Playback"), h("p", { style: { whiteSpace: "nowrap" } }, "Grouping and timeout settings for playback.")),
           ),
           h("div", { className: "overview-grid" },
             h("div", { className: "stack" },
               h("section", { className: "section" },
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(SlidersHorizontal, { size: 14 }), "Preferences")),
-                h("div", { className: "options-block" },
-                  h("label", { className: "option-row" },
-                    h("span", { className: "option-label" }, "Hide subtitles", h("span", { className: "help-icon", "data-tooltip": "Strips subtitle tracks from every stream and serves an empty list for subtitle requests. On = hidden everywhere, Off = subtitles back — both apply to the installed addon on its next load, no reinstall." }, "?")),
-                    h("button", { type: "button", role: "switch", "aria-checked": subtitlesDisabled, className: `switch${subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
-                  ),
-                ),
                 h("div", { className: "option-block" },
                   h("span", { className: "option-label" }, "Group streams by", h("span", { className: "help-icon", "data-tooltip": "Cluster mirrors in Stremio's player: by Provider (one group per source) or by Quality (one group per resolution). Default keeps each provider's own grouping." }, "?")),
                   h("div", { className: "segmented", role: "group", "aria-label": "Group streams by" },
@@ -2779,19 +9233,333 @@ function App() {
           ),
         ) : null,
 
+        // ── Task 266: Subtitles tab (after Playback, before Status) ──
+        // Same UI primitives (section cards, option rows, switches, chips)
+        // and the same color variables as every other tab. The master ON/OFF
+        // switch lives HERE at the top of this tab (Task 269: inside the
+        // tab-head row, beside the "Subtitles" title) and the whole tab
+        // greys out while it is OFF — pointer events disabled so nothing is
+        // configurable hidden (user contract: "After you press on then only
+        // make it able to configure all the subtitles settings, if off then
+        // make it grey out").
+        activeTab === "subtitles" ? h("div", null,
+          // Task 269 (user: "Keep this subtitle and toggle on and off on same
+          // horizontal line, while toggle on and off is showing below of
+          // subtitle"): the bare master ON/OFF switch now shares the tab-head
+          // ROW with the "Subtitles" title — title left, switch right, ONE
+          // line. The standalone switch row that used to hang below the title
+          // is gone, so no extra line or gap. Still OUTSIDE the grey-out
+          // wrapper so it stays pressable when OFF, and still label-free
+          // (Task 268: no written "subtitle on/off" word).
+          h("div", { className: "tab-head" },
+            h("div", { style: { flex: 1, minWidth: 0 } },
+              h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" } },
+                h("h2", null, "Subtitles"),
+                h("button", { type: "button", role: "switch", "aria-checked": !subtitlesDisabled, "aria-label": "API-key providers on/off", title: "API-key providers on/off — built-in keyless layers are always on", className: `switch${!subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
+              ),
+              h("p", { style: { whiteSpace: "normal" } }, "Built-in keyless layers are ALWAYS on — this switch controls only the four API-key providers (SubSource · SubDL · Wyzie · Jimaku). Languages and dual subtitles below apply to both."),
+            ),
+          ),
+          // Task 267 save gate — the exact reason a Save was refused shows
+          // here (the Overview save area shows the same text via accountMsg).
+          saveGateMsg ? h("div", { className: "auth-error", role: "alert", style: { marginBottom: "12px" } }, saveGateMsg) : null,
+          // Task 285 r4 (img_5164/5165 — "i already configured … still not
+          // showing"): the unmissable unsaved-changes banner. The addon
+          // serves the SAVED server copy — this screen's toggles are drafts
+          // until Save Configuration runs. When the on-screen subtitle state
+          // (keys / primary / secondary / dual) differs from the saved copy
+          // of the ACTIVE edit target, this fires at the very top of the tab
+          // where the user cannot miss it — the account that produced the
+          // screenshots carried keys=0 / dual=0 while the screen showed 4
+          // valid keys and dual ON.
+          // Task 285 r6 (user: "after saving also its showing this warning …
+          // if not uptodate and not yet saved then only show. For all main
+          // version and config versions"): the compare baseline is now the
+          // ACTIVE TARGET's saved copy — the main account row in main mode,
+          // the armed version's own saved snapshot in version mode. Activating
+          // or saving into a version re-scopes it, so the banner disappears
+          // the moment the target is genuinely up to date (and only then).
+          (() => {
+            if (subtitlesDisabled) return null;
+            const server = activeSubBaseline();
+            if (!server) return null;
+            const ui = { keys: SUB_KEY_IDS.filter((id) => String(subKeys?.[id] || "").trim()).length, primary: (subPrimaryLangs || []).map((c) => String(c).toLowerCase()), secondary: (subSecondaryLangs || []).map((c) => String(c).toLowerCase()), dual: !!subDual };
+            if (subStatesEqual(server, ui)) return null;
+            const armed = !!(versionFollowArmed && activatedVersionId);
+            const vlabel = armed ? ((localVersions.find((v) => v.id === activatedVersionId) || {}).label || "version") : null;
+            const copyNow = `${server.keys} key${server.keys === 1 ? "" : "s"} · primary ${server.primary.join(", ") || "none"} · secondary ${server.secondary.join(", ") || "none"} · dual ${server.dual ? "on" : "off"}`;
+            return h("div", { className: "auth-error", role: "status", style: { marginBottom: "12px" } },
+              armed
+                ? `Subtitle settings changed — "${vlabel}" still serves its saved copy (currently: ${copyNow}). Press Save Configuration to publish these settings into "${vlabel}".`
+                : "Subtitle settings changed — NOT saved yet. Your app can only see the saved copy (currently: " + copyNow + "). Press Save Configuration to publish these settings to your addon.");
+          })(),
+          // Task 285 r5: the same rescue card, in the tab where the user will
+          // look first when subtitles are the reason they came here.
+          subRescueCard(),
+          // r19 (user): the subtitles toggle gates ONLY the four API-key
+          // providers — the wrapper is ALWAYS enabled now, and the grey-out
+          // moved onto the Providers section itself. Languages / dual / type
+          // / HI stay active when the toggle is off: the always-on keyless
+          // layers honor them on every install.
+          h("div", { className: "subtitles-enabled" },
+            // Single stack in the user's exact Task 268 order: the five
+            // provider key boxes (+ Test API key) → Languages (Primary
+            // language → Secondary language → Dual subtitle on/off, kept
+            // together) → Subtitle Type → Hearing Impairment → Platform.
+            h("div", { className: "stack" },
+                // ── Providers: five official integrations, one key box each ──
+                h("section", { className: subtitlesDisabled ? "section subtitles-disabled" : "section subtitles-enabled", "aria-disabled": subtitlesDisabled },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Providers"),
+                    h("span", { className: "section-meta" }, `${SUB_KEY_IDS.filter((id) => subKeys?.[id]).length}/${SUB_PROVIDERS_UI.length} keys set`),
+                  ),
+                  h("p", { style: { margin: "0 0 12px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Every provider below is integrated directly with its official API. Paste each provider's API key in its box — keys are sent only to this addon's server, never embedded in subtitle URLs. A provider without a key is simply skipped."),
+                  // Task 285 r18 (user): the BUILT-IN keyless layers are always
+                  // on — no key, no box. A free SubDL/Wyzie key (both are free
+                  // to obtain) layers DEEPER language coverage and better dual
+                  // pairing on top of the built-ins.
+                  h("div", { style: { margin: "0 0 12px", padding: "9px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "color-mix(in srgb, var(--accent, #60a5fa) 6%, transparent)", fontSize: "0.8rem", lineHeight: 1.55, color: "var(--text)" } },
+                    h("span", { style: { fontWeight: 700, color: "var(--accent, #60a5fa)" } }, "Built-in keyless layers (always on): "),
+                    "Granite · Natsuki · SubtitleCat · OpenSubtitles serve every language automatically with NO API key. Adding a free SubDL or Wyzie key below layers deeper language coverage and better dual pairing quality on top."),
+                  h("div", { style: { display: "grid", gap: "10px" } },
+                    SUB_PROVIDERS_UI.map((p) =>
+                      h("div", { key: p.id, style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },
+                        h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
+                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } },
+                            p.name,
+                          ),
+                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0 } },
+                            // Task 268 (user): the verdict lives HERE — beside
+                            // Get key INSIDE the box. "Valid" only when the
+                            // live test passed; "Invalid" when the key is
+                            // wrong or not configured. The verdict rows that
+                            // used to hang below the Test API key button are
+                            // gone ("Don't show below of api key") — the long
+                            // reason survives as the chip's hover title.
+                            (subTesting || subTestingId === p.id)
+                              ? h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" } }, "Testing…")
+                              : subTest?.[p.id]?.valid
+                                ? h("span", { className: "subkey-chip is-ok", title: `${subTest[p.id].message}${subTest[p.id].latencyMs ? ` · ${subTest[p.id].latencyMs}ms` : ""}` }, "Valid")
+                                : h("span", { className: "subkey-chip is-bad", title: subTest?.[p.id] ? subTest[p.id].message : "No key provided — paste this provider's API key to test it" }, "Invalid"),
+                            h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Get key"),
+                          ),
+                        ),
+                        h("input", {
+                          type: "text",
+                          value: subKeys?.[p.id] || "",
+                          placeholder: `${p.name} API key`,
+                          "aria-label": `${p.name} API key`,
+                          onChange: (e) => setSubKeys((prev) => ({ ...(prev || {}), [p.id]: e.target.value })),
+                        }),
+                        h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, p.hint),
+                      ),
+                    ),
+                  ),
+                  // ── Test API key — after ALL provider key boxes, above the
+                  // language lists (user order). Real-time verdicts: the
+                  // server pings each provider with the pasted key live and
+                  // the chips beside the Get keys update. Nothing renders
+                  // below the button (Task 268: verdicts show ONLY beside
+                  // Get key, never below the API key).
+                  h("div", { style: { display: "flex", alignItems: "center", gap: "10px", marginTop: "14px", flexWrap: "wrap" } },
+                    h("button", {
+                      className: "button primary",
+                      type: "button",
+                      disabled: subTesting || subtitlesDisabled,
+                      onClick: async () => {
+                        if (subTesting) return;
+                        setSubTesting(true);
+                        try {
+                          const r = await fetchResilient("/api/subtitles/test-keys", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, subKeys?.[id] || ""]))),
+                          });
+                          const data = await r.json();
+                          setSubTest(data?.results || {});
+                          setSubTestSig(subKeysSignature()); // Task 267: save gate freshness
+                        } catch {
+                          setSubTest(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, { provider: id, valid: false, message: "Test request failed", latencyMs: 0 }])));
+                          setSubTestSig(subKeysSignature());
+                        } finally {
+                          setSubTesting(false);
+                        }
+                      },
+                    }, subTesting ? "Testing keys…" : "Test API key"),
+                  ),
+                ),
+                // ── Languages (Task 268 user order — kept together):
+                // Primary language → Secondary language → Dual subtitle
+                // on/off. Tapping a box opens the alphabetical country list;
+                // every chosen row gets the accent tick; the box shows the
+                // chosen languages. Unlimited multi-select. ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Languages"),
+                    h("span", { className: "section-meta" }, `${subPrimaryLangs.length} primary · ${subSecondaryLangs.length} secondary`),
+                  ),
+                  h("div", { className: "option-block" },
+                    h("span", { className: "option-label" }, "Primary language", h("span", { className: "help-icon", "data-tooltip": "Subtitle languages the addon fetches for every title, returned live for exactly the languages you pick. Tap the box to open the alphabetical country list, tap a row to choose or unchoose it — the tick marks the chosen ones. The first selection leads dual-subtitle pairing." }, "?")),
+                    subLangDropdown({
+                      selected: subPrimaryLangs,
+                      onToggle: (code) => setSubPrimaryLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
+                      // Task 285 r6 (img_5167): one tap beside the filter wipes
+                      // the whole primary list — the user re-selects from scratch.
+                      onClear: () => setSubPrimaryLangs([]),
+                      open: subDdOpen.p,
+                      setOpen: (v) => setSubDdOpen((s) => ({ ...s, p: v })),
+                      query: subLangQueryP,
+                      setQuery: setSubLangQueryP,
+                      label: "Select primary languages",
+                    }),
+                  ),
+                  h("div", { className: "option-block", style: { marginTop: "14px" } },
+                    h("span", { className: "option-label" }, "Secondary language", h("span", { className: "help-icon", "data-tooltip": "Second languages for dual subtitles and extra single tracks — tap the box and pick from the same alphabetical country list. With dual subtitles on, EVERY primary×secondary pair that has subtitles for the title gets its own merged track — e.g. primary English + secondary Nepali and Korean gives 'English + Nepali (Dual)' AND 'English + Korean (Dual)'." }, "?")),
+                    subLangDropdown({
+                      selected: subSecondaryLangs,
+                      onToggle: (code) => setSubSecondaryLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
+                      // Task 285 r6 (img_5167): same one-tap wipe for the
+                      // secondary list (Korean, Nepali → empty, panel stays
+                      // open for re-selection).
+                      onClear: () => setSubSecondaryLangs([]),
+                      open: subDdOpen.s,
+                      setOpen: (v) => setSubDdOpen((s) => ({ ...s, s: v })),
+                      query: subLangQueryS,
+                      setQuery: setSubLangQueryS,
+                      label: "Select secondary languages",
+                    }),
+                  ),
+                  h("div", { className: "option-row", style: { marginTop: "14px" } },
+                    h("span", { className: "option-label" }, "Dual subtitles", h("span", { className: "help-icon", "data-tooltip": "Merges your primary and secondary languages into one track: primary bold on top, secondary italic beneath ('> line'). The secondary is auto-aligned to the primary's timeline first (constant offsets, fps drift and cut shifts), so both lines follow the same speech. Off = both languages still return as separate tracks you can switch between." }, "?")),
+                    h("button", { type: "button", role: "switch", "aria-checked": subDual, "aria-label": "Dual subtitles on/off", className: `switch${subDual ? " is-on" : ""}`, onClick: () => setSubDual((v) => !v) }),
+                  ),
+                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — every primary×secondary pair you picked gets its own merged track when subtitles exist for the title, labeled like "Dual (ENG+NEP) - English + Nepali" in the player. Both languages also stay available as single tracks.`) : null,
+                  !subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
+                  // r19 (user): the toggle is the API-key-providers switch —
+                  // a zero-key configuration is VALID either way. With no
+                  // keys the built-in keyless layers still serve every
+                  // selected language (including dual), so this is an
+                  // informational note, never a blocker.
+                  (subDual || subSecondaryLangs.length) && !SUB_PROVIDERS_UI.some((p) => (subKeys?.[p.id] || "").trim())
+                    ? h("p", { className: "sub-keys-note", role: "status", style: { margin: "10px 0 0", color: "var(--accent, #60a5fa)", fontSize: "0.8rem", fontWeight: 600, lineHeight: 1.5 } },
+                        `No API keys set — the built-in keyless layers (Granite · Natsuki · SubtitleCat · OpenSubtitles) still serve every selected language, including ${subDual ? "dual tracks" : "secondary-language tracks"}. A free SubDL or Wyzie key deepens coverage and pairing quality.`)
+                    : null,
+                  // Task 285 (user): the repo's landing-page live preview,
+                  // shown ONLY while dual subtitles is on — the primary
+                  // (bold) and secondary ('› ' italic muted) lines update
+                  // the moment either language selection changes.
+                  subDual ? h("div", { className: "dual-preview-box", role: "status", "aria-label": "Dual subtitles live preview" },
+                    h("div", { className: "dual-preview-label" }, "Live Preview"),
+                    h("div", { className: "dual-preview-primary" }, DUAL_PREVIEW_TEXTS[subPrimaryLangs[0]] || DUAL_PREVIEW_DEFAULT),
+                    subSecondaryLangs.length ? h("div", { className: "dual-preview-secondary" }, DUAL_PREVIEW_TEXTS[subSecondaryLangs[0]] || DUAL_PREVIEW_DEFAULT) : null,
+                  ) : null,
+                ),
+                // ── Subtitle Type (subsource same-to-same: Translated /
+                // Retail / Machine AI / Forced pill checkboxes, all on by
+                // default — our colors, no rate-limit warnings) ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(FilterIcon, { size: 14 }), "Subtitle Type"),
+                    h("span", { className: "section-meta" }, `${Object.entries(subTypes || {}).filter(([, v]) => v).length}/4 selected`),
+                  ),
+                  h("div", { className: "sub-type-grid" },
+                    [["translated", "Translated"], ["retail", "Retail"], ["machine", "Machine/AI"], ["forced", "Forced"]].map(([id, label]) =>
+                      h("button", {
+                        type: "button", key: id,
+                        className: `sub-type-card${subTypes?.[id] ? " is-active" : ""}`,
+                        "aria-pressed": !!subTypes?.[id],
+                        onClick: () => setSubTypes((p) => ({ ...(p || {}), [id]: !p[id] })),
+                      },
+                        h("span", { className: "sub-type-check" }, subTypes?.[id] ? h(Check, { size: 13 }) : null),
+                        h("span", { className: "sub-type-label" }, label),
+                      )),
+                  ),
+                ),
+                // ── Hearing Impairment (subsource same-to-same: INCLUDE /
+                // EXCLUDE / ONLY segmented cards with the ear-off icon;
+                // Task 268: info paragraph removed, icon a size bigger) ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(EarOff, { size: 14 }), "Hearing Impairment"),
+                    h("span", { className: "section-meta" }, subHi.toUpperCase()),
+                  ),
+                  h("div", { className: "sub-seg-row" },
+                    [["include", "INCLUDE"], ["exclude", "EXCLUDE"], ["only", "ONLY"]].map(([id, label]) =>
+                      h("button", {
+                        type: "button", key: id,
+                        className: `sub-seg-card${subHi === id ? " is-active" : ""}`,
+                        "aria-pressed": subHi === id,
+                        onClick: () => setSubHi(id),
+                      },
+                        h(EarOff, { size: 22 }),
+                        h("span", null, label),
+                      )),
+                  ),
+                ),
+                // ── Platform (subsource same-to-same: APP / WEBAPP — drives
+                // the install deep-link the same way the reference addon does:
+                // APP → stremio://, WEBAPP → web.stremio.com addons page) ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(Monitor, { size: 14 }), "Platform"),
+                    h("span", { className: "section-meta" }, subPlatform === "webapp" ? "WEBAPP" : "APP"),
+                  ),
+                  h("div", { className: "sub-seg-row" },
+                    [["app", "APP", Monitor], ["webapp", "WEBAPP", AppWindow]].map(([id, label, Icon]) =>
+                      h("button", {
+                        type: "button", key: id,
+                        className: `sub-seg-card${subPlatform === id ? " is-active" : ""}`,
+                        "aria-pressed": subPlatform === id,
+                        onClick: () => setSubPlatform(id),
+                      },
+                        h(Icon, { size: 22 }),
+                        h("span", null, label),
+                      )),
+                  ),
+                ),
+                // ── How delivery works (no rate-limit warnings anywhere) ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Zap, { size: 14 }), "Delivery & sync")),
+                  h("p", { style: { margin: "0 0 8px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Tracks are fetched from each provider's official API, unzipped, cleaned of ad-spam cue blocks, normalized to valid WebVTT and cached for 6 hours — the player receives a stable URL that serves the corrected file. Every provider format decodes: SRT, WebVTT, SSA/ASS (override tags stripped), SBV, TTML/DFXP and broadcast SCC closed captions."),
+                  h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Sync: release-matched and fps-matched variants rank first, every language keeps two variants so a badly-synced file is one tap away from its alternate, and dual tracks auto-align the secondary line to the primary's timeline before merging (constant offsets, fps drift, cut shifts) — both lines follow the same speech, not just the same container timeline."),
+                ),
+            ),
+          ),
+        ) : null,
+
+        // r24 THEMES pane (the reference Look section, renamed).
+        activeTab === "themes" ? h(ThemesPane, { look, setLook, lookMsg, onReplay: () => setAnimNonce((v) => v + 1) }) : null,
+
         activeTab === "status" ? h("div", null,
           h("div", { className: "tab-head" },
             h("div", null, h("h2", null, "Status"), h("p", { style: { whiteSpace: "nowrap" } }, "Live provider health and uptime.")),
             h("div", { className: "tab-actions" }, h("a", { className: "button ghost", href: "/status", target: "_blank", rel: "noopener noreferrer" }, "Open full page")),
           ),
-          h("div", { style: { borderRadius: "12px", overflow: "hidden", border: "1px solid var(--line)", background: "var(--surface)" } },
-            h("iframe", { src: "/status", title: "PhoeniX status", style: { width: "100%", height: "72vh", minHeight: "480px", border: "none", display: "block", background: "var(--surface)" }, loading: "lazy" }),
+          // Task 285 (user: "fix exact fitting box with page"): the embed
+          // box is height-measured to fill the viewport EXACTLY below the
+          // tab header (statusEmbedFit effect), so the status page fills the
+          // tab without a double scroll or a cut-off metrics row.
+          // Task 285 r14 (status-area UI backlog): ?embed=1 + ?theme= hand the
+          // embed its compact mode (no duplicate topbar/footer chrome inside
+          // the dashboard) and the dashboard's theme at first paint; live
+          // theme flips sync through the same-origin storage event.
+          // r29 (user: "Fix this status box to full size", img_5192/5193):
+          // full-bleed + full-height. .status-embed-box (configure.css)
+          // cancels the content column's side padding and drops the radius.
+          // Task 297 (user, img_5218 "Fix the status box to show fitting
+          // full"): the viewport-fill guess is REPLACED by content sizing —
+          // the embed posts its exact document height (postEmbedHeight) and
+          // statusEmbedFit grows the box to fit ALL of it; the outer page
+          // scrolls. ?v= busts the framed document itself, so a returning
+          // browser never re-renders a pre-297 embed from cache.
+          h("div", { className: "status-embed-box", style: { overflow: "hidden", background: "var(--surface)" } },
+            h("iframe", { src: `/status?embed=1&theme=${theme === "light" ? "light" : "dark"}&v=248`, title: "PhoeniX status", style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" }, loading: "lazy" }),
           ),
         ) : null,
 
         activeTab === "account" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Account"), h("p", { style: { whiteSpace: "nowrap" } }, "Your config lives in this browser — no account needed.")),
+            h("div", null, h("h2", null, "Account"), h("p", { style: { whiteSpace: "nowrap" } }, accountRef.current?.uuid ? `Signed in as ${String(accountRef.current.uuid).slice(0, 8)}… — the saved configuration lives on the server.` : "New configurations start from the defaults — save to get a UUID.")),
           ),
           h("div", { className: "overview-grid" },
             h("section", { className: "section" },
@@ -2800,42 +9568,265 @@ function App() {
                 h("strong", { style: { fontSize: "0.92rem" } }, "Snapshots"),
                 h("button", { className: "clear-button", type: "button", onClick: openVersionSaveDialog }, "Save current as new"),
               ),
-              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back to your configuration; the installed addon syncs to it automatically. Change settings while a version is activated and Save this change appears on its card to store them into it."),
+              // Task 247 (user imgs 5120/5121): the three long help paragraphs
+              // collapsed into a one-line expander — the SAME treatment the
+              // formatter editor's syntax paragraph got in Task 230 ("Template
+              // syntax help") — so the Snapshots card opens clean on mobile
+              // and the guidance stays available on demand. Text kept
+              // verbatim; only the placement is collapsed.
+              h("details", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem" } },
+                h("summary", { style: { cursor: "pointer", color: "var(--muted)", fontSize: "0.78rem", userSelect: "none" } }, "How config versions work"),
+                h("span", { style: { display: "block", marginTop: "6px", lineHeight: 1.5 } },
+                  h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft, and while a version is activated every save targets THAT version only (the button says Save into \"<label>\") — your main configuration is never changed by a version edit. Deactivate on the activated card returns the editor to your main configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Copy link and Install hand out each version's OWN install URL — every version installs as a separate addon running that version's saved settings, side by side with your main PhoeniX addon. The gear button on any of them opens THIS dashboard with your main UUID login and activates that version's config automatically. The In app badge marks the versions your Stremio/Nuvio app used recently (within ~2 days) — it fades a couple of days after an addon is removed. Delete, Rename and Save as new update the server immediately, no Save press needed."),
+                  h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Important when reinstalling: after you REMOVE an addon inside Stremio/Nuvio, force-close the app (swipe it away from recent apps) before re-adding the link — the app can otherwise keep showing the old addon's stored manifest and cached stream results without ever asking this server, which looks exactly like \"my changes don't apply\". Copy the link FRESH from this page every time (Nuvio rejects edited or stale URLs), and paste it exactly as copied. The connection line on each card tells you whether your APP (not just this dashboard) actually reached the server through that version's URL — and what the server served it. The Diagnose link opens that version's stream diagnostic — its sourceCount is the exact number of sources THIS version's addon serves from the server."),
+                  // Task 239: addons installed before the 1.8.4 update carry an
+                  // older manifest whose gear URL has no version identity — a
+                  // one-time Update in the app refreshes it.
+                  h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Addon installed earlier and its gear lands on your main config instead of this version's? Press Update on that addon in Stremio/Nuvio once (PhoeniX 1.8.4) — the refreshed install carries the version identity, so the gear always opens and activates its own version. Until then, Activate below opens the same settings manually."),
+                ),
+              ),
               versionError ? h("div", { className: "auth-error", role: "alert" }, versionError) : null,
+              // Task 232: what the version gear deep link did, in one line.
+              versionNote ? h("p", { style: { margin: "0 0 8px", color: "var(--success)", fontSize: "0.8rem", lineHeight: 1.5 } }, versionNote.text) : null,
               localVersions.length === 0
                 ? h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.82rem" } }, "No saved versions yet.")
                 // Task 132: saved order preserved — newly saved versions are
                 // added AFTER the existing ones (bottom), never on top.
-                : localVersions.map((version) =>
-                    h("div", { key: version.id, style: { display: "grid", gap: "8px", padding: "10px 12px", borderRadius: "10px", border: activatedVersionId === version.id ? "1px solid var(--success)" : "1px solid var(--line)", background: "var(--surface-2)", marginBottom: "8px" } },
+                : localVersions.map((version) => {
+                    // Task 232: In app badge — this version's addon install URL
+                    // was recently used by the player (manifest fetch / stream
+                    // call), so it is installed in the user's Stremio/Nuvio.
+                    const seenAt = Number((installHints && (installHints.versions ? installHints.versions[version.id] : installHints[version.id])) || 0);
+                    const inApp = seenAt > 0 && (Date.now() - seenAt < INSTALL_HINT_FRESH_MS);
+                    // Task 234: show WHAT the version runs — the number of
+                    // sources its saved snapshot turns ON. This is the exact
+                    // number the version's addon (and its gear auto-activation)
+                    // serves, so an "anime-only" version holding 70+ sources is
+                    // visible at a glance instead of only through its streams.
+                    const versionSourceCount = Object.entries(version.config || {})
+                      .filter(([k, v]) => k.startsWith("source_") && (v === "on" || v === true)).length;
+                    return h("div", { key: version.id, style: { display: "grid", gap: "8px", padding: "10px 12px", borderRadius: "10px", border: activatedVersionId === version.id ? "1px solid var(--success)" : "1px solid var(--line)", background: "var(--surface-2)", marginBottom: "8px" } },
                       h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
-                        h("strong", { style: { fontSize: "0.88rem" } }, version.label),
-                        h("span", { style: { fontSize: "0.72rem", color: "var(--muted)" } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
+                        h("div", { style: { display: "flex", alignItems: "center", gap: "6px", minWidth: 0 } },
+                          h("strong", { style: { fontSize: "0.88rem" } }, version.label),
+                          inApp ? h("span", { title: "Installed in your app — Stremio/Nuvio used this version's own install URL within the last ~2 days (detected from its addon traffic). The badge fades a couple of days after the addon is removed or goes idle.", style: { fontSize: "0.62rem", fontWeight: 700, color: "var(--success)", border: "1px solid var(--success)", borderRadius: "999px", padding: "1px 7px", lineHeight: 1.5, whiteSpace: "nowrap", flexShrink: 0 } }, "In app") : null,
+                        ),
+                        h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 } },
+                          h("span", { title: "Sources this version's saved settings turn ON — the same set its addon serves and its gear button activates.", style: { fontSize: "0.68rem", fontWeight: 600, color: "var(--muted)", background: "var(--surface-3, rgba(127,127,127,0.14))", borderRadius: "999px", padding: "1px 8px", lineHeight: 1.6, whiteSpace: "nowrap" } }, `${versionSourceCount} source${versionSourceCount === 1 ? "" : "s"}`),
+                          h("span", { style: { fontSize: "0.72rem", color: "var(--muted)" } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
+                        ),
                       ),
+                      // Task 402: the Task-244 request trace is REMOVED (owner
+                      // order — install activity is gone end to end), so the
+                      // trace-aware connection text is gone with it. The card
+                      // keeps the Task-232 install-hint line (when the app last
+                      // used this version's URL) plus the Diagnose pill.
+                      accountRef.current?.uuid
+                        ? h("div", { style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" } },
+                            (() => {
+                              const fmtAgo = (ts) => {
+                                const mins = Math.max(1, Math.round((Date.now() - ts) / 60000));
+                                return mins < 60 ? `${mins} min${mins === 1 ? "" : "s"} ago` : mins < 60 * 48 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / (60 * 24))} d ago`;
+                              };
+                              const text = seenAt > 0
+                                ? `App last connected ${fmtAgo(seenAt)} — if its streams look wrong, remove the addon, force-close the app, then re-add with Copy link`
+                                : "No connection from your app yet — after installing, remove + re-add once if streams look wrong (force-close the app first)";
+                              return h("span", { style: { fontSize: "0.68rem", lineHeight: 1.5, color: inApp ? "var(--muted)" : "#b45309", fontWeight: inApp ? 400 : 600 } }, text);
+                            })(),
+                            h("a", { href: withFreshness(new URL(`/stremio/${accountRef.current.uuid}-${version.id}/debug/stream?type=movie&id=tt1375666`, window.location.origin).href), target: "_blank", rel: "noreferrer", title: "Open this version's stream diagnostic — the JSON's sourceCount is what THIS version's addon really serves", style: { fontSize: "0.68rem", fontWeight: 700, color: "var(--accent, #60a5fa)", textDecoration: "none", border: "1px solid var(--line)", borderRadius: "999px", padding: "1px 8px", whiteSpace: "nowrap" } }, "Diagnose"),
+                          )
+                        : null,
                       h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
-                        h("button", { className: "clear-button", type: "button", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
+                        h("button", { className: "clear-button", type: "button", title: accountRef.current?.uuid ? new URL(`/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`, window.location.origin).href : "Embedded-config install link", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
                         h("button", { className: "clear-button", type: "button", onClick: () => installVersionLink(version.id) }, "Install"),
                         h("button", { className: "clear-button", type: "button", style: activatedVersionId === version.id ? { color: "var(--success)", fontWeight: 700 } : null, onClick: () => activateVersion(version.id) }, activatedVersionId === version.id ? "Activated ✓" : "Activate"),
+                        // Task 240: the explicit way back to the main config —
+                        // an activated card must never trap the user in the
+                        // version's targeting.
+                        activatedVersionId === version.id
+                          ? h("button", { className: "clear-button", type: "button", title: "Stop editing this version — the editor returns to your main configuration. The version keeps serving its own saved settings.", onClick: () => deactivateVersion() }, "Deactivate")
+                          : null,
                         // Task 132: "Save this change" lives ONLY on the
                         // activated card, and only while its snapshot differs
                         // from the live settings (plus a short Saved ✓ flash).
-                        activatedVersionId === version.id && (activatedVersionDirty || savedVersionFlash === version.id)
+                        // Task 230 (user order): "Save this change" appears
+                        // only when the USER changed settings this session
+                        // (configDirty) AND the live settings differ from the
+                        // version's snapshot — pre-existing drift between an
+                        // old snapshot and the saved configuration must not
+                        // light the button on every login. Task 236: nor on a
+                        // login-RESTORED marker whose draft is the main
+                        // config — pressing it would push the main draft
+                        // into the version (the reset-to-default class).
+                        activatedVersionId === version.id && versionFollowArmed && ((configDirty && activatedVersionDirty) || savedVersionFlash === version.id)
                           ? h("button", { className: "clear-button", type: "button", style: { color: savedVersionFlash === version.id ? "var(--success)" : "var(--text)", fontWeight: 700 }, onClick: () => saveChangesToVersion(version.id) }, savedVersionFlash === version.id ? "Saved ✓" : "Save this change")
                           : null,
                         h("button", { className: "clear-button", type: "button", onClick: () => openVersionRenameDialog(version.id) }, "Rename"),
                         h("button", { className: "clear-button", type: "button", style: { color: "var(--danger)" }, onClick: () => requestDeleteVersion(version.id) }, "Delete"),
                       ),
-                    ),
+                    );
+                  }),
+            ),
+            // ── Task 237: Import & Export — sits in the Account tab ABOVE the
+            // Session section (user order). aiometadata-parity: Export card
+            // (include/exclude API keys) + Import card (file + Configuration
+            // URL), same working semantics as the reference engine.
+            h("section", { className: "section" },
+              h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Upload, { size: 14 }), "Import & Export")),
+              h("div", { style: { display: "grid", gap: "10px" } },
+                h("div", { style: { display: "grid", gap: "8px", padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--line)", background: "var(--surface-2)" } },
+                  h("div", { style: { display: "flex", alignItems: "center", gap: "6px" } }, h(Download, { size: 15 }), h("strong", { style: { fontSize: "0.92rem" } }, "Export configuration")),
+                  h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Downloads every setting, saved format, config version and the activated marker as one JSON file — a full backup you can import on any device."),
+                  h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+                    h("button", { type: "button", className: `toggle-switch${impexExcludeApiKeys ? " is-on" : ""}`, role: "switch", "aria-checked": impexExcludeApiKeys, "aria-label": "Exclude API keys from export", onClick: () => setImpexExcludeApiKeys((v) => !v) }),
+                    h("span", { style: { display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "0.85rem", color: "var(--text)" } }, h(ShieldIcon, { size: 14 }), "Exclude API keys from export"),
                   ),
+                  h("p", { style: { margin: 0, display: "flex", gap: "6px", alignItems: "flex-start", color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } },
+                    impexExcludeApiKeys
+                      ? h("span", { style: { display: "inline-flex", gap: "6px", alignItems: "flex-start", color: "#d9a03f" } }, h(AlertTriangleIcon, { size: 13, style: { flex: "none", marginTop: "2px" } }), "API keys will be excluded for security. You'll need to re-enter them after import.")
+                      : h("span", { style: { display: "inline-flex", gap: "6px", alignItems: "flex-start", color: "var(--accent)" } }, h(FileTextIcon, { size: 13, style: { flex: "none", marginTop: "2px" } }), "Full configuration including API keys will be exported.")),
+                  h("button", { className: "button primary", type: "button", onClick: exportConfigurationFile, disabled: impexExporting, style: { width: "100%", justifyContent: "center" } },
+                    h(Download, { size: 15 }), impexExporting ? "Exporting…" : "Export configuration"),
+                ),
+                h("div", { style: { display: "grid", gap: "8px", padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--line)", background: "var(--surface-2)" } },
+                  h("div", { style: { display: "flex", alignItems: "center", gap: "6px" } }, h(Upload, { size: 15 }), h("strong", { style: { fontSize: "0.92rem" } }, "Import configuration")),
+                  h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "This replaces the current draft — settings, formats, timeouts, subtitles and config versions are all applied. The server copy only changes after you press Save Configuration."),
+                  h("p", { style: { margin: 0, display: "flex", gap: "6px", alignItems: "flex-start", color: "#d9a03f", fontSize: "0.76rem", lineHeight: 1.5 } }, h(AlertTriangleIcon, { size: 13, style: { flex: "none", marginTop: "2px" } }), "Make sure to export a backup first — importing overwrites the draft."),
+                  h("button", { className: "button", type: "button", onClick: importConfigurationFile, disabled: impexImporting, style: { width: "100%", justifyContent: "center" } },
+                    h(Upload, { size: 15 }), impexImporting ? "Importing…" : "Import File"),
+                  // Task 346: the import file input lives in the DOM — a
+                  // detached input's change event is unreliable on iOS
+                  // (first selection silently dropped).
+                  h("input", { ref: impexImportFileRef, type: "file", accept: ".json,application/json", style: { display: "none" }, "aria-hidden": "true", onChange: handleImpexImportFileChange }),
+                  h("div", { style: { display: "flex", alignItems: "center", gap: "10px", margin: "2px 0" } },
+                    h("span", { style: { flex: 1, height: "1px", background: "var(--line)" } }),
+                    h("span", { style: { color: "var(--subtle)", fontSize: "0.72rem" } }, "or from a link"),
+                    h("span", { style: { flex: 1, height: "1px", background: "var(--line)" } })),
+                  h("label", { htmlFor: "impex-url-input", style: { display: "flex", alignItems: "center", gap: "5px", fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" } }, h(LinkIcon, { size: 13 }), "Configuration URL"),
+                  h("div", { style: { display: "flex", gap: "8px" } },
+                    h("input", { id: "impex-url-input", type: "url", inputMode: "url", value: impexUrl, onChange: (e) => setImpexUrl(e.target.value), placeholder: "https://example.com/phoenix-config.json", disabled: impexImporting, onKeyDown: (e) => { if (e.key === "Enter" && impexUrl.trim()) { e.preventDefault(); void importConfigurationFromUrl(); } }, "aria-label": "Configuration URL", style: { ...inputModalStyle, flex: 1 } }),
+                    h("button", { className: "button", type: "button", onClick: () => void importConfigurationFromUrl(), disabled: impexImporting || !impexUrl.trim(), style: { flex: "none" } }, impexImporting ? "…" : "Fetch"),
+                  ),
+                  h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.72rem", lineHeight: 1.5 } }, "Point this at a hosted export — a raw file link, a paste of the exported JSON, or your own addon URL (/stremio/<uuid>/manifest.json or its install URL). Only the person you got the link from can see what it holds, so treat it the way you would treat a config file someone sent you."),
+                ),
+                impexMsg ? h("p", { role: "status", style: { margin: 0, color: impexMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", lineHeight: 1.5 } }, impexMsg.text) : null,
+              ),
+            ),
+          ),
+          // Task 402: the Task-400 Install-activity panel is GONE (owner order —
+          // "remove this install activity completely from our files and codes").
+          // Nothing below renders request traces; the Task-388 order (Security
+          // Email above Danger Zone) is untouched.
+          h("div", { className: "overview-grid", style: { marginTop: "16px" } },
+            // ── Task 285 r14: Security Email — the account-settings field the
+            // user ordered ("add a small Security Email field to the account
+            // settings area"). Signed-in users only. Shows the CURRENT stored
+            // value (the login response echoes it), lets them correct it, and
+            // an empty save REMOVES it (helper text is honest about the
+            // consequence: without it the Forgot-password email check cannot
+            // verify this account).
+            // Task 388: the user reordered the Account tab — Security Email
+            // ABOVE the Danger Zone ("move danger zone to below of security
+            // email. Keep security email on above of danger zone").
+            accountRef.current?.uuid ? h("section", { className: "section" },
+              h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(ShieldIcon, { size: 14 }), "Security Email")),
+              h("div", { style: { display: "grid", gap: "8px" } },
+                h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
+                  h("span", { style: { fontSize: "0.85rem", color: "var(--muted)" } }, "On file"),
+                  h("strong", { style: { fontSize: "0.85rem", color: securityEmail ? "var(--text)" : "#d9a03f" } }, securityEmail ? securityEmail : "Not set"),
+                ),
+                h("label", { htmlFor: "security-email-input", style: { fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" } }, "Security email address"),
+                h("input", { id: "security-email-input", type: "email", inputMode: "email", value: securityEmailDraft, onChange: (e) => { setSecurityEmailDraft(e.target.value); setSecurityEmailMsg(null); }, placeholder: securityEmail ? securityEmail : "you@example.com", autoComplete: "email", spellCheck: false, autoCapitalize: "none", "aria-label": "Security email address", onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); void saveSecurityEmail(); } }, style: { width: "100%" } }),
+                h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Used to verify who you are in the Forgot Password dialog — reset asks for this exact address, no password. Leave empty and press Save to remove it (a removed email cannot reset the password by email)."),
+                h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+                  h("button", { className: "button", type: "button", disabled: securityEmailBusy || securityEmailDraft.trim().toLowerCase() === String(securityEmail || "").toLowerCase(), onClick: () => void saveSecurityEmail() }, securityEmailBusy ? "Saving…" : securityEmailDraft.trim().toLowerCase() === String(securityEmail || "").toLowerCase() ? "Saved" : (securityEmailDraft.trim() ? "Save email" : "Remove email")),
+                ),
+                securityEmailMsg ? h("p", { role: "status", style: { margin: 0, color: securityEmailMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", lineHeight: 1.5 } }, securityEmailMsg.text) : null,
+              ),
+            ) : null,
+            // ── Task 404: Addon access — account protection (signed-in only).
+            // Sits between Security Email and the Danger Zone (Task-388 order
+            // kept). Mode toggle + protected-URL copy + trust revoke — every
+            // action password-verified server-side, armed press-then-confirm.
+            accountRef.current?.uuid ? h("section", { className: "section" },
+              h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(ShieldIcon, { size: 14 }), "Addon access")),
+              h("div", { style: { display: "grid", gap: "8px" } },
+                h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
+                  h("span", { style: { fontSize: "0.85rem", color: "var(--muted)" } }, "Install URL access"),
+                  h("strong", { style: { fontSize: "0.85rem", color: addonAccess?.addonProtected ? "#d9a03f" : "var(--success)" } },
+                    addonAccess == null ? "…" : (addonAccess.addonProtected ? "Protected (auth URL)" : "Open (anyone with the link)")),
+                ),
+                h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } },
+                  "Open: your install URL works anywhere without a password — the usual setup. Protected: only the authenticated install URL (which embeds a private key) can stream; anyone who grabs the plain link is refused, and your Stremio /stream keeps working because the key rides the URL itself. Your dashboard login is never affected."),
+                h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+                  addonAccess?.addonProtected
+                    ? h("button", { className: "button", type: "button", disabled: addonAccessBusy, onClick: () => (addonAccessArm === "open" ? void setAddonMode("open") : setAddonAccessArm("open")) },
+                        addonAccessArm === "open" ? "Really unlock? Press again" : (addonAccessBusy ? "Working…" : "Unlock addon"))
+                    : h("button", { className: "button", type: "button", style: { borderColor: "#d9a03f", color: "#d9a03f" }, disabled: addonAccessBusy, onClick: () => (addonAccessArm === "protect" ? void setAddonMode("protected") : setAddonAccessArm("protect")) },
+                        addonAccessArm === "protect" ? "Really protect? Press again" : (addonAccessBusy ? "Working…" : "Protect addon")),
+                  addonAccessArm ? h("button", { className: "button ghost", type: "button", disabled: addonAccessBusy, onClick: () => setAddonAccessArm(null) }, "Cancel") : null,
+                ),
+                addonAccess?.addonProtected && protectedUrl ? h("div", { style: { display: "grid", gap: "6px", padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--line)", background: "var(--surface-2)" } },
+                  h("strong", { style: { fontSize: "0.9rem" } }, "Your protected install URL"),
+                  h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Copy this and install it in Stremio (or press Install). It carries a private key — treat it like a password. The old open URL is dead while protection is on."),
+                  h("div", { style: { display: "flex", gap: "8px" } },
+                    h("input", { type: "text", readOnly: true, value: protectedUrl, onFocus: (e) => { try { e.target.select(); } catch {} }, "aria-label": "Protected install URL", style: { flex: 1, color: "var(--muted)", minWidth: 0 } }),
+                    h("button", { className: "button", type: "button", onClick: copyProtectedUrl, style: { flexShrink: 0 } }, protectedUrlCopied ? "Copied!" : "Copy"),
+                  ),
+                ) : null,
+                requiresAddonPassword ? h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", paddingTop: "4px" } },
+                  h("div", { style: { display: "grid", gap: "2px" } },
+                    h("span", { style: { fontSize: "0.85rem", color: "var(--muted)" } }, "Trusted status"),
+                    h("span", { style: { fontSize: "0.76rem", color: "var(--subtle)" } }, addonAccess?.trusted ? "Granted — devices skip the addon-password second factor" : "Not granted — every account action asks for the addon password"),
+                  ),
+                  addonAccess?.trusted ? h("button", { className: "clear-button", type: "button", style: { flex: "none", color: "var(--danger)", border: "1px solid color-mix(in srgb, var(--danger) 40%, transparent)", borderRadius: "8px", padding: "6px 12px" }, disabled: addonAccessBusy, onClick: () => (addonAccessArm === "trust" ? void revokeAddonTrust() : setAddonAccessArm("trust")) },
+                    addonAccessArm === "trust" ? "Really revoke? Press again" : "Revoke") : null,
+                ) : null,
+                addonAccessMsg ? h("p", { role: "status", style: { margin: 0, color: addonAccessMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", lineHeight: 1.5 } }, addonAccessMsg.text) : null,
+              ),
+            ) : null,
+            // ── Task 237: Danger Zone — red warning styling; Reset for EVERY
+            // user (fresh + signed-in), Permanently delete ONLY for signed-in
+            // users (both confirm-gated, Task 216 button order).
+            // Task 388: rendered BELOW the Security Email section (user order).
+            h("section", { className: "section", style: { borderColor: "color-mix(in srgb, var(--danger) 45%, var(--line))" } },
+              h("div", { className: "section-header" }, h("h3", { className: "section-title", style: { color: "var(--danger)" } }, h(AlertTriangleIcon, { size: 14 }), "Danger Zone")),
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Destructive actions live here. Every one of them asks before it runs."),
+              h("div", { style: { display: "grid", gap: "8px" } },
+                h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", padding: "10px 12px", borderRadius: "10px", border: "1px solid color-mix(in srgb, var(--danger) 30%, var(--line))", background: "var(--surface-2)" } },
+                  h("div", { style: { display: "grid", gap: "4px" } },
+                    h("strong", { style: { fontSize: "0.9rem" } }, "Reset to defaults"),
+                    h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Returns every setting, saved format and config version on this page to the defaults. Nothing on the server changes unless you press Save Configuration afterwards — your saved configuration can always be loaded again.")),
+                  h("button", { className: "clear-button", type: "button", style: { flex: "none", color: "var(--danger)", border: "1px solid color-mix(in srgb, var(--danger) 40%, transparent)", borderRadius: "8px", padding: "6px 12px" }, onClick: requestResetConfiguration }, "Reset"),
+                ),
+                // Task 401: the install-URL regenerate row is GONE (owner
+                // order) — the Danger Zone is Reset + Delete only.
+                accountRef.current?.uuid ? h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", padding: "10px 12px", borderRadius: "10px", border: "1px solid color-mix(in srgb, var(--danger) 45%, var(--line))", background: "color-mix(in srgb, var(--danger) 6%, var(--surface-2))" } },
+                  h("div", { style: { display: "grid", gap: "4px" } },
+                    h("strong", { style: { fontSize: "0.9rem", color: "var(--danger)" } }, "Permanently delete account"),
+                    h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Removes your account, your saved configuration and every config version from the server — installs using this UUID stop working. This cannot be undone.")),
+                  h("button", { className: "clear-button", type: "button", style: { flex: "none", display: "inline-flex", alignItems: "center", gap: "5px", background: "var(--danger)", color: "#fff", border: "1px solid var(--danger)", borderRadius: "8px", padding: "6px 12px" }, onClick: requestDeleteAccount, disabled: deletingAccount }, h(TrashIcon, { size: 13 }), deletingAccount ? "Deleting…" : "Delete account"),
+                ) : null,
+              ),
             ),
             h("section", { className: "section" },
               h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Gauge, { size: 14 }), "Session")),
               h("div", { style: { display: "grid", gap: "8px", fontSize: "0.88rem", color: "var(--muted)" } },
-                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Status"), h("strong", { style: { color: "var(--text)" } }, "Local")),
-                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Storage"), h("strong", { style: { color: "var(--text)" } }, "This browser")),
+                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Status"), // Task 215 (part 3): signed-in state is COLOR-CODED (user order) — green
+                  // when an account session is active, red when not signed in.
+                  h("strong", { style: { color: accountRef.current?.uuid ? "var(--success)" : "var(--danger)" } }, accountRef.current?.uuid ? "Signed in" : "Draft (not saved)")),
+                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Storage"), h("strong", { style: { color: "var(--text)" } }, accountRef.current?.uuid ? "Server" : "Not saved")),
               ),
-              h("p", { style: { margin: "12px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Nothing about you or your settings leaves this page — the config rides inside the install URL you generate."),
+              h("p", { style: { margin: "12px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, accountRef.current?.uuid
+                ? "Your edits stay on this page until you press Save Configuration — only then do they update the saved configuration on the server and reach every device using this UUID."
+                : "Nothing is saved while you configure — edits stay on this page. Press Save Configuration to store the configuration on the server under a fresh UUID; until then the browser keeps no copy."),
             ),
+            // Task 351 (user: "remove this server storage option completely from
+            // the account section"): the Task-326 Server-storage card (db readout
+            // + Run VACUUM) is GONE — the readout lived on /api/status's db block
+            // and the on-demand maintenance pass ran /api/storage/maintenance;
+            // both client card and server endpoint are removed. Storage upkeep
+            // continues automatically at boot and on the 30-minute sweeps.
           ),
         ) : null,
 
@@ -2851,8 +9842,10 @@ function App() {
               h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, `"${deleteConfirm.label}" will be removed from your saved templates. This cannot be undone.`),
             ),
             h("div", { className: "install-modal-actions" },
-              h("button", { className: "button", type: "button", onClick: () => setDeleteConfirm(null) }, "Cancel"),
+              // Task 216 (user order): the PROCEED action always comes first —
+              // top row on mobile stacks, Cancel renders last (bottom).
               h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeleteTemplate }, "Delete"),
+              h("button", { className: "button", type: "button", onClick: () => setDeleteConfirm(null) }, "Cancel"),
             ),
           ),
         ) : null,
@@ -2875,8 +9868,8 @@ function App() {
               saveDialogError ? h("p", { style: { margin: "8px 0 0", color: "var(--danger)", fontSize: "0.8rem" } }, saveDialogError) : null,
             ),
             h("div", { className: "install-modal-actions" },
-              h("button", { className: "button", type: "button", onClick: () => setSaveDialogOpen(false) }, "Cancel"),
               h("button", { className: "button primary", type: "button", onClick: confirmSaveDialog }, renameDialogId ? "Rename" : "Save format"),
+              h("button", { className: "button", type: "button", onClick: () => setSaveDialogOpen(false) }, "Cancel"),
             ),
           ),
         ) : null,
@@ -2896,8 +9889,8 @@ function App() {
               versionDialogError ? h("p", { style: { margin: "8px 0 0", color: "var(--danger)", fontSize: "0.8rem" } }, versionDialogError) : null,
             ),
             h("div", { className: "install-modal-actions" },
-              h("button", { className: "button", type: "button", onClick: () => setVersionDialogOpen(false) }, "Cancel"),
               h("button", { className: "button primary", type: "button", onClick: confirmVersionSaveDialog }, versionRenameId ? "Rename" : "Save version"),
+              h("button", { className: "button", type: "button", onClick: () => setVersionDialogOpen(false) }, "Cancel"),
             ),
           ),
         ) : null,
@@ -2913,11 +9906,314 @@ function App() {
               h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, `"${versionDeleteConfirm.label}" will be removed from your saved versions. This cannot be undone.`),
             ),
             h("div", { className: "install-modal-actions" },
-              h("button", { className: "button", type: "button", onClick: () => setVersionDeleteConfirm(null) }, "Cancel"),
               h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeleteVersion }, "Delete"),
+              h("button", { className: "button", type: "button", onClick: () => setVersionDeleteConfirm(null) }, "Cancel"),
             ),
           ),
         ) : null,
+
+        // ── Task 237: Danger Zone dialogs (Reset + Permanently delete) ──
+        // Reset confirmation — every user. Proceed FIRST / Cancel LAST (Task 216).
+        resetConfirmOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setResetConfirmOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "reset-modal-title", style: { maxWidth: "420px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "reset-modal-title", className: "install-modal-title", style: { display: "flex", alignItems: "center", gap: "8px" } }, h(AlertTriangleIcon, { size: 18, style: { color: "var(--danger)" } }), "Reset configuration?"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setResetConfirmOpen(false) }, "Cancel"),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, "Every setting, saved format and config version on this page returns to the default configuration.\n\nNothing on the server changes unless you press Save Configuration afterwards — a saved configuration can always be loaded again. This step cannot be undone for unsaved edits."),
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmResetConfiguration }, "Reset to defaults"),
+              h("button", { className: "button", type: "button", onClick: () => setResetConfirmOpen(false) }, "Cancel"),
+            ),
+          ),
+        ) : null,
+        // Delete password step — the irreversible action re-verifies the
+        // account password (and the addon password when the deployment sets
+        // one) before the final warning shows.
+        deletePwOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setDeletePwOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "delete-pw-modal-title", style: { maxWidth: "440px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "delete-pw-modal-title", className: "install-modal-title", style: { display: "flex", alignItems: "center", gap: "8px" } }, h(KeyIcon, { size: 17, style: { color: "var(--danger)" } }), "Confirm password"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setDeletePwOpen(false) }, "Cancel"),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, "Enter your password to confirm the deletion of your account and all associated data."),
+              h("div", { style: { position: "relative", marginBottom: requiresAddonPassword ? "10px" : "0" } },
+                h("input", { id: "delete-pw-input", type: deletePwShow ? "text" : "password", value: deletePw, onChange: (e) => setDeletePw(e.target.value), placeholder: "Enter your password", "aria-label": "Password", autoFocus: true, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmDeletePassword(); } }, style: { ...inputModalStyle, paddingRight: "40px" } }),
+                h("button", { type: "button", className: "clear-button", "aria-label": deletePwShow ? "Hide password" : "Show password", onClick: () => setDeletePwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)" } }, deletePwShow ? h(EyeOffIcon, { size: 15 }) : h(EyeIcon, { size: 15 })),
+              ),
+              requiresAddonPassword ? h("input", { id: "delete-addon-pw-input", type: "password", value: deleteAddonPw, onChange: (e) => setDeleteAddonPw(e.target.value), placeholder: "Enter the addon password", "aria-label": "Addon Password", onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmDeletePassword(); } }, style: inputModalStyle }) : null,
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeletePassword, disabled: !deletePw.trim() || (requiresAddonPassword && !deleteAddonPw.trim()) }, "Confirm password"),
+              h("button", { className: "button", type: "button", onClick: () => setDeletePwOpen(false) }, "Cancel"),
+            ),
+          ),
+        ) : null,
+        // Delete FINAL warning — red, explicit, cannot-be-undone copy.
+        deleteFinalOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget && !deletingAccount) setDeleteFinalOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "delete-final-modal-title", style: { maxWidth: "460px", borderColor: "var(--danger)" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "delete-final-modal-title", className: "install-modal-title", style: { display: "flex", alignItems: "center", gap: "8px", color: "var(--danger)" } }, h(AlertTriangleIcon, { size: 18 }), "WARNING — delete everything?"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => { if (!deletingAccount) setDeleteFinalOpen(false); } }, "Cancel"),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px", color: "var(--danger)", fontWeight: 600, whiteSpace: "pre-line" } }, "⚠️ This will permanently delete ALL your data:\n\n• Your user account\n• Your saved configuration\n• Every config version\n• All associated data\n\nThis action CANNOT be undone. Are you absolutely sure?"),
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeleteAccountFinal, disabled: deletingAccount }, h(TrashIcon, { size: 14 }), deletingAccount ? "Deleting…" : "Delete all data"),
+              h("button", { className: "button", type: "button", onClick: () => setDeleteFinalOpen(false), disabled: deletingAccount }, "Cancel"),
+            ),
+          ),
+        ) : null,
+
+        // ── Task 194: Create Password dialog (same-to-same with the reference) ──
+        // Opens from Save Configuration when no session is open; the server
+        // mints a BRAND-NEW uuid for this configuration on submit.
+        pwDialogOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget && !savingCfg) setPwDialogOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "pw-modal-title", style: { maxWidth: "460px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "pw-modal-title", className: "install-modal-title" }, "Create Password"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => { if (!savingCfg) setPwDialogOpen(false); }, "aria-label": "Close" }, h(XIcon, { size: 16 })),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "14px", textAlign: "center" } },
+                "Create a password to protect your configuration. You'll need this password to access your configuration later."),
+              h("div", { style: { display: "grid", gap: "4px" } },
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "pw1-input" }, "Password"),
+                h("div", { style: { position: "relative" } },
+                  h("input", { id: "pw1-input", autoFocus: true, type: pw1Show ? "text" : "password", value: pw1, onChange: (e) => setPw1(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "Enter your password", "aria-label": "Password", autoComplete: "new-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("button", { type: "button", "aria-label": pw1Show ? "Hide password" : "Show password", onClick: () => setPw1Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, pw1Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
+                ),
+                h("p", { style: { margin: "0 0 10px", color: "var(--muted)", fontSize: "0.78rem" } }, "Password must be at least 6 characters long."),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "pw2-input" }, "Confirm Password"),
+                h("div", { style: { position: "relative" } },
+                  h("input", { id: "pw2-input", type: pw2Show ? "text" : "password", value: pw2, onChange: (e) => setPw2(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "Confirm your password", "aria-label": "Confirm Password", autoComplete: "new-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("button", { type: "button", "aria-label": pw2Show ? "Hide password" : "Show password", onClick: () => setPw2Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, pw2Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
+                ),
+                h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Must match the password above and be at least 6 characters."),
+                // Task 285 r13: OPTIONAL security email — the user's order
+                // verbatim: "add box for Email Address below of confirm
+                // password" + "don't make it required add as optional. Give
+                // warning if not added then can't reset the password." So the
+                // box is skippable, and the amber warning shows whenever it
+                // is left empty (it disappears the moment an email is typed).
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "pw-email-input" }, "Email Address (optional)"),
+                h("input", { id: "pw-email-input", type: "email", value: pwEmail, onChange: (e) => setPwEmail(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "you@example.com", "aria-label": "Email Address (optional)", autoComplete: "email", spellCheck: false, autoCapitalize: "none", style: inputModalStyle }),
+                pwEmail.trim()
+                  ? h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Used only to verify a password reset — never for anything else.")
+                  : h("p", { style: { margin: 0, color: "var(--warn, #d97706)", fontSize: "0.78rem" } }, "Warning: if you skip this and later forget your password, it cannot be reset — you would lose access to this configuration."),
+                requiresAddonPassword ? h("div", { style: { display: "grid", gap: "4px", marginTop: "10px" } },
+                  h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "pw-addon-input" }, "Addon Password"),
+                  h("input", { id: "pw-addon-input", type: "password", value: accountAddonPassword, onChange: (e) => setAccountAddonPassword(e.target.value), placeholder: "Enter the addon password", "aria-label": "Addon Password", onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } }, style: inputModalStyle }),
+                  h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Required by the addon administrator."),
+                ) : null,
+              ),
+            ),
+            h("div", { className: "install-modal-actions" },
+              // Task 216 (user order): save FIRST, cancel last — first uuid
+              // creation lands the primary action at the top of the box.
+              h("button", { className: "button primary", type: "button", disabled: savingCfg || pw1.length < 6 || pw1 !== pw2, onClick: createConfiguration }, savingCfg ? "Saving…" : "Save Configuration"),
+              h("button", { className: "button", type: "button", disabled: savingCfg, onClick: () => setPwDialogOpen(false) }, "Cancel"),
+            ),
+          ),
+        ) : null,
+
+        // ── Task 194: Load Saved Configuration dialog (same-to-same with the
+        // reference header's Log in dialog) — manual login with a previously
+        // generated UUID + password. Opened by the topbar button (empty) and
+        // by the in-panel Load Configuration button (UUID prefilled).
+        loginOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget && !loadingCfg) setLoginOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "login-modal-title", style: { maxWidth: "460px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "login-modal-title", className: "install-modal-title" }, "Load Saved Configuration"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => { if (!loadingCfg) setLoginOpen(false); }, "aria-label": "Close" }, h(XIcon, { size: 16 })),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "14px", textAlign: "center" } },
+                requiresAddonPassword
+                  ? "Enter your UUID and password and addon password to load your saved configuration."
+                  : "Enter your UUID and password to load your saved configuration."),
+              // Task 285 r15 (user order): the reload-resume prompt renders the
+              // SAME plain login dialog as the manual one — the r14
+              // "Welcome back —…" hint paragraph is REMOVED ("no unwanted
+              // texts and speeches"). The prefilled UUID + focused password
+              // field carry the context on their own.
+              h("div", { style: { display: "grid", gap: "4px" } },
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "login-uuid-input" }, "UUID"),
+                // Task 195: when opened from an installed addon's Configure deep
+                // link the UUID is the install's own — locked (grayed) exactly
+                // like the reference dialog; focus goes to the password field.
+                h("input", { id: "login-uuid-input", autoFocus: !loginUuidLocked, readOnly: loginUuidLocked, type: "text", value: loginUuid, onChange: (e) => setLoginUuid(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your UUID", "aria-label": "UUID", autoComplete: "off", spellCheck: false, style: { ...inputModalStyle, ...(loginUuidLocked ? { background: "var(--surface-3)", color: "var(--muted)", cursor: "not-allowed" } : null) } }),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "login-pw-input" }, "Password"),
+                h("div", { style: { position: "relative" } },
+                  h("input", { id: "login-pw-input", autoFocus: loginUuidLocked, type: loginPwShow ? "text" : "password", value: loginPw, onChange: (e) => setLoginPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your password", "aria-label": "Password", autoComplete: "current-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("button", { type: "button", "aria-label": loginPwShow ? "Hide password" : "Show password", onClick: () => setLoginPwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, loginPwShow ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
+                ),
+                requiresAddonPassword ? h("div", { style: { display: "grid", gap: "4px", marginTop: "10px" } },
+                  h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "login-addon-input" }, "Addon Password"),
+                  h("input", { id: "login-addon-input", type: "password", value: accountAddonPassword, onChange: (e) => setAccountAddonPassword(e.target.value), placeholder: "Enter the addon password", "aria-label": "Addon Password", style: inputModalStyle }),
+                  h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Required by the addon administrator."),
+                ) : null,
+                // Task 285 r4: the waking/retrying note MUST be visible in the
+                // login dialog — the user's reported flow ("first attempt 502,
+                // tried again, logged in") happens right here, and a warn that
+                // only rendered on the Overview would leave this dialog silent
+                // during the auto-retry.
+                accountMsg && (accountMsg.kind === "err" || accountMsg.kind === "warn") ? h("p", { style: { margin: "8px 0 0", color: accountMsg.kind === "err" ? "var(--danger)" : "var(--warn, #d97706)", fontSize: "0.8rem" } }, accountMsg.text) : null,
+              ),
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button primary", type: "button", disabled: loadingCfg || !loginUuid.trim() || !loginPw, onClick: loadConfiguration }, loadingCfg ? "Loading…" : "Load"),
+              h("button", { className: "button", type: "button", disabled: loadingCfg, onClick: () => setLoginOpen(false) }, "Cancel"),
+            ),
+            // Task 285 r12: the addon-URL sign-in (adopt) feature was REMOVED
+            // entirely (user order) — the login dialog is UUID +
+            // password only again. The recovery path is the safe credential
+            // reset below (the deployment owner's CREDENTIAL_RESET_KEY
+            // authorizes it), NOT an addon-URL paste.
+            h("div", { style: { display: "flex", justifyContent: "center", margin: "10px 20px 16px" } },
+              h("button", { type: "button", onClick: openResetDialog, style: { background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: "0.8rem", textDecoration: "underline", padding: "4px" } }, "Forgot password?"),
+            ),
+          ),
+        ) : null,
+
+        // ── Task 285 r13: SAFE CREDENTIAL RESET dialog ("Forgot password?"),
+        // TWO-STAGE per the user's spec: stage 1 verifies the account's
+        // SECURITY EMAIL (the optional box added at signup below the confirm
+        // password — "no password required for email address, just to
+        // verify"); stage 2 collects the new password + confirmation
+        // ("users can add new password with confirmation password again").
+        // A wrong email shows the user's dictated error verbatim: "Email
+        // address not verified with your added security email address."
+        // Success shows the FRESH install URL — every previously installed
+        // addon URL stops authenticating by design (a reset also revokes
+        // leaked addon URLs). Accounts WITHOUT a security email can't use
+        // this flow (r23: the server answers the SAME unified 403 text for
+        // unknown uuid / no-email / mismatch — one failure shape, zero
+        // enumeration oracle; the honest no-email note below is static
+        // client-side text) — the owner's CREDENTIAL_RESET_KEY path stays
+        // available for those.
+        resetOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget && !resetBusy) setResetOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "reset-modal-title", style: { maxWidth: "460px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "reset-modal-title", className: "install-modal-title" }, "Reset Password"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => { if (!resetBusy) setResetOpen(false); }, "aria-label": "Close" }, h(XIcon, { size: 16 })),
+            ),
+            resetResult ? h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px", textAlign: "center" } },
+                `Password reset for ${resetResult.uuid}. Sign in with your NEW password — and re-install the addon from the fresh URL below: your previously installed addon URLs no longer work.`),
+              resetResult.installUrl ? h("div", { style: { display: "grid", gap: "8px", marginBottom: "14px" } },
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 } }, "Fresh Install URL"),
+                h("div", { style: { display: "flex", gap: "8px" } },
+                  h("input", { type: "text", readOnly: true, value: resetResult.installUrl, onFocus: (e) => { try { e.target.select(); } catch {} }, style: { ...inputModalStyle, flex: 1, color: "var(--muted)" } }),
+                  h("button", { className: "button", type: "button", onClick: copyResetInstallUrl, style: { flexShrink: 0 } }, resetUrlCopied ? "Copied!" : "Copy"),
+                ),
+              ) : null,
+              h("div", { className: "install-modal-actions" },
+                h("button", { className: "button primary", type: "button", onClick: backToLoginAfterReset }, "Sign in with the new password"),
+                h("button", { className: "button", type: "button", onClick: () => setResetOpen(false) }, "Close"),
+              ),
+            ) : resetStage === "verify" ? h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px", textAlign: "center" } },
+                "Forgot your password? Enter your account UUID and the email address you added when creating it. Your settings are NOT touched — only the password changes, and your old addon install URLs stop working."),
+              h("div", { style: { display: "grid", gap: "4px" } },
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "reset-uuid-input" }, "Account UUID"),
+                h("input", { id: "reset-uuid-input", autoFocus: true, type: "text", value: resetUuid, onChange: (e) => setResetUuid(e.target.value), placeholder: "The UUID from your addon URL (after /stremio/)", "aria-label": "Account UUID", spellCheck: false, style: inputModalStyle }),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "reset-email-input" }, "Security Email"),
+                h("input", { id: "reset-email-input", type: "email", value: resetEmail, onChange: (e) => setResetEmail(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); verifyResetEmail(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "The email you added at signup", "aria-label": "Security Email", spellCheck: false, autoCapitalize: "none", style: inputModalStyle }),
+                h("p", { style: { margin: "4px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, "No password needed here — the email is only verified against the one on your account. Accounts without a security email cannot reset by email."),
+                resetMsg ? h("p", { style: { margin: "8px 0 0", color: resetMsg.kind === "err" ? "var(--danger)" : "var(--warn, #d97706)", fontSize: "0.8rem" } }, resetMsg.text) : null,
+              ),
+              h("div", { className: "install-modal-actions" },
+                h("button", { className: "button primary", type: "button", disabled: resetBusy || !resetUuid.trim() || !resetEmail.trim(), onClick: verifyResetEmail }, resetBusy ? "Verifying…" : "Verify email"),
+                h("button", { className: "button", type: "button", disabled: resetBusy, onClick: () => { setResetOpen(false); setLoginOpen(true); } }, "Back to sign in"),
+              ),
+            ) : h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px", textAlign: "center" } },
+                "Email verified. Now choose your new password — it must be entered twice (confirmation), and then your password is changed. Your settings stay exactly as they are."),
+              h("div", { style: { display: "grid", gap: "4px" } },
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "reset-pw-input" }, "New Password"),
+                h("div", { style: { position: "relative" } },
+                  h("input", { id: "reset-pw-input", autoFocus: true, type: resetPwShow ? "text" : "password", value: resetPw, onChange: (e) => setResetPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "At least 6 characters", "aria-label": "New Password", autoComplete: "new-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("button", { type: "button", "aria-label": resetPwShow ? "Hide password" : "Show password", onClick: () => setResetPwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, resetPwShow ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
+                ),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "reset-pw2-input" }, "Confirm Password"),
+                h("div", { style: { position: "relative" } },
+                  h("input", { id: "reset-pw2-input", type: resetPw2Show ? "text" : "password", value: resetPw2, onChange: (e) => setResetPw2(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "Repeat the new password", "aria-label": "Confirm Password", autoComplete: "new-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("button", { type: "button", "aria-label": resetPw2Show ? "Hide password" : "Show password", onClick: () => setResetPw2Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, resetPw2Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
+                ),
+                h("p", { style: { margin: "4px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, `Verifying as ${resetEmail.trim() || "verified email"} — the server checks it again when the reset is applied.`),
+                resetMsg ? h("p", { style: { margin: "8px 0 0", color: resetMsg.kind === "err" ? "var(--danger)" : "var(--warn, #d97706)", fontSize: "0.8rem" } }, resetMsg.text) : null,
+              ),
+              h("div", { className: "install-modal-actions" },
+                h("button", { className: "button primary", type: "button", disabled: resetBusy || !resetPw || resetPw.length < 6 || resetPw !== resetPw2, onClick: submitCredentialReset }, resetBusy ? "Resetting…" : "Reset Password"),
+                // Task 285 r14 (user order: "remove this change email option just
+                // show only rest password option"): the stage-1 escape hatch is
+                // GONE — stage 2 shows ONLY the reset action. A wrong email can
+                // never reach this stage anyway (stage 1 verifies first and the
+                // server re-checks at the reset call).
+              ),
+            ),
+          ),
+        ) : null,
+
+        // ── Task 395 (rework of Task 393): TWO SEPARATE footer notices —
+        // user order: "Create its own notice for privacy and policy and
+        // disclaimer. First show the privacy and policy beside of that add
+        // disclaimer option at the bottom footer." The footer's Privacy
+        // Policy link opens THIS privacy-only modal ("we don't hold your
+        // data" notice); the Disclaimer link beside it opens the
+        // disclaimer-only modal below (the same body the consent gate uses —
+        // one body component per notice, no drift). Plain dialogs:
+        // backdrop-dismiss + ✕ + Close all work (reading is optional).
+        noticeOpen === "privacy" ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setNoticeOpen(null); } },
+          h("section", { className: "install-modal legal-notice-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "privacy-modal-title", style: { maxWidth: "560px" }, onKeyDown: (e) => { if (e.key === "Escape") { e.stopPropagation(); setNoticeOpen(null); } } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "privacy-modal-title", className: "install-modal-title" }, "Privacy Policy"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setNoticeOpen(null), "aria-label": "Close", autoFocus: true }, h(XIcon, { size: 16 })),
+            ),
+            h("div", { className: "legal-gate-body" },
+              h(PrivacyPolicyBody),
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button primary", type: "button", onClick: () => setNoticeOpen(null) }, "Close"),
+            ),
+          ),
+        ) : null,
+        noticeOpen === "disclaimer" ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setNoticeOpen(null); } },
+          h("section", { className: "install-modal legal-notice-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "disclaimer-modal-title", style: { maxWidth: "560px" }, onKeyDown: (e) => { if (e.key === "Escape") { e.stopPropagation(); setNoticeOpen(null); } } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "disclaimer-modal-title", className: "install-modal-title" }, "LEGAL DISCLAIMER"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setNoticeOpen(null), "aria-label": "Close", autoFocus: true }, h(XIcon, { size: 16 })),
+            ),
+            h("div", { className: "legal-gate-body" },
+              h(LegalDisclaimerBody),
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button primary", type: "button", onClick: () => setNoticeOpen(null) }, "Close"),
+            ),
+          ),
+        ) : null,
+      ),
+      // ── Task 392 (bolded Task 393; two links Task 395): the site footer ──
+      // User order (Task 395): "First show the privacy and policy beside of
+      // that add disclaimer option at the bottom footer." — Privacy Policy
+      // first, the Disclaimer option BESIDE it, each opening its OWN notice
+      // modal above. The one-line no-hosting notice keeps the bold emphasis.
+      // Sits at the bottom of .main-col (flex column over min-height:100vh,
+      // .content is flex:1 → the footer hugs the viewport bottom on short
+      // pages and follows the scroll on long ones).
+      h("footer", { className: "app-footer" },
+        h("span", { className: "app-footer-text" },
+          h("strong", null, LEGAL_ADDON_NAME),
+          " retrieves metadata and streaming links from publicly available third-party websites — it ",
+          h("strong", null, "hosts no media files."),
+        ),
+        h("button", { className: "app-footer-link", type: "button", onClick: () => setNoticeOpen("privacy"), "aria-haspopup": "dialog" }, "Privacy Policy"),
+        h("button", { className: "app-footer-link", type: "button", onClick: () => setNoticeOpen("disclaimer"), "aria-haspopup": "dialog" }, "Disclaimer"),
       ),
     ),
   );

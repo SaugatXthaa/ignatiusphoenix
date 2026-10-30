@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Task 146: series round + per-card device-like probe for anime sources
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const [id, season, episode] = process.argv.slice(2);
 const sid = `${id}:${season}:${episode}`;
 

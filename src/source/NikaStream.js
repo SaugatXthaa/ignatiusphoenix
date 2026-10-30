@@ -1,43 +1,45 @@
 // src/source/NikaStream.js
-// nikastream.blog — anime with sub + dub audio and multi-language subtitles
+// nikastream.blog — anime with sub + dub audio (Task 221 rewrite)
 //
-// Uses the all-in-one NikaStream scraper (src/nuvio/nikastream.cjs) which
-// queries the Anivexa Cloudflare Worker API (anivexa-api.sudeepdon119.
-// workers.dev) — a unified aggregator over ~11 anime source providers.
+// ─── UPSTREAM CHANGE (Task 221, 2026-10-09) ─────────────────────────────────
+// The old Anivexa aggregator backend (anivexa-api.sudeepdon119.workers.dev)
+// stopped returning providers entirely (Task 217 battery: "Providers with
+// episodes:" empty ×11 for weeks) — but the SITE kept playing (user-verified
+// on One Piece). The site's own js/episode.js?v=22 shows why: nikastream.blog
+// moved to the nika-anikoto-api Cloudflare Worker, whose /api/resolve does an
+// AniKoto catalog match (title + anilistId + ep) and returns per-language
+// megaplay.buzz embed URLs. The site's own server picker (PaHe/ASTA/Nika/TEK)
+// all land on the same embeds.
 //
-// Flow:
-//   1. Resolve TMDB ID + name/year
-//   2. Scraper resolves AniList ID via AniList GraphQL by title
-//   3. Scraper queries all providers in parallel for episode lists
-//   4. Scraper queries /watch for each provider × (sub, dub)
-//   5. Scraper validates stream URLs and returns Stremio stream objects
+// This source now:
+//   1. Resolves TMDB → title (+ cached AniList id for match strength)
+//   2. Calls the worker resolve (see src/nuvio/nikastream.cjs for the API)
+//   3. Ships sub + dub megaplay embed cards — the Megaplay extractor expands
+//      them to real HLS (quality + multi-subtitle tracks) at play time, the
+//      same proven path as AnimeLover's rai server and 2Dhive/AniDoor cards.
 //
-// Stream types returned by the scraper:
-//   - type: "hls"   → direct m3u8 URL (kryntal.top — needs Referer)
-//   - type: "mp4"   → direct video file URL (animegg.org)
-//   - type: "iframe"→ embed page URL (flixcloud.cc encrypted; Stremio can't
-//                     decrypt server-side — skipped, same as CineJoy embeds)
-//
-// Subtitles: each stream carries a `subtitles` array (Stremio format:
-//   { id, url, lang }). We pass them through meta.subtitles so StreamResolver
-//   attaches them to the final stream output.
-//
-// Enriched metadata: title contains "SUB" or "DUB" + provider + server name
-//   so StreamResolver.enrichMeta can parse quality/codec/sourceType.
+// Enriched metadata: [SUB]/[DUB] audio tags drive the Audio country-code
+// lines; serverName stamps "AniKoto SUB/DUB" so {stream.server}/
+// {meta.serverName} render a real identity instead of junk.
 
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
-import { CountryCode, Format } from '../types.js';
+import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
+import { buildStreamResults } from './nuvioHelpers.js';
+// Task 394 (audit-cf-run1 same-class residue — got-tier tail): the AniList
+// GraphQL rung dialed bare. Entry name+DNS policy before the socket, final-hop
+// check on the adopted response (fixed operator host — the assert makes the
+// policy explicit and refuses DNS-rebinding-class answers; a refusal lands in
+// the existing catch → miss cache, the rung's existing failure path).
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'nikastream.cjs');
 const require_ = createRequire(import.meta.url);
 
-// Cache the scraper module — nikastream.cjs has no initialization side
-// effects but caching avoids re-reading the file on every request.
 let _scraperMod = null;
 function getScraperModule() {
   if (_scraperMod) return _scraperMod;
@@ -50,74 +52,52 @@ function getScraperModule() {
   return _scraperMod;
 }
 
-// Parse a quality string into a height number for meta.height.
-// Handles "1080p", "720p", "4k", "2160p", "unknown", etc.
-function parseHeight(q) {
-  if (!q) return undefined;
-  const s = String(q).toLowerCase();
-  if (s.includes('4k') || s.includes('2160')) return 2160;
-  const m = s.match(/(\d{3,4})p/);
-  if (m) return parseInt(m[1], 10);
-  // "1080" / "720" / "480" without "p"
-  const bare = s.match(/^(\d{3,4})$/);
-  return bare ? parseInt(bare[1], 10) : undefined;
-}
+// ── AniList bridge (same shape as AnimeLover's, module-cached) ──────────────
+// The worker resolve takes anilistId as a MATCH HINT. Resolving it here once
+// per title (24h cache) keeps matching strong without burning AniList quota —
+// the shared-egress rate-limit lesson from AnimeLover (Task 221).
+const ANILIST_TTL_HIT = 24 * 60 * 60 * 1000;
+const ANILIST_TTL_MISS = 10 * 60 * 1000;
+const _anilistCache = new Map(); // `${name}|${season}` → { hit, id, ts }
+// r19 audit fix: TTL-on-read but never evicted — cap on set (Task-189 doctrine).
+const _anilistCache_MAX = 400;
 
-// Normalize a subtitle object from the scraper format
-//   { id, url, lang, name, srclang, language, label }
-// to Stremio format:
-//   { id, url, lang }
-//
-// The scraper already converts subtitles to {id, url, lang} format with
-// `id` set to `srclang` (e.g. "ar" for Arabic). We prefer the existing
-// `id` field, then fall back to srclang/language before the human-readable
-// `lang`/`label` fields. This ensures each subtitle gets a unique,
-// stable, language-code-style ID (e.g. "ar", "en", "fr") rather than
-// collapsing all subtitles to "Arabic" / "English" / etc.
-function normalizeSubtitle(sub) {
-  if (!sub || !sub.url) return null;
-  const id = sub.id || sub.srclang || sub.language || sub.lang || sub.label || 'en';
-  const lang = sub.lang || sub.language || sub.srclang || sub.label || sub.id || 'en';
-  return {
-    id: typeof id === 'string' ? id.slice(0, 8) : 'en',
-    url: sub.url,
-    lang: typeof lang === 'string' ? lang : 'en',
-  };
-}
-
-// Skip iframe streams — Stremio's runtime can't run JS inside iframes from
-// external domains, so embed URLs (flixcloud.cc encrypted player) just hang.
-// Only direct m3u8/mp4 streams play correctly.
-function isPlayableStream(s) {
-  if (!s || !s.url || typeof s.url !== 'string') return false;
-  if (!s.url.startsWith('http')) return false;
-  if (s.type === 'iframe') return false;
-  if (s.behaviorHints?.notWebVideo) return false;
-  return true;
-}
-
-// Extract the provider name from the scraper's stream name
-//   "NikaStream - anikoto SUB kryntal"  →  "anikoto"
-function extractProvider(s) {
-  const m = (s.name || '').match(/- (\w+)\s/i);
-  return m ? m[1] : '';
-}
-
-// Extract audio type (sub/dub) from the title
-//   "Title [NikaStream anikoto SUB kryntal E1]" → "sub"
-//   "Title [NikaStream reanime DUB flixcloud E1]" → "dub"
-function extractAudio(s) {
-  const t = (s.title || '').toUpperCase();
-  if (/\bDUB\b/.test(t)) return 'dub';
-  if (/\bSUB\b/.test(t)) return 'sub';
-  return '';
-}
-
-// Extract server name from the scraper's stream name
-//   "NikaStream - anikoto SUB kryntal"  →  "kryntal"
-function extractServer(s) {
-  const m = (s.name || '').match(/- \w+\s+(?:SUB|DUB)\s+(.+)$/i);
-  return m ? m[1].trim() : '';
+async function resolveAniListId(name, season) {
+  const baseName = String(name || '').replace(/\s*\((?:\d{4}|Anime|TV).*\)\s*$/i, '').trim();
+  const cacheKey = `${baseName}|${season || 1}`;
+  const cached = _anilistCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < (cached.hit ? ANILIST_TTL_HIT : ANILIST_TTL_MISS)) {
+    return cached.hit ? cached.id : null;
+  }
+  try {
+    const { gotScraping } = await import('got-scraping');
+    assertPublicProbeEntry('https://graphql.anilist.co'); // Task 394: policy before the socket
+    const r = await gotScraping({
+      url: 'https://graphql.anilist.co',
+      method: 'POST',
+      json: {
+        query: `query ($search: String) { Page(perPage: 8) { media(search: $search, type: ANIME,
+                format_in: [TV, TV_SHORT, ONA, OVA, MOVIE]) { id format title { romaji english } } } }`,
+        variables: { search: Number(season) > 1 ? `${baseName} Season ${season}` : baseName },
+      },
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36', Accept: 'application/json' },
+      throwHttpErrors: false,
+      timeout: { request: 15000 },
+    });
+    assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
+    if (r.statusCode === 200) {
+      const media = JSON.parse(String(r.body))?.data?.Page?.media || [];
+      const hit = media.find((m) => m.format === 'TV') || media[0];
+      if (hit?.id) {
+        while (_anilistCache.size >= _anilistCache_MAX) _anilistCache.delete(_anilistCache.keys().next().value);
+      _anilistCache.set(cacheKey, { hit: true, id: hit.id, ts: Date.now() });
+        return hit.id;
+      }
+    }
+  } catch { /* fall through to miss cache */ }
+  while (_anilistCache.size >= _anilistCache_MAX) _anilistCache.delete(_anilistCache.keys().next().value);
+      _anilistCache.set(cacheKey, { hit: false, ts: Date.now() });
+  return null;
 }
 
 export class NikaStream extends Source {
@@ -130,26 +110,31 @@ export class NikaStream extends Source {
     this.baseUrl = 'https://nikastream.blog';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000; // 10min
+    // Task 221: the megaplay embed cards are expanded by the Megaplay
+    // extractor at play time (host-matched) — no nuvio routing flag needed.
+    this.tags = ['Anime', 'Sub+Dub', '1080p', 'Subtitles'];
   }
 
   async handleInternal(ctx, _type, id) {
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
-    const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
+    const isSeries = Boolean(tmdbId.season);
+    const title = name + (isSeries ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
 
-    // NikaStream is anime-only — bail early for non-TV anime content
-    // (movies can still be anime films, so only skip non-TV series)
-    const mediaType = tmdbId.season ? 'tv' : 'movie';
-
-    // Load cached scraper module
     const mod = getScraperModule();
     if (!mod || typeof mod.getStreams !== 'function') return [];
+
+    const anilistId = await resolveAniListId(name, tmdbId.season || 1);
+    const mediaType = isSeries ? 'tv' : 'movie';
 
     let streams;
     try {
       streams = await Promise.race([
-        mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null),
-        new Promise(r => setTimeout(() => r(null), 70000)),
+        mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null, {
+          title: name,
+          anilistId,
+        }),
+        new Promise(r => setTimeout(() => r(null), 40000)),
       ]);
     } catch (e) {
       console.error(`[nikastream] getStreams error: ${e?.message || e}`);
@@ -158,128 +143,44 @@ export class NikaStream extends Source {
 
     if (!Array.isArray(streams) || streams.length === 0) return [];
 
-    // ── First pass: collect playable, deduped candidates ──
+    // Dedupe by URL, keep per-language identity for the audio line.
     const candidates = [];
-    const seenUrls = new Set(); // dedup by URL (some providers return same URL for sub+dub)
-
+    const seenUrls = new Set();
     for (const s of streams) {
-      if (!isPlayableStream(s)) continue;
-
-      const dedupeKey = s.url;
-      if (seenUrls.has(dedupeKey)) continue;
-      seenUrls.add(dedupeKey);
-
-      let parsed;
-      try { parsed = new URL(s.url); } catch { continue; }
-
-      candidates.push({ s, parsed });
+      if (!s || typeof s.url !== 'string' || !s.url.startsWith('http')) continue;
+      if (seenUrls.has(s.url)) continue;
+      seenUrls.add(s.url);
+      candidates.push(s);
     }
+    if (!candidates.length) return [];
 
-    // Task 143 — fail-honest ship-time validation. Production evidence (warm
-    // round on prod, device-like fetch of every card): NikaStream's kryntal.top
-    // HLS CDN intermittently 403s the addon's own /proxy upstream fetch and
-    // animegg.org MP4s time out from Render's egress — those cards shipped as
-    // guaranteed playback errors. The probe mirrors the DEVICE (plain undici
-    // fetch + curl UA, with the same Referer the play-time proxy will send):
-    // every candidate must answer <400 with a non-empty body RIGHT NOW or it
-    // does not ship. One parallel wave, bounded like the other Task 143 waves.
-    const validateCandidate = async (cand) => {
-      const referer = cand.s.behaviorHints?.proxyHeaders?.request?.Referer || '';
-      try {
-        const headers = { 'User-Agent': 'curl/8.7.1', Accept: '*/*', Range: 'bytes=0-65535' };
-        if (referer) headers.Referer = referer;
-        const res = await fetch(cand.s.url, {
-          headers,
-          redirect: 'follow',
-          signal: AbortSignal.timeout(10000),
-        });
-        if (res.status >= 400) return false;
-        const reader = res.body.getReader();
-        const { value } = await reader.read();
-        try { reader.cancel().catch(() => {}); } catch {}
-        return !!value && value.length > 0;
-      } catch { return false; }
-    };
-    const validatedCandidates = await Promise.race([
-      Promise.all(candidates.map(async (c) => ({ ...c, alive: await validateCandidate(c) }))),
-      new Promise(r => setTimeout(() => r(null), 13000)),
-    ]);
-    let aliveCandidates;
-    if (validatedCandidates === null) {
-      console.log('[nikastream] validation wave deadline hit — dropping all cards this round');
-      aliveCandidates = [];
-    } else {
-      aliveCandidates = validatedCandidates.filter(c => c.alive);
-      const dropped = candidates.length - aliveCandidates.length;
-      if (dropped > 0) console.log(`[nikastream] ship-time validation dropped ${dropped}/${candidates.length} dead card(s)`);
-    }
-    if (aliveCandidates.length === 0) return [];
+    const built = buildStreamResults({
+      streams: candidates.map((s) => ({
+        url: s.url,
+        quality: '1080p',
+        title: `${title} [NikaStream AniKoto ${s.subDub}] 1080p WEB-DL x264 ${s.subDub === 'DUB' ? 'English' : 'Japanese'}`,
+        name: `NikaStream - AniKoto ${s.subDub}`,
+      })),
+      title,
+      sourceId: this.id,
+      sourceLabel: this.label,
+      countryCodes: [CountryCode.multi, CountryCode.ja],
+      ctx,
+    });
 
-    const results = [];
-
-    for (const { s, parsed } of aliveCandidates) {
-      const provider = extractProvider(s);
-      const audio = extractAudio(s);
-      const server = extractServer(s);
-      const height = parseHeight(s.quality) || 1080; // most anime HLS is 1080p
-
-      // Build country codes based on audio (dub = English audio, sub = Japanese)
-      const countryCodes = audio === 'dub'
+    // Re-attach per-card audio identity after the canonical build pass
+    // (sub = Japanese audio, dub = English audio) + server identity stamp.
+    for (const r of built) {
+      const m = candidates.find((s) => s.url === r.url.href);
+      if (!m) continue;
+      const isDub = m.subDub === 'DUB';
+      r.meta.countryCodes = isDub
         ? [CountryCode.multi, CountryCode.en]
         : [CountryCode.multi, CountryCode.ja];
-
-      // Build enriched display title with metadata markers
-      // Format: "{title} [NikaStream {provider} {audio} {server}] {height}p WEB-DL {codec}"
-      // enrichMeta parses: height, sourceType (WebDL), codec (HEVC/x264)
-      const audioLabel = audio === 'dub' ? 'DUB' : (audio === 'sub' ? 'SUB' : '');
-      const serverTag = server ? ` ${server}` : '';
-      const providerTag = provider ? `${provider} ${audioLabel}${serverTag}` : audioLabel;
-      const codec = height >= 2160 ? 'HEVC' : 'x264';
-      const enrichedTitle = `${title} [NikaStream ${providerTag}] ${height}p WEB-DL ${codec} ${audio === 'dub' ? 'English' : 'Japanese'}`;
-
-      // Detect HLS vs MP4
-      const urlPath = parsed.pathname.toLowerCase();
-      const isHls = urlPath.includes('.m3u8') || urlPath.includes('/playlist') || s.type === 'application/vnd.apple.mpegurl';
-      const isMp4 = urlPath.endsWith('.mp4') || s.type === 'video/mp4';
-
-      // Extract Referer from proxyHeaders (set by scraper for kryntal.top etc.)
-      const referer = s.behaviorHints?.proxyHeaders?.request?.Referer || '';
-
-      // Normalize subtitles into Stremio format
-      const subs = Array.isArray(s.subtitles)
-        ? s.subtitles.map(normalizeSubtitle).filter(Boolean)
-        : [];
-
-      // Build meta — including subtitles for StreamResolver pass-through
-      const meta = {
-        countryCodes,
-        title: enrichedTitle,
-        sourceId: this.id,
-        sourceLabel: this.label,
-        ...(height && { height }),
-        sourceType: 'WebDL',
-        codec,
-        // Nuvio extractor flags (so NuvioExtractor handles proxy routing)
-        nuvioProvider: true,
-        ...(referer && { nuvioReferer: referer }),
-        ...(isHls && referer && { nuvioForceHls: true }),
-        // Stremio subtitle tracks — StreamResolver attaches these to the
-        // final stream object so Stremio shows them in the player.
-        ...(subs.length > 0 && { subtitles: subs }),
-        // Extra display info
-        ...(provider && { serverName: provider }),
-      };
-
-      results.push({
-        url: parsed,
-        format: isHls ? Format.hls : (isMp4 ? Format.mp4 : Format.unknown),
-        meta,
-      });
+      r.meta.serverName = `AniKoto ${m.subDub}`;
     }
 
-    // Log final stream count for debugging
-    console.log(`[nikastream] ${results.length} playable stream(s) (skipped ${streams.length - results.length} iframe/duplicate)`);
-
-    return results;
+    console.log(`[nikastream] ${title} → ${built.length} card(s) (sub+dub megaplay embeds, anilist ${anilistId || 'n/a'})`);
+    return built;
   }
 }

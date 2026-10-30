@@ -2,7 +2,7 @@
 // Simulates a user refreshing the same title N times against PRODUCTION,
 // recording per-source yield + total per round.
 // Usage: node scripts/task51_refresh_sim.mjs [rounds] [tmdbId] [type]
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const rounds = parseInt(process.argv[2] || '5', 10);
 const id = process.argv[3] || 'tmdb:324857'; // Spider-Man: Homecoming
 const type = process.argv[4] || 'movie';

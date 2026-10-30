@@ -53,7 +53,9 @@ export class DeVideoSRC extends Source {
     this.label = 'DeVideoSRC';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.de];
-    this.baseUrl = 'https://meinecloud.click';
+    // 2026-10-12 Task 254: meinecloud.click 301s → devideosrc.co (same
+    // product, verified: root 200 "DEVIDEOSRC — Video Embed API")
+    this.baseUrl = 'https://devideosrc.co';
     this.tags = ['HLS', '1080p', 'Multi-Server', 'Regional'];
     this.domainKey = 'devideosrc';
     this.fetcher = fetcher;

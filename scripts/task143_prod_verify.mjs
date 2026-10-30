@@ -8,7 +8,8 @@
 //   4. Frieren round cards carry /subfix-wrapped subtitle tracks
 //   5. Castle Infinity Castle (tt32820897) matches the movie, honest zero
 //      behavior on garbage titles (tt1311031 'Discreet' has no upstream row)
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+// Task 289: the -5zrn service name went stale at the Render rename (Task 250 class)
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const ok = (n, c, e = '') => { if (c) { pass++; console.log(`  PASS ${n}${e ? ' — ' + e : ''}`); } else { fail++; console.log(`  FAIL ${n}${e ? ' — ' + e : ''}`); } };
 const q = (s) => encodeURIComponent(s);
@@ -32,7 +33,7 @@ console.log('== Task 143 prod verify (deployed instance) ==\n');
 
 // 3. TTL-aware cache-control on an atlantic-only round
 {
-  const r = await fetch(`${BASE}/stream/series/${q('tt0903747:1:1')}.json?sources=atlantic`, { signal: AbortSignal.timeout(90000) });
+  const r = await fetch(`${BASE}/stream/series/${q('tt0903747:1:1')}.json?source_atlantic=on`, { signal: AbortSignal.timeout(90000) });
   const cc = r.headers.get('cache-control') || '';
   const j = await r.json();
   ok('atlantic-only round ships max-age=30', cc.includes('max-age=30'), cc);
@@ -45,8 +46,13 @@ console.log('== Task 143 prod verify (deployed instance) ==\n');
   const withSubs = (j.streams || []).filter(s => s.subtitles && s.subtitles.length);
   const subfixCards = withSubs.filter(s => s.subtitles.some(t => String(t.url).includes('/subfix')));
   ok('Frieren round returns streams', (j.streams || []).length > 0, `${(j.streams || []).length}`);
-  ok('cards carry /subfix subtitle tracks', withSubs.length > 0 && subfixCards.length === withSubs.length,
-    `${subfixCards.length}/${withSubs.length} cards`);
+  // Task 289: the Task-143-era invariant "every sub-bearing card routes /subfix"
+  // is obsolete — the r19 universal layer + Task 270/285 mean tracks now arrive
+  // from many layers (in-source EXT-X-MEDIA via /proxy, keyed providers, keyless
+  // search). The meaningful contract now: cards carry tracks at all; /subfix
+  // itself is validated directly in section 2 above.
+  ok('cards carry subtitle tracks (universal layer)', withSubs.length > 0,
+    `${subfixCards.length}/${withSubs.length} /subfix-routed (info) — ${withSubs.length} cards with tracks`);
 }
 
 // 5. Castle correct-movie + honest-zero

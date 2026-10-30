@@ -1,7 +1,7 @@
 // Task 88b: follow-ups — (1) egress IP via rawfetch with raw debugging;
 // (2) merged title-shape inspection (brand regex all "?" artifact);
 // (3) animezey confirmation probe on Frieren (recovery is a headline finding).
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 
 // ---- 1. egress IP (debug raw) ----
 console.log('===== EGRESS IP =====');

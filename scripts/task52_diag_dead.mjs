@@ -3,7 +3,7 @@
  * Task 52: detailed diagnosis of the 12 dead sources.
  * For each: probe movie (Inception) + anime (Attack on Titan S1E1) + capture logs.
  */
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 const DEAD = ['netlio','anineko','2dhive','hianime','animekai','animezey','animeworldindia','reanime','animotvslash','persianstremio','stellarrip','kmmovies'];
 

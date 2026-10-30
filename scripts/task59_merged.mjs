@@ -10,7 +10,7 @@
  */
 import { writeFileSync } from 'fs';
 
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 const TITLES = [
   { key: 'movie',  label: 'Inception',        type: 'movie',  id: 'tmdb:27205' },

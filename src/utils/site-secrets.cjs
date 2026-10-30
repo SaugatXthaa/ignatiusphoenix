@@ -27,8 +27,8 @@ const env = (name, fallback) => process.env[name] || fallback;
 // Consolidated for rotation, not secrecy. Real exposure is TMDB-side rate
 // limiting. Full key census (7 distinct): secrets_inventory.json.
 const TMDB_PRIMARY = env('TMDB_API_KEY', '439c478a771f35c05022f9feabcca01c'); // utils/tmdb.js canonical
-const TMDB_SECONDARY = env('TMDB_API_KEY_2', '8476a7ab80ad76f0936744df0430e67c'); // stellar/hindmovie + 10 more
-const TMDB_TERTIARY = env('TMDB_API_KEY_3', '1c29a5198ee1854bd5eb45dbe8d17d92'); // zxcstream/hdhub4u/vidlink family
+const TMDB_SECONDARY = env('TMDB_API_KEY_2', '8476a7ab80ad76f0936744df0430e67c'); // hindmovie + 10 more
+const TMDB_TERTIARY = env('TMDB_API_KEY_3', '1c29a5198ee1854bd5eb45dbe8d17d92'); // hdhub4u/vidlink family
 // Registered only — consumed inside obfuscated/readable Gen-3 modules not yet
 // wired here (rotation requires editing those modules directly today):
 //   d80ba92b… (animeworld.cjs), 68e09469… (animesdigital.cjs, playimdb.cjs),
@@ -41,17 +41,11 @@ const TMDB_TERTIARY = env('TMDB_API_KEY_3', '1c29a5198ee1854bd5eb45dbe8d17d92');
 // (extracted from vidzee player bundle; consumer: src/extractor/Vidzee.js)
 const VIDZEE_AES_SEED = env('VIDZEE_AES_SEED', '4f2a9c7d1e8b3a6f0d5c2e9a7b1f4d8c');
 
-// stellar.gdn — AES-256-GCM key seed, hashed with the daily date
-// (ROTATED upstream on 2026-09-02 and again before 2026-09-14 — re-extracted
-// from the stellar.gdn Next.js chunk 1uewwjxw3lxnk.js `J()` encryptor literal;
-// consumer: src/nuvio/stellar.cjs. PoW unchanged: single SHA256(challenge+nonce))
-const STELLAR_GDN_KEY = env('STELLAR_GDN_KEY', 'iwTL6oi-9LLc3M4a1jcQV6jciugKj1_z6dYhdSbbtlg:');
+// (STELLAR_GDN_KEY REMOVED 2026-10 — stellar.gdn removed by user request;
+//  Task 357 terminal verdict. No consumer after src/nuvio/stellar_engine.cjs deletion.)
 
 // nhdapi.com — X-API-Key header (consumer: src/source/NowHDTime.js)
 const NOWHDTIME_API_KEY = env('NOWHDTIME_API_KEY', '7d5239afc1d0a4fa374587d1d3feb1b0');
-
-// player.zxcstream.xyz — sha512 token-flow salt (consumer: src/nuvio/zxcstream.cjs)
-const ZXC_SALT = env('ZXC_SALT', '24356351231432574635345245245252324');
 
 // streams.iqsmartgames.com — API token (consumer: src/nuvio/hindmovie.cjs)
 const HINDMOVIE_TOKEN = env('HINDMOVIE_TOKEN', 'e11a7debaaa4f5d25b671706ffe4d2acb56efbd4');
@@ -60,14 +54,8 @@ const HINDMOVIE_TOKEN = env('HINDMOVIE_TOKEN', 'e11a7debaaa4f5d25b671706ffe4d2ac
 // (consumers: src/source/AnimeKai.js, src/source/HiAnime.js)
 const OTAKU_XOR_KEY = env('OTAKU_XOR_KEY', 'otaku-embed-v1');
 
-// FlixCloud (reamime.to) — 16-byte XOR key decrypting HLS segment payloads
-// (extracted from FlixCloud's hls.js fork; consumers: src/index.js
-// /reanime-proxy route + src/nuvio/reanime.cjs — previously byte-identical
-// duplicates in both files, now one constant)
-const REANIME_SEG_KEY_BYTES = [157, 42, 241, 71, 179, 142, 92, 112, 166, 25, 228, 59, 216, 98, 15, 197];
-function reanimeSegmentKey() {
-  return Buffer.from(REANIME_SEG_KEY_BYTES);
-}
+// (REANIME_SEG_KEY_BYTES / reanimeSegmentKey REMOVED Task 264 with the
+// /reanime-proxy route and the ReAnime source.)
 
 // ── Class B — registered only (consumers are OBFUSCATED modules) ────────────
 // Consumed inside javascript-obfuscator-packed src/nuvio/*.cjs modules —
@@ -94,8 +82,8 @@ module.exports = {
   // Class A
   TMDB_PRIMARY, TMDB_SECONDARY, TMDB_TERTIARY,
   // Class B (wired)
-  VIDZEE_AES_SEED, STELLAR_GDN_KEY, NOWHDTIME_API_KEY, ZXC_SALT,
-  HINDMOVIE_TOKEN, OTAKU_XOR_KEY, reanimeSegmentKey,
+  VIDZEE_AES_SEED, NOWHDTIME_API_KEY,
+  HINDMOVIE_TOKEN, OTAKU_XOR_KEY,
   // Task 110 (Nuvio-repo providers, readable ports)
   CASTLE_APK_SIGN_KEY,
   // Class B (registered — consumers obfuscated)

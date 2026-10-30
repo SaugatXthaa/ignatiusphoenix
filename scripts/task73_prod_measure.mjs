@@ -1,5 +1,5 @@
 // Task 73: measure the "only 7-8 streams" regression on production, live
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const jget = async (u, t = 120000) => {
   const t0 = Date.now();
   const r = await fetch(u, { signal: AbortSignal.timeout(t) });

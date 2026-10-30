@@ -16,9 +16,9 @@ console.log('A sandbox-resolve →', local.slice(0, 60));
 console.log('A sandbox-fetch   →', curl(local, ['-H', 'Range: bytes=0-63']));
 
 // B: production resolve → production /proxy fetch
-const prod = JSON.parse(execFileSync('curl', ['-s', '-m', '60', 'https://ignatiusphoenix.onrender.com/debug/source/movielinkbd?type=movie&id=tmdb:1477317'], { encoding: 'utf8', timeout: 70000 })).results[0].url;
+const prod = JSON.parse(execFileSync('curl', ['-s', '-m', '60', 'https://ignatiusphoenix-r82q.onrender.com/debug/source/movielinkbd?type=movie&id=tmdb:1477317'], { encoding: 'utf8', timeout: 70000 })).results[0].url;
 console.log('B prod-resolve    →', prod.slice(0, 60));
-const proxyUrl = 'https://ignatiusphoenix.onrender.com/proxy?url=' + encodeURIComponent(prod);
+const proxyUrl = 'https://ignatiusphoenix-r82q.onrender.com/proxy?url=' + encodeURIComponent(prod);
 console.log('B prod-/proxy     →', curl(proxyUrl, ['-H', 'Range: bytes=0-63']));
 // C: direct from sandbox (cross-IP)
 console.log('C sandbox-direct  →', curl(prod, ['-H', 'Range: bytes=0-63']));

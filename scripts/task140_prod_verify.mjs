@@ -1,7 +1,7 @@
 // Task 140 — PROD verify: sources live on Render + formatter UI served + real
 // stream rounds against prod's OWN egress IP (the honest CDN verdict — the
 // sandbox IP was in a self-inflicted cooldown by the end of local testing).
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 
 let pass = 0, fail = 0;
 function check(label, ok, detail = '') {

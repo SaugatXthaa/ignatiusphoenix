@@ -26,6 +26,12 @@ const DIRECT_CDN_HOSTS = [
   'thefmovies.sbs',
   'pixeldrain.dev',
   'pixeldrain.com',
+  // Task 197: GameDrive pixeldrain bypass CDN (cdn.pixeldrain.eu.cc 302s to
+  // rotating cdnNN.pixeldrain.eu.cc nodes). StreamResolver wraps pixeldrain
+  // cards in /range-proxy before shipping; claiming the host here keeps any
+  // UNwrapped bypass url playing direct instead of being silently dropped
+  // by the registry.
+  'cdn.pixeldrain.eu.cc',
   'cdn.fsl-buckets.work',
   'cdn.fukggl.buzz',
   // MovieBox — direct MP4 on hakunaymatata.com CDN (but often rate-limited
@@ -52,6 +58,12 @@ const DIRECT_CDN_HOSTS = [
   // class → passthrough + requestHeaders so the PLAYER's IP fetches the
   // whole HLS tree with its own proxyHeaders.
   'cdn.4animo.xyz',
+  // Task 150: AniPm (ani.pm) — media.settlar.io signed HLS masters. CF UA-
+  // gate: full browser UA required (bare/minimal UA → 403 CF html; Chrome
+  // 120/125/131 → 200; NO Referer needed; master+variant+segment verified
+  // from datacenter egress) → passthrough + meta.requestHeaders['User-Agent']
+  // so the PLAYER fetches the whole HLS tree with behaviorHints.proxyHeaders.
+  'media.settlar.io',
   // AniVault — AnimeHeaven direct MP4 (but returns Connection reset by peer
   // when Stremio's player accesses directly — needsProxy in StreamResolver
   // routes these through /proxy)
@@ -59,13 +71,13 @@ const DIRECT_CDN_HOSTS = [
   'co.animeheaven.me',  // AniVault API returns co.animeheaven.me for some sources
   // Cinejoy — direct HLS from info.movieboxnoob.cc (no Referer needed)
   'info.movieboxnoob.cc',
-  // Stellar.rip — direct HLS from proxy2.heistotron.uk (needs browser UA via proxyHeaders)
-  'proxy2.heistotron.uk',
   // NowHDTime — direct HLS API (nhdapi.com/api/hls?t=...)
   'nhdapi.com',
   // AnimeSuge/NikaStream — direct HLS from cdn.kryntal.top (needs Referer via proxyHeaders)
   'cdn.kryntal.top',
-  // CinebyRocks — HLS proxy from scraper.vidbolt.xyz
+  // scraper.vidbolt.xyz — vidking-family m3u8 proxy host (cinebyrocks, its
+  // former co-consumer, was removed by user request; host gate stays for the
+  // kept dormant VidKing extractor path)
   'scraper.vidbolt.xyz',
   // VidHawk — direct HLS from edge.vidhawk.buzz (public CDN, no Referer needed)
   'edge.vidhawk.buzz',
@@ -79,6 +91,19 @@ const DIRECT_CDN_HOSTS = [
   // accept-ranges: bytes verified 206 mid-file, CORS *). Native Range support
   // → passthrough as-is, NO range-proxy hop needed.
   'cdn.dramalinkbd.tv',
+  // Task 182: the site's manifest now serves fsldownload.com/p/<token> URLs
+  // (Cloudflare-fronted direct MKV — 206 video/x-matroska mid-file,
+  // accept-ranges: bytes, CORS * measured live). Without this entry the
+  // registry returned [] for EVERY movielinkbd card in merged rounds while
+  // isolated /debug/source (which bypasses the registry) kept showing cards
+  // — the merged-vs-isolated discrepancy reported this gap.
+  'fsldownload.com',
+  // Task 150: multishows — acek-cdn.com signed Earnvids HLS masters
+  // (morencius.com player family). Validated 200 #EXTM3U from this egress
+  // with the card's Referer; ship DIRECT + requestHeaders so the player
+  // fetches the whole HLS tree with its own proxyHeaders (same measured
+  // contract as cdn.4animo.xyz above).
+  'acek-cdn.com',
 ];
 
 // Google Drive hosts that DON'T support HTTP Range requests.
@@ -95,6 +120,16 @@ const DIRECT_CDN_SUFFIXES = [
   '.r2.dev',
   '.r2.cloudflarestorage.com',
   '.hakunaymatata.com',
+  // Stellar.rip — Task 359: the CDN family ROTATED (proxy2.heistotron.uk is
+  // gone; the live finals ride *.jordanblackwell.bid — proxy2./source. hosts)
+  // and the gate is USER-AGENT based (desktop UA 403s, the MOBILE UA the
+  // cards ship passes — measured A/B). Suffix row covers every subdomain.
+  '.jordanblackwell.bid',
+  // Task 150: multishows — Earnvids serves per-item subdomains
+  // (e.g. yjrny6vwd3y1oxuh.acek-cdn.com) → suffix match required.
+  '.acek-cdn.com',
+  // Task 197: pixeldrain bypass nodes rotate under cdnNN.pixeldrain.eu.cc.
+  '.pixeldrain.eu.cc',
 ];
 
 function isDirectCdnHost(hostname) {
@@ -111,6 +146,25 @@ function isDirectCdnHost(hostname) {
 function isNoRangeHost(hostname) {
   return NO_RANGE_HOSTS.includes(hostname) ||
          NO_RANGE_HOSTS.some(h => hostname.endsWith('.' + h));
+}
+
+// Task 213: per-host SERVER names for the formatter tokens. {stream.server} /
+// {stream.indexer} render the extractor label on real cards — the old generic
+// 'Direct' told the user nothing (their ask: show WHICH server — FSL /
+// Pixeldrain / R2). Known CDN families get their real server name; unknown
+// hosts keep the honest generic 'Direct'. Host-based only: seekGate / range
+// routing logic is untouched (it matches on the URL, never on this label).
+const DIRECT_SERVER_NAMES = [
+  [/\.r2\.dev$/i, 'R2'],
+  [/\.r2\.cloudflarestorage\.com$/i, 'R2'],
+  [/^cdn\.fsl-buckets\.work$/i, 'FSL'],
+  [/pixeldrain\.dev$/i, 'Pixeldrain'],
+  [/^pixeldrain\.com$/i, 'Pixeldrain'],
+  [/pixeldrain\.eu\.cc$/i, 'Pixeldrain'],
+];
+function directServerLabel(hostname) {
+  for (const [re, name] of DIRECT_SERVER_NAMES) if (re.test(hostname)) return name;
+  return 'Direct';
 }
 
 function inferFormat(url) {
@@ -154,7 +208,7 @@ export class DirectStream extends Extractor {
       return [{
         url: proxyUrl,
         format: inferFormat(url),
-        label: this.label,
+        label: directServerLabel(url.hostname), // Task 213: real server name, not the generic extractor label
         meta: { ...meta },
         // Pass through requestHeaders from source → StreamResolver sets proxyHeaders
         ...(meta?.requestHeaders && { requestHeaders: meta.requestHeaders }),
@@ -167,7 +221,7 @@ export class DirectStream extends Extractor {
     return [{
       url,
       format: inferFormat(url),
-      label: this.label,
+      label: directServerLabel(url.hostname), // Task 213: real server name, not the generic extractor label
       meta: { ...meta },
       // Pass through requestHeaders from source → StreamResolver sets proxyHeaders
       ...(meta?.requestHeaders && { requestHeaders: meta.requestHeaders }),

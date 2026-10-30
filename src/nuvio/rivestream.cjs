@@ -74,8 +74,11 @@ const ALL_PROVIDERS = [
 const SLOW_PROVIDERS = new Set(['asiacloud', 'flowcast', 'hindicast', 'guru', 'pulse', 'horizon', 'solstice']);
 
 // ─── HTTP helpers ───────────────────────────────────────────────────────────
+const { assertPublicProbeHop } = require('../utils/guardedProbe.cjs');
 function fetchBuf(url, { headers = {}, timeout = 30000 } = {}) {
-  return new Promise((resolve, reject) => {
+  // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier rivestream): both provider legs (SCRAPPER_API JSON and the
+  // upstream-derived src.url playlist) dial through here — assertPublicProbeHop gates every socket; refusal rejects.
+  return assertPublicProbeHop(url).then(() => new Promise((resolve, reject) => {
     const u = new URL(url);
     const lib = u.protocol === 'http:' ? http : https;
     const req = lib.request({
@@ -84,13 +87,24 @@ function fetchBuf(url, { headers = {}, timeout = 30000 } = {}) {
       timeout,
     }, (res) => {
       const chunks = [];
-      res.on('data', c => chunks.push(c));
+      let total = 0;
+      // Task 355 (run-14 wave 3, R14-17): counting-destroyer cap at the 12MB
+      // parity bar — over-cap destroys the socket; the caller's catch answers
+      // honestly (fetchJson → provider leg failure).
+      res.on('data', (c) => {
+        total += c.length;
+        if (total > 12 * 1024 * 1024) {
+          req.destroy(Object.assign(new Error('EGRESS_PAYLOAD_TOO_LARGE'), { code: 'EGRESS_PAYLOAD_TOO_LARGE' }));
+          return;
+        }
+        chunks.push(c);
+      });
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
     });
     req.on('error', reject);
     req.on('timeout', () => { req.destroy(new Error('timeout')); });
     req.end();
-  });
+  }));
 }
 
 async function fetchJson(url, opts = {}) {
@@ -320,21 +334,42 @@ async function getStreams(tmdbId, type, season, episode) {
 
   const allStreams = [];
   const seenUrls = new Set();
-  for (const provider of ALL_PROVIDERS) {
-    console.log(`[RiveStream] >>> ${provider.toUpperCase()} <<<`);
-    const sources = await fetchProviderSources(provider, tmdbId, isTV, season, episode);
-    if (sources.length === 0) {
-      console.log(`[RiveStream]   no sources`);
-      continue;
-    }
-    console.log(`[RiveStream]   got ${sources.length} source(s)`);
-    for (const src of sources) {
-      const resolved = await resolveSource(src, provider, info);
-      for (const s of resolved) {
-        if (!seenUrls.has(s.url)) { seenUrls.add(s.url); allStreams.push(s); }
+  // Task 360 (user order: sources that time out must be fixed — rivestream's
+  // serial 11-provider walk measured ≥34.7s wall per title (each provider's
+  // sources + per-source validation run one after another), so EVERY monitor
+  // basket probe and every resolver round timed out at the 35s cap with zero
+  // cards — 51/51 down sweeps while citadel/primevids upstreams were alive
+  // and validating. Bounded 4-way parallelism (different upstream hosts per
+  // provider — no shared-host contention) cuts the wall to the slowest
+  // worker chain, measured well under the cap; per-provider source walking
+  // stays serial to preserve each provider's own priority order + dedup.
+  const WALK_PARALLELISM = 4;
+  const walkState = { i: 0 };
+  const walkWorker = async () => {
+    while (true) {
+      const i = walkState.i++;
+      if (i >= ALL_PROVIDERS.length) return;
+      const provider = ALL_PROVIDERS[i];
+      try {
+        console.log(`[RiveStream] >>> ${provider.toUpperCase()} <<<`);
+        const sources = await fetchProviderSources(provider, tmdbId, isTV, season, episode);
+        if (sources.length === 0) {
+          console.log(`[RiveStream]   no sources`);
+          continue;
+        }
+        console.log(`[RiveStream]   got ${sources.length} source(s)`);
+        for (const src of sources) {
+          const resolved = await resolveSource(src, provider, info);
+          for (const s of resolved) {
+            if (!seenUrls.has(s.url)) { seenUrls.add(s.url); allStreams.push(s); }
+          }
+        }
+      } catch (e) {
+        console.log(`[RiveStream]   ${provider} walk error: ${e && e.message ? e.message : e}`);
       }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(WALK_PARALLELISM, ALL_PROVIDERS.length) }, walkWorker));
 
   const qOrder = { '4K': 0, '2160p': 0, '1440p': 1, '1080p': 2, '720p': 3, '480p': 4, '360p': 5, 'HLS': 6 };
   allStreams.sort((a, b) => (qOrder[a.quality] || 99) - (qOrder[b.quality] || 99));

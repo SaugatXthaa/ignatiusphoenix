@@ -1,0 +1,1716 @@
+{
+  "when": "2026-10-15T06:14:44.608Z",
+  "base": "https://ignatiusphoenix-r82q.onrender.com",
+  "mode": "flappy-tolerant: retry-on-zero x3, 4s gaps, title-B fallback, 429 no-hammer, pool 6",
+  "probes": {
+    "A": {
+      "type": "series",
+      "id": "tmdb:209867:1:1",
+      "label": "Frieren S2E1"
+    },
+    "B": {
+      "type": "series",
+      "id": "tmdb:127532:1:1",
+      "label": "JJK S1E1"
+    }
+  },
+  "tally": {
+    "DELIVERING": 35,
+    "FLAPPY_RECOVERED": 5,
+    "ZERO_ALL": 8
+  },
+  "results": [
+    {
+      "id": "2dhive",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 1105,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (Sub)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 1105
+    },
+    {
+      "id": "allwish",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 4418,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (Sub · Mega)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 4418
+    },
+    {
+      "id": "anibd",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 1215,
+            "count": 1,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (Sub · S-sub)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 1,
+      "totalAttempts": 1,
+      "totalMs": 1215
+    },
+    {
+      "id": "anichan",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 10151,
+            "count": 10,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (AniChan SUB · vidstream)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 10,
+      "totalAttempts": 1,
+      "totalMs": 10151
+    },
+    {
+      "id": "anidoor",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 657,
+            "count": 4,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (Sub · S2)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 4,
+      "totalAttempts": 1,
+      "totalMs": 657
+    },
+    {
+      "id": "anikage",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 4666,
+            "count": 4,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (Sub · koto · HD-1)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 4,
+      "totalAttempts": 1,
+      "totalMs": 4666
+    },
+    {
+      "id": "anikoto",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 5895,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (Sub · s-2)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 5895
+    },
+    {
+      "id": "anikototv",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 2760,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (Sub · s-2)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 2760
+    },
+    {
+      "id": "animeflix",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 7152,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 7152
+    },
+    {
+      "id": "animegg",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 1833,
+            "count": 8,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (AnimeGG 360p SUB)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 8,
+      "totalAttempts": 1,
+      "totalMs": 1833
+    },
+    {
+      "id": "animekai",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 2519,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (AnimeKai SUB)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 2519
+    },
+    {
+      "id": "animelover",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 2351,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — [AnimeLover tsuki] HLS [SUB] · 9 subs"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 2351
+    },
+    {
+      "id": "animesdigital",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 10691,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — Frieren e a Jornada para o Além (2023) · EP1 · Sousou No Frieren [PT-BR DUB]"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 10691
+    },
+    {
+      "id": "animesuge",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 2121,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (AnimeSuge SUB)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 2121
+    },
+    {
+      "id": "animotvslash",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 4357,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey’s End - Episode 1 (SOFTSUB · HD4)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 4357
+    },
+    {
+      "id": "anipm",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 1770,
+            "count": 3,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — [AniPm SUB] 1080p Japanese (SUB)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 3,
+      "totalAttempts": 1,
+      "totalMs": 1770
+    },
+    {
+      "id": "anisnatch",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 17354,
+            "count": 16,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey's End (2023) — SUB · Pika"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 16,
+      "totalAttempts": 1,
+      "totalMs": 17354
+    },
+    {
+      "id": "cinejoyaio",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 1203,
+            "count": 3,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey's End S01E01 [Nebula] 1080p WEB-DL x264 Japanese"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 3,
+      "totalAttempts": 1,
+      "totalMs": 1203
+    },
+    {
+      "id": "cinelite",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 3457,
+            "count": 4,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — [CineLite vidnest] HLS [SUB] · 9 subs"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 4,
+      "totalAttempts": 1,
+      "totalMs": 3457
+    },
+    {
+      "id": "cinewave",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 642,
+            "count": 27,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "4KHDHub 1080p [PixelDrain] [💾 7.4 GB] Frieren - Beyond Journey's End S01E01 1080p BluRay REMUX AVC [Hindi DDP 2.0 + Eng"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 27,
+      "totalAttempts": 1,
+      "totalMs": 642
+    },
+    {
+      "id": "dexter",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 7790,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — Dexter SUB (Japanese audio) · 1080p · Server 18 · SUB"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 7790
+    },
+    {
+      "id": "framextv",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 194,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — FrameX barbarian 4K Super Barbarian (Lisbon) WEB-DL HEVC HDR English WEB-DL HEVC "
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 194
+    },
+    {
+      "id": "hianime",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 3161,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (HiAnime ZokoAnime SUB)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 3161
+    },
+    {
+      "id": "imdbplay",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 12994,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — [IMDBPlay 1080p BluRay Remux x264 Japanese] [SUB+DUB]"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 12994
+    },
+    {
+      "id": "itachi",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 1329,
+            "count": 8,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — [Itachi VidHawk Kari] Japanese (SUB)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 8,
+      "totalAttempts": 1,
+      "totalMs": 1329
+    },
+    {
+      "id": "moviebox",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 2603,
+            "count": 3,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (360p)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 3,
+      "totalAttempts": 1,
+      "totalMs": 2603
+    },
+    {
+      "id": "moviesdrivev2",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 9506,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — [MoviesDrive 1080p WebDL x264 Dual-Audio] [SUB+DUB]"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 9506
+    },
+    {
+      "id": "necro",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 233,
+            "count": 5,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (VidSrc)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 5,
+      "totalAttempts": 1,
+      "totalMs": 233
+    },
+    {
+      "id": "nikastream",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 197,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey's End S01E01 [NikaStream AniKoto SUB] 1080p WEB-DL x264 J"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 1,
+      "totalMs": 197
+    },
+    {
+      "id": "rivestream",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 31116,
+            "count": 8,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — [RiveStream RiveStream] 1080p English (Dub)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 8,
+      "totalAttempts": 1,
+      "totalMs": 31116
+    },
+    {
+      "id": "stellar",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 16230,
+            "count": 5,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — [Stellar Atlanta] 1080p HLS"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 5,
+      "totalAttempts": 1,
+      "totalMs": 16230
+    },
+    {
+      "id": "streamxtv",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 19398,
+            "count": 6,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — StreamXTV barbarian 4K Super Barbarian (Lisbon) WEB-DL HEVC HDR English — 3NsiVz2"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 6,
+      "totalAttempts": 1,
+      "totalMs": 19398
+    },
+    {
+      "id": "toonworld4all",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 3710,
+            "count": 3,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — [ToonWorld4All 1080p Multi-Dub] 422.23 MB — nXjYGgQm3QlSGf2"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 3,
+      "totalAttempts": 1,
+      "totalMs": 3710
+    },
+    {
+      "id": "vidlink2",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 2144,
+            "count": 3,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 (VidLink 1080p)"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 3,
+      "totalAttempts": 1,
+      "totalMs": 2144
+    },
+    {
+      "id": "vidy",
+      "verdict": "DELIVERING",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 27685,
+            "count": 7,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — [Vidy Seattle] Auto WEB-DL Japanese Audio"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 7,
+      "totalAttempts": 1,
+      "totalMs": 27685
+    },
+    {
+      "id": "atlantic",
+      "verdict": "FLAPPY_RECOVERED",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 4630,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 3679,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 3552,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "titleB": {
+        "probe": "JJK S1E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 2662,
+            "count": 1,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Solo Leveling S01E01 — Helios · Moscow — Auto (up to 1080p)"
+          }
+        ]
+      },
+      "bestCount": 1,
+      "totalAttempts": 4,
+      "totalMs": 14523
+    },
+    {
+      "id": "castle",
+      "verdict": "FLAPPY_RECOVERED",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 1201,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 746,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 674,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "titleB": {
+        "probe": "JJK S1E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 1633,
+            "count": 1,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Solo Leveling S01E01 — Solo Leveling S01E01 — 720p · 161 MB — index_266.m3u8"
+          }
+        ]
+      },
+      "bestCount": 1,
+      "totalAttempts": 4,
+      "totalMs": 4254
+    },
+    {
+      "id": "hindmovie",
+      "verdict": "FLAPPY_RECOVERED",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 4248,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 3759,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 4014,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "titleB": {
+        "probe": "JJK S1E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 11572,
+            "count": 3,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Solo Leveling S01E01 — [HindMovie 1080p WebDL x264 English]"
+          }
+        ]
+      },
+      "bestCount": 3,
+      "totalAttempts": 4,
+      "totalMs": 23593
+    },
+    {
+      "id": "nxsha",
+      "verdict": "FLAPPY_RECOVERED",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 27756,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 25772,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 16948,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Frieren: Beyond Journey's End S01E01 — VidPi · SPLY-2 · 2160p"
+          }
+        ]
+      },
+      "titleB": null,
+      "bestCount": 2,
+      "totalAttempts": 3,
+      "totalMs": 70476
+    },
+    {
+      "id": "vegamovies2",
+      "verdict": "FLAPPY_RECOVERED",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 1968,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 898,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 1353,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "titleB": {
+        "probe": "JJK S1E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 3760,
+            "count": 2,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": "Solo Leveling S01E01 — [VegaMovies 1080p WebDL HEVC Hindi] [SUB+DUB]"
+          }
+        ]
+      },
+      "bestCount": 2,
+      "totalAttempts": 4,
+      "totalMs": 7979
+    },
+    {
+      "id": "acermovies",
+      "verdict": "ZERO_ALL",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 245,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 218,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 587,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "titleB": {
+        "probe": "JJK S1E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 180,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 614,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 177,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "bestCount": 0,
+      "totalAttempts": 6,
+      "totalMs": 2021
+    },
+    {
+      "id": "animecube",
+      "verdict": "ZERO_ALL",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 252,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 217,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 209,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "titleB": {
+        "probe": "JJK S1E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 191,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 241,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 236,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "bestCount": 0,
+      "totalAttempts": 6,
+      "totalMs": 1346
+    },
+    {
+      "id": "animo",
+      "verdict": "ZERO_ALL",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 21331,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 23903,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 20532,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "titleB": {
+        "probe": "JJK S1E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 20197,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 20272,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 20603,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "bestCount": 0,
+      "totalAttempts": 6,
+      "totalMs": 126838
+    },
+    {
+      "id": "cineby",
+      "verdict": "ZERO_ALL",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 39387,
+            "count": null,
+            "timedOut": true,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 30240,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 30265,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "titleB": {
+        "probe": "JJK S1E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 30991,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 30407,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 32493,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "bestCount": 0,
+      "totalAttempts": 6,
+      "totalMs": 193783
+    },
+    {
+      "id": "cinebyrocks",
+      "verdict": "ZERO_ALL",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 30209,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 30205,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 20052,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "titleB": {
+        "probe": "JJK S1E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 18512,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 30284,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 17931,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "bestCount": 0,
+      "totalAttempts": 6,
+      "totalMs": 147193
+    },
+    {
+      "id": "desiflix",
+      "verdict": "ZERO_ALL",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 2552,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 12326,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 1563,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "titleB": {
+        "probe": "JJK S1E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 1450,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 2185,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 1872,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "bestCount": 0,
+      "totalAttempts": 6,
+      "totalMs": 21948
+    },
+    {
+      "id": "gogoanime",
+      "verdict": "ZERO_ALL",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 8647,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 8710,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 8267,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "titleB": {
+        "probe": "JJK S1E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 2003,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 11369,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 2210,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "bestCount": 0,
+      "totalAttempts": 6,
+      "totalMs": 41206
+    },
+    {
+      "id": "pantyflix",
+      "verdict": "ZERO_ALL",
+      "titleA": {
+        "probe": "Frieren S2E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 8516,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 3676,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 3836,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "titleB": {
+        "probe": "JJK S1E1",
+        "attempts": [
+          {
+            "n": 1,
+            "http": 200,
+            "ms": 7450,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 2,
+            "http": 200,
+            "ms": 7890,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          },
+          {
+            "n": 3,
+            "http": 200,
+            "ms": 1077,
+            "count": 0,
+            "timedOut": false,
+            "error": null,
+            "errLog": null,
+            "sample": null
+          }
+        ]
+      },
+      "bestCount": 0,
+      "totalAttempts": 6,
+      "totalMs": 32445
+    }
+  ]
+}

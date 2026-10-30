@@ -6,6 +6,14 @@ import * as cheerio from 'cheerio';
 import { Format } from '../types.js';
 import { findCountryCodes, findHeight, HUBCLOUD_CACHE_TTL } from '../utils/index.js';
 import { Extractor } from './Extractor.js';
+import { encodeDl } from '../utils/playtimeResolve.js';
+// Task 337 (run-10, confirmed medium scraper-content-fetch-rungs-egress-policy-parity):
+// these three probe/resolve rungs fetch UPSTREAM-RESOLVED URLs with zero egress
+// policy (run-10 loopback fixture T1-T8 fetched private targets here). Every
+// fetch now rides the shared guarded-probe helper: entry name+DNS policy,
+// connect-time validation on EVERY followed redirect hop, final-hop re-check.
+import { guardedProbeFetch, assertPublicProbeUrl } from '../utils/guardedProbe.cjs';
+import { isPublicHttpUrl } from '../utils/egress-guard.cjs';
 
 /**
  * Task 41 (OOM fix): direct MEDIA FILE URLs must never be fetched as text or
@@ -36,9 +44,23 @@ const SERVER_CATEGORIES = [
   // dropped entirely ("dead workers 500" era comment) — so every 10Gbps
   // card vanished. resolvePixelChain: true makes the extractor walk the 302
   // chain server-side and emit the FINAL direct URL (range-proxy-wrapped for
-  // google-family per HubExtractor's CDN convention) — the same playable +
-  // seekable form other addons deliver.
-  { buttonIncludes: '10Gbps', buttonExcludes: '', label: 'HubCloud (10Gbps)', extractorId: 'hubcloud_fast', priority: 2, seekable: true, resolvePixelChain: true },
+  // google-family per HubExtractor's CDN convention).
+  // Task 199 (user report: "4khdhub proxied streams show a 502 gateway error
+  // and are not seekable"): the Task 98 assumption that the google final is
+  // "the same playable + seekable form other addons deliver" is WRONG —
+  // re-measured 2026-10-07: video-downloads.googleusercontent.com answers
+  // 200 + FULL body to EVERY Range form (Task 183's 'linear' class — libav
+  // marks the stream non-seekable) and intermittently answers 5xx / 502 on
+  // expired download tickets, which is exactly the user's 502 + no-seek
+  // report on the 4KHDHub 10Gbps cards. Meanwhile the SAME hubcloud page's
+  // FSL/FSLv2 button (same file, same #size bytes — verified on Obsession:
+  // 27.27GB/21.87GB/27.93GB pairs) lands on R2/workers.dev finals that
+  // answer true 206 at shallow AND multi-GB offsets. seekable:false makes
+  // the Task 123 same-bytes dedupe below drop the 10Gbps google card
+  // whenever its seekable sibling exists (identical drop rule as the PDL
+  // class); when 10Gbps is the ONLY server on the page the card still ships
+  // (fail-open, linear playback) with an honest meta.noSeek label.
+  { buttonIncludes: '10Gbps', buttonExcludes: '', label: 'HubCloud (10Gbps)', extractorId: 'hubcloud_fast', priority: 2, seekable: false, resolvePixelChain: true },
   // PixelServer : 2 must come BEFORE PixelServer — otherwise 'PixelServer'
   // matches first and 'PixelServer : 2' (which links to pixeldrain.dev)
   // is never tested.
@@ -84,7 +106,9 @@ const LABEL_TO_SEEKABLE = new Map(
   SERVER_CATEGORIES.map(c => [c.label, c.seekable]),
 );
 
-const REDIRECT_STRATEGIES = [
+// Task 150: exported for the play-time /dl resolver (playtimeResolve.js)
+// which re-walks drive pages fresh — same redirect grammar, single source.
+export const REDIRECT_STRATEGIES = [
   html => html.match(/var url\s*=\s*['"](.*?)['"]/)?.[1] ?? null,
 
   html => html.match(/window\.location(?:\.href)?\s*=\s*['"](.*?)['"]/)?.[1] ?? null,
@@ -168,10 +192,19 @@ export class HubCloud extends Extractor {
     this.label = 'HubCloud';
     // Task 98: cacheVersion 13 → 14 — 10Gbps cards now ship the resolved
     // final direct URL instead of the raw pixel.hubcloud.* page URL.
-    this.cacheVersion = 14;
-    // Short TTL (30s) — HubCloud workers.dev URLs contain session tokens
-    // that expire quickly. With 5min TTL, cached URLs would be stale
-    // by the time Stremio plays them, causing 403 "Access Denied".
+    // Task 199: 14 → 15 — 10Gbps google-finals demoted to non-seekable
+    // (200-full linear + 5xx/502-on-expired-ticket class); the same-bytes
+    // dedupe now drops them in favor of their seekable FSL/FSLv2 siblings.
+    // Task 207: 15 → 16 — the 'Download File' category can land DIRECTLY on
+    // a googleusercontent final (no pixel chain); those now get the same
+    // range-proxy + honest-noSeek handling as the 10Gbps class.
+    // Task 150: 16 → 17 — 4khdhub-family Download/FSL cards now ship /dl
+    // play-time resolver URLs; bump invalidates cached extractor results
+    // carrying the old raw-token card shape.
+    this.cacheVersion = 17;
+    // TTL = HUBCLOUD_CACHE_TTL (90s, src/utils/hub.js): workers.dev token
+    // finals measure 206 → 403 within ~2min (Task 92 flap, Task 150
+    // re-confirmation) — a longer cache serves dead URLs to the player.
     this.ttl = HUBCLOUD_CACHE_TTL;
   }
 
@@ -200,6 +233,9 @@ export class HubCloud extends Extractor {
     const redirectHtml = await this.fetcher.text(ctx, url, { headers });
     const rawRedirectUrl = this.extractRedirectUrl(redirectHtml);
     if (!rawRedirectUrl) {
+      // r19 audit fix: silent [] → diagnosable warn (the page shape changed
+      // upstream class used to be invisible).
+      this.logger?.warn?.(`ubcloud] no redirect URL found in page ${url.href.slice(0, 90)} — returning []`);
       return [];
     }
 
@@ -231,6 +267,8 @@ export class HubCloud extends Extractor {
       }
 
       if (!this.hasValidDownloadContent($)) {
+        // r19 audit fix: silent [] → diagnosable warn.
+        this.logger?.warn?.(`ubcloud] invalid content after retry for ${url.href.slice(0, 90)} — returning []`);
         return [];
       }
     }
@@ -241,8 +279,42 @@ export class HubCloud extends Extractor {
     const fileSize = bytes.parse($('#size').text());
 
     const allLinks = $('a').toArray();
-    const classified = [];
     const matchedIndices = new Set();
+
+    // Task 285 r14 (user: "fix 4khdhub is not working"): the per-category
+    // awaits inside the old loop were SEQUENTIAL — one hubcloud drive page
+    // paid PixelServer's HEAD + the 10Gbps chain walk + the Download validate
+    // (with its built-in 2.5s flap-retry delay) + the seek probes
+    // back-to-back: 6-10s PER LINK, ×4-6 links per 4khdhub/hdhub4u/uhdmovies
+    // card set. Under merged 0.1-CPU contention that chain blew straight
+    // through the user's load-timeout budget — cold production responses
+    // shipped with 0-1 of the 4-6 available hub cards (measured: Inception
+    // and Breaking Bad cold = zero 4KHDHub cards; warm re-run = 4-5) while
+    // the same source isolated answered in 2-3.5s. Restructure
+    // (behavior-preserving):
+    //   Phase 1 (sync) — the DOM walk below collects JOBS: category-match
+    //     priority, matchedIndices booking and the sync URL math
+    //     (PixelServer api/user pair, transformUrl, googleDirect range-proxy
+    //     wrap) are pure DOM/string work and stay in walk order.
+    //   Phase 2 (parallel) — every job's AWAIT work (HEAD probe, pixel
+    //     chain, liveness gate, seek probe) runs through Promise.all:
+    //     per-link cost drops from Σ(categories) to max(categories), and
+    //     the hub-family card set lands well inside the budget.
+    //   Phase 3 — the identical seekable/dedupe filter as before. Card order
+    //     is preserved (jobs keep category-major order; StreamResolver
+    //     re-sorts by height/bytes/priority anyway).
+    const jobs = [];
+    const baseEntryMeta = () => ({
+      // Task 118: NEVER clobber a source-set meta.title with the raw page
+      // <title> (the release filename with DV/HEVC tags — the user's "full
+      // titles with dv hevc" report). The page title stays reachable as
+      // meta.releaseName.
+      ...(title && title !== meta.title ? { releaseName: title } : {}),
+      ...(title && !meta.title ? { title } : {}),
+      bytes: fileSize,
+      countryCodes,
+      height,
+    });
 
     for (const category of SERVER_CATEGORIES) {
       for (const [i, el] of allLinks.entries()) {
@@ -257,124 +329,176 @@ export class HubCloud extends Extractor {
           matchedIndices.add(i);
 
           if (category.buttonIncludes === 'PixelServer') {
+            let userUrl, apiUrl;
             try {
-              const userUrl = new URL(href.replace('/api/file/', '/u/'));
-              const apiUrl = new URL(userUrl.href.replace('/u/', '/api/file/'));
-              // Task 92: no ?download param — pixeldrain serves Content-Disposition:
-              // attachment with it (download semantics) and inline without it.
-              await this.fetcher.head(ctx, apiUrl, { headers: { Referer: userUrl.href } });
-              classified.push({
-                url: apiUrl,
-                format: Format.unknown,
-                ttl: HUBCLOUD_CACHE_TTL,
-                label: category.label,
-                // Task 118: NEVER clobber a source-set meta.title with the
-                // raw page <title> (the release filename with DV/HEVC tags —
-                // the user's "full titles with dv hevc" report). The page
-                // title stays reachable as meta.releaseName.
-                meta: {
-                  ...meta,
-                  ...(title && title !== meta.title ? { releaseName: title } : {}),
-                  ...(title && !meta.title ? { title } : {}),
-                  bytes: fileSize,
-                  extractorId: category.extractorId,
-                  countryCodes,
-                  height,
-                },
-                requestHeaders: { Referer: userUrl.href },
-              });
+              userUrl = new URL(href.replace('/api/file/', '/u/'));
+              apiUrl = new URL(userUrl.href.replace('/u/', '/api/file/'));
             } catch {
-              // PixelServer link is dead — skip it
+              continue; // malformed href — the old try/catch skipped it too
             }
+            jobs.push({ kind: 'pixelServer', category, apiUrl, userUrl, referer: userUrl.href });
           } else {
             // Apply URL transform if the category has one (e.g. PixelDrain
             // converts /u/{id} viewer page → /api/file/{id})
             const finalUrl = category.transformUrl ? category.transformUrl(href) : href;
-            // Task 98: 10Gbps / pixel-chain class — resolve the 302 chain to
-            // the FINAL direct file URL before emitting the card (see the
-            // SERVER_CATEGORIES note). googleusercontent finals get the
-            // /range-proxy wrap (HubExtractor 'HubCloud (CDN)' convention);
-            // other direct finals ship as-is. Resolution failure = skip (the
-            // unresolvable pixel page was dropped by the resolver filter
-            // anyway — this path only ever ADDS cards).
             let emittedUrl = finalUrl;
-            if (category.resolvePixelChain) {
-              const resolved = await this.resolvePixelChain(finalUrl);
-              if (!resolved) {
-                this.logger.warn(`[hubcloud] 10Gbps pixel chain unresolved — skipping: ${String(finalUrl).slice(0, 90)}`);
-                continue;
-              }
-              if (/googleusercontent\.com/i.test(new URL(resolved).hostname)) {
-                // google-family: hard-stalls datacenter egress — ship the
-                // /range-proxy 302-to-direct form (Task 62 semantics; the
-                // Task 96 SeekGate auto-upgrades it if google honors Range).
-                const proxyUrl = new URL('/range-proxy', ctx.hostUrl);
-                proxyUrl.searchParams.set('url', resolved);
-                emittedUrl = proxyUrl.href;
-              } else {
-                emittedUrl = resolved;
-              }
+            // Task 207: the 'Download File' button can land DIRECTLY on a
+            // googleusercontent final (no pixel chain — surfaced by the
+            // Task 183/199 wiring battery: "4KHDHub · HubCloud (Download)"
+            // cards shipping raw google URLs, seekable-claimed). Same
+            // linear-200 + expired-ticket-502 class as the 10Gbps one →
+            // same handling: /range-proxy wrap + honest meta.noSeek so the
+            // same-bytes dedupe can drop it for a seekable FSL/FSLv2
+            // sibling, and the liveness gate is skipped (google hard-stalls
+            // datacenter Range probes, Task 62).
+            let googleDirect = false;
+            if (!category.resolvePixelChain && /googleusercontent\.com|googlevideo\.com/i.test(new URL(emittedUrl, url.href).hostname)) {
+              const proxyUrl = new URL('/range-proxy', ctx.hostUrl);
+              proxyUrl.searchParams.set('url', emittedUrl);
+              emittedUrl = proxyUrl.href;
+              googleDirect = true;
             }
-            // Task 92: liveness gate for download-class URLs (workers.dev token
-            // files that flap 206↔403). Range-GET the URL with its Referer;
-            // one flap-tolerant retry after a short delay; drop on persistent
-            // 4xx/5xx so the user never sees a dead "can't play" card.
-            if (category.validate) {
-              const ok = await this.validateStreamUrl(finalUrl, meta.referer ?? url.href);
-              if (!ok) {
-                this.logger.warn(`[hubcloud] dropping dead Download URL: ${String(finalUrl).slice(0, 90)}`);
-                continue;
-              }
-            }
-            // Task 98: the pixel chain is resolved server-side, so the
-            // liveness gate above must probe the FINAL url, not the (never
-            // shipped) pixel page. For range-proxy-wrapped google finals the
-            // gate is skipped entirely — google hard-stalls datacenter Range
-            // probes (Task 62) and the fresh-per-resolve token makes a
-            // confirmed 404 rare; the /range-proxy 302 form is the proven
-            // playable shape. Sanity-guard the URL still.
-            if (category.validate && !category.resolvePixelChain && emittedUrl !== finalUrl) {
-              const ok = await this.validateStreamUrl(emittedUrl, meta.referer ?? url.href);
-              if (!ok) {
-                this.logger.warn(`[hubcloud] dropping dead Download URL (resolved): ${String(emittedUrl).slice(0, 90)}`);
-                continue;
-              }
-            }
-            classified.push({
-              url: new URL(emittedUrl),
-              // Task 98: google-family range-proxy cards use Format.mp4
-              // (HubExtractor CDN convention); unknown keeps the sniffer path.
-              format: emittedUrl !== finalUrl && /\/range-proxy\?/.test(emittedUrl) ? Format.mp4 : Format.unknown,
-              ttl: HUBCLOUD_CACHE_TTL,
-              label: category.label,
-              meta: {
-                ...meta,
-                // Task 118: preserve the source's curated title; stash the
-                // raw page title as releaseName. The former "⚠️ no seek"
-                // title suffix moved to meta.noSeek (rendered by buildTitle's
-                // 📌 tag line) so the title itself stays clean.
-                ...(title && title !== meta.title ? { releaseName: title } : {}),
-                ...(title && !meta.title ? { title } : {}),
-                bytes: fileSize,
-                extractorId: category.extractorId,
-                countryCodes,
-                height,
-              },
-            });
-            // Task 123 (hubcloud seek polish): non-seekable categories (PDL
-            // class) were statically flagged noSeek even when their host
-            // actually supports Range — probe it once and flip the card to a
-            // fully seekable one when the host answers 206/Accept-Ranges.
-            const entry = classified[classified.length - 1];
-            if (!category.seekable && entry) {
-              const canSeek = await this.probeSeekSupport(String(finalUrl), meta.referer ?? url.href);
-              if (canSeek) entry.dynamicSeekable = true;
-              else entry.meta.noSeek = true;
-            }
+            jobs.push({ kind: 'button', category, finalUrl, emittedUrl, googleDirect, referer: meta.referer ?? url.href });
           }
         }
       }
     }
+
+    const runJob = async (job) => {
+      const { category } = job;
+      if (job.kind === 'pixelServer') {
+        // Task 92: no ?download param — pixeldrain answers
+        // Content-Disposition: attachment with it (download semantics) and
+        // inline without it.
+        try {
+          await this.fetcher.head(ctx, job.apiUrl, { headers: { Referer: job.referer } });
+        } catch {
+          // r19 audit fix: silent card drop → diagnosable warn (the 10Gbps
+          // path already logs; this was the blind one).
+          this.logger?.warn?.(`ubcloud] PixelServer HEAD failed — dropping card ${String(job.apiUrl).slice(0, 90)}`);
+          return null; // PixelServer link is dead — skip it
+        }
+        return {
+          url: job.apiUrl,
+          format: Format.unknown,
+          ttl: HUBCLOUD_CACHE_TTL,
+          label: category.label,
+          meta: { ...meta, ...baseEntryMeta(), extractorId: category.extractorId },
+          requestHeaders: { Referer: job.referer },
+        };
+      }
+      // kind === 'button'
+      const { finalUrl, googleDirect } = job;
+      let emittedUrl = job.emittedUrl;
+      // Task 98: 10Gbps / pixel-chain class — resolve the 302 chain to the
+      // FINAL direct file URL before emitting the card (see the
+      // SERVER_CATEGORIES note). googleusercontent finals get the
+      // /range-proxy wrap (HubExtractor 'HubCloud (CDN)' convention); other
+      // direct finals ship as-is. Resolution failure = skip (the
+      // unresolvable pixel page was dropped by the resolver filter anyway —
+      // this path only ever ADDS cards).
+      if (category.resolvePixelChain) {
+        const resolved = await this.resolvePixelChain(finalUrl);
+        if (!resolved) {
+          this.logger.warn(`[hubcloud] 10Gbps pixel chain unresolved — skipping: ${String(finalUrl).slice(0, 90)}`);
+          return null;
+        }
+        if (/googleusercontent\.com/i.test(new URL(resolved).hostname)) {
+          // google-family: hard-stalls datacenter egress — ship the
+          // /range-proxy 302-to-direct form (Task 62 semantics; the Task 96
+          // SeekGate auto-upgrades it if google honors Range).
+          const proxyUrl = new URL('/range-proxy', ctx.hostUrl);
+          proxyUrl.searchParams.set('url', resolved);
+          emittedUrl = proxyUrl.href;
+        } else {
+          emittedUrl = resolved;
+        }
+      }
+      // Task 92: liveness gate for download-class URLs (workers.dev token
+      // files that flap 206↔403). Range-GET the URL with its Referer; one
+      // flap-tolerant retry after a short delay; drop on persistent 4xx/5xx
+      // so the user never sees a dead "can't play" card.
+      // Task 207: google-direct finals skip the gate (hard-stall class).
+      if (category.validate && !googleDirect) {
+        const ok = await this.validateStreamUrl(finalUrl, job.referer);
+        if (!ok) {
+          this.logger.warn(`[hubcloud] dropping dead Download URL: ${String(finalUrl).slice(0, 90)}`);
+          return null;
+        }
+      }
+      // Task 98: the pixel chain is resolved server-side, so the liveness
+      // gate above must probe the FINAL url, not the (never shipped) pixel
+      // page. For range-proxy-wrapped google finals the gate is skipped
+      // entirely — google hard-stalls datacenter Range probes (Task 62) and
+      // the fresh-per-resolve token makes a confirmed 404 rare; the
+      // /range-proxy 302 form is the proven playable shape. Sanity-guard.
+      if (category.validate && !category.resolvePixelChain && !googleDirect && emittedUrl !== finalUrl) {
+        const ok = await this.validateStreamUrl(emittedUrl, job.referer);
+        if (!ok) {
+          this.logger.warn(`[hubcloud] dropping dead Download URL (resolved): ${String(emittedUrl).slice(0, 90)}`);
+          return null;
+        }
+      }
+      // Task 150: 4khdhub + fourkhdhubone's hubcloud finals are short-lived
+      // token URLs (measured 206 → 403 within ~2min — Task 92 flap,
+      // re-confirmed; videasy-class token drift hit the same family).
+      // Stremio caches /stream responses client-side without a bound, so
+      // list→play delay plays a dead token → the user-reported
+      // "[ffmpeg] HTTP error 403 Forbidden". Wrap these cards in the STABLE
+      // /dl play-time resolver: at play, /dl re-walks THIS drive link fresh
+      // (button classes re-enumerated, probes pick a live final) and 302s
+      // the player. Other hub-family sources keep the direct finals (scoped
+      // by sourceId — zero blast radius). The 10Gbps/googleDirect classes
+      // are excluded: google finals are stable and already range-proxied.
+      const TOKEN_CLASS = category.extractorId === 'hubcloud_direct'
+        || category.extractorId === 'hubcloud_fsl'
+        || category.extractorId === 'hubcloud_fslv2';
+      const cardUrl = (TOKEN_CLASS && !googleDirect && /^(4khdhub|fourkhdhubone)$/.test(String(meta.sourceId || '')))
+        ? new URL(`/dl/${encodeDl({ r: 'hub', u: url.href })}`, ctx.hostUrl)
+        : new URL(emittedUrl);
+      const entry = {
+        url: cardUrl,
+        // Task 98: google-family range-proxy cards use Format.mp4
+        // (HubExtractor CDN convention); unknown keeps the sniffer path.
+        format: emittedUrl !== finalUrl && /\/range-proxy\?/.test(emittedUrl) ? Format.mp4 : Format.unknown,
+        ttl: HUBCLOUD_CACHE_TTL,
+        label: category.label,
+        meta: {
+          ...meta,
+          ...baseEntryMeta(),
+          // Task 207: google-direct finals ship honestly non-seekable
+          ...(googleDirect ? { noSeek: true } : {}),
+          extractorId: category.extractorId,
+        },
+      };
+      // Task 123 (hubcloud seek polish): non-seekable categories (PDL class)
+      // were statically flagged noSeek even when their host actually supports
+      // Range — probe it once (host-cached) and flip the card to a fully
+      // seekable one when the host answers 206 — which also lets the
+      // same-bytes dedupe below treat them as their file's seekable sibling.
+      // Task 199: for resolvePixelChain cards the probe must target the
+      // RESOLVED final, not finalUrl — finalUrl is still the raw
+      // pixel.hubcloud.ist HTML page here, whose answer says nothing about
+      // the final host's Range support. google-family finals skip the probe
+      // entirely (measured 200-full linear, Task 183; a datacenter probe
+      // would hard-stall, Task 62) and are labeled noSeek honestly;
+      // non-google finals (hubcloud may serve other backends) are probed on
+      // the resolved URL and flipped to dynamicSeekable when the host
+      // answers 206.
+      if (!category.seekable) {
+        if (category.resolvePixelChain && /\/range-proxy\?/.test(emittedUrl)) {
+          entry.meta.noSeek = true;
+        } else {
+          const probeTarget = category.resolvePixelChain ? emittedUrl : String(finalUrl);
+          const canSeek = await this.probeSeekSupport(probeTarget, job.referer);
+          if (canSeek) entry.dynamicSeekable = true;
+          else entry.meta.noSeek = true;
+        }
+      }
+      return entry;
+    };
+
+    const classified = (await Promise.all(jobs.map(runJob))).filter(Boolean);
 
     const seekableResults = classified.filter(r => LABEL_TO_SEEKABLE.get(r.label) === true || r.dynamicSeekable === true);
 
@@ -394,16 +518,25 @@ export class HubCloud extends Extractor {
   // Task 123: Range-capability probe for statically non-seekable classes.
   // bytes=0-0 must answer 206 (or 200 with Accept-Ranges: bytes). Cached per
   // host for 10 min — the verdict is a host property, not a URL property.
+  // r19 audit fix: the map is TTL-on-read but never evicted — rotating
+  // workers.dev/gamerxyt hosts grew it unboundedly over process life. FIFO
+  // cap on set (the Task-189 doctrine).
   static _seekProbeCache = new Map(); // host → { verdict, at }
+  static _SEEK_PROBE_CACHE_MAX = 200;
   async probeSeekSupport(urlStr, referer) {
     let host = '';
     try { host = new URL(urlStr).host; } catch { return false; }
     const cache = HubCloud._seekProbeCache;
     const hit = cache.get(host);
     if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.verdict;
+    while (cache.size >= HubCloud._SEEK_PROBE_CACHE_MAX) {
+      cache.delete(cache.keys().next().value);
+    }
     let verdict = false;
     try {
-      const res = await fetch(urlStr, {
+      // Task 337: guarded probe — a private/refused target maps to verdict
+      // false (card drops), the same shape as any other probe failure.
+      const res = await guardedProbeFetch(urlStr, {
         headers: { ...(referer ? { Referer: referer } : {}), Range: 'bytes=0-0' },
         redirect: 'follow',
         signal: AbortSignal.timeout(5000),
@@ -432,7 +565,10 @@ export class HubCloud extends Extractor {
     const headers = { Referer: referer ?? parsed.href };
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        const res = await fetch(parsed.href, {
+        // Task 337: guarded probe. An EGRESS_PRIVATE refusal is a VERDICT
+        // (the URL is private-shaped — the card must not ship), not egress
+        // flakiness, so it exits the alive-preserving catch below as false.
+        const res = await guardedProbeFetch(parsed.href, {
           headers: { ...headers, Range: 'bytes=0-1' },
           redirect: 'follow',
           signal: AbortSignal.timeout(6000),
@@ -444,7 +580,8 @@ export class HubCloud extends Extractor {
           continue;
         }
         return false;
-      } catch {
+      } catch (e) {
+        if (e?.code === 'EGRESS_PRIVATE') return false;
         // network error / timeout — treat as alive (do not drop on our own
         // egress flakiness); only upstream CONFIRMED 4xx/5xx answers kill cards
         return true;
@@ -472,26 +609,35 @@ export class HubCloud extends Extractor {
     let current = urlStr;
     try {
       for (let hop = 0; hop < 5; hop++) {
+        // Task 337: per-hop egress policy (the resolvePixelChainLite parity
+        // bar) — the adopted Location and the dl.php?link= fast path are both
+        // UPSTREAM-CHOSEN values and are validated before use.
         let parsed;
         try { parsed = new URL(current); } catch { return null; }
+        if (!isPublicHttpUrl(parsed)) return null;
         // dl.php fast path — the link param is the final direct URL (raw or
         // encoded both parse correctly via searchParams)
         if (parsed.pathname === '/dl.php') {
           const link = parsed.searchParams.get('link');
-          if (link && /^https?:\/\//i.test(link)) return link;
+          if (link && /^https?:\/\//i.test(link)) {
+            try { return assertPublicProbeUrl(link); } catch { return null; }
+          }
         }
         let res;
         try {
-          res = await fetch(parsed.href, {
+          res = await guardedProbeFetch(parsed.href, {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Referer: 'https://gamerxyt.com/' },
             redirect: 'manual',
             signal: AbortSignal.timeout(8000),
           });
-        } catch { return null; } // our-vantage network flake — unresolved, skip
+        } catch { return null; } // our-vantage network flake / egress refusal — skip
         try { res.body?.cancel?.(); } catch {}
         const loc = res.headers.get('location');
         if (res.status >= 300 && res.status < 400 && loc) {
-          current = new URL(loc, parsed).href;
+          let next;
+          try { next = new URL(loc, parsed); } catch { return null; }
+          if (!isPublicHttpUrl(next)) return null;
+          current = next.href;
           continue;
         }
         if (res.status === 200) {

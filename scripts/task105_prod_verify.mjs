@@ -11,7 +11,7 @@
 //   5. selected-scenario live edit reaches exactly its own card
 //   6. hygiene: no token leakage, no blank-band gaps, fail-open on hostile
 //      templates with scenario samples attached
-const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const ok = (cond, label, extra = '') => {
   if (cond) { pass++; console.log(`  PASS ${label}`); }

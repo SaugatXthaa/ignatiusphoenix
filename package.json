@@ -1,34 +1,30 @@
 {
   "name": "phoenix",
-  "version": "4.0.0",
+  "version": "4.0.13",
   "description": "PhoeniX — Nuvio/Stremio streaming addon (WebStreamrMBG port)",
   "main": "src/index.js",
   "type": "module",
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=20.19.0"
   },
   "scripts": {
     "start": "node src/index.js"
   },
   "dependencies": {
+    "@libsql/client": "^0.18.0",
+    "@viren070/parse-torrent-title": "^0.9.2",
     "async-mutex": "^0.5.0",
-    "axios": "^1.7.9",
-    "axios-cache-interceptor": "^1.8.3",
-    "axios-retry": "^4.5.0",
+    "bcryptjs": "^3.0.3",
     "bytes": "^3.1.2",
     "cheerio": "^1.0.0",
+    "compression": "^1.7.5",
     "cors": "^2.8.5",
     "crypto-js": "^4.2.0",
     "express": "^4.21.1",
     "express-rate-limit": "^7.4.1",
-    "fast-levenshtein": "^3.0.0",
-    "fuse.js": "^7.5.0",
+    "fflate": "^0.8.3",
     "got-scraping": "^4.2.1",
-    "http-proxy-agent": "^7.0.2",
-    "https-proxy-agent": "^7.0.5",
-    "minimatch": "^10.0.3",
-    "rot13-cipher": "^1.0.0",
-    "socks-proxy-agent": "^8.0.4",
+    "header-generator": "^2.1.54",
     "tough-cookie": "^5.0.0",
     "unpacker": "^1.0.1"
   }

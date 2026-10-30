@@ -55,7 +55,8 @@ export class HindMovie extends Source {
     this.label = 'HindMovie';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    this.baseUrl = 'https://hindmovie.fit';
+    // 2026-10-12 Task 254: .fit → .dev (verified live)
+    this.baseUrl = 'https://hindmovie.dev';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000;
   }

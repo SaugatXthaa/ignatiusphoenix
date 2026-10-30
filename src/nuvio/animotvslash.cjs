@@ -41,6 +41,8 @@ const PROVIDER_NAME = 'AniMoTVSlash';
 
 // megaplay decrypt helper (same AES-256-CBC scheme as animesuge's backend)
 const { decryptMegaplayEnc } = require('./megaplay_decrypt.cjs');
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 
 // ─── HTTP helpers ────────────────────────────────────────────────────────────
 
@@ -55,7 +57,7 @@ async function fetchText(url, headers = {}, timeoutMs = 12000) {
       console.log(`[${PROVIDER_NAME}] HTTP ${res.status} ${url.slice(0, 100)}`);
       return '';
     }
-    return await res.text();
+    return await boundedFetchText(res)
   } catch (e) {
     console.log(`[${PROVIDER_NAME}] fetch err ${url.slice(0, 80)}: ${e?.message || e}`);
     return '';
@@ -264,7 +266,8 @@ async function resolveVidaraPost(embedUrl) {
   if (!fc) return null;
   const origin = new URL(embedUrl).origin;
   try {
-    const res = await fetch(`${origin}/api/stream`, {
+    // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier animotvslash): vidara-gate rung dials an upstream-derived origin — guarded; refusal → null.
+    const res = await guardedProbeFetch(`${origin}/api/stream`, {
       method: 'POST',
       headers: {
         'User-Agent': UA,
@@ -277,7 +280,7 @@ async function resolveVidaraPost(embedUrl) {
       signal: AbortSignal.timeout(12000),
     });
     if (!res.ok) { console.log(`[${PROVIDER_NAME}] vidara HTTP ${res.status}`); return null; }
-    const d = await res.json();
+    const d = await boundedFetchJson(res)
     if (!d || !d.streaming_url) return null;
     const subtitles = Array.isArray(d.subtitles)
       ? d.subtitles.filter(s => s && s.file_path).map(s => ({ url: s.file_path, lang: s.language || 'en' }))
@@ -305,14 +308,15 @@ function unpackPackerJs(html) {
 
 async function resolveVidHide(embedUrl) {
   try {
-    const res = await fetch(embedUrl, {
+    // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier animotvslash): vidhide-gate rung dials the upstream iframe URL — guarded; refusal → null.
+    const res = await guardedProbeFetch(embedUrl, {
       headers: { 'User-Agent': UA, 'Referer': BASE + '/' },
       signal: AbortSignal.timeout(12000),
       redirect: 'follow',
     });
     if (!res.ok) { console.log(`[${PROVIDER_NAME}] vidhide HTTP ${res.status}`); return null; }
     const finalUrl = res.url || embedUrl;
-    const html = await res.text();
+    const html = await boundedFetchText(res)
     const unpacked = unpackPackerJs(html);
     if (!unpacked) { console.log(`[${PROVIDER_NAME}] vidhide: no packed JS`); return null; }
     const urls = unpacked.match(/https?:\/\/[^\s"'\\]+master\.[a-z0-9]{2,4}[^\s"'\\]*/g) || [];
@@ -339,18 +343,36 @@ async function resolveVidHide(embedUrl) {
 
 async function probeHls(url, referer) {
   try {
-    const res = await fetch(url, {
+    // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier animotvslash): body-derived master URL — guarded; refusal → false (dead probe).
+    const res = await guardedProbeFetch(url, {
       headers: { 'User-Agent': UA, Referer: referer },
       signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) return false;
-    const head = (await res.text()).slice(0, 200);
+    const head = (await boundedFetchText(res)).slice(0, 200);
     return head.includes('#EXTM3U');
   } catch { return false; }
 }
 
 async function resolveMegaPlay(streamUrl) {
-  const html = await fetchText(streamUrl, { 'Referer': BASE + '/' }, 12000);
+  // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier animotvslash): megaplay-gate rung dials the upstream iframe URL — guarded; refusal → null.
+  let html = '';
+  try {
+    const res = await guardedProbeFetch(streamUrl, {
+      headers: { 'User-Agent': UA, 'Referer': BASE + '/' },
+      signal: AbortSignal.timeout(12000),
+      redirect: 'follow',
+    });
+    if (!res.ok) {
+      console.log(`[${PROVIDER_NAME}] HTTP ${res.status} ${streamUrl.slice(0, 100)}`);
+      try { res.body?.cancel().catch(() => {}); } catch {}
+    } else {
+      html = await boundedFetchText(res);
+    }
+  } catch (e) {
+    console.log(`[${PROVIDER_NAME}] fetch err ${streamUrl.slice(0, 80)}: ${e?.message || e}`);
+    html = '';
+  }
   if (!html) return null;
   const idMatch = html.match(/data-id="(\d+)"/);
   if (!idMatch) return null;

@@ -8,7 +8,7 @@
 // Verifies the templates reach the FINAL cards for every source class.
 import zlib from 'node:zlib';
 
-const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const MOVIE = 'tt1375666'; // Inception
 
 const NAME_TPL = 'ZTEST·{stream.source}·{stream.resolution}';

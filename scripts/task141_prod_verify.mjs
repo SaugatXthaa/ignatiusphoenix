@@ -2,7 +2,7 @@
 // Task 141 — PROD verify: self-host wrapper rescue live on Render + real
 // stream rounds against prod (the user gate: "Make sure every playable
 // streams returns" / "check if streams are returning or not").
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 
 let pass = 0, fail = 0;
 function check(label, ok, detail = '') {
