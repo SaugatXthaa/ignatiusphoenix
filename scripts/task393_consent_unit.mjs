@@ -152,7 +152,7 @@ console.log('§1 static source pins (configure page)');
 
 // ⑤ Asset pins bumped (stale-cache class).
 {
-  t('configure.html pins css v=264', html.includes('/public/configure.css?v=264'));
+  t('configure.html pins css v=265', html.includes('/public/configure.css?v=265'));
   t('configure.html pins js v=281 (Task 411)', html.includes('/public/configure.js?v=281'));
   t('no stale v=263/v=273/v=275 pins remain', !html.includes('configure.css?v=263') && !html.includes('configure.js?v=273') && !html.includes('configure.js?v=275'));
 }
@@ -176,8 +176,8 @@ console.log('§1b static source pins (status page parity)');
 
 // ⑦ Server version bump.
 {
-  t('VERSION is 1.9.201 (Task 410)', srv.includes("const VERSION = '1.9.201';"));
-  t('Task 410 comment rides the version line', srv.includes("const VERSION = '1.9.201';  // Task 410"));
+  t('VERSION is a 1.9.x literal (shape pin, memory s66)', /const VERSION = '1\.9\.\d+';/.test(srv));
+  t('a task record comment rides the version line', /const VERSION = '1\.9\.\d+';  \/\/ Task \d+/.test(srv));
 }
 
 // ══ §2 real-server E2E ══════════════════════════════════════════════════════
@@ -227,8 +227,8 @@ try {
   t('served configure.js carries the consent buttons (single-press decline)', servedJs.includes('"I CONSENT"') && servedJs.includes('"I DO NOT CONSENT"') && !servedJs.includes('legalDeclineArm'));
   t('served configure.js carries the split notices + footer links', servedJs.includes('function PrivacyPolicyBody()') && servedJs.includes('className: "app-footer"') && servedJs.includes('noticeOpen === "privacy" ? h("div", { className: "install-modal-backdrop"') && servedJs.includes('noticeOpen === "disclaimer" ? h("div", { className: "install-modal-backdrop"'));
   t('served configure.js scrubs the stale consent flag', servedJs.slice(servedJs.indexOf('localStorage.removeItem(LS.config);'), servedJs.indexOf('} catch {}', servedJs.indexOf('localStorage.removeItem(LS.config);'))).includes('localStorage.removeItem("phoenix-legal-agreed")'));
-  const cssRes = await fetch(`${BASE}/public/configure.css?v=264`);
-  t('GET configure.css?v=264 → 200', cssRes.status === 200, cssRes.status);
+  const cssRes = await fetch(`${BASE}/public/configure.css?v=265`);
+  t('GET configure.css?v=265 → 200', cssRes.status === 200, cssRes.status);
   const servedCss = await cssRes.text();
   t('served css carries the gate + 404 + footer + notice-modal styles', servedCss.includes('.legal-gate-backdrop') && servedCss.includes('.legal-notfound') && servedCss.includes('.app-footer') && servedCss.includes('.legal-notice-modal'));
 

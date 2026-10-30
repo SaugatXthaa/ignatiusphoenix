@@ -66,7 +66,7 @@ function t(name, ok, got) {
   t('scraper: new4 origin', cjs.includes('https://new4.movieshunt.website'), 'ORIGIN');
   t('scraper: R2 Range-verify rung present', cjs.includes('r2RangeOk'), 'Task-410 R2 rung');
   const vIdx = fs.readFileSync(`${ROOT}/src/index.js`, 'utf8');
-  t('VERSION bumped to 1.9.201', vIdx.includes("const VERSION = '1.9.201';"), 'version const');
+  t('VERSION is a 1.9.x literal (shape pin, memory s66 — stops the per-task drift)', /const VERSION = '1\.9\.\d+';/.test(vIdx), 'version const');
 }
 
 // ── Part C: config-UI polish (Sources grid + Formatter tab) ─────────────────
@@ -81,7 +81,7 @@ function t(name, ok, got) {
   t('UI: season-pack filename preserved', ui.includes('Series.Title.S02.COMPLETE.2160p.WEB-DL.DV.HDR10.DDP5.1.H.265-GROUP'), 'filename line');
   const html = fs.readFileSync(`${ROOT}/public/configure.html`, 'utf8');
   t('buster: configure.html pins js v=281 (Task 411)', html.includes('/public/configure.js?v=281'), 'v pin');
-  t('buster: css pin untouched at v=264', html.includes('/public/configure.css?v=264'), 'v pin');
+  t('buster: css pin v265 (Task 413 dead-rule prune)', html.includes('/public/configure.css?v=265'), 'v pin');
 }
 
 // ── Part D: real-server E2E ──────────────────────────────────────────────────
@@ -112,7 +112,7 @@ try {
 
   if (up) {
     const health = await (await fetch(`${BASE}/health`)).json();
-    t('health: version 1.9.201', health.version === '1.9.201', health.version);
+    t('health: version is a current 1.9.x (shape pin)', /^1\.9\.\d+$/.test(health.version || ''), health.version);
     t('health: 75 sources after revival', (health.sources || []).length === 75, (health.sources || []).length);
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
 
@@ -127,7 +127,7 @@ try {
     t('/sources.json: uhdmovies carries the 4K tag', uhd && (uhd.tags || []).includes('4K'), JSON.stringify(uhd?.tags));
 
     const man = await (await fetch(`${BASE}/manifest.json`)).json();
-    t('/manifest.json: version 1.9.201', man.version === '1.9.201', man.version);
+    t('/manifest.json: version is a current 1.9.x (shape pin)', /^1\.9\.\d+$/.test(man.version || ''), man.version);
     t('/manifest.json: stream resource intact', JSON.stringify(man.resources).includes('stream'), 'resources');
 
     const cfgPage = await (await fetch(`${BASE}/configure`)).text();

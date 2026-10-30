@@ -273,18 +273,7 @@
         font-size: 0.84rem;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
-      }
-
-      .preset-bar {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 6px;
-        margin-bottom: 12px;
-        padding-bottom: 12px;
-        border-bottom: 1px solid var(--line);
-      }
-
-      .preset-chip {
+      }.preset-chip {
         border: 1px solid var(--line);
         border-radius: 99px;
         background: var(--surface-2);
@@ -313,154 +302,7 @@
         grid-template-columns: 1fr;
         gap: 8px;
       }
-
-      .provider-card {
-        display: grid;
-        grid-template-columns: 200px 90px 1fr 110px;
-        align-items: center;
-        gap: 14px;
-        min-width: 0;
-        border: 1px solid var(--line);
-        border-radius: 8px;
-        background: var(--surface-2);
-        padding: 12px 14px;
-      }
-
-      .provider-name-cell {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        min-width: 0;
-      }
-
-      .status-dot {
-        width: 9px;
-        height: 9px;
-        flex-shrink: 0;
-        border-radius: 999px;
-        background: var(--subtle);
-      }
-
-      .status-dot.is-up { background: var(--success); }
-      .status-dot.is-down { background: var(--danger); }
-      .status-dot.is-unknown { background: var(--warning); }
-
-      .provider-name {
-        color: var(--text);
-        font-weight: 800;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-
-      .status-pill {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        padding: 3px 10px;
-        border-radius: 99px;
-        font-size: 0.7rem;
-        font-weight: 700;
-        text-transform: uppercase;
-        letter-spacing: 0.03em;
-        white-space: nowrap;
-      }
-
-      .status-pill.is-up {
-        color: var(--success);
-        background: color-mix(in srgb, var(--success) 14%, transparent);
-        border: 1px solid color-mix(in srgb, var(--success) 30%, transparent);
-      }
-
-      .status-pill.is-down {
-        color: var(--danger);
-        background: color-mix(in srgb, var(--danger) 14%, transparent);
-        border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
-      }
-
-      .status-pill.is-unknown {
-        color: var(--warning);
-        background: color-mix(in srgb, var(--warning) 14%, transparent);
-        border: 1px solid color-mix(in srgb, var(--warning) 30%, transparent);
-      }
-
-      .provider-detail {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 4px 6px;
-        min-width: 0;
-      }
-
-      .provider-tag {
-        display: inline-block;
-        padding: 1px 7px;
-        border: 1px solid var(--line);
-        border-radius: 99px;
-        font-size: 0.67rem;
-        font-weight: 600;
-        line-height: 1.4;
-        color: var(--muted);
-        background: color-mix(in srgb, var(--subtle) 8%, transparent);
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        max-width: 160px;
-      }
-
-      .provider-tag.more {
-        color: var(--subtle);
-      }
-
-
-      .provider-error {
-        color: var(--danger);
-        font-size: 0.78rem;
-        font-weight: 600;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-
-      .provider-stats {
-        display: flex;
-        flex-direction: column;
-        align-items: flex-end;
-        gap: 2px;
-        text-align: right;
-        font-variant-numeric: tabular-nums;
-      }
-
-      .provider-streams {
-        color: var(--text);
-        font-weight: 800;
-        font-size: 0.9rem;
-      }
-
-      .provider-timing {
-        color: var(--muted);
-        font-size: 0.74rem;
-        font-weight: 700;
-      }
-
-      /* Task 188: long-window stability chip — muted by default, warm tone
-         when a source flaps a lot (>= 6 up/down flips in the retained ring). */
-      .provider-stability {
-        color: var(--muted);
-        font-size: 0.74rem;
-        font-weight: 700;
-        padding: 1px 7px;
-        border: 1px solid var(--line);
-        border-radius: 999px;
-        white-space: nowrap;
-      }
-
-      .provider-stability.flappy {
-        color: var(--warn, #e0a63a);
-        border-color: var(--warn, #e0a63a);
-      }
-
-      /* ── r24 status redesign (user order: below the Provider status header,
+/* ── r24 status redesign (user order: below the Provider status header,
          same to same as the penguplaydemo status section — search, All/Up/Down
          chips, A-Z/Streams/Speed sorting, provider rows with test tags, a
          24-check history strip and a streams/ms right column) ── */
@@ -622,23 +464,7 @@
         color: var(--subtle);
         font-size: 0.82rem;
         font-weight: 600;
-      }
-
-      .footer-links {
-        display: flex;
-        gap: 18px;
-      }
-
-      .footer-links a {
-        color: var(--muted);
-        text-decoration: none;
-      }
-
-      .footer-links a:hover {
-        color: var(--accent);
-      }
-
-      .empty-state {
+      }.empty-state {
         padding: 32px 0;
         text-align: center;
         color: var(--muted);
@@ -649,20 +475,7 @@
       @media (max-width: 900px) {
         .metric-row {
           grid-template-columns: 1fr 1fr;
-        }
-
-        .provider-card {
-          grid-template-columns: 1fr;
-          gap: 8px;
-        }
-
-        .provider-stats {
-          align-items: flex-start;
-          text-align: left;
-          flex-direction: row;
-          gap: 10px;
-        }
-      }
+        }}
 
       @media (max-width: 720px) {
         .app-shell {
