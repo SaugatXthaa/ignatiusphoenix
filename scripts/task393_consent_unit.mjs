@@ -176,8 +176,8 @@ console.log('§1b static source pins (status page parity)');
 
 // ⑦ Server version bump.
 {
-  t('VERSION is 1.9.200 (Task 408)', srv.includes("const VERSION = '1.9.200';"));
-  t('Task 408 comment rides the version line', srv.includes("const VERSION = '1.9.200';  // Task 408"));
+  t('VERSION is 1.9.201 (Task 410)', srv.includes("const VERSION = '1.9.201';"));
+  t('Task 410 comment rides the version line', srv.includes("const VERSION = '1.9.201';  // Task 410"));
 }
 
 // ══ §2 real-server E2E ══════════════════════════════════════════════════════

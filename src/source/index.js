@@ -39,11 +39,12 @@ import { Cinecat } from './Cinecat.js';
 //   files + engine deleted with the Task-359 protocol trail.
 // HDHub4u v2 — movies/TV via new5.hdhub4u.cl sitemap search (up to 4K)
 import { HDHub4uV2 } from './HDHub4uV2.js';
-// MoviesHunt v2 REMOVED Task 408 (2026-10-31) — upstream dead: the whole
-// movieshunt domain family (.casa→.icu→.ws→.app) now 302s to a static
-// "Official Site" portal with NO search API (new3.movieshunt.website 302s
-// every path incl. /lookup.php to a Google search). Import + instance
-// deleted with the scraper; task110_boot_verify pins the absence.
+// MoviesHunt v2 REVIVED Task 410 (2026-10-31) on new4.movieshunt.website per
+// user request ("Check this is the new site for movieshunt… Only add if it
+// works") — upstream verified live BEFORE the code landed (lookup.php JSON
+// contract, abhilinks → hubcloud.ist → 206-verified R2 4K finals, anime
+// season packs). Was removed Task 408 when new3 died.
+import { MoviesHuntV2 } from './MoviesHuntV2.js';
 // MoviesDrive v2 — movies/TV via new3.moviesdrive.christmas WP API (up to 4K)
 import { MoviesDriveV2 } from './MoviesDriveV2.js';
 // Task 209 (user-uploaded drafts ported to the .cjs layer, live-verified):
@@ -437,7 +438,10 @@ export const createSources = (fetcher) => {
     // entry from Render's datacenter egress; registration + files deleted.
     // HDHub4u v2 — movies/TV via new5.hdhub4u.cl sitemap search (up to 4K)
     new HDHub4uV2(fetcher),
-    // MoviesHunt v2 REMOVED Task 408 — upstream dead (see import comment).
+    // MoviesHunt v2 — movies/TV/anime via new4.movieshunt.website → abhilinks
+    // → hubcloud.ist → R2/GDrive finals (up to 2160p 4K HDR10+/DV, ESub;
+    // Task 410 revival — upstream verified live first)
+    new MoviesHuntV2(fetcher),
     // MoviesDrive v2 — movies/TV via new3.moviesdrive.christmas WP API (up to 4K)
     new MoviesDriveV2(fetcher),
     // KatDrama — movies/TV via new.katmoviehd.top + new.katdrama.my (SvelteKit

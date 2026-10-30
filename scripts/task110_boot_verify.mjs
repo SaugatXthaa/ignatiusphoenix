@@ -33,17 +33,17 @@ for (const id of ['purstream', 'dahmermovies4k']) {
   console.log(`nxsha: ${gone ? 'REMOVED ✓' : 'STILL PRESENT ✗'}`);
   if (!gone) bad++;
 }
-// movieshuntv2 REMOVED 2026-10-31 (Task 408) — upstream dead: the whole
-// movieshunt domain family 302s to a static "Official Site" portal with NO
-// search API (new3.movieshunt.website 302s every path incl. /lookup.php to
-// a Google search). Import, instance, wave-0 entry, nuvio routing and the
-// static tags row all deleted; the wave-0 slot is freed for the Task-408
-// measured 4K group.
+// movieshuntv2 REVIVED 2026-10-31 (Task 410) on new4.movieshunt.website per
+// user request — upstream verified live BEFORE the code landed (lookup.php
+// same JSON contract, abhilinks → hubcloud.ist → 206-verified R2 4K finals,
+// anime season packs). Was removed Task 408 when new3 died (new3 still 302s
+// every path to a Google search — re-measured the same day). Presence pins:
+// roster entry, wave-0 4K-group placement, nuvio routing, 4K tags row.
 {
-  const gone = !ids.has('movieshuntv2');
-  console.log(`movieshuntv2: ${gone ? 'REMOVED ✓' : 'STILL PRESENT ✗'}`);
-  if (!gone) bad++;
-  if (registry.isNuvioRouted('movieshuntv2')) { console.log('movieshuntv2 nuvio-routing STILL PRESENT ✗'); bad++; }
+  const back = ids.has('movieshuntv2');
+  console.log(`movieshuntv2: ${back ? 'REVIVED ✓' : 'MISSING ✗'}`);
+  if (!back) bad++;
+  if (!registry.isNuvioRouted('movieshuntv2')) { console.log('movieshuntv2 nuvio-routing MISSING ✗'); bad++; }
 }
 
 // 1. Registry sync assertions

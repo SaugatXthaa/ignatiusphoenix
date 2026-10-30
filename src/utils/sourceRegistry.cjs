@@ -58,9 +58,11 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   // "Returning 0 streams" (measured locally: /stream?sources=dexter → 0 while
   // /debug/source isolated → 4). Registration restores the cards end-to-end.
   'dexter',
-  // movieshuntv2 REMOVED Task 408 — upstream dead (search API gone; the
-  // domain family 302s to a static portal). Registration deleted with the
-  // source; task110_boot_verify pins the absence.
+  // movieshuntv2 REVIVED Task 410 (2026-10-31) on new4.movieshunt.website —
+  // upstream verified live before the code landed (lookup.php JSON contract,
+  // abhilinks → hubcloud.ist → 206-verified R2 4K finals). The Task-408
+  // removal comment above refers to the dead new3 host.
+  'movieshuntv2',
   'hindmovie', 'hdhub4uv2', 'moviesdrivev2',
   // Task 209: katdrama ships hubcloud/gdflix PAGE cards resolved downstream
   // by HubExtractor — exactly the moviesdrivev2 flow; without registration

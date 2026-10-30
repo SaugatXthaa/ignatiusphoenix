@@ -1206,6 +1206,14 @@ const WAVE1_SOURCE_ORDER = [
   'hdhub4uv2',     // Task 408: 24→13 — 2160p @3.2s isolated (Oppenheimer)
   'cinejoyaio',    // Task 408: 26→14 — ~2s cold incl 2160p (Lisbon)
   'atlantic',      // Task 408: 27→15 — 2.5-3.2s cold incl 2160p (Orbit/Aphrodite)
+  // Task 410: movieshuntv2 REVIVED on new4 — same hubcloud-final class as the
+  // 4K group (abhilinks → hubcloud.ist → gamerxyt → R2 206-verified direct /
+  // lh3), measured 7 cards incl 2160p on the revived scraper (Interstellar
+  // standalone) with the movie path sorting 2160p chains FIRST (Task 154
+  // rank) — a wave-1 start would structurally miss the budget (the Task-66
+  // starvation signature). Sits directly after the measured 4K group it
+  // belongs to; gdflix's new Turnstile gate costs it nothing (honest null).
+  'movieshuntv2',  // Task 410: 16 — 7 @ up to 2160p (R2 direct) standalone revived
   // Task 66: cinewave/watchseries/necro moved UP from the wave-0 tail.
   // The "heavy aggregator" label was wrong for cinewave — measured cold
   // 46 cards @1.5s isolated (its pixeldrain finals are instant HEADs; the

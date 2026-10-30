@@ -27,8 +27,10 @@ function t(name, ok, got) {
   const ids = [...body.matchAll(/'([a-z0-9]+)'/g)].map(m => m[1]);
   const idx = (id) => ids.indexOf(id);
 
-  t('wave-0 roster: 30 members', ids.length === 30, ids.length);
-  t('wave-0: movieshuntv2 removed', !ids.includes('movieshuntv2'), ids.join(','));
+  t('wave-0 roster: 31 members', ids.length === 31, ids.length);
+  // Task 410: movieshuntv2 REVIVED into the measured 4K group (position 16).
+  t('wave-0: movieshuntv2 revived', ids.includes('movieshuntv2'), ids.join(','));
+  t('wave-0: movieshuntv2 rides the 4K group (after atlantic, before cinewave)', idx('movieshuntv2') > idx('atlantic') && idx('movieshuntv2') < idx('cinewave'), idx('movieshuntv2'));
   const light = ids.slice(0, 10);
   t('wave-0: light batch + cinecat unchanged (positions 1-10)',
     JSON.stringify(light) === JSON.stringify(['moviebox', 'vidlink2', 'vidfast', 'vidsrcsbs', 'vegamovies', 'anisnatch', 'devideosrc', 'dexter', 'animecube', 'cinecat']),
@@ -49,19 +51,22 @@ function t(name, ok, got) {
   t('wave-2: no movieshuntv2 drift', !w2.includes('movieshuntv2'), w2.join(','));
 }
 
-// ── Part B: source/registration removal (movieshuntv2) ──────────────────────
+// ── Part B: source/registration revival (movieshuntv2, Task 410) ────────────
 {
   const sidx = fs.readFileSync(`${ROOT}/src/source/index.js`, 'utf8');
-  t('source/index.js: no MoviesHuntV2 import', !/import \{ MoviesHuntV2 \}/.test(sidx), 'import line');
-  t('source/index.js: no new MoviesHuntV2 instance', !/new MoviesHuntV2\(/.test(sidx), 'instance line');
+  t('source/index.js: MoviesHuntV2 import present', /import \{ MoviesHuntV2 \}/.test(sidx), 'import line');
+  t('source/index.js: new MoviesHuntV2 instance present', /new MoviesHuntV2\(/.test(sidx), 'instance line');
   const reg = fs.readFileSync(`${ROOT}/src/utils/sourceRegistry.cjs`, 'utf8');
-  t('sourceRegistry: movieshuntv2 un-routed', !reg.includes("'movieshuntv2'"), 'routing row');
+  t('sourceRegistry: movieshuntv2 routed', reg.includes("'movieshuntv2'"), 'routing row');
   const cfg = fs.readFileSync(`${ROOT}/src/utils/addonConfig.cjs`, 'utf8');
-  t('addonConfig: movieshuntv2 static tags row removed', !cfg.includes("'movieshuntv2':"), 'tags row');
-  t('MoviesHuntV2.js deleted', !fs.existsSync(`${ROOT}/src/source/MoviesHuntV2.js`), 'file');
-  t('movieshunt_v2.cjs deleted', !fs.existsSync(`${ROOT}/src/nuvio/movieshunt_v2.cjs`), 'file');
+  t('addonConfig: movieshuntv2 static tags row present (4K)', /'movieshuntv2':\s*\['4K'/.test(cfg), 'tags row');
+  t('MoviesHuntV2.js present', fs.existsSync(`${ROOT}/src/source/MoviesHuntV2.js`), 'file');
+  t('movieshunt_v2.cjs present', fs.existsSync(`${ROOT}/src/nuvio/movieshunt_v2.cjs`), 'file');
+  const cjs = fs.readFileSync(`${ROOT}/src/nuvio/movieshunt_v2.cjs`, 'utf8');
+  t('scraper: new4 origin', cjs.includes('https://new4.movieshunt.website'), 'ORIGIN');
+  t('scraper: R2 Range-verify rung present', cjs.includes('r2RangeOk'), 'Task-410 R2 rung');
   const vIdx = fs.readFileSync(`${ROOT}/src/index.js`, 'utf8');
-  t('VERSION bumped to 1.9.200', vIdx.includes("const VERSION = '1.9.200';"), 'version const');
+  t('VERSION bumped to 1.9.201', vIdx.includes("const VERSION = '1.9.201';"), 'version const');
 }
 
 // ── Part C: config-UI polish (Sources grid + Formatter tab) ─────────────────
@@ -107,20 +112,22 @@ try {
 
   if (up) {
     const health = await (await fetch(`${BASE}/health`)).json();
-    t('health: version 1.9.200', health.version === '1.9.200', health.version);
-    t('health: 74 sources after removal', (health.sources || []).length === 74, (health.sources || []).length);
-    t('health: no movieshuntv2 in boot roster', !(health.sources || []).includes('movieshuntv2'), 'roster');
+    t('health: version 1.9.201', health.version === '1.9.201', health.version);
+    t('health: 75 sources after revival', (health.sources || []).length === 75, (health.sources || []).length);
+    t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
 
     const sj = await (await fetch(`${BASE}/sources.json`)).json();
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
-    t('/sources.json: 74 rows', arr.length === 74, arr.length);
-    t('/sources.json: no movieshuntv2 row', !arr.some((s) => s.id === 'movieshuntv2'), 'row');
+    t('/sources.json: 75 rows', arr.length === 75, arr.length);
+    t('/sources.json: movieshuntv2 row present', arr.some((s) => s.id === 'movieshuntv2'), 'row');
+    const mhv2 = arr.find((s) => s.id === 'movieshuntv2');
+    t('/sources.json: movieshuntv2 carries the 4K tag', mhv2 && (mhv2.tags || []).includes('4K'), JSON.stringify(mhv2?.tags));
     const uhd = arr.find((s) => s.id === 'uhdmovies');
     t('/sources.json: uhdmovies carries the 4K tag', uhd && (uhd.tags || []).includes('4K'), JSON.stringify(uhd?.tags));
 
     const man = await (await fetch(`${BASE}/manifest.json`)).json();
-    t('/manifest.json: version 1.9.200', man.version === '1.9.200', man.version);
+    t('/manifest.json: version 1.9.201', man.version === '1.9.201', man.version);
     t('/manifest.json: stream resource intact', JSON.stringify(man.resources).includes('stream'), 'resources');
 
     const cfgPage = await (await fetch(`${BASE}/configure`)).text();
