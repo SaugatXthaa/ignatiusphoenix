@@ -82,6 +82,10 @@ console.log('anisnatch (Task 120 — expect a row):', JSON.stringify(ani));
 // hardcoded roster size (hardcoded counts drifted at Task 148 and again at
 // Tasks 166/173).
 if (src.length !== sources.length || p || d || n || !ani) bad++;
+
+const atv = src.find(s => s.id === 'asiantv');
+console.log('asiantv (Task 150-asiantv — expect a row):', JSON.stringify(atv));
+if (!atv) bad++;
 const man = await (await fetch('http://127.0.0.1:7155/manifest.json')).json();
 console.log('manifest:', man.name, '| resources:', (man.resources || []).map(r => r.name).join(','));
 

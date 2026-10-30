@@ -104,6 +104,12 @@ const DIRECT_CDN_HOSTS = [
   // fetches the whole HLS tree with its own proxyHeaders (same measured
   // contract as cdn.4animo.xyz above).
   'acek-cdn.com',
+  // AsianTV (asiantv1.lol) — drive.asiantv1.lol /img/<hash>/master.m3u8
+  // direct HLS (measured: 200 UA-only, CORS *, no Referer gating; segments
+  // on dianNN.sbs are real MPEG-TS, ffprobe-verified h264+aac). Open host —
+  // passthrough untouched, the PLAYER fetches master→variant→segments
+  // directly (no /proxy hop needed, no headers).
+  'drive.asiantv1.lol',
 ];
 
 // Google Drive hosts that DON'T support HTTP Range requests.

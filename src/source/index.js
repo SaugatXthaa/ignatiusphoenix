@@ -208,6 +208,9 @@ import { Castle } from './Castle.js';
 //   The NXSHA_PROXY owner option was the structural fix; user chose removal.
 //   VidSrcSbs's separate web.nxsha.app EMBED row is unaffected (different
 //   surface, its own provider list).
+// asiantv1.lol — Asian dramas/movies/shows via its JSON API (direct HLS,
+//   per-language servers, live height parsing; measured recon in AsianTV.js)
+import { AsianTV } from './AsianTV.js';
 // anisnatch — anisnatch.top anime hub (Task 120): encrypted-API RE (clean
 //   cipher byte-verified against the site's own bundle), ~20 servers per
 //   episode across sub/dub/soft-sub, direct HLS/TS with per-family Referer,
@@ -519,6 +522,11 @@ export const createSources = (fetcher) => {
     //   bootstrap; premium-locked skipped; quality → meta.height up to 4K)
     new Moflix(fetcher),
     // antarctica REMOVED 2026-09 (user request) — source + provider deleted.
+    // asiantv1.lol — Asian dramas/movies/shows (HK TVB / K-drama / C-drama),
+    //   direct CORS-open HLS (1080p measured; height parsed live), one card
+    //   per language server, fail-honest master validation, no /proxy needed
+    //   (CORS *, no Referer gating — measured)
+    new AsianTV(fetcher),
   ].filter(source => !disabledSources.includes(source.id));
 
   // Task 110: auto-sync — every source's declared capabilities (Nuvio
