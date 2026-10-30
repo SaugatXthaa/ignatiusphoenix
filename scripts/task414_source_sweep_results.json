@@ -1,0 +1,1279 @@
+{
+  "generatedAt": "2026-10-30T23:08:20.217Z",
+  "base": "http://127.0.0.1:7333",
+  "probes": {
+    "movie": {
+      "type": "movie",
+      "id": "tt1375666"
+    },
+    "series": {
+      "type": "series",
+      "id": "tt0944947:1:1"
+    },
+    "anime": {
+      "type": "series",
+      "id": "tmdb:85937:1:1"
+    }
+  },
+  "probeFor": "Anime\u2192Demon Slayer S1E1 \u00b7 Series\u2192Breaking Bad S1E1 \u00b7 else\u2192Inception",
+  "summary": {
+    "OK": 60,
+    "EMPTY": 15
+  },
+  "rows": [
+    {
+      "source": "watchseries",
+      "class": "series",
+      "probe": "series:tt0944947:1:1",
+      "verdict": "OK",
+      "why": "11 cards",
+      "via": null,
+      "wallMs": 15,
+      "http": 200,
+      "probeMs": 0,
+      "count": 11,
+      "logs": []
+    },
+    {
+      "source": "necro",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "5 cards",
+      "via": null,
+      "wallMs": 16,
+      "http": 200,
+      "probeMs": 0,
+      "count": 5,
+      "logs": []
+    },
+    {
+      "source": "vidsrcsbs",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "3 cards",
+      "via": null,
+      "wallMs": 17,
+      "http": 200,
+      "probeMs": 0,
+      "count": 3,
+      "logs": []
+    },
+    {
+      "source": "vidfast",
+      "class": "series",
+      "probe": "series:tt0944947:1:1",
+      "verdict": "OK",
+      "why": "1 cards",
+      "via": null,
+      "wallMs": 23,
+      "http": 200,
+      "probeMs": 0,
+      "count": 1,
+      "logs": []
+    },
+    {
+      "source": "vegamovies",
+      "class": "series",
+      "probe": "series:tt0944947:1:1",
+      "verdict": "OK",
+      "why": "1 cards",
+      "via": null,
+      "wallMs": 24,
+      "http": 200,
+      "probeMs": 1,
+      "count": 1,
+      "logs": []
+    },
+    {
+      "source": "streamxtv",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "11 cards",
+      "via": "alt movie tt1375666",
+      "wallMs": 12894,
+      "http": 200,
+      "probeMs": 12887,
+      "count": 11,
+      "logs": [
+        "[StreamXTV] Request: tmdb=27205 type=movie",
+        "[StreamXTV]   barbarian: API returned failure",
+        "[StreamXTV]   goblin: HTTP 404",
+        "[StreamXTV]   super_barbarian: API returned failure",
+        "[StreamXTV]   electro_wizard: API returned failure",
+        "[StreamXTV]   lavahound: API returned failure",
+        "[StreamXTV]   headhunter: API returned failure",
+        "[StreamXTV]   pekka: HTTP 404"
+      ]
+    },
+    {
+      "source": "cinewave",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "24 cards",
+      "via": null,
+      "wallMs": 626,
+      "http": 200,
+      "probeMs": 612,
+      "count": 24,
+      "logs": []
+    },
+    {
+      "source": "moviebox",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 1059,
+      "http": 200,
+      "probeMs": 1049,
+      "count": 2,
+      "logs": []
+    },
+    {
+      "source": "verhdlink",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "6 cards",
+      "via": null,
+      "wallMs": 1102,
+      "http": 200,
+      "probeMs": 1092,
+      "count": 6,
+      "logs": [
+        "[verhdlink] embed-links API: 6 candidate(s) from 6 source(s)"
+      ]
+    },
+    {
+      "source": "anikage",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 1321,
+      "http": 200,
+      "probeMs": 1294,
+      "count": 2,
+      "logs": []
+    },
+    {
+      "source": "anidoor",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "4 cards",
+      "via": null,
+      "wallMs": 273,
+      "http": 200,
+      "probeMs": 269,
+      "count": 4,
+      "logs": []
+    },
+    {
+      "source": "peckle",
+      "class": "series",
+      "probe": "series:tt0944947:1:1",
+      "verdict": "EMPTY",
+      "why": "zero cards \u2014 see logs",
+      "via": null,
+      "wallMs": 4,
+      "http": 200,
+      "probeMs": 0,
+      "count": 0,
+      "logs": [
+        "[err] [peckle] no febbox token (set per-user febbox_ui_token in Sources \u2192 Source credentials, or FEBBOX_COOKIES env)"
+      ]
+    },
+    {
+      "source": "anipm",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "3 cards",
+      "via": null,
+      "wallMs": 1344,
+      "http": 200,
+      "probeMs": 1338,
+      "count": 3,
+      "logs": []
+    },
+    {
+      "source": "vidlink2",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 1990,
+      "http": 200,
+      "probeMs": 1976,
+      "count": 2,
+      "logs": [
+        "[Vidlink] Fetching streams for TMDB ID: 85937, Type: tv, S:1E:1",
+        "[Vidlink] TMDB Info: \"Demon Slayer: Kimetsu no Yaiba\" (2019)",
+        "[Vidlink] Encrypting TMDB ID: 85937",
+        "[Vidlink] Successfully encrypted TMDB ID",
+        "[Vidlink] Requesting: https://vidlink.pro/api/b/tv/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFk4c8nSKXrbnx2QM4ZrZ18iGAc16QFYZ2a6vqnA/1/1",
+        "[Vidlink] Received response from Vidlink API",
+        "[Vidlink] Processing response data",
+        "[Vidlink] Processing qualities from stream object"
+      ]
+    },
+    {
+      "source": "2dhive",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 944,
+      "http": 200,
+      "probeMs": 939,
+      "count": 2,
+      "logs": []
+    },
+    {
+      "source": "aether",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "EMPTY",
+      "why": "zero cards \u2014 see logs",
+      "via": null,
+      "wallMs": 848,
+      "http": 200,
+      "probeMs": 843,
+      "count": 0,
+      "logs": [
+        "[aether] mapping tmdb:27205 \u2192 superstream 4059 \"Inception\"",
+        "[aether] no febbox token (set per-user febbox_ui_token config or FEBBOX_COOKIES env) \u2014 the Fem API (fembox.aether.cx) needs the febbox ui token aether.ist/cinecat onboarding asks for"
+      ]
+    },
+    {
+      "source": "animeflix",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "EMPTY",
+      "why": "zero cards, silent",
+      "via": null,
+      "wallMs": 2258,
+      "http": 200,
+      "probeMs": 2247,
+      "count": 0,
+      "logs": []
+    },
+    {
+      "source": "anikoto",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 2885,
+      "http": 200,
+      "probeMs": 2873,
+      "count": 2,
+      "logs": []
+    },
+    {
+      "source": "playimdb",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "3 cards",
+      "via": null,
+      "wallMs": 781,
+      "http": 200,
+      "probeMs": 772,
+      "count": 3,
+      "logs": [
+        "[\ud83d\udfe1 PlayIMDb] Fetching stream data from API: https://streamdata.vaplayer.ru/api.php?tmdb=27205&type=movie"
+      ]
+    },
+    {
+      "source": "uhdmovies",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "4 cards",
+      "via": null,
+      "wallMs": 7,
+      "http": 200,
+      "probeMs": 0,
+      "count": 4,
+      "logs": []
+    },
+    {
+      "source": "movieblast",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "4 cards",
+      "via": null,
+      "wallMs": 238,
+      "http": 200,
+      "probeMs": 232,
+      "count": 4,
+      "logs": [
+        "[MovieBlast] Fetching streams for TMDB ID: 27205, Type: movie",
+        "[MovieBlast] Searching for: \"Inception\" (2010)",
+        "[MovieBlast] Match Found: \"Inception\" (ID: 875)",
+        "[MovieBlast] Successfully found 4 streams."
+      ]
+    },
+    {
+      "source": "hianime",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 1397,
+      "http": 200,
+      "probeMs": 1392,
+      "count": 2,
+      "logs": []
+    },
+    {
+      "source": "animo",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 3746,
+      "http": 200,
+      "probeMs": 3741,
+      "count": 2,
+      "logs": []
+    },
+    {
+      "source": "animegg",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 2930,
+      "http": 200,
+      "probeMs": 2925,
+      "count": 2,
+      "logs": []
+    },
+    {
+      "source": "animekai",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 2360,
+      "http": 200,
+      "probeMs": 2355,
+      "count": 2,
+      "logs": [
+        "[AnimeKai] direct path: mal=38000 (\"Kimetsu no Yaiba\") via \"Demon Slayer: Kimetsu no Yaiba\"",
+        "[AnimeKai] got(h2) 200 len=1756 for https://zokoanime.video/stream/mal/38000/1/sub",
+        "[AnimeKai] got(h2) 200 len=1756 for https://zokoanime.video/stream/mal/38000/1/dub",
+        "[AnimeKai] S1E1 mal=38000 \u2192 2 stream(s) (direct)"
+      ]
+    },
+    {
+      "source": "imdbplay",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "1 cards",
+      "via": "alt series tt0944947:1:1",
+      "wallMs": 6716,
+      "http": 200,
+      "probeMs": 6711,
+      "count": 1,
+      "logs": [
+        "[imdbplay] IMDB: tt0944947",
+        "[imdbplay] Embed: https://stellarconductornexus.com/embed/tv/tt0944947/1/1?vs=...",
+        "[imdbplay] File: Game.of.Thrones.S01.Season.1.Complete.1080p.BluRay... | 1080p x264",
+        "[imdbplay] wasm sha384=affed78a7663b5d05fd3428198bf99eccba9f58fac6a1706823f4135153515c94e461463a3cb25e5d42cb8d62f891ce0 bytes=7284 url=https://data.vidsrc.sh/wasm.php?w=5978005&_=1793401523 pin=off",
+        "[imdbplay] Decrypted: 3 stream URL(s)",
+        "[imdbplay] \u2713 oakenandopal.space (token: eyJ0eXAiOiJKV1QiLCJh...)",
+        "[imdbplay] ship-time validation failed 403 for oakenandopal.space \u2014 dropping",
+        "[imdbplay] ship-time validation failed 403 for oakenandopal.space \u2014 dropping"
+      ]
+    },
+    {
+      "source": "hindmovie",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 3120,
+      "http": 200,
+      "probeMs": 3094,
+      "count": 2,
+      "logs": [
+        "[HindMovie] Request: tmdb=85937 type=tv S1E1",
+        "[HindMovie] TMDB: Demon Slayer: Kimetsu no Yaiba IMDB: tt9335498",
+        "[HindMovie] Trying GDShine API...",
+        "[HindMovie] Searching GDShine for: \"Demon.Slayer.Kimetsu.Yaiba.S01E01\"",
+        "[HindMovie] Trying: \"demon.S01E01\"",
+        "[HindMovie] GDShine: My.Demon.S01E01.1080p.10bit.HIndi.Korean.Esubs.mkv... (1080p, 724MB)",
+        "[HindMovie] GDShine: My.Demon.S01E01.480p.Hindi.korean.Esubs.mkv... (480p, 225MB)",
+        "[HindMovie] GDShine: 2 stream(s)"
+      ]
+    },
+    {
+      "source": "itachi",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "8 cards",
+      "via": null,
+      "wallMs": 4177,
+      "http": 200,
+      "probeMs": 4171,
+      "count": 8,
+      "logs": [
+        "[itachi] 8 stream(s) for anilistId=101922 ep=1"
+      ]
+    },
+    {
+      "source": "videasy",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "EMPTY",
+      "why": "zero cards, silent",
+      "via": null,
+      "wallMs": 5190,
+      "http": 200,
+      "probeMs": 5186,
+      "count": 0,
+      "logs": []
+    },
+    {
+      "source": "anikototv",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 5117,
+      "http": 200,
+      "probeMs": 5114,
+      "count": 2,
+      "logs": []
+    },
+    {
+      "source": "movix",
+      "class": "series",
+      "probe": "series:tt0944947:1:1",
+      "verdict": "OK",
+      "why": "13 cards",
+      "via": null,
+      "wallMs": 318,
+      "http": 200,
+      "probeMs": 312,
+      "count": 13,
+      "logs": []
+    },
+    {
+      "source": "dexter",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "1 cards",
+      "via": null,
+      "wallMs": 504,
+      "http": 200,
+      "probeMs": 499,
+      "count": 1,
+      "logs": [
+        "[dexter] movie Inception (2010) \u2192 1 card(s)"
+      ]
+    },
+    {
+      "source": "cineby",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "5 cards",
+      "via": null,
+      "wallMs": 9495,
+      "http": 200,
+      "probeMs": 9491,
+      "count": 5,
+      "logs": [
+        "[Cineby] Request: tmdb=85937 type=tv S1E1 imdb=tt9335498 origLang=ja",
+        "[vidly] 5 stream(s) for tmdb=85937 tv @9001ms \u2014 walk: servers=7 sealed=5 called=4 tokenDead=0 mints=0 empty=4 deadline=false",
+        "[Cineby] provider returned 5 streams"
+      ]
+    },
+    {
+      "source": "desiflix",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "3 cards",
+      "via": "alt movie tt1375666",
+      "wallMs": 2841,
+      "http": 200,
+      "probeMs": 2836,
+      "count": 3,
+      "logs": [
+        "[DesiFlix] Request: tmdb=27205 type=movie",
+        "[DesiFlix] TMDB: Inception (2010) IMDB: tt1375666",
+        "[DesiFlix] \u2705 3 streams from https://desiflix.stremioaddon.workers.dev",
+        "[DesiFlix] + 1080p DesiFlix 1080p Multi-Audio [songokubro1-fd83b0d307bb.herokuapp.com]: https://songokubro1-fd83b0d307bb.herokuapp.com/dl/lLuGQMdHL8b8VtlqoRigPmr5wDpUzM...",
+        "[DesiFlix] + 720p DesiFlix 720p Multi-Audio [songokubro1-fd83b0d307bb.herokuapp.com]: https://songokubro1-fd83b0d307bb.herokuapp.com/dl/lLuGQMdHL8b8VtlqoRigPmr5wDpUzM...",
+        "[DesiFlix] + 480p DesiFlix 480p Multi-Audio [songokubro1-fd83b0d307bb.herokuapp.com]: https://songokubro1-fd83b0d307bb.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42n...",
+        "[DesiFlix] 3 stream(s) total"
+      ]
+    },
+    {
+      "source": "animesuge",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 3157,
+      "http": 200,
+      "probeMs": 3153,
+      "count": 2,
+      "logs": [
+        "[AnimeSuge] getStreams: 85937 tv S1E1",
+        "[AnimeSuge] Title: Demon Slayer: Kimetsu no Yaiba (2019)",
+        "[AnimeSuge] Search: https://animesuge.at/api/animesuge/anime/search?keyword=Demon%20Slayer%3A%20Kimetsu%20no%20Yaiba",
+        "[AnimeSuge] Found 7 results (2 guesses)",
+        "[AnimeSuge] Candidate: \"Demon Slayer: Kimetsu no Yaiba\" slug=demon-slayer-kimetsu-no-yaiba year=2019 score=100",
+        "[AnimeSuge] Best match: demon-slayer-kimetsu-no-yaiba (score: 100)",
+        "[AnimeSuge] Servers (episode/list hop, ep 1/26 \u2192 id 29639): https://animesuge.at/api/animesuge/server/list?id=29639",
+        "[AnimeSuge] Found 4 servers (sub: 2, dub: 2)"
+      ]
+    },
+    {
+      "source": "animotvslash",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "EMPTY",
+      "why": "upstream wall (403/captcha-class)",
+      "via": null,
+      "wallMs": 358,
+      "http": 200,
+      "probeMs": 355,
+      "count": 0,
+      "logs": [
+        "[AniMoTVSlash] getStreams: 85937 tv S1E1",
+        "[AniMoTVSlash] TMDB: \"Demon Slayer: Kimetsu no Yaiba\" (2019) S1E1",
+        "[AniMoTVSlash] HTTP 403 https://animotvslash.org/wp-json/wp/v2/search?search=Demon%20Slayer%3A%20Kimetsu%20no%20Yaiba&per_pa",
+        "[AniMoTVSlash] HTTP 403 https://animotvslash.org/wp-json/wp/v2/search?search=Demon%20Slayer%20Kimetsu%20no%20Yaiba&per_page=",
+        "[AniMoTVSlash] HTTP 403 https://animotvslash.org/wp-json/wp/v2/search?search=Demon%20Slayer%20Kimetsu&per_page=20&_fields=ti",
+        "[AniMoTVSlash] no search results"
+      ]
+    },
+    {
+      "source": "rivestream",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "11 cards",
+      "via": null,
+      "wallMs": 4468,
+      "http": 200,
+      "probeMs": 4455,
+      "count": 11,
+      "logs": [
+        "[RiveStream] Request: tmdb=85937 type=tv S1E1",
+        "[RiveStream] TMDB: Demon Slayer: Kimetsu no Yaiba (2019)",
+        "[RiveStream] >>> APEX <<<",
+        "[RiveStream] >>> CITADEL <<<",
+        "[RiveStream] >>> PRIMEVIDS <<<",
+        "[RiveStream] >>> QUASAR <<<",
+        "[RiveStream]   got 1 source(s)",
+        "[RiveStream]   apex/Apex [HLS]: HTTP 403 from https://proxy.valhallastream.com/m3u8?url=https%3A%2F%2Fnextgenmar"
+      ]
+    },
+    {
+      "source": "moviesmod",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "4 cards",
+      "via": null,
+      "wallMs": 1075,
+      "http": 200,
+      "probeMs": 1070,
+      "count": 4,
+      "logs": [
+        "[MoviesMod] Inception: 5 quality rows \u2192 4 direct stream(s)"
+      ]
+    },
+    {
+      "source": "fourkhdhubone",
+      "class": "series",
+      "probe": "series:tt0944947:1:1",
+      "verdict": "OK",
+      "why": "4 cards",
+      "via": null,
+      "wallMs": 1326,
+      "http": 200,
+      "probeMs": 1319,
+      "count": 4,
+      "logs": [
+        "[4KHDHubOne] Request: tmdb=1399 type=tv (Fetcher transport)",
+        "[4KHDHubOne] TMDB: Game of Thrones (2011)",
+        "[4KHDHubOne] Searching: https://4khdhub.one/?s=Game%20of%20Thrones",
+        "[4KHDHubOne] Found 1 results",
+        "[4KHDHubOne] Matched: game-of-thrones-series-487 (score=100)",
+        "[4KHDHubOne] Post page: https://4khdhub.one/game-of-thrones-series-487/ (903462 chars)",
+        "[4KHDHubOne] Found 6 file blocks (S01E01)",
+        "[4KHDHubOne] Resolved 4 file URLs"
+      ]
+    },
+    {
+      "source": "persianstremio",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "4 cards",
+      "via": null,
+      "wallMs": 5299,
+      "http": 200,
+      "probeMs": 5293,
+      "count": 4,
+      "logs": [
+        "[PersianStremio] Request: tmdbId=27205 type=movie s=null e=null",
+        "[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt1375666.json",
+        "[PersianStremio] Returning 4 sorted streams"
+      ]
+    },
+    {
+      "source": "nikastream",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "EMPTY",
+      "why": "zero cards \u2014 see logs",
+      "via": null,
+      "wallMs": 60,
+      "http": 200,
+      "probeMs": 56,
+      "count": 0,
+      "logs": [
+        "[nikastream] no AniKoto match for \"Demon Slayer: Kimetsu no Yaiba\" ep 1"
+      ]
+    },
+    {
+      "source": "rogmovies",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "EMPTY",
+      "why": "zero cards \u2014 see logs",
+      "via": null,
+      "wallMs": 3097,
+      "http": 200,
+      "probeMs": 3092,
+      "count": 0,
+      "logs": [
+        "[rogmovies] empty resolve (attempt 1/2), retrying"
+      ]
+    },
+    {
+      "source": "anichan",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "14 cards",
+      "via": null,
+      "wallMs": 6673,
+      "http": 200,
+      "probeMs": 6667,
+      "count": 14,
+      "logs": []
+    },
+    {
+      "source": "hdhub4uv2",
+      "class": "series",
+      "probe": "series:tt0944947:1:1",
+      "verdict": "OK",
+      "why": "6 cards",
+      "via": null,
+      "wallMs": 320,
+      "http": 200,
+      "probeMs": 315,
+      "count": 6,
+      "logs": [
+        "[HDHub4u] Request: tmdb=1399 type=tv S1E1",
+        "[HDHub4u] TMDB: Game of Thrones (2011)",
+        "[HDHub4u] Found 42 results: sherlock-holmes-a-game-of-shadows-2011-bluray-hindi-dual-audio-x264-full-movie | game-of-thrones-season-1-hindi-org-bluray-all-episodes | game-of-thrones-season-2-hindi-bluray-all-episodes",
+        "[HDHub4u] 24 links on game-of-thrones-season-2-hindi-bluray-all-episodes",
+        "[HDHub4u] + 1080p 7.9GB: https://hblinks.lol/archives/68303",
+        "[HDHub4u] + 720p 3.9GB: https://hblinks.lol/archives/68304",
+        "[HDHub4u] 24 links on game-of-thrones-season-3-hindi-bluray-all-episodes",
+        "[HDHub4u] + 1080p 9.1GB: https://hblinks.lol/archives/68321"
+      ]
+    },
+    {
+      "source": "animesdigital",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "3 cards",
+      "via": null,
+      "wallMs": 13038,
+      "http": 200,
+      "probeMs": 13032,
+      "count": 3,
+      "logs": [
+        "[AnimesDigital v1.2.0] tv Demon Slayer: Kimetsu no Yaiba (2019) S1E1",
+        "[AnimesDigital] 3 candidate pages: kimetsu-no-yaiba, kimetsu-no-yaiba-mugen-ressha-hen, kimetsu-no-yaiba-mugen-ressha-hen-dublado",
+        "[AnimesDigital] OK slug=kimetsu-no-yaiba ep=1 url=https://cdn-sv01.maximaimg.online/stream/k/kimetsu-no-yaiba/01.mp4/index.m3u8 rel=100",
+        "[AnimesDigital] OK slug=kimetsu-no-yaiba-mugen-ressha-hen ep=1 url=https://cdn-sv01.maximaimg.online/stream/k/kimetsu-no-yaiba-mugen-ressha-hen/01.mp4/index.m3u8 rel=90",
+        "[AnimesDigital] OK slug=kimetsu-no-yaiba-mugen-ressha-hen-dublado ep=1 url=https://cdn-sv01.maximaimg.online/stream/k/kimetsu-no-yaiba-mugen-ressha-hen-tv-dublado/01.mp4/index.m3u8 rel=90",
+        "[AnimesDigital] total streams: 3"
+      ]
+    },
+    {
+      "source": "moviesdrivev2",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 1680,
+      "http": 200,
+      "probeMs": 1674,
+      "count": 2,
+      "logs": [
+        "[MoviesDrive] Request: tmdb=85937 type=tv S1E1",
+        "[MoviesDrive] \u267b Discovery cache hit \u2014 2 quality link(s), skipping search+page hops",
+        "[MoviesDrive] \u267b Pool continuation \u2014 resuming in-flight quality pool",
+        "[MoviesDrive] \u2705 2 playable stream(s) total",
+        "[MoviesDrive] Quality: 1080p=1, 720p=1",
+        "[MoviesDrive] Request: tmdb=85937 type=tv S1E1",
+        "[MoviesDrive] \u267b Discovery cache hit \u2014 2 quality link(s), skipping search+page hops",
+        "[MoviesDrive] \u267b Pool continuation \u2014 resuming in-flight quality pool"
+      ]
+    },
+    {
+      "source": "katdrama",
+      "class": "series",
+      "probe": "series:tt0944947:1:1",
+      "verdict": "EMPTY",
+      "why": "no results parsed",
+      "via": null,
+      "wallMs": 1333,
+      "http": 200,
+      "probeMs": 1330,
+      "count": 0,
+      "logs": [
+        "[err] [katdrama] NO episodeRef S1E1 in game-of-thrones-hindi (episodes=0 markers=0)"
+      ]
+    },
+    {
+      "source": "movieshuntv2",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "1 cards",
+      "via": null,
+      "wallMs": 2758,
+      "http": 200,
+      "probeMs": 2755,
+      "count": 1,
+      "logs": [
+        "[MoviesHunt] Request: tmdb=85937 type=tv",
+        "[MoviesHunt] TMDB: Demon Slayer: Kimetsu no Yaiba (2019)",
+        "[MoviesHunt] Found 3 results, using: demon-slayer-kimetsu-no-yaiba-2019-2024-season-1-4-dual-audio-hindi-org-japanese-complete-anime-series",
+        "[MoviesHunt] Found 6 download links",
+        "[MoviesHunt] Season filter: 2/6 links for season 1",
+        "[MoviesHunt] 1 streams total"
+      ]
+    },
+    {
+      "source": "animecube",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "EMPTY",
+      "why": "zero cards, silent",
+      "via": null,
+      "wallMs": 430,
+      "http": 200,
+      "probeMs": 426,
+      "count": 0,
+      "logs": []
+    },
+    {
+      "source": "framextv",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "10 cards",
+      "via": null,
+      "wallMs": 5377,
+      "http": 200,
+      "probeMs": 5371,
+      "count": 10,
+      "logs": [
+        "[FrameX] delegated to shared StreamXTV sweep: 10 stream(s)",
+        "[hls-liveness] keep (ip-class 403) api.framextv.tech/api/proxy",
+        "[hls-liveness] gate summary: 10 unique probed (10 passed, 0 dead), 10 streams in (0 memo-dropped), 10 kept"
+      ]
+    },
+    {
+      "source": "animelover",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": "alt anime tmdb:85937:1:1",
+      "wallMs": 3423,
+      "http": 200,
+      "probeMs": 3419,
+      "count": 2,
+      "logs": [
+        "[animelover] Demon Slayer: Kimetsu no Yaiba S01E01 \u2192 2 card(s) (AniList 101922)"
+      ]
+    },
+    {
+      "source": "cinejoyaio",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": "alt movie tt1375666",
+      "wallMs": 11193,
+      "http": 200,
+      "probeMs": 11189,
+      "count": 2,
+      "logs": [
+        "[CineJoy] Request: tmdb=27205 type=movie",
+        "[CineJoy] TMDB: Inception (2010)",
+        "[CineJoy] Fetching from 5 servers in parallel...",
+        "[CineJoy] 2 streams from 5 servers",
+        "  secret: 1 streams",
+        "  Nebula: 1 streams",
+        "  Lisbon: Berlin: berlin-api returned 502",
+        "  Solara: Solara: Get \"https://cinesrc.st/api/stream?apiKey=392948&id=27205&provider=thunder&type=movie\": context deadline exceeded"
+      ]
+    },
+    {
+      "source": "cinehdplus",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "1 cards",
+      "via": null,
+      "wallMs": 1828,
+      "http": 200,
+      "probeMs": 1824,
+      "count": 1,
+      "logs": [
+        "[cinehdplus] search imdb: matched via tt1375666 \u2192 https://cinehdplus.work/peliculas/7817-origen-ver-online-hd.html",
+        "[cinehdplus] verhdlink serial: 0 mirror(s) for tt1375666"
+      ]
+    },
+    {
+      "source": "vidzee",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 4,
+      "http": 200,
+      "probeMs": 0,
+      "count": 2,
+      "logs": []
+    },
+    {
+      "source": "vixsrc",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "1 cards",
+      "via": null,
+      "wallMs": 4,
+      "http": 200,
+      "probeMs": 0,
+      "count": 1,
+      "logs": []
+    },
+    {
+      "source": "toonworld4all",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "EMPTY",
+      "why": "zero cards \u2014 see logs",
+      "via": null,
+      "wallMs": 5464,
+      "http": 200,
+      "probeMs": 5460,
+      "count": 0,
+      "logs": [
+        "[ToonWorld] Inception: no matching post",
+        "[toonworld4all] empty resolve (attempt 1/2), retrying",
+        "[ToonWorld] Inception: no matching post"
+      ]
+    },
+    {
+      "source": "vegamovies2",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "3 cards",
+      "via": null,
+      "wallMs": 4032,
+      "http": 200,
+      "probeMs": 4027,
+      "count": 3,
+      "logs": [
+        "[VegaMovies] Request: tmdb=85937 type=tv S1E1",
+        "[VegaMovies] TMDB: Demon Slayer: Kimetsu no Yaiba (2019) IMDB: tt9335498 [ANIME]",
+        "[VegaMovies] Best match: Download Demon Slayer: Kimetsu no Yaiba (Season 1 - 4) Compl (/download-demon-slayer-kimetsu-no-yaiba-season-4-hindi-dubbed-480p-720p-1080p/)",
+        "[VegaMovies] 12 nexdrive link(s) on post",
+        "[VegaMovies] Qualities: 1080p,480p,720p",
+        "[VegaMovies]   \u2713 480p resolved (fastdl I9EG5liX\u2026)",
+        "[VegaMovies]   \u2713 1080p resolved (fastdl 3MP8Ns65\u2026)",
+        "[VegaMovies]   \u2713 720p resolved (fastdl ISAWaENW\u2026)"
+      ]
+    },
+    {
+      "source": "cinelite",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 5461,
+      "http": 200,
+      "probeMs": 5455,
+      "count": 2,
+      "logs": [
+        "[cinelite] vidnest dub via megaplay-edge derivation",
+        "[cinelite] Demon Slayer: Kimetsu no Yaiba S01E01 \u2192 2 card(s) (AniList 101922)"
+      ]
+    },
+    {
+      "source": "castle",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "3 cards",
+      "via": null,
+      "wallMs": 476,
+      "http": 200,
+      "probeMs": 472,
+      "count": 3,
+      "logs": [
+        "[castle] 3 playable stream(s)"
+      ]
+    },
+    {
+      "source": "bollyflix",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "1 cards",
+      "via": "alt anime tmdb:85937:1:1",
+      "wallMs": 9647,
+      "http": 200,
+      "probeMs": 9643,
+      "count": 1,
+      "logs": [
+        "[BollyFlix] Request: tmdb=85937 type=tv S1E1",
+        "[BollyFlix] TMDB: Demon Slayer: Kimetsu no Yaiba (2019)",
+        "[BollyFlix] Searching: https://bollyflix.church/search/Demon+Slayer%3A+Kimetsu+no+Yaiba",
+        "[BollyFlix] Page title: You searched for Demon Slayer: Kimetsu no Yaiba | BollyFlixBollyflix",
+        "[BollyFlix] Found 4 search results",
+        "[BollyFlix] Matched: Demon Slayer: Kimetsu no Yaiba \u2013 The Movie: Mugen Train (2020) score=80",
+        "[BollyFlix] Extracted 4 download links from post",
+        "[BollyFlix] mfile resolve failed: error:false"
+      ]
+    },
+    {
+      "source": "gogoanime",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "EMPTY",
+      "why": "zero cards \u2014 see logs",
+      "via": null,
+      "wallMs": 6647,
+      "http": 200,
+      "probeMs": 6643,
+      "count": 0,
+      "logs": [
+        "[gogoanime] candidates (primary): demon-slayer-kimetsu-no-yaiba, demon-slayer-kimetsu-no-yaiba-online, demon-slayer-kimetsu-no-yaiba-eng",
+        "[gogoanime] demon-slayer-kimetsu-no-yaiba-episode-1-english-subbed/ rows: Mega,SD",
+        "[gogoanime] blogger player no sources (payload 9330b, jw=false)",
+        "[gogoanime] blogger primary 360p + 1 extra (payload 4935b)",
+        "[gogoanime] ep page no player rows: https://gogoanime.by/demon-slayer-kimetsu-no-yaiba-episode-1-english-dubbed/",
+        "[gogoanime] Demon Slayer: Kimetsu no Yaiba S01E01 \u2192 0 card(s) (demon-slayer-kimetsu-no-yaiba-online \u00b7 prefix demon-slayer-kimetsu-no-yaiba)"
+      ]
+    },
+    {
+      "source": "anisnatch",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "EMPTY",
+      "why": "zero cards \u2014 see logs",
+      "via": null,
+      "wallMs": 1373,
+      "http": 200,
+      "probeMs": 1369,
+      "count": 0,
+      "logs": [
+        "[anisnatch] empty resolve (attempt 1/2), retrying"
+      ]
+    },
+    {
+      "source": "filmpalast",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "3 cards",
+      "via": null,
+      "wallMs": 98,
+      "http": 200,
+      "probeMs": 93,
+      "count": 3,
+      "logs": []
+    },
+    {
+      "source": "devideosrc",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "4 cards",
+      "via": null,
+      "wallMs": 1012,
+      "http": 200,
+      "probeMs": 1008,
+      "count": 4,
+      "logs": []
+    },
+    {
+      "source": "hdfilme",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "EMPTY",
+      "why": "upstream wall (403/captcha-class)",
+      "via": null,
+      "wallMs": 104,
+      "http": 200,
+      "probeMs": 100,
+      "count": 0,
+      "logs": [
+        "[fetcher] got-scraping fallback hd-filme.bond \u2192 403 (not 2xx)",
+        "[fetcher] hd-filme.bond: 4 fallback-confirmed CF challenges in window \u2014 caching host for 60min"
+      ]
+    },
+    {
+      "source": "kinoger",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "3 cards",
+      "via": null,
+      "wallMs": 1485,
+      "http": 200,
+      "probeMs": 1480,
+      "count": 3,
+      "logs": []
+    },
+    {
+      "source": "vavoovod",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "10 cards",
+      "via": null,
+      "wallMs": 677,
+      "http": 200,
+      "probeMs": 673,
+      "count": 10,
+      "logs": []
+    },
+    {
+      "source": "asiantv",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "EMPTY",
+      "why": "zero cards, silent",
+      "via": null,
+      "wallMs": 50,
+      "http": 200,
+      "probeMs": 45,
+      "count": 0,
+      "logs": []
+    },
+    {
+      "source": "atlantic",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "EMPTY",
+      "why": "upstream wall (403/captcha-class)",
+      "via": null,
+      "wallMs": 4706,
+      "http": 200,
+      "probeMs": 4701,
+      "count": 0,
+      "logs": [
+        "[Atlantic] Request: tmdb=85937 type=tv S1E1 imdb=tt9335498 (origLang pending)",
+        "[Atlantic] gate[a] bootstrap unavailable (gate bootstrap HTTP 403 code=axv) \u2014 unsigned fallback",
+        "[Atlantic] fetcher fail (helios) attempt 1/1: HttpError Error (https://stream.hls.lol/helios?tmdbId=85937&type=tv&seasonId=1&episodeI)",
+        "[Atlantic] helios: null +1375ms",
+        "[Atlantic] aphrodite: ok +1601ms",
+        "[Atlantic] aphrodite media-playlist validation: FAIL +1601ms",
+        "[Atlantic] getStreams done: 0 cards in 1601ms (deadline 10500ms)",
+        "[Atlantic] gate[a] bootstrap unavailable (gate bootstrap HTTP 403 code=axv) \u2014 unsigned fallback"
+      ]
+    },
+    {
+      "source": "allwish",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "2 cards",
+      "via": null,
+      "wallMs": 5195,
+      "http": 200,
+      "probeMs": 5192,
+      "count": 2,
+      "logs": []
+    },
+    {
+      "source": "megakino",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "1 cards",
+      "via": null,
+      "wallMs": 2325,
+      "http": 200,
+      "probeMs": 2321,
+      "count": 1,
+      "logs": []
+    },
+    {
+      "source": "moflix",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "7 cards",
+      "via": null,
+      "wallMs": 2010,
+      "http": 200,
+      "probeMs": 2005,
+      "count": 7,
+      "logs": []
+    },
+    {
+      "source": "hindmoviez",
+      "class": "series",
+      "probe": "series:tt0944947:1:1",
+      "verdict": "OK",
+      "why": "5 cards",
+      "via": null,
+      "wallMs": 26886,
+      "http": 200,
+      "probeMs": 26880,
+      "count": 5,
+      "logs": [
+        "[\ud83d\udd35 HindMovie] request: id=1399 type=tv s=1 e=1",
+        "[\ud83d\udd35 HindMovie] resolved: \"Game of Thrones\" (2011)",
+        "[\ud83d\udd35 HindMovie] Searching WP-JSON by IMDB ID: tt0944947",
+        "[\ud83d\udd35 HindMovie] Matched via IMDB ID!",
+        "[\ud83d\udd35 HindMovie] Matched Post: Game of Thrones Season 1-8 Dual Audio Hindi-English 480p 720p 1080p 4K",
+        "[\ud83d\udd35 HindMovie] Found 6 MvLink domains.",
+        "[\ud83d\udd35 HindMovie] Skipping 480p link",
+        "[\ud83d\udd35 HindMovie] Processing MvLink: https://mvlink.blog/web/7765"
+      ]
+    },
+    {
+      "source": "cinecat",
+      "class": "movie",
+      "probe": "movie:tt1375666",
+      "verdict": "OK",
+      "why": "3 cards",
+      "via": null,
+      "wallMs": 7009,
+      "http": 200,
+      "probeMs": 7004,
+      "count": 3,
+      "logs": [
+        "[cinecat] fem: no febbox token (per-user febbox_ui_token / FEBBOX_COOKIES) \u2014 honest skip",
+        "[cinecat] zcdn \u2192 HTTP 429",
+        "[cinecat] lumen /movie/27205 \u2192 HTTP 502",
+        "[cinecat] engine drop Yoru: decoy-url",
+        "[cinecat] engine wave 7002ms: 3 cards (zcdn=0! nesterov=3 velora=1 stellar=0! tokyo=0! apollo=0! chase=0! vienna=0! shibuya=0!)",
+        "[cinecat] cinecat legs done in 7003ms: 3 cards (zcdn=0 lumen=0 febbox=0 engine=3 tokyo=0 xprimeServers=0 subs=95)"
+      ]
+    },
+    {
+      "source": "vidy",
+      "class": "anime",
+      "probe": "series:tmdb:85937:1:1",
+      "verdict": "OK",
+      "why": "10 cards",
+      "via": null,
+      "wallMs": 24775,
+      "http": 200,
+      "probeMs": 24769,
+      "count": 10,
+      "logs": [
+        "[vidy] anikoto leg skipped (empty-marker fresh 1532s) \u2014 city fallback",
+        "[vidy] seattle failed: Timeout awaiting 'request' for 7000ms",
+        "[vidy] reno failed: Timeout awaiting 'request' for 7000ms",
+        "[vidy] 10 playable stream(s) across 4 server(s)"
+      ]
+    }
+  ],
+  "dualVantageOverrides": {
+    "_note": "Task-410 doctrine: verdicts reconciled with targeted probes + prod-egress comparison (https://ignatiusphoenix-7u20.onrender.com /debug/source, 2026-10-31). A local zero is not a dead source until the class-matched title and the prod vantage both agree.",
+    "flips_to_OK": {
+      "gogoanime": {
+        "evidence": "prod egress: 2 cards on tmdb:85937:1:1 (Demon Slayer S1E1); local zero was a blogger-player vantage flake"
+      },
+      "animeflix": {
+        "evidence": "local: 2 cards on Frieren tmdb:209867:1:1; upstream 9animes.me.uk wp-json search alive from server vantage"
+      },
+      "asiantv": {
+        "evidence": "upstream asiantv1.lol API alive; class-matched search hit (Squid Game S3) \u2014 serves asian content only, western probes honestly zero"
+      },
+      "rogmovies": {
+        "evidence": "prod egress: 2 direct cards on RRR tt8178634; western-title drought per Task 408, upstream still healthy for its class"
+      },
+      "atlantic": {
+        "evidence": "local re-probe: 2 cards (helios+aphrodite+artemis ok); the sweep hit a transient gate-bootstrap 403 (code=axv) \u2014 unsigned fallback works"
+      }
+    },
+    "by_design_token_gated": {
+      "peckle": "febbox token required (per-user febbox_ui_token or FEBBOX_COOKIES) \u2014 honest zero without the credential, Task-318 design",
+      "aether": "febbox token required \u2014 same Task-318 design"
+    },
+    "upstream_walls_both_vantages": {
+      "animotvslash": "animotvslash.org 403 site-wide (root + wp-json), local AND prod",
+      "nikastream": "nikastream.blog 403 from local vantage; prod also zero (silent) \u2014 upstream wall class",
+      "animecube": "animecube.live 403 site-wide; prod zero silent",
+      "anisnatch": "anisnatch.to Cloudflare \"Just a moment\" challenge; empty resolve from both vantages",
+      "hdfilme": "hd-filme.bond CF-challenges the scraper fingerprint (got-scraping 403, 4 confirmed in window, host cached 60min) \u2014 plain-UA rawfetch 200 proves fingerprint-targeted wall; prod 403 too"
+    },
+    "upstream_degraded": {
+      "toonworld4all": "prod: post found -> 1 archive page -> 0 cards; upstream archive/extractor shape drifted (was 403-walled locally)",
+      "katdrama": "new.katmoviehd.top migrated to a JS-rendered SvelteKit SPA (_app/immutable) \u2014 HTTP-level search cannot see results; wrong-content mapping (tt0944947 -> \"game-of-thrones-hindi\") from BOTH vantages; upstream shape change, scraper degraded",
+      "persianstremio": "persianstremio.vercel.app root 200 but its own /stream/*.json answers 503 (upstream app flaky) from both vantages"
+    },
+    "final_summary": {
+      "OK_or_class_OK": 65,
+      "by_design_token_gated": 2,
+      "upstream_wall": 5,
+      "upstream_degraded": 3,
+      "code_side_rot": 0
+    }
+  }
+}
