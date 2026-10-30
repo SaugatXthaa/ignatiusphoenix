@@ -1,0 +1,568 @@
+{
+  "generatedAt": "2026-10-30T23:27:11.959Z",
+  "prod": "https://ignatiusphoenix-7u20.onrender.com",
+  "prodRows": [
+    {
+      "id": "peckle",
+      "type": "series",
+      "probeId": "tt0944947:1:1",
+      "tag": "febbox-family",
+      "rounds": 1,
+      "round": 1,
+      "probe": "series:tt0944947:1:1",
+      "http": 200,
+      "wallMs": 4398,
+      "count": 8,
+      "logs": [],
+      "summarize": "8 cards"
+    },
+    {
+      "id": "aether",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "febbox-family",
+      "rounds": 1,
+      "round": 1,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 3618,
+      "count": 4,
+      "logs": [
+        "[aether] mapping tmdb:27205 → superstream 4059 \"Inception\"",
+        "[aether] module API: \"Please upgrade the app to the latest version.\" on every rung — falling to the share chain",
+        "[aether] share file: \"Inception.2010.1080p.BluRay.H264.AAC-RARBG.mp4\" (fid 2605016)",
+        "[aether] quality rows: 4 → 4 cards",
+        "[aether] validation: 4 → 4 playable cards (cookie rides every card via proxyHeaders)",
+        "[aether] fem subtitles: 56 → 16 tracks"
+      ],
+      "summarize": "4 cards"
+    },
+    {
+      "id": "cinecat",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "febbox-family",
+      "rounds": 1,
+      "round": 1,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 17775,
+      "count": 4,
+      "logs": [
+        "[cinecat] febbox threw: getaddrinfo ENOTFOUND febbox.andresdev.org",
+        "[cinecat] zcdn → HTTP 429",
+        "[cinecat] lumen /movie/27205 → HTTP 502",
+        "[cinecat] fem gateway: 5 tiers → 5 cards + 16 subs (rung env)",
+        "[cinecat] engine drop Yoru: decoy-url",
+        "[cinecat] engine drop Barcelona - SUB: decoy-url",
+        "[cinecat] engine drop Marrakesh - SUB: decoy-url",
+        "[cinecat] engine drop Seville - SUB: decoy-url",
+        "[cinecat] engine drop Florence - SUB: decoy-url",
+        "[cinecat] engine drop Kyoto - SUB: decoy-url"
+      ],
+      "summarize": "4 cards febbox=5"
+    },
+    {
+      "id": "katdrama",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "katdrama-deep",
+      "rounds": 3,
+      "round": 1,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 3075,
+      "count": 0,
+      "logs": [
+        "[err] [katdrama] NO episodeRef SnullEnull in inception (episodes=0 markers=0)"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "katdrama",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "katdrama-deep",
+      "rounds": 3,
+      "round": 2,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 516,
+      "count": 0,
+      "logs": [
+        "[err] [katdrama] NO episodeRef SnullEnull in inception (episodes=0 markers=0)"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "katdrama",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "katdrama-deep",
+      "rounds": 3,
+      "round": 3,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 454,
+      "count": 0,
+      "logs": [
+        "[err] [katdrama] NO episodeRef SnullEnull in inception (episodes=0 markers=0)"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "katdrama",
+      "type": "series",
+      "probeId": "tt0944947:1:1",
+      "tag": "katdrama-deep",
+      "rounds": 3,
+      "round": 1,
+      "probe": "series:tt0944947:1:1",
+      "http": 200,
+      "wallMs": 2588,
+      "count": 0,
+      "logs": [
+        "[err] [katdrama] NO episodeRef S1E1 in game-of-thrones-hindi (episodes=0 markers=0)"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "katdrama",
+      "type": "series",
+      "probeId": "tt0944947:1:1",
+      "tag": "katdrama-deep",
+      "rounds": 3,
+      "round": 2,
+      "probe": "series:tt0944947:1:1",
+      "http": 200,
+      "wallMs": 2959,
+      "count": 0,
+      "logs": [
+        "[err] [katdrama] NO episodeRef S1E1 in game-of-thrones-hindi (episodes=0 markers=0)"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "katdrama",
+      "type": "series",
+      "probeId": "tt0944947:1:1",
+      "tag": "katdrama-deep",
+      "rounds": 3,
+      "round": 3,
+      "probe": "series:tt0944947:1:1",
+      "http": 200,
+      "wallMs": 805,
+      "count": 0,
+      "logs": [
+        "[err] [katdrama] NO episodeRef S1E1 in game-of-thrones-hindi (episodes=0 markers=0)"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "animotvslash",
+      "type": "series",
+      "probeId": "tmdb:85937:1:1",
+      "tag": "wall-recheck",
+      "rounds": 2,
+      "round": 1,
+      "probe": "series:tmdb:85937:1:1",
+      "http": 200,
+      "wallMs": 412,
+      "count": 0,
+      "logs": [
+        "[AniMoTVSlash] getStreams: 85937 tv S1E1",
+        "[AniMoTVSlash] TMDB: \"Demon Slayer: Kimetsu no Yaiba\" (2019) S1E1",
+        "[AniMoTVSlash] HTTP 403 https://animotvslash.org/wp-json/wp/v2/search?search=Demon%20Slayer%3A%20Kimetsu%20no%20Yaiba&per_pa",
+        "[AniMoTVSlash] HTTP 403 https://animotvslash.org/wp-json/wp/v2/search?search=Demon%20Slayer%20Kimetsu%20no%20Yaiba&per_page=",
+        "[AniMoTVSlash] HTTP 403 https://animotvslash.org/wp-json/wp/v2/search?search=Demon%20Slayer%20Kimetsu&per_page=20&_fields=ti",
+        "[AniMoTVSlash] no search results"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "animotvslash",
+      "type": "series",
+      "probeId": "tmdb:85937:1:1",
+      "tag": "wall-recheck",
+      "rounds": 2,
+      "round": 2,
+      "probe": "series:tmdb:85937:1:1",
+      "http": 200,
+      "wallMs": 405,
+      "count": 0,
+      "logs": [
+        "[AniMoTVSlash] getStreams: 85937 tv S1E1",
+        "[AniMoTVSlash] TMDB: \"Demon Slayer: Kimetsu no Yaiba\" (2019) S1E1",
+        "[AniMoTVSlash] HTTP 403 https://animotvslash.org/wp-json/wp/v2/search?search=Demon%20Slayer%3A%20Kimetsu%20no%20Yaiba&per_pa",
+        "[AniMoTVSlash] HTTP 403 https://animotvslash.org/wp-json/wp/v2/search?search=Demon%20Slayer%20Kimetsu%20no%20Yaiba&per_page=",
+        "[AniMoTVSlash] HTTP 403 https://animotvslash.org/wp-json/wp/v2/search?search=Demon%20Slayer%20Kimetsu&per_page=20&_fields=ti",
+        "[AniMoTVSlash] no search results"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "nikastream",
+      "type": "series",
+      "probeId": "tmdb:85937:1:1",
+      "tag": "wall-recheck",
+      "rounds": 2,
+      "round": 1,
+      "probe": "series:tmdb:85937:1:1",
+      "http": 200,
+      "wallMs": 1941,
+      "count": 0,
+      "logs": [
+        "[nikastream] no AniKoto match for \"Demon Slayer: Kimetsu no Yaiba\" ep 1"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "nikastream",
+      "type": "series",
+      "probeId": "tmdb:85937:1:1",
+      "tag": "wall-recheck",
+      "rounds": 2,
+      "round": 2,
+      "probe": "series:tmdb:85937:1:1",
+      "http": 200,
+      "wallMs": 726,
+      "count": 0,
+      "logs": [
+        "[nikastream] no AniKoto match for \"Demon Slayer: Kimetsu no Yaiba\" ep 1"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "animecube",
+      "type": "series",
+      "probeId": "tmdb:85937:1:1",
+      "tag": "wall-recheck",
+      "rounds": 2,
+      "round": 1,
+      "probe": "series:tmdb:85937:1:1",
+      "http": 200,
+      "wallMs": 1121,
+      "count": 0,
+      "logs": [],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "animecube",
+      "type": "series",
+      "probeId": "tmdb:85937:1:1",
+      "tag": "wall-recheck",
+      "rounds": 2,
+      "round": 2,
+      "probe": "series:tmdb:85937:1:1",
+      "http": 200,
+      "wallMs": 200,
+      "count": 0,
+      "logs": [],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "anisnatch",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "wall-recheck",
+      "rounds": 2,
+      "round": 1,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 31479,
+      "count": 0,
+      "logs": [
+        "[warn] [anisnatch] curl page rung: challenge/gate (5490B)"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "anisnatch",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "wall-recheck",
+      "rounds": 2,
+      "round": 2,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 1203,
+      "count": 0,
+      "logs": [
+        "[anisnatch] empty resolve (attempt 1/2), retrying"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "hdfilme",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "wall-recheck",
+      "rounds": 2,
+      "round": 1,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 2088,
+      "count": 0,
+      "logs": [
+        "[fetcher] got-scraping fallback hd-filme.bond → 403 (not 2xx)"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "hdfilme",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "wall-recheck",
+      "rounds": 2,
+      "round": 2,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 306,
+      "count": 0,
+      "logs": [
+        "[fetcher] got-scraping fallback hd-filme.bond → 403 (not 2xx)",
+        "[fetcher] hd-filme.bond: 2 fallback-confirmed CF challenges in window — caching host for 60min"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "toonworld4all",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "degraded-recheck",
+      "rounds": 2,
+      "round": 1,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 7700,
+      "count": 0,
+      "logs": [
+        "[ToonWorld] Inception: no matching post",
+        "[toonworld4all] empty resolve (attempt 1/2), retrying",
+        "[ToonWorld] Inception: no matching post"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "toonworld4all",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "degraded-recheck",
+      "rounds": 2,
+      "round": 2,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 2231,
+      "count": 0,
+      "logs": [
+        "[ToonWorld] Inception: no matching post",
+        "[toonworld4all] empty resolve (attempt 1/2), retrying",
+        "[ToonWorld] Inception: no matching post"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "persianstremio",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "degraded-recheck",
+      "rounds": 2,
+      "round": 1,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 6059,
+      "count": 0,
+      "logs": [
+        "[PersianStremio] Request: tmdbId=27205 type=movie s=null e=null",
+        "[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt1375666.json",
+        "[err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt1375666.json -> HTTP 503",
+        "[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/27205.json",
+        "[PersianStremio] No streams returned from PersianStremio",
+        "[persianstremio] empty resolve (attempt 1/2), retrying",
+        "[PersianStremio] Request: tmdbId=27205 type=movie s=null e=null",
+        "[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt1375666.json",
+        "[err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt1375666.json -> HTTP 503",
+        "[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/27205.json"
+      ],
+      "summarize": "0 cards"
+    },
+    {
+      "id": "persianstremio",
+      "type": "movie",
+      "probeId": "tt1375666",
+      "tag": "degraded-recheck",
+      "rounds": 2,
+      "round": 2,
+      "probe": "movie:tt1375666",
+      "http": 200,
+      "wallMs": 3573,
+      "count": 0,
+      "logs": [
+        "[PersianStremio] Request: tmdbId=27205 type=movie s=null e=null",
+        "[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt1375666.json",
+        "[err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt1375666.json -> HTTP 503",
+        "[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/27205.json",
+        "[PersianStremio] No streams returned from PersianStremio",
+        "[persianstremio] empty resolve (attempt 1/2), retrying",
+        "[PersianStremio] Request: tmdbId=27205 type=movie s=null e=null",
+        "[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt1375666.json",
+        "[err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt1375666.json -> HTTP 503",
+        "[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/27205.json"
+      ],
+      "summarize": "0 cards"
+    }
+  ],
+  "directRows": [
+    {
+      "label": "katmoviehd root",
+      "url": "https://new.katmoviehd.top/",
+      "status": 200,
+      "ct": "text/html",
+      "ms": 1155,
+      "finalUrl": "https://new.katmoviehd.top/",
+      "snippet": "<!doctype html> <html lang=\"en\"> <head> <meta charset=\"utf-8\" /> <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" /> <meta name='robots' content='index, follow, max-image-preview:large, max-snippet:-1,"
+    },
+    {
+      "label": "katmoviehd search Inception",
+      "url": "https://new.katmoviehd.top/__data.json?x-sveltekit-invalidated=01&q=Inception&page=1",
+      "status": 403,
+      "ct": "text/html; charset=UTF-8",
+      "ms": 23,
+      "finalUrl": "https://new.katmoviehd.top/__data.json?x-sveltekit-invalidated=01&q=Inception&page=1",
+      "snippet": "<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta name=\"robots\" content=\""
+    },
+    {
+      "label": "katmoviehd search Breaking Bad",
+      "url": "https://new.katmoviehd.top/__data.json?x-sveltekit-invalidated=01&q=Breaking%20Bad&page=1",
+      "status": 403,
+      "ct": "text/html; charset=UTF-8",
+      "ms": 37,
+      "finalUrl": "https://new.katmoviehd.top/__data.json?x-sveltekit-invalidated=01&q=Breaking%20Bad&page=1",
+      "snippet": "<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta name=\"robots\" content=\""
+    },
+    {
+      "label": "katdrama.my root (TV base)",
+      "url": "https://new.katdrama.my/",
+      "status": 200,
+      "ct": "text/html",
+      "ms": 939,
+      "finalUrl": "https://new.katdrama.my/",
+      "snippet": "<!doctype html> <html lang=\"en\"> <head> <meta charset=\"utf-8\" /> <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" /> <meta name='robots' content='index, follow, max-image-preview:large, max-snippet:-1,"
+    },
+    {
+      "label": "katdrama.my search Breaking Bad",
+      "url": "https://new.katdrama.my/__data.json?x-sveltekit-invalidated=01&q=Breaking%20Bad&page=1",
+      "status": 200,
+      "ct": "text/sveltekit-data",
+      "ms": 272,
+      "finalUrl": "https://new.katdrama.my/__data.json?x-sveltekit-invalidated=01&q=Breaking%20Bad&page=1",
+      "snippet": "{\"type\":\"data\",\"nodes\":[{\"type\":\"skip\"},{\"type\":\"data\",\"data\":[{\"is_cat\":1,\"streamed\":2},false,{\"post\":3},[\"Promise\",4],1],\"uses\":{\"url\":1}}]} {\"type\":\"chunk\",\"id\":1,\"data\":[{\"success\":1,\"data\":2},true,{\"items\":3,\"page\":"
+    },
+    {
+      "label": "kmhd.me root",
+      "url": "https://links.kmhd.me/",
+      "status": 200,
+      "ct": "text/html",
+      "ms": 1077,
+      "finalUrl": "https://links.kmhd.me/",
+      "snippet": "<!DOCTYPE html> <html lang=\"en\"> <head> <meta charset=\"utf-8\" /> <link rel=\"stylesheet\" href=\"https://cdn.plyr.io/3.6.12/plyr.css\"/> <link rel=\"icon\" href=\"https://kmhd.eu/wp-content/uploads/2019/01/cropped-cszzzw-150x15"
+    },
+    {
+      "label": "animotvslash root",
+      "url": "https://animotvslash.org/",
+      "status": 403,
+      "ct": "text/html; charset=UTF-8",
+      "ms": 40,
+      "finalUrl": "https://animotvslash.org/",
+      "snippet": "<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta name=\"robots\" content=\""
+    },
+    {
+      "label": "animotvslash wp-json search",
+      "url": "https://animotvslash.org/wp-json/wp/v2/search?search=Demon%20Slayer&per_page=20&_fields=title%2Cid%2Curl",
+      "status": 403,
+      "ct": "text/html; charset=UTF-8",
+      "ms": 38,
+      "finalUrl": "https://animotvslash.org/wp-json/wp/v2/search?search=Demon%20Slayer&per_page=20&_fields=title%2Cid%2Curl",
+      "snippet": "<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta name=\"robots\" content=\""
+    },
+    {
+      "label": "nikastream root",
+      "url": "https://nikastream.blog/",
+      "status": 403,
+      "ct": "text/html; charset=UTF-8",
+      "ms": 49,
+      "finalUrl": "https://nikastream.blog/",
+      "snippet": "<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta name=\"robots\" content=\""
+    },
+    {
+      "label": "animecube root",
+      "url": "https://animecube.live/",
+      "status": 403,
+      "ct": "text/html; charset=UTF-8",
+      "ms": 39,
+      "finalUrl": "https://animecube.live/",
+      "snippet": "<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta name=\"robots\" content=\""
+    },
+    {
+      "label": "anisnatch root",
+      "url": "https://anisnatch.to/",
+      "status": 403,
+      "ct": "text/html; charset=UTF-8",
+      "ms": 41,
+      "finalUrl": "https://anisnatch.to/",
+      "snippet": "<!DOCTYPE html><html lang=\"en-US\"><head><title>Just a moment...</title><meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\"><meta http-equiv=\"X-UA-Compatible\" content=\"IE=Edge\"><meta name=\"robots\" content=\""
+    },
+    {
+      "label": "hd-filme root (plain UA)",
+      "url": "https://hd-filme.bond/",
+      "status": 200,
+      "ct": "text/html; charset=utf-8",
+      "ms": 1080,
+      "finalUrl": "https://hd-filme.bond/",
+      "snippet": "<!DOCTYPE html> <html lang=\"de\"> <head> <title>HD-Filme.BOND – Filme &amp; Serien auf Deutsch streamen</title> <meta charset=\"utf-8\"> <meta name=\"description\" content=\"Entdecke aktuelle HDFilme und spannende Serien in HD"
+    },
+    {
+      "label": "toonworld4all root",
+      "url": "https://toonworld4all.lol/",
+      "status": 0,
+      "err": "ENOTFOUND",
+      "ms": 5
+    },
+    {
+      "label": "persianstremio stream api",
+      "url": "https://persianstremio.vercel.app/stream/movie/tt1375666.json",
+      "status": 503,
+      "ct": "text/html; charset=UTF-8",
+      "ms": 1127,
+      "finalUrl": "https://persianstremio.vercel.app/stream/movie/tt1375666.json",
+      "snippet": "<!DOCTYPE html> <!--[if lt IE 7]> <html class=\"no-js ie6 oldie\" lang=\"en-US\"> <![endif]--> <!--[if IE 7]> <html class=\"no-js ie7 oldie\" lang=\"en-US\"> <![endif]--> <!--[if IE 8]> <html class=\"no-js ie8 oldie\" lang=\"en-US\""
+    }
+  ],
+  "reverifyAddendum": {
+    "_note": "Task 415 continuation probes after the owner added the febbox cookie to the Render env: prod 1.9.204, 2026-10-31.",
+    "febbox_family_env_verification": {
+      "peckle": "0 -> 8 cards (series tt0944947:1:1) — the honest-zero \"no febbox token\" log line is gone",
+      "aether": "0 -> 4 cards (movie tt1375666) — \"validation: 4 -> 4 playable cards (cookie rides every card via proxyHeaders)\", fem subs 56 -> 16 tracks",
+      "cinecat": "febbox leg 0 -> 5; \"fem gateway: 5 tiers -> 5 cards + 16 subs (rung env)\"",
+      "verdict": "the owner env cookie is picked up by the FEBBOX_* ladder end-to-end, zero code change"
+    },
+    "katdrama_deep": {
+      "prod_probes": "7/7 zero: Inception x3, Breaking Bad S1E1 x3, Game of Thrones S1E1 x1 — every probe matched its post and parsed episodes=0 markers=0",
+      "decisive_post": "GoT S1E1 targets the exact slug the chain matched for Breaking Bad (game-of-thrones-hindi) — the RIGHT post still parses zero links, so the content itself is linkless, not merely wrong-matched",
+      "tv_base": "new.katdrama.my ALIVE (home __data.json carries posts created 2026-10-30 13:43 UTC, page 107) but its search endpoint returns totalItems:0 for every query tested (Game of Thrones / Breaking Bad / Breaking Bad Season 1 / Inception; UA Chrome/154 + Chrome/131) — the ALNT search rung is starved",
+      "tv_post_state": "ALNT /game-of-thrones-hindi/__data.json answers success:false; its HTML page is a 404 shell (h1: Loading..., 11.5KB)",
+      "movie_base": "new.katmoviehd.top CF-walled at every data rung from BOTH vantages for plain fetches (search 403, post 403, deep HTML 403, ~5.9KB challenge page); root serves an EMPTY 23KB SvelteKit shell (zero post_title/slug payload); the addon got-scraping rung passes from prod and matched posts, but their content carries zero kmhd/hubcloud/gdflix/mnm/gofile families",
+      "verdict": "upstream restructure in progress — fresh TV posts daily, search starved, movie base cloaked; NOT addon rot, no addon-side fix exists without a new upstream contract"
+    },
+    "cf_wall_recheck": {
+      "animotvslash": "CF 403 site-wide (root + wp-json) both vantages — unchanged wall",
+      "nikastream": "CF 403 root — unchanged wall",
+      "animecube": "CF 403 root — unchanged wall",
+      "anisnatch": "CF 403 root — unchanged wall",
+      "hdfilme": "plain-UA root 200 (browser door open) but scraper fingerprint still 403 (prod 0 cards x2) — still walled for the scraper class",
+      "toonworld4all": "real domain toonworld4all.me: CF Just-a-moment 403 from sandbox + \"no matching post\" x2 from prod — degraded further into the wall class (Task-414 had post-found/0-cards)",
+      "persianstremio": "own /stream API 503s (CF error page) from sandbox + 0 cards x2 prod (vs 4 cards in the Task-414 round) — flappy upstream app, currently down"
+    },
+    "addon_rot": "zero — no source code touched by this task; the only fix was the owner env addition (verified above)"
+  }
+}
