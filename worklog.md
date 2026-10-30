@@ -14,6 +14,7 @@ Work Log:
 - task266_e2e_config FAILS at its `/subtitles` deepStrictEqual(expected []) — A/B-PROVEN PRE-EXISTING: `git stash` → clean origin/main reproduces the IDENTICAL failure (built-in keyless natsuki provider returns 42 tracks where the test pins empty) → `git stash pop` restores the diff byte-identically. NOT caused by this UI-only change (zero server-side lines touched); left untouched as an OWNER LEAD — either the test's empty-expectation is stale or natsuki should gate on a key; both fixes are subtitle-contract decisions, not icon-task scope.
 
 Result: ICON SWAPPED AND VERIFIED — the light/dark toggle now renders the user's Edison bulb at the same 18px box, currentColor-adaptive across dark/light, zero breakage (9 suites green, served bytes hash-verified, headless DOM+screenshot proof), pushed straight to main per the no-branches doctrine. task266's pre-existing natsuki drift recorded above for the owner.
+- PROD E2E (382c72c → Render): /health 1.9.202 on deploy-watch poll 3; /configure serves the content-derived buster 24346658efab == sha1(local new bytes) (byte identity local↔prod); /public/configure.js?v=24346658efab → 200 carrying const Bulb + `children: h(Bulb, { size: 18 })` with zero Sun/Moon defs; manifest.json 200 @ 1.9.202; sources.json 75 rows (Task-410 movieshuntv2 revival untouched); HEADLESS CHROMIUM ON THE LIVE FACE: dark {viewBox "5 2 14 16", fill currentColor, 18×18, 1 path} → click → light {18×18 same glyph}, zero page errors. Verify script kept: scripts/task411_prod_verify.mjs.
 
 ---
 Task ID: 410-movieshunt-revival
