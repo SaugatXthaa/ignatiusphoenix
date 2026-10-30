@@ -42,6 +42,12 @@ const h = React.createElement;
 // ── inline SVG icon components (no external dependency) ──
 const _ic = (paths, { size = 24, fill = "none", strokeWidth = 2, ...rest } = {}) =>
   h("svg", { viewBox: "0 0 24 24", width: size, height: size, fill, stroke: "currentColor", strokeWidth, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true", ...rest }, ...paths.map(d => typeof d === "string" ? h("path", { d }) : h("path", { d: d.d || "" })));
+// Task 411: the topbar light/dark toggle now uses the user-supplied Edison-bulb
+// glyph — a single filled path (glass + base + filament) with fill="currentColor",
+// so it inherits .icon-button's color and auto-adapts to dark/light. viewBox
+// "5 2 14 16" at the same 18px box the old Sun/Moon pair used (both were used
+// ONLY by that toggle — removed with it; stroke:none because the glyph is fill).
+const Bulb = (p) => _ic(["M12 2C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26C17.81 13.47 19 11.38 19 9c0-3.86-3.14-7-7-7zm2 13h-4v-1h4v1zm0-3h-4v-1.1l-.9-.64A4.99 4.99 0 0 1 7 9c0-2.76 2.24-5 5-5s5 2.24 5 5c0 1.68-.84 3.21-2.1 4.26L13 13.9V12zm-4 5h4v1h-4v-1z"], { viewBox: "5 2 14 16", fill: "currentColor", stroke: "none", ...p });
 const Check = (p) => _ic(["M20 6 9 17l-5-5"], p);
 const ChevronDown = (p) => _ic(["M6 9l6 6 6-6"], p);
 const Clipboard = (p) => _ic(["M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2", "M9 2h6a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"], p);
@@ -53,10 +59,8 @@ const Gauge = (p) => _ic(["M12 12m-9 0a9 9 0 1 0 18 0 9 9 0 1 0-18 0", "M12 8v4"
 // boot/30-min sweep maintenance passes stay (they are internal, not a UI
 // option) and /api/status keeps its db block (read-only metadata).
 const MonitorPlay = (p) => _ic(["M2 3h20a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M8 21h8", "M12 17v4", "M10 9l5 3-5 3V9z"], p);
-const Moon = (p) => _ic(["M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"], p);
 const Play = (p) => _ic(["M5 3l14 9-14 9V3z"], p);
 const SlidersHorizontal = (p) => _ic(["M21 4H14", "M10 4H3", "M21 12H12", "M8 12H3", "M21 20H16", "M12 20H3", "M12 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4z", "M10 12a2 2 0 1 0 0 4 2 2 0 0 0 0-4z", "M14 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"], p);
-const Sun = (p) => _ic(["M12 12m-5 0a5 5 0 1 0 10 0 5 5 0 1 0-10 0", "M12 1v2", "M12 21v2", "M4.22 4.22l1.42 1.42", "M18.36 18.36l1.42 1.42", "M1 12h2", "M21 12h2", "M4.22 19.78l1.42-1.42", "M18.36 5.64l1.42-1.42"], p);
 const Menu = (p) => _ic(["M4 6h16", "M4 12h16", "M4 18h16"], p);
 const LayoutDashboard = (p) => _ic(["M3 3h7v9H3z", "M14 3h7v5h-7z", "M14 12h7v9h-7z", "M3 16h7v5H3z"], p);
 const Film = (p) => _ic(["M7 2v20", "M17 2v20", "M2 12h20", "M2 7h5", "M2 17h5", "M17 7h5", "M17 17h5", "M2 2h20v20H2z"], p);
@@ -8537,7 +8541,9 @@ function App() {
                 setLook({ theme: effTone === "dark" ? "glacier" : "oled" }, { ok: true, text: (effTone === "dark" ? "Light" : "Dark") + " preset on" });
               } else setTheme(theme === "dark" ? "light" : "dark");
             },
-            children: theme === "dark" ? h(Sun, { size: 18 }) : h(Moon, { size: 18 }),
+            // Task 411: one Edison-bulb glyph for both states (user request) —
+            // the label below still announces the action; the fill adapts by theme.
+            children: h(Bulb, { size: 18 }),
           }),
           IconButton({ label: sweepRunning ? "Live re-check running…" : "Refresh status (live re-check of every source)", onClick: forceRefreshStatus, spinning: statusRefreshing || sweepRunning, disabled: sweepRunning, children: h(Zap, { size: 17 }) }),
           // Task 194: same-to-same with the reference header — Log in (→]) opens

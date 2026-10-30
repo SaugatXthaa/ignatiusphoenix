@@ -153,7 +153,7 @@ console.log('§1 static source pins (configure page)');
 // ⑤ Asset pins bumped (stale-cache class).
 {
   t('configure.html pins css v=264', html.includes('/public/configure.css?v=264'));
-  t('configure.html pins js v=280 (Task 408)', html.includes('/public/configure.js?v=280'));
+  t('configure.html pins js v=281 (Task 411)', html.includes('/public/configure.js?v=281'));
   t('no stale v=263/v=273/v=275 pins remain', !html.includes('configure.css?v=263') && !html.includes('configure.js?v=273') && !html.includes('configure.js?v=275'));
 }
 

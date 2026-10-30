@@ -80,7 +80,7 @@ function t(name, ok, got) {
   t('UI: series scenario filename preserved', ui.includes('Series.Title.S02E05.The.Episode.Name.1080p.WEB-DL.DDP5.1.H.264-GROUP.mkv'), 'filename line');
   t('UI: season-pack filename preserved', ui.includes('Series.Title.S02.COMPLETE.2160p.WEB-DL.DV.HDR10.DDP5.1.H.265-GROUP'), 'filename line');
   const html = fs.readFileSync(`${ROOT}/public/configure.html`, 'utf8');
-  t('buster: configure.html pins js v=280', html.includes('/public/configure.js?v=280'), 'v pin');
+  t('buster: configure.html pins js v=281 (Task 411)', html.includes('/public/configure.js?v=281'), 'v pin');
   t('buster: css pin untouched at v=264', html.includes('/public/configure.css?v=264'), 'v pin');
 }
 
@@ -138,8 +138,8 @@ try {
     const wantJsV = createHash('sha1').update(fs.readFileSync(`${ROOT}/public/configure.js`)).digest('hex').slice(0, 12);
     t('/configure: serves content-derived js buster', /configure\.js\?v=[0-9a-f]{12}/.test(cfgPage), (cfgPage.match(/configure\.js\?v=[0-9a-f]+/) || [])[0]);
     t('/configure: served js buster == sha1(configure.js bytes)', cfgPage.includes(`configure.js?v=${wantJsV}`), `want ${wantJsV}`);
-    const jsRes = await fetch(`${BASE}/public/configure.js?v=280`);
-    t('/public/configure.js?v=280 → 200', jsRes.status === 200, jsRes.status);
+    const jsRes = await fetch(`${BASE}/public/configure.js?v=281`);
+    t('/public/configure.js?v=281 → 200', jsRes.status === 200, jsRes.status);
 
     // /stream contract smoke (cold then warm — Task 56 partial-response class)
     const r1 = await (await fetch(`${BASE}/stream/movie/tt1375666.json`)).json();
