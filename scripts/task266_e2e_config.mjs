@@ -32,7 +32,7 @@ const segPath = `/${seg}`;
   const r = await fetch(`${BASE}${segPath}/subtitles/movie/tt1375666.json`);
   const j = await r.json();
   assert.equal(Array.isArray(j.subtitles), true);
-  console.log(`ok /subtitles via segment: ${j.subtitles.length} tracks (garbage keys → honest empty)`);
+  console.log(`ok /subtitles via segment: ${j.subtitles.length} tracks (garbage keys → keyed providers contribute nothing; keyless layer ships)`);
 }
 
 // 2) /stream via segment — cards ship; resolver consumed the config (vault
@@ -50,22 +50,41 @@ const segPath = `/${seg}`;
   console.log(`ok /stream via segment: ${j.streams.length} cards, ${withSubs.length} carry tracks (embedded sources only — provider keys are garbage)`);
 }
 
-// 3) /subtitles with subtitles_disabled=on — honest empty even with keys set.
+// 3) /subtitles with subtitles_disabled=on — the toggle is the API-key-providers
+//    switch ONLY (r19 contract, StreamResolver buildEngineInput: keysDisabled;
+//    subtitleProviders: keysDisabled zeroes the pasted+env keys so the four keyed
+//    providers contribute nothing, while KEYLESS_SEARCHERS always run).
+//    Task 411 reconcile (owner finding, A/B-proven pre-existing on clean
+//    origin/main): the built-in keyless natsuki layer now answers this title
+//    (42 tracks), so the old hard-empty pin was stale — the honest, engine-
+//    guaranteed assertion is "zero KEYED-provider tracks", not "zero tracks".
+//    The keyless count is logged, never pinned (upstream availability must not
+//    false-fail this offline-runnable suite).
 {
   const cfgOff = { ...cfg, subtitles_disabled: 'on' };
   const segOff = `/${segmentFor(cfgOff)}`;
   const r = await fetch(`${BASE}${segOff}/subtitles/movie/tt1375666.json`);
   const j = await r.json();
-  assert.deepEqual(j.subtitles, []);
-  console.log('ok /subtitles with master switch off: honest empty');
+  assert.equal(Array.isArray(j.subtitles), true);
+  const KEYED = new Set(['subsource', 'subdl', 'wyzie', 'jimaku']);
+  let refs = 0;
+  for (const t of j.subtitles) {
+    const raw = String(t.url || '').split('/subtitle-file/')[1] || '';
+    if (!raw) continue; // non-ref shape (absolute relay) — not a keyed ref either
+    const ref = JSON.parse(Buffer.from(raw.replace(/\.vtt$/, ''), 'base64url').toString('utf8'));
+    assert.equal(KEYED.has(ref.p), false, `keyed provider "${ref.p}" shipped despite subtitles_disabled=on (r19 contract broken)`);
+    refs++;
+  }
+  console.log(`ok /subtitles with master switch off: ${j.subtitles.length} tracks (${refs} materialized refs, 0 keyed — keyless floor ships per the r19 contract)`);
 }
 
-// 4) bare (unconfigured) /subtitles — legacy shape, honest empty (no keys).
+// 4) bare (unconfigured) /subtitles — legacy shape; keyed providers silent
+//    (no keys), keyless layer ships.
 {
   const r = await fetch(`${BASE}/subtitles/movie/tt1375666.json`);
   const j = await r.json();
   assert.equal(Array.isArray(j.subtitles), true);
-  console.log(`ok bare /subtitles: ${j.subtitles.length} tracks (no keys configured)`);
+  console.log(`ok bare /subtitles: ${j.subtitles.length} tracks (no keys configured — keyless layer ships, keyed providers silent)`);
 }
 
 // 5) /subtitle-file with a forged dual ref → graceful 400/404, never a crash.
