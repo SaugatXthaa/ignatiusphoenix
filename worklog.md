@@ -1,5 +1,22 @@
 
 ---
+Task ID: 406-branch-doctrine
+Agent: Super Z (main, continuation session)
+Task: User: "I don't understand why you just creating alot of branches, how many times i have said earlier about remove the task 149, and other integration which is not needed, don't create any other branches without needing anything, remove all the other branches always commit and use our main origin/main."
+
+Work Log:
+- THIRD cleanup of the Task-149-era stale lineage (Task 266 was the second — memory §70): the sandbox recycle resurrected the old disk state again. Found and verified: local main @ebd01e8 (Sep-30 "Task 143" landing — exactly 1 commit unique vs origin/main, its only-unique castle content provably superseded per Task 266's patch-id check), local task143-integration @15e7eec (== origin/main), local task150-asiantv @d9eb940 (ancestor of main), origin/task143-integration @086d4b (ancestor of main — zero unique commits), origin/backup/task285-r9 @92211ca and origin/backup/task285-r10-restore @4b18111 (5-6 unique commits: the Oct-16 one-time DB-restore build, v1.9.39-era, whose OWN commit message states "This build is REMOVED from main by the final force-push" — temporary by design, superseded by 16 days of subsequent work).
+- ANCESTRY-VERIFIED before any deletion (Task-266 law): git merge-base --is-ancestor vs origin/main per branch — task143-integration and task150-asiantv FULLY CONTAINED (zero loss); the two backup branches' unique commits inspected via rev-list + show -s and matched against the worklog before removal.
+- REMOVED: origin/task143-integration + origin/backup/task285-r9 + origin/backup/task285-r10-restore (git push origin --delete, askpass via .secrets/gh-token); local task143-integration + task150-asiantv (git branch -D); local main aligned to origin/main via reset --hard (the stale ebd01e8 commit object survives in the reflog only); git fetch --prune; upstream re-pinned.
+- FINAL STATE: local = `main` ONLY (tracking origin/main, in sync @15e7eec); origin = refs/heads/main ONLY (verified via git ls-remote --heads). Single branch everywhere, exactly as ordered.
+- NO task149-named files exist in the tree (ls scripts/task149* = empty) — the "Task 149" state WAS the stale branch lineage (Task 266 identified the same); the MLB-watch source scripts (task161c/163/164/182, test_mlb/) are separate later-task content and untouched; /debug/mlbwatch already 404 since Task 264.
+- DOCTRINE RECORDED so it cannot resurface: rules.md NEW rule 127 (single-branch workflow — never create a branch; session start = fetch + reset --hard origin/main; deletion hygiene = ancestor-check + rev-list/show inspection; plumbing commands over paged porcelain in this sandbox); memory.md §74 (the recycle-resurrection lesson + askpass-per-shell lesson). This very commit lands DIRECTLY on main per the new law.
+- No source/config/stream code touched — production contract unaffected; the push triggers a Render deploy of a docs-only commit.
+
+Stage Summary:
+- Repo is single-branch (`main`) locally and on origin; the branch-creation workflow is dead and the standing rule (rules.md 127) + memory §74 are written down for every future session. origin/main content unchanged (docs-only commit on top of 15e7eec).
+
+---
 Task ID: 150-asiantv
 Agent: Super Z (main, continuation session)
 Task: User: "Now add this new source, make it work and return playable streams upto 4k streams if available with enriched metadata with subtitles, make it return streams from all the providers and servers it has. Make sure it works, don't add if it doesn't work. Make sure to register, and connect to production and also everywhere it need to be, check and verify yourself if its returning playable streams or not in renders as well for users. https://asiantv1.lol/"
