@@ -50,7 +50,7 @@ const SOURCE_TAGS = {
   // Task 209 — user-uploaded drafts ported live-verified
   'katdrama':       ['4K', '1080p', 'Hindi', 'Dual Audio', 'Series', 'Direct'],
   'animecube':      ['Anime', '4K', 'HLS', 'Subtitles', 'Dub', 'Fast'],
-  'movieshuntv2':   ['4K', '1080p', 'Regional', 'Series'],
+  // (movieshuntv2 tags REMOVED Task 408 — source removed: upstream search API dead.)
   // (cinefreak tags REMOVED Task 264 — source removed: OAuth+Turnstile mint gate.)
   'bollyflix':      ['4K', '1080p', 'Hindi', 'Dual Audio', 'Regional'],
   'vegamovies2':    ['4K', '1080p', 'Regional', 'Direct', 'Dual Audio', 'Anime'],

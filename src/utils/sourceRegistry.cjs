@@ -58,7 +58,10 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   // "Returning 0 streams" (measured locally: /stream?sources=dexter → 0 while
   // /debug/source isolated → 4). Registration restores the cards end-to-end.
   'dexter',
-  'hindmovie', 'hdhub4uv2', 'movieshuntv2', 'moviesdrivev2',
+  // movieshuntv2 REMOVED Task 408 — upstream dead (search API gone; the
+  // domain family 302s to a static portal). Registration deleted with the
+  // source; task110_boot_verify pins the absence.
+  'hindmovie', 'hdhub4uv2', 'moviesdrivev2',
   // Task 209: katdrama ships hubcloud/gdflix PAGE cards resolved downstream
   // by HubExtractor — exactly the moviesdrivev2 flow; without registration
   // NuvioExtractor.supports() would drop every card (the documented

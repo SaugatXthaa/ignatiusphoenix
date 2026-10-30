@@ -88,6 +88,64 @@
           ]
         }
       ]
+    },
+    {
+      "at": "2026-10-30T17:26:22.866Z",
+      "cineby": "still-zero (filmu egress weather class)",
+      "nxsha": "still-zero (edge-gated 503/403 class)",
+      "cinebyBest": -1,
+      "nxshaBest": -1,
+      "results": [
+        {
+          "src": "cineby",
+          "id": "tt1375666",
+          "count": -1,
+          "ms": 270,
+          "error": "Unexpected token 'N', \"Not Found\n\" is not valid JSON"
+        },
+        {
+          "src": "cineby",
+          "id": "tt15239678",
+          "count": -1,
+          "ms": 221,
+          "error": "Unexpected token 'N', \"Not Found\n\" is not valid JSON"
+        },
+        {
+          "src": "cineby",
+          "id": "tt0111161",
+          "count": -1,
+          "ms": 206,
+          "error": "Unexpected token 'N', \"Not Found\n\" is not valid JSON"
+        },
+        {
+          "src": "cineby",
+          "id": "tt0903747:1:1",
+          "count": -1,
+          "ms": 189,
+          "error": "Unexpected token 'N', \"Not Found\n\" is not valid JSON"
+        },
+        {
+          "src": "nxsha",
+          "id": "tt1375666",
+          "count": -1,
+          "ms": 194,
+          "error": "Unexpected token 'N', \"Not Found\n\" is not valid JSON"
+        },
+        {
+          "src": "nxsha",
+          "id": "tt0111161",
+          "count": -1,
+          "ms": 191,
+          "error": "Unexpected token 'N', \"Not Found\n\" is not valid JSON"
+        },
+        {
+          "src": "nxsha",
+          "id": "tt0903747:1:1",
+          "count": -1,
+          "ms": 192,
+          "error": "Unexpected token 'N', \"Not Found\n\" is not valid JSON"
+        }
+      ]
     }
   ],
   "firstRecoveryAt": "2026-10-14T00:09:50.809Z",

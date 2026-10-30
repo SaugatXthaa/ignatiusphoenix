@@ -2027,8 +2027,10 @@ const DEFAULT_PREVIEW_INPUT = {
   addonName: "Torrentio", presetId: "custom", manifestUrl: "http://localhost:2000/manifest.json",
   // Task 385 (updated Task 387): the provider that returned the sample
   // stream — the adapter maps it to parsedStream.addon.name, which is what
-  // {addon.name} renders in previews (the real source: 4KHDHub, NxSHA,
-  // HDHub4u…). The server identity line rides {stream.indexer}.
+  // {addon.name} renders in previews (the real source: 4KHDHub, UHDMovies,
+  // HDHub4u…). Task 408: the sample sourceLabels were de-NxSHA'd — that
+  // source was REMOVED Task 360, so the preview cards rendered a dead name;
+  // live 4K-capable sources took their place.
   sourceLabel: "4KHDHub",
   indexer: "RARBG", seeders: 125, age: "10d", duration: 9120000,
   size: 62500000000, folderSize: 125000000000, bitrate: "",
@@ -2105,7 +2107,7 @@ const PREVIEW_SCENARIOS = [
   {
     id: "series", label: "Series episode",
     input: {
-      sourceLabel: "NxSHA",
+      sourceLabel: "HDHub4u", // Task 408: was "NxSHA" (source REMOVED Task 360) — live series source
       filename: "Series.Title.S02E05.The.Episode.Name.1080p.WEB-DL.DDP5.1.H.264-GROUP.mkv",
       folderName: "Series.Title.S02.1080p.WEB-DL.DDP5.1.H.264-GROUP",
       size: 3500000000, folderSize: 35000000000, duration: 2700000,
@@ -2153,7 +2155,7 @@ const PREVIEW_SCENARIOS = [
   {
     id: "season-pack", label: "Season pack",
     input: {
-      sourceLabel: "NxSHA",
+      sourceLabel: "UHDMovies", // Task 408: was "NxSHA" (REMOVED Task 360) — the 4K season-pack class
       filename: "Series.Title.S02.COMPLETE.2160p.WEB-DL.DV.HDR10.DDP5.1.H.265-GROUP",
       // Task 107: season packs get their OWN folder name — the base (movie)
       // input's folderName used to leak into this scenario, so a season-pack
@@ -2657,7 +2659,7 @@ function ProviderCard({ provider, selected, status, onToggle }) {
       ? h(
           "span",
           { className: "provider-tags" },
-          lead ? h("span", { className: "provider-tag-lead" }, lead) : null,
+          lead ? h("span", { className: `provider-tag-lead${lead === "4K" ? " provider-tag-best" : ""}` }, lead) : null, // Task 408: the 4K lead rides the (previously dormant) .provider-tag-best accent — 4K-capable cards are scannable at a glance
           (lead && rest) ? h("span", { "aria-hidden": "true" }, " · ") : null,
           h("span", { className: "provider-tag-rest" }, rest),
         )
@@ -8701,7 +8703,11 @@ function App() {
           h("section", { className: "section" },
             h("div", { className: "section-header" },
               h("h3", { className: "section-title" }, h(MonitorPlay, { size: 14 }), "Providers"),
-              h("span", { className: "section-meta" }, `${selectedProviderCount} selected`),
+              // Task 408: the meta now also answers the owner's 4K question at a
+              // glance — how many of the registry's providers can deliver up to
+              // 4K (same tags the "4K Cinema" preset matches; single source of
+              // truth, auto-follows the registry).
+              h("span", { className: "section-meta" }, `${selectedProviderCount} selected · ${providers().filter((p) => (p.tags || []).includes("4K")).length} can deliver 4K`),
             ),
             h("div", { className: "preset-bar" },
               presets().map((preset) => h("button", { key: preset.id, className: `preset-chip${isPresetActive(preset) ? " is-active" : ""}`, title: `${preset.ids.length} source${preset.ids.length === 1 ? "" : "s"}${typeof preset.match === "function" ? " — follows the registry tags, so new matching sources join automatically" : ""}`, onClick: () => applyPreset(preset.ids, preset.label) }, preset.label)),
@@ -8913,7 +8919,7 @@ function App() {
                   h("details", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } },
                     h("summary", { style: { cursor: "pointer", color: "var(--muted)", fontSize: "0.78rem", userSelect: "none" } }, "Template syntax help"),
                     h("span", { style: { display: "block", marginTop: "6px", lineHeight: 1.5 } },
-                      "Type {debug.jsonf} to see the variables filled on this card. Template syntax: {stream.resolution}, {addon.name} (the source that returned the stream: 4KHDHub, NxSHA, HDHub4u, Videasy…) / {config.addonName} (this addon's instance name), {stream.indexer} (server: FSL, Pixeldrain, R2, MegaPlay…), {stream.title} / {stream.year} (parsed title and year), {stream.season} / {stream.episode} (series S/E), {stream.mediaInfoQuality} (probed quality), {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format.")),
+                      "Type {debug.jsonf} to see the variables filled on this card. Template syntax: {stream.resolution}, {addon.name} (the source that returned the stream: 4KHDHub, UHDMovies, HDHub4u, CineWave…) / {config.addonName} (this addon's instance name), {stream.indexer} (server: FSL, Pixeldrain, R2, MegaPlay…), {stream.title} / {stream.year} (parsed title and year), {stream.season} / {stream.episode} (series S/E), {stream.mediaInfoQuality} (probed quality), {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format.")),
                   formatterPreviewLoading ? h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.76rem" }, role: "status", "aria-live": "polite" }, "Rendering preview…") : null,
                   formatterPreview != null && typeof formatterPreview === "object" && formatterPreview.ok && Array.isArray(formatterPreview.samples)
                     ? h("div", { className: "formatter-preview" },
@@ -9039,7 +9045,7 @@ function App() {
                       scenarioSelect("", "type", "Stream type", PREVIEW_STREAM_TYPES.map((t) => [t, t.charAt(0).toUpperCase() + t.slice(1)])),
                       scenarioSelect("", "serviceId", "Service", [["none", "None"], ...PREVIEW_SERVICES.map(([id, name]) => [id, name])], "Preview input only — the addon itself serves streams without a debrid service"),
                       scenarioInput("", "addonName", "Addon name", "{config.addonName} — this addon's instance name (ADDON_NAME)"),
-                      scenarioInput("", "sourceLabel", "Source name", "{addon.name} — the provider that returned the stream (4KHDHub, NxSHA, HDHub4u, Videasy, …)"),
+                      scenarioInput("", "sourceLabel", "Source name", "{addon.name} — the provider that returned the stream (4KHDHub, UHDMovies, HDHub4u, CineWave, …)"),
                       scenarioInput("", "indexer", "Indexer", "{stream.indexer}"),
                       scenarioNumber("", "seeders", "Seeders", "{stream.seeders}"),
                       scenarioInput("", "age", "Age", "e.g. 30m, 12h, 10d, 2y — {stream.age} / {stream.ageHours}"),

@@ -1139,7 +1139,7 @@ const WAVE1_SOURCE_ORDER = [
   'vidfast',       // 4 @~2s
   // vidking REMOVED Task 148 (DNS-dead globally)
   'vidsrcsbs',     // 3 @~2s
-  'vegamovies',    // 4 @~2s
+  'vegamovies',    // 4 @~2s (VidKing placeholder card — extractor resolves downstream)
   // Task 120: anisnatch PROMOTED to the wave-0 front batch — first placement
   // (tail, after nxsha) still starved on Render's 0.1 CPU: wave-0 slots roll
   // fast for the light sources, so position ~35 started it at t≈15-25s and
@@ -1185,6 +1185,27 @@ const WAVE1_SOURCE_ORDER = [
   // starts at t≈2-6s and settles 10-20s — inside the early-ship AND the
   // late-gate windows on every round class measured.
   'cinecat',       // 1-6 @7.3-8.3s solo prod (ZCDN 4K + Kyoto SUB/DUB payload-class)
+  // ── Task 408 MEASURED 4K GROUP (verify-first, prod evidence 2026-10-31,
+  // v1.9.199): the /debug/stream echo on tmdb:157336 showed the 4K-capable
+  // deliverers parked at positions 17-27 — under merged contention they
+  // queued 17.5s+ for a slot (uhdmovies queueMs=17506ms), only 24/75
+  // sources even STARTED inside the 40s budget, and cold round 1 shipped
+  // 1× 4K card while the user reads the grid as "most of the sources are
+  // not returning 4k streams". Isolated prod runs the same day proved the
+  // sources themselves healthy: uhdmovies 3×2160p @4.8-15s (2ms warm-cache
+  // serve), fourkhdhubone 6 @1.7-5.9s incl 2160p, hdhub4uv2 2160p @3.2s,
+  // cinejoyaio ~2s cold incl 2160p, atlantic 2.5-3.2s incl 2160p. The
+  // Task 66 doctrine verbatim: "ORDER WITHIN WAVE 0 MATTERS — light sources
+  // (1-3s) must start first so slots churn and the next sources start
+  // early". All five are 1.7-15s starters → they now sit DIRECTLY after the
+  // light batch + cinecat and BEFORE the heavy medium group (bollyflix /
+  // katdrama / desiflix / hindmoviez chains), taking slots at t≈2-6s and
+  // settling inside every budget class measured.
+  'uhdmovies',     // Task 408: 17→11 — 3×2160p @4.8-15s isolated prod, 2ms warm serve
+  'fourkhdhubone', // Task 408: 21→12 — 6 @1.7-5.9s isolated incl 2160p (HubCloud finals)
+  'hdhub4uv2',     // Task 408: 24→13 — 2160p @3.2s isolated (Oppenheimer)
+  'cinejoyaio',    // Task 408: 26→14 — ~2s cold incl 2160p (Lisbon)
+  'atlantic',      // Task 408: 27→15 — 2.5-3.2s cold incl 2160p (Orbit/Aphrodite)
   // Task 66: cinewave/watchseries/necro moved UP from the wave-0 tail.
   // The "heavy aggregator" label was wrong for cinewave — measured cold
   // 46 cards @1.5s isolated (its pixeldrain finals are instant HEADs; the
@@ -1194,31 +1215,12 @@ const WAVE1_SOURCE_ORDER = [
   // while the original repo — which starts it 3rd in registry order —
   // lands it on one refresh. r2 it delivered 28@17.8s. Fast-productive
   // sources belong at the FRONT of the wave on a starved CPU.
+  // Task 408: cinewave 11→16 — still front-15 on the first churn cycle
+  // (the light batch settles in 0.5-3s), its pixeldrain finals stay
+  // instant; the 4K group above is the same measured-fast class.
   'cinewave',      // 28-46 @1.5-17.8s — orig starts it ~3rd
   'watchseries',   // 11 @3.1s production-measured
   'necro',         // 5
-  // Task 59: bollyflix promoted (index 16 → 7). Measured fast + 4K-
-  // capable (5 cards @3.6-7.5s isolated incl 2160p), but its gdflix
-  // mfile chain runs 26-32s under merged contention — starting it
-  // behind 15 earlier wave-0 entries queued it 6.9s and pushed the
-  // chain past the 35s per-source cap on true-cold r1 (zero cards).
-  // Early start = full 35s headroom, and satisfies the up-to-4K
-  // start-priority requirement.
-  'bollyflix',     // 5-6 @3.6-7.5s fresh, chain 26-32s under load
-  // Task 53: user-reported missing sources — promoted from wave-2 to the
-  // FRONT of the medium group (right after the 0-3s embed/API sources so
-  // their slots free immediately). Isolated fresh: moviesdrivev2 4 @6.5s,
-  // uhdmovies 1 @6.7s, movieshuntv2 5 @10.1s — starting at ~2-4s lands
-  // them ~9-14s, INSIDE the 15s budget, for movies AND series (series
-  // slots are held 9-15s by slow chains, so late positions never started).
-  'moviesdrivev2', // 4 @6.5s fresh (8-hop chain) — original MoviesDrive 25s
-  // Task 209: katdrama — search→post→touchme/playlist→hub-page chain,
-  // measured 3.6-6s isolated (movies) on sandbox; hub/gdflix finals resolve
-  // via HubExtractor downstream. Same medium-group slot as moviesdrivev2:
-  // starting at ~2-4s lands it ~9-14s, inside the 15s client budget.
-  'katdrama',      // 1-3 @3.6-6s fresh (search+post+hub chain)
-  'uhdmovies',     // 6.7s+ multi-hop — original UHDMOVIES 12s
-  'movieshuntv2',  // 5 @10.1s (abhilinks→hubcloud/gdflix chains)
   // Task 70: wave-2 → wave-0 promotions for the user-named regression
   // class ("you broke 4khdhub, desiflix, 2peckle"). Wave-2 starts land
   // at ~25-40s on cold resolves (27 wave-0 entries hold the 15 slots
@@ -1246,24 +1248,31 @@ const WAVE1_SOURCE_ORDER = [
   // scraper's owner — keeps delivering everything. Task 186: its label was
   // renamed '4KHDHub.one' → '4KHDHub' per user request — A/B probe confirmed
   // the removed and surviving registrations served IDENTICAL URL sets.)
-  'fourkhdhubone', // 6
   'playimdb',      // 3 @1.6s local fresh
   'cineby',        // 11 @7.2s local fresh
-  'hdhub4uv2',     // 6 @4.1s production isolated (user-reported source)
   'hindmovie',     // 1 @4.4s
   // (cinefreak wave-0 entry REMOVED Task 264 — source removed: OAuth+Turnstile mint gate.)
-  // Task 47: cinejoyaio FIXED (api.shegu.st→api.wing.st + rotated-wasm
-  // refresh + payload contract) — now ~2s cold with Lisbon 2160p (4K) on
-  // movies AND series ( Breaking Bad S1E1 verified), 3/3 cards probe
-  // alive. 4K-capable + fast → wave-0 per the up-to-4K priority.
-  'cinejoyaio',    // 3 @2.0s cold incl 2160p (Lisbon)
-  // Task 48: atlantic.st — Aphrodite (signed 4K) + Artemis (Orbit 2160p
-  // multi-audio / Nova muxed) + granite/natsuki subs, cards live-validated.
-  // Measured 2.5-3.2s cold (Inception/Dune2 2160p, Frieren S1E1 1080p).
-  // 4K-capable + fast → wave-0 4K group.
-  'atlantic',      // 1-4 @2.5-3.2s cold incl 2160p (Orbit/Aphrodite)
-  // (antarctica was here — REMOVED 2026-09, user request, source deleted;
-  //  was the wave-0 50-card TorBox-cache source)
+  // Task 53: user-reported missing sources — promoted from wave-2 to the
+  // FRONT of the medium group (right after the 0-3s embed/API sources so
+  // their slots free immediately). Isolated fresh: moviesdrivev2 4 @6.5s,
+  // uhdmovies 1 @6.7s, movieshuntv2 5 @10.1s — starting at ~2-4s lands
+  // them ~9-14s, INSIDE the 15s budget, for movies AND series (series
+  // slots are held 9-15s by slow chains, so late positions never started).
+  // Task 408: moviesdrivev2 15→24, katdrama 16→25 — the measured-4K group
+  // above took the front-medium slots; both stay early-medium, their
+  // 3.6-6.5s chains still start on the first churn cycles.
+  // Task 408: movieshuntv2 REMOVED — upstream dead. Measured 2026-10-31:
+  // new3.movieshunt.website 302s EVERY path (root AND /lookup.php) to a
+  // Google search for "movieshunt.app"; the whole domain family
+  // (.casa→.icu→.ws→.app) collapses to a static "Movieshunt Official Site"
+  // portal with NO search API (its own links point at sister sites
+  // hdhub4u.mobile / allmoviespoint.com). The scraper can never return a
+  // card again — prod merged rounds measured 0 cards on 5 titles while
+  // burning a wave-0 slot every round. Registration + files deleted
+  // (source/index.js, sourceRegistry, addonConfig tags, MoviesHuntV2.js,
+  // movieshunt_v2.cjs); task110_boot_verify pins the absence.
+  'moviesdrivev2', // 4 @6.5s fresh (8-hop chain) — original MoviesDrive 25s
+  'katdrama',      // 1-3 @3.6-6s fresh (search+post+hub chain)
   // Task 70: desiflix wave-2 → wave-0 tail (see the Task 70 block above).
   'desiflix',      // 23-32s chain — early start puts the finish in-budget
   // Task 71: hindmoviez promoted medium → wave-0 tail. Isolated 16 cards
@@ -1275,35 +1284,29 @@ const WAVE1_SOURCE_ORDER = [
   // cache could take them. Early start = the same fix pattern as
   // desiflix (Task 70) and cinewave (Task 66).
   'hindmoviez',    // 16 @15.3s isolated — chain too long for a late start
-  // Task 314: cinecat PROMOTED to wave-0 — the flappy anime merged-round class,
-  // measured end to end on prod (ignatiusphoenix-r82q, v1.9.108/109): solo
-  // /debug/source rounds deliver 4/4 (7.3-8.3s, ZCDN 4K) but MERGED rounds cut
-  // with cinecat absent — as an UNCLASSIFIED source it started wave-1 behind
-  // ~25 scheduled sources (queueMs) and under 0.1-CPU contention was regularly
-  // among the ≤10 stragglers when the Task 69 early-ship fired at 20s
-  // (/debug/stream echo: earlyShip.fired=true, 73/77 settled, no cinecat row;
-  // battery rounds missed round A AND the immediate re-roll while the light
-  // JSON-only rounds passed 5/5). Wave-0 fixes all three layers at once: it
-  // starts FIRST (no queue time against its chain), the Task 70 gate now HOLDS
-  // the response until it settles (up to the 30s late-gate), and its
-  // budget raise (runner zcdn 15s / engine 30s / tokyo leg 24s, same task)
-  // keeps the chain itself inside the 35s per-source floor. Same measured
-  // class as hindmoviez above ("chain too long for a late start") and the
-  // anisnatch Task 120 starvation signature; user-named source (Task 310-313,
-  // 9 engines + 38 named embeds verified) and the addon's ZCDN 4K anime lane.
-  // Task 314 fix2: cinecat was promoted to wave-0 here (after hindmoviez) —
-  // MOVED UP to the post-light-batch slot (see fix3 comment at 'animecube'):
-  // the heavy medium group ahead of that slot starts cinecat too late under
-  // contention. The wave-0 promotion rationale stands unchanged: as an
-  // UNCLASSIFIED source it started wave-1 behind ~25 scheduled sources
-  // (queueMs) and was regularly among the ≤10 stragglers when the Task 69
-  // early-ship cut at 20s (/debug/stream echo: earlyShip.fired=true, 73/77
-  // settled, no cinecat row). Wave-0 = no queue time + the Task 70 gate holds
-  // the response until it settles; budget raise (runner zcdn 15s / engine 30s
-  // / tokyo leg 24s) keeps the chain inside the 35s per-source floor.
-  // (primeshows wave-0 entry REMOVED — source removed by user request.)
-  // meinecloud REMOVED Task 126 (domain pivoted to "DeVideoSRC" — old flow dead)
-  // raflix REMOVED Task 148 (Vercel 402 DEPLOYMENT_DISABLED)
+  // Task 408: bollyflix MOVED TO THE WAVE-0 TAIL (14→28). It stays wave-0
+  // (the Task-70 doctrine: wave-0 = starts IN-REQUEST; the Task-59 comment
+  // below documents its 2160p deliveries when healthy). Measured prod
+  // 2026-10-31: its gdflix gs page answers HTTP 403 from Render egress on
+  // BOTH transport rungs (got-scraping AND the Task-361 curl escape hatch
+  // — the Task-361-era evidence was sandbox 200 vs Render 403; now both
+  // 403), so every merged round it held a FRONT slot 26-32s and returned
+  // zero, starving the sources behind it. Tail position = it still starts
+  // in-request, its chain runs into the post-ship tail, and the moment the
+  // wall lifts its 2160p cards return via the r2 refresh exactly like
+  // every other background-cached source. No scraper-code change — the
+  // wall is upstream IP-class, not ours to lift.
+  // Task 59: bollyflix promoted (index 16 → 7). Measured fast + 4K-
+  // capable (5 cards @3.6-7.5s isolated incl 2160p), but its gdflix
+  // mfile chain runs 26-32s under merged contention — starting it
+  // behind 15 earlier wave-0 entries queued it 6.9s and pushed the
+  // chain past the 35s per-source cap on true-cold r1 (zero cards).
+  // Early start = full 35s headroom, and satisfies the up-to-4K
+  // start-priority requirement.
+  'bollyflix',     // 5-6 @3.6-7.5s fresh when unblocked; gs-page egress-walled 2026-10-31
+  // Task 47: cinejoyaio and Task 48: atlantic comments MOVED UP with their
+  // entries (Task 408 4K group) — 4K-capable + measured-fast → wave-0
+  // per the up-to-4K priority, now with the start order to match.
   'videasy',       // 6 (proven cold lander, slower fresh)
   // Task 66: cinewave/watchseries/necro PROMOTED to the wave-0 front
   // (see comment at vegamovies) — the tail slot starved them on cold

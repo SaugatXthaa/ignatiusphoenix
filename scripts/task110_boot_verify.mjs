@@ -33,6 +33,18 @@ for (const id of ['purstream', 'dahmermovies4k']) {
   console.log(`nxsha: ${gone ? 'REMOVED ✓' : 'STILL PRESENT ✗'}`);
   if (!gone) bad++;
 }
+// movieshuntv2 REMOVED 2026-10-31 (Task 408) — upstream dead: the whole
+// movieshunt domain family 302s to a static "Official Site" portal with NO
+// search API (new3.movieshunt.website 302s every path incl. /lookup.php to
+// a Google search). Import, instance, wave-0 entry, nuvio routing and the
+// static tags row all deleted; the wave-0 slot is freed for the Task-408
+// measured 4K group.
+{
+  const gone = !ids.has('movieshuntv2');
+  console.log(`movieshuntv2: ${gone ? 'REMOVED ✓' : 'STILL PRESENT ✗'}`);
+  if (!gone) bad++;
+  if (registry.isNuvioRouted('movieshuntv2')) { console.log('movieshuntv2 nuvio-routing STILL PRESENT ✗'); bad++; }
+}
 
 // 1. Registry sync assertions
 const castle = sources.find(s => s.id === 'castle');

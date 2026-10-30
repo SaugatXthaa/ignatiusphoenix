@@ -1,0 +1,154 @@
+#!/usr/bin/env node
+// Task 408 — 4K sources + config-UI polish unit suite.
+// Pins the verify-first 4K fixes (measured wave reorder, movieshuntv2 removal)
+// and the Sources-grid / Formatter-tab polish (4K chip, 4K meta, de-NxSHA'd
+// preview copy). Static pins + real-server E2E (boot → /sources.json →
+// manifest → /configure → /stream contract smoke).
+import fs from 'node:fs';
+import { spawn } from 'child_process';
+
+const ROOT = '/home/z/my-project/phoenix-analysis';
+const PORT = 7158;
+const BASE = `http://127.0.0.1:${PORT}`;
+
+let pass = 0, fail = 0;
+const failures = [];
+function t(name, ok, got) {
+  if (ok) pass += 1;
+  else { fail += 1; failures.push({ name, got: String(got).slice(0, 300) }); }
+}
+
+// ── Part A: WAVE1_SOURCE_ORDER measured reorder ─────────────────────────────
+{
+  const src = fs.readFileSync(`${ROOT}/src/utils/StreamResolver.js`, 'utf8');
+  const start = src.indexOf('const WAVE1_SOURCE_ORDER = [');
+  const end = src.indexOf('];', start);
+  const body = src.slice(start, end).split('\n').map(l => l.replace(/\/\/.*$/, '')).join('\n');
+  const ids = [...body.matchAll(/'([a-z0-9]+)'/g)].map(m => m[1]);
+  const idx = (id) => ids.indexOf(id);
+
+  t('wave-0 roster: 30 members', ids.length === 30, ids.length);
+  t('wave-0: movieshuntv2 removed', !ids.includes('movieshuntv2'), ids.join(','));
+  const light = ids.slice(0, 10);
+  t('wave-0: light batch + cinecat unchanged (positions 1-10)',
+    JSON.stringify(light) === JSON.stringify(['moviebox', 'vidlink2', 'vidfast', 'vidsrcsbs', 'vegamovies', 'anisnatch', 'devideosrc', 'dexter', 'animecube', 'cinecat']),
+    light.join(','));
+  const fourKGroup = ['uhdmovies', 'fourkhdhubone', 'hdhub4uv2', 'cinejoyaio', 'atlantic'];
+  t('wave-0: 4K group all present', fourKGroup.every((g) => ids.includes(g)), fourKGroup.join(','));
+  t('wave-0: 4K group placed AFTER cinecat (light batch first)', fourKGroup.every((g) => idx(g) > idx('cinecat')), fourKGroup.map((g) => idx(g)).join(','));
+  t('wave-0: 4K group placed BEFORE cinewave (before the heavy medium group)', fourKGroup.every((g) => idx(g) < idx('cinewave')), fourKGroup.map((g) => idx(g)).join(','));
+  t('wave-0: 4K group occupies positions 11-15', fourKGroup.every((g) => idx(g) >= 10 && idx(g) <= 14), fourKGroup.map((g) => idx(g)).join(','));
+  t('wave-0: bollyflix at the TAIL (after hindmoviez)', idx('bollyflix') > idx('hindmoviez'), `${idx('bollyflix')} vs ${idx('hindmoviez')}`);
+  t('wave-0: bollyflix still wave-0 (in-request)', idx('bollyflix') !== -1, idx('bollyflix'));
+  t('wave-0: no duplicate entries', ids.length === new Set(ids).size, 'dups');
+
+  // WAVE2 untouched set sanity
+  const w2start = src.indexOf('const WAVE2_SOURCE_IDS = new Set([');
+  const w2end = src.indexOf(']);', w2start);
+  const w2 = [...src.slice(w2start, w2end).matchAll(/'([a-z0-9]+)'/g)].map(m => m[1]);
+  t('wave-2: no movieshuntv2 drift', !w2.includes('movieshuntv2'), w2.join(','));
+}
+
+// ── Part B: source/registration removal (movieshuntv2) ──────────────────────
+{
+  const sidx = fs.readFileSync(`${ROOT}/src/source/index.js`, 'utf8');
+  t('source/index.js: no MoviesHuntV2 import', !/import \{ MoviesHuntV2 \}/.test(sidx), 'import line');
+  t('source/index.js: no new MoviesHuntV2 instance', !/new MoviesHuntV2\(/.test(sidx), 'instance line');
+  const reg = fs.readFileSync(`${ROOT}/src/utils/sourceRegistry.cjs`, 'utf8');
+  t('sourceRegistry: movieshuntv2 un-routed', !reg.includes("'movieshuntv2'"), 'routing row');
+  const cfg = fs.readFileSync(`${ROOT}/src/utils/addonConfig.cjs`, 'utf8');
+  t('addonConfig: movieshuntv2 static tags row removed', !cfg.includes("'movieshuntv2':"), 'tags row');
+  t('MoviesHuntV2.js deleted', !fs.existsSync(`${ROOT}/src/source/MoviesHuntV2.js`), 'file');
+  t('movieshunt_v2.cjs deleted', !fs.existsSync(`${ROOT}/src/nuvio/movieshunt_v2.cjs`), 'file');
+  const vIdx = fs.readFileSync(`${ROOT}/src/index.js`, 'utf8');
+  t('VERSION bumped to 1.9.200', vIdx.includes("const VERSION = '1.9.200';"), 'version const');
+}
+
+// ── Part C: config-UI polish (Sources grid + Formatter tab) ─────────────────
+{
+  const ui = fs.readFileSync(`${ROOT}/public/configure.js`, 'utf8');
+  t('UI: 4K lead rides .provider-tag-best', ui.includes('provider-tag-lead${lead === "4K" ? " provider-tag-best" : ""}'), 'conditional class');
+  t('UI: Providers header reports 4K-capable count', ui.includes('can deliver 4K'), 'section-meta');
+  t('UI: no FUNCTIONAL NxSHA left in configure.js (comments may document the removal)', !ui.includes('sourceLabel: "NxSHA"'), (ui.match(/sourceLabel: "NxSHA"/g) || []).length);
+  t('UI: series scenario uses live HDHub4u', ui.includes('sourceLabel: "HDHub4u"'), 'series scenario');
+  t('UI: season-pack scenario uses live UHDMovies', ui.includes('sourceLabel: "UHDMovies"'), 'season-pack scenario');
+  t('UI: series scenario filename preserved', ui.includes('Series.Title.S02E05.The.Episode.Name.1080p.WEB-DL.DDP5.1.H.264-GROUP.mkv'), 'filename line');
+  t('UI: season-pack filename preserved', ui.includes('Series.Title.S02.COMPLETE.2160p.WEB-DL.DV.HDR10.DDP5.1.H.265-GROUP'), 'filename line');
+  const html = fs.readFileSync(`${ROOT}/public/configure.html`, 'utf8');
+  t('buster: configure.html pins js v=280', html.includes('/public/configure.js?v=280'), 'v pin');
+  t('buster: css pin untouched at v=264', html.includes('/public/configure.css?v=264'), 'v pin');
+}
+
+// ── Part D: real-server E2E ──────────────────────────────────────────────────
+const server = spawn('node', ['src/index.js'], {
+  cwd: ROOT,
+  env: { ...process.env, PORT: String(PORT), SOURCE_MONITOR_ENABLED: '0', EGRESS_WATCH_ENABLED: '0', SELF_PING_ENABLED: '0', CACHE_KEEPER_ENABLED: '0' },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let serverLogs = '';
+server.stdout.on('data', (d) => { serverLogs += d; });
+server.stderr.on('data', (d) => { serverLogs += d; });
+
+async function waitForHealth(timeoutMs = 90000) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    try {
+      const r = await fetch(`${BASE}/health`);
+      if (r.ok) return true;
+    } catch { /* booting */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+}
+
+try {
+  const up = await waitForHealth();
+  t('server boots', up, serverLogs.slice(-500));
+
+  if (up) {
+    const health = await (await fetch(`${BASE}/health`)).json();
+    t('health: version 1.9.200', health.version === '1.9.200', health.version);
+    t('health: 74 sources after removal', (health.sources || []).length === 74, (health.sources || []).length);
+    t('health: no movieshuntv2 in boot roster', !(health.sources || []).includes('movieshuntv2'), 'roster');
+
+    const sj = await (await fetch(`${BASE}/sources.json`)).json();
+    const rows = sj.sources || sj;
+    const arr = Array.isArray(rows) ? rows : Object.values(rows);
+    t('/sources.json: 74 rows', arr.length === 74, arr.length);
+    t('/sources.json: no movieshuntv2 row', !arr.some((s) => s.id === 'movieshuntv2'), 'row');
+    const uhd = arr.find((s) => s.id === 'uhdmovies');
+    t('/sources.json: uhdmovies carries the 4K tag', uhd && (uhd.tags || []).includes('4K'), JSON.stringify(uhd?.tags));
+
+    const man = await (await fetch(`${BASE}/manifest.json`)).json();
+    t('/manifest.json: version 1.9.200', man.version === '1.9.200', man.version);
+    t('/manifest.json: stream resource intact', JSON.stringify(man.resources).includes('stream'), 'resources');
+
+    const cfgPage = await (await fetch(`${BASE}/configure`)).text();
+    // Task 407 content-derived busters: /configure rewrites the hand pin to a
+    // 12-hex sha1 of the ASSET BYTES — assert the derived shape + the exact
+    // hash of the current file (a stale served bundle would fail the equality).
+    const { createHash } = await import('node:crypto');
+    const wantJsV = createHash('sha1').update(fs.readFileSync(`${ROOT}/public/configure.js`)).digest('hex').slice(0, 12);
+    t('/configure: serves content-derived js buster', /configure\.js\?v=[0-9a-f]{12}/.test(cfgPage), (cfgPage.match(/configure\.js\?v=[0-9a-f]+/) || [])[0]);
+    t('/configure: served js buster == sha1(configure.js bytes)', cfgPage.includes(`configure.js?v=${wantJsV}`), `want ${wantJsV}`);
+    const jsRes = await fetch(`${BASE}/public/configure.js?v=280`);
+    t('/public/configure.js?v=280 → 200', jsRes.status === 200, jsRes.status);
+
+    // /stream contract smoke (cold then warm — Task 56 partial-response class)
+    const r1 = await (await fetch(`${BASE}/stream/movie/tt1375666.json`)).json();
+    t('/stream: returns streams array', Array.isArray(r1.streams), (r1.streams || []).length);
+    t('/stream: card shape has name', (r1.streams || []).every((s) => typeof s.name === 'string'), 'shape');
+    const r2 = await (await fetch(`${BASE}/stream/movie/tt1375666.json`)).json();
+    t('/stream warm: contract holds', Array.isArray(r2.streams) && r2.streams.length >= (r1.streams || []).length, `${(r2.streams || []).length} vs ${(r1.streams || []).length}`);
+  }
+} catch (e) {
+  t('E2E harness', false, e?.message || e);
+} finally {
+  server.kill('SIGTERM');
+  await new Promise((r) => setTimeout(r, 400));
+  try { server.kill('SIGKILL'); } catch { /* gone */ }
+}
+
+console.log(`\ntask408_4k_sources_unit: ${pass} pass, ${fail} fail`);
+for (const f of failures) console.log(`  ✗ ${f.name} — got: ${f.got}`);
+process.exit(fail === 0 ? 0 : 1);

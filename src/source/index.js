@@ -39,8 +39,11 @@ import { Cinecat } from './Cinecat.js';
 //   files + engine deleted with the Task-359 protocol trail.
 // HDHub4u v2 — movies/TV via new5.hdhub4u.cl sitemap search (up to 4K)
 import { HDHub4uV2 } from './HDHub4uV2.js';
-// MoviesHunt v2 — movies/TV via movieshunt.casa (up to 4K)
-import { MoviesHuntV2 } from './MoviesHuntV2.js';
+// MoviesHunt v2 REMOVED Task 408 (2026-10-31) — upstream dead: the whole
+// movieshunt domain family (.casa→.icu→.ws→.app) now 302s to a static
+// "Official Site" portal with NO search API (new3.movieshunt.website 302s
+// every path incl. /lookup.php to a Google search). Import + instance
+// deleted with the scraper; task110_boot_verify pins the absence.
 // MoviesDrive v2 — movies/TV via new3.moviesdrive.christmas WP API (up to 4K)
 import { MoviesDriveV2 } from './MoviesDriveV2.js';
 // Task 209 (user-uploaded drafts ported to the .cjs layer, live-verified):
@@ -434,8 +437,7 @@ export const createSources = (fetcher) => {
     // entry from Render's datacenter egress; registration + files deleted.
     // HDHub4u v2 — movies/TV via new5.hdhub4u.cl sitemap search (up to 4K)
     new HDHub4uV2(fetcher),
-    // MoviesHunt v2 — movies/TV via movieshunt.casa (up to 4K)
-    new MoviesHuntV2(fetcher),
+    // MoviesHunt v2 REMOVED Task 408 — upstream dead (see import comment).
     // MoviesDrive v2 — movies/TV via new3.moviesdrive.christmas WP API (up to 4K)
     new MoviesDriveV2(fetcher),
     // KatDrama — movies/TV via new.katmoviehd.top + new.katdrama.my (SvelteKit
