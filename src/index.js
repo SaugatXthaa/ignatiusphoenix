@@ -48,6 +48,11 @@ const formatter = createRequire(import.meta.url)('./utils/formatter.cjs');
 // as STORE[sync_id] > embedded segment > query params, so re-configuring on
 // the web site updates every already-installed addon without a re-add.
 const configSync = createRequire(import.meta.url)('./utils/configSync.cjs');
+// SECURITY-001/002/003/005: shared egress guard (SSRF + redirect + OOM caps)
+// and rate limiting for the expensive unauthenticated support endpoints.
+const egressGuard = createRequire(import.meta.url)('./utils/egressGuard.cjs');
+const { assertPublicHttpUrl, gotFollowRedirectGuard, guardedFetch, readCapped, boundedGotGet } = egressGuard;
+const rateLimitMod = createRequire(import.meta.url)('express-rate-limit');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -83,6 +88,30 @@ const streamResolver = new StreamResolver(logger, extractorRegistry, fetcher);
 const app = express();
 app.use(cors());
 app.use(express.json());
+
+// SECURITY-005: rate limits for unauthenticated endpoints that trigger
+// expensive work or consume resources. Generous on purpose — the configure
+// UI's autosave (1.2s debounce) peaks ≈50 POSTs/min and stays far under the
+// 120/min bucket; playback routes (/stream, /proxy, /range-proxy, /manifest)
+// are deliberately NOT limited (Stremio contract). Keyed on the socket peer
+// (req.ip without trust proxy = the edge proxy) — client-supplied XFF is
+// spoofable and must never gate a limit.
+const supportLimit = (windowMs, max) => rateLimitMod({
+  windowMs,
+  limit: max,
+  standardHeaders: false,
+  legacyHeaders: false,
+  message: { ok: false, error: 'rate limited — slow down' },
+});
+const configWriteLimit = supportLimit(60 * 1000, 120);   // configure autosave
+const configReadLimit = supportLimit(60 * 1000, 240);    // saved-config loads
+const uploadLimit = supportLimit(10 * 60 * 1000, 60);    // global disk-write cap
+const refreshLimit = supportLimit(60 * 1000, 8);         // forced monitor sweep
+const rawfetchLimit = supportLimit(60 * 1000, 120);      // diagnostic fetches
+const debugResolveLimit = supportLimit(60 * 1000, 30);   // full /stream-class resolutions
+
+// SECURITY hardening: never let a browser sniff a served body into script.
+app.use((req, res, next) => { res.setHeader('X-Content-Type-Options', 'nosniff'); next(); });
 
 // Serve static files (logo) + the configure UI assets (css/js)
 app.use('/public', express.static(join(__dirname, '..', 'public')));
@@ -366,6 +395,14 @@ app.get('/extract', async (req, res) => {
     return res.status(400).json({ error: 'Invalid url parameter' });
   }
 
+  // SECURITY-001: public egress only — /extract used to fetch loopback /
+  // private / link-local URLs straight from the request parameter.
+  try {
+    await assertPublicHttpUrl(url);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
+
   const index = parseInt(rawIndex);
   if (isNaN(index)) {
     return res.status(400).json({ error: 'Invalid index parameter' });
@@ -443,6 +480,15 @@ app.get('/proxy', async (req, res) => {
     targetUrl = new URL(rawUrl);
   } catch {
     return res.status(400).send('Invalid url parameter');
+  }
+
+  // SECURITY-001: public egress only. Every fetch below (buffered, stream,
+  // decrypt, HEAD, subtitle, fingerprint fallback) inherits this gate, and
+  // every redirect hop it controls is re-checked by gotFollowRedirectGuard.
+  try {
+    await assertPublicHttpUrl(targetUrl);
+  } catch (e) {
+    return res.status(400).send(e.message.startsWith('egress-guard') ? e.message : 'Invalid url parameter');
   }
 
   logger.log(`[${ADDON_NAME}] proxy ${targetUrl.hostname}${targetUrl.pathname.slice(0, 50)}`);
@@ -566,7 +612,7 @@ app.get('/proxy', async (req, res) => {
             headers: proxyHeaders,
             timeout: { request: 8000 },
             throwHttpErrors: false,
-            followRedirect: true,
+            followRedirect: gotFollowRedirectGuard(),
           });
           const ct = (headRes.headers['content-type'] || '').toLowerCase();
           if (ct.includes('video/') || ct.includes('application/octet-stream')) {
@@ -585,7 +631,7 @@ app.get('/proxy', async (req, res) => {
             headers: proxyHeaders,
             timeout: { request: 8000 },
             throwHttpErrors: false,
-            followRedirect: true,
+            followRedirect: gotFollowRedirectGuard(),
           });
           const cl = parseInt(headRes.headers['content-length'] || '0');
           // Segments are typically > 500KB — stream directly, skip buffering
@@ -604,7 +650,7 @@ app.get('/proxy', async (req, res) => {
             headers: proxyHeaders,
             timeout: { request: 8000 },
             throwHttpErrors: false,
-            followRedirect: true,
+            followRedirect: gotFollowRedirectGuard(),
           });
           const ct = (headRes.headers['content-type'] || '').toLowerCase();
           if (ct.includes('video/') || ct.includes('application/octet-stream')) {
@@ -622,11 +668,10 @@ app.get('/proxy', async (req, res) => {
         let m3u8Res, lastErr;
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            m3u8Res = await gotScraping.get(targetUrl.href, {
+            m3u8Res = await boundedGotGet(gotScraping, targetUrl.href, {
               headers: proxyHeaders,
               timeout: { request: 30000 },
               throwHttpErrors: false,
-              followRedirect: true,
               http2: false,
               // Task 60: got's built-in retry (default 2× on 429/network errors)
               // stacks 30s timeouts into 45s+ hangs on CF-gated payload workers
@@ -634,7 +679,8 @@ app.get('/proxy', async (req, res) => {
               // (GOAWAY retry below + fingerprint fetch + 5xx retry on streams)
               // cover transients with bounded latency instead.
               retry: { limit: 0 },
-            });
+            }, 32 * 1024 * 1024);
+            m3u8Res = { ...m3u8Res, body: m3u8Res.body.toString('utf8') };
             break;
           } catch (e) {
             lastErr = e;
@@ -660,13 +706,13 @@ app.get('/proxy', async (req, res) => {
         if (m3u8Res.statusCode >= 400) {
           const origStatus = m3u8Res.statusCode;
           try {
-            const alt = await fetch(targetUrl.href, {
+            const alt = await guardedFetch(targetUrl.href, {
               headers: proxyHeaders,
-              redirect: 'follow',
               signal: AbortSignal.timeout(15000),
             });
             if (alt.ok) {
-              const text = await alt.text();
+              const capped = await readCapped(alt, 2 * 1024 * 1024);
+              const text = capped.buf.toString('utf8');
               m3u8Res = {
                 statusCode: alt.status,
                 headers: { get: (k) => alt.headers.get(k) },
@@ -747,7 +793,7 @@ app.get('/proxy', async (req, res) => {
         headers: proxyHeaders,
         timeout: { response: 20000, socket: 60000 },
         throwHttpErrors: false,
-        followRedirect: true,
+        followRedirect: gotFollowRedirectGuard(),
         isStream: true,
         http2: false,  // Avoid GOAWAY errors from HTTP/2 servers
       });
@@ -810,24 +856,24 @@ app.get('/proxy', async (req, res) => {
       // raw beats a 502).
       let subText = null;
       try {
-        const subRes = await gotScraping.get(targetUrl.href, {
+        const subRes = await boundedGotGet(gotScraping, targetUrl.href, {
           headers: proxyHeaders,
           timeout: { request: 20000 },
           throwHttpErrors: false,
-          followRedirect: true,
           http2: false,
-          responseType: 'buffer',
-        });
+        }, 8 * 1024 * 1024);
         if (subRes.statusCode < 400) subText = subRes.body.toString('utf8');
       } catch { /* fall through to plain fetch */ }
       if (subText === null) {
         try {
-          const alt = await fetch(targetUrl.href, {
+          const alt = await guardedFetch(targetUrl.href, {
             headers: proxyHeaders,
-            redirect: 'follow',
             signal: AbortSignal.timeout(15000),
           });
-          if (alt.ok) subText = await alt.text();
+          if (alt.ok) {
+            const capped = await readCapped(alt, 8 * 1024 * 1024);
+            subText = capped.buf.toString('utf8');
+          }
         } catch { /* fall through to raw passthrough */ }
       }
       if (subText !== null) {
@@ -853,7 +899,7 @@ app.get('/proxy', async (req, res) => {
         // Task 143: per-phase timers — see the /proxy streamOnce comment.
         timeout: { response: 20000, socket: 60000 },
         throwHttpErrors: false,
-        followRedirect: true,
+        followRedirect: gotFollowRedirectGuard(),
         isStream: true,
         http2: false,
       });
@@ -897,14 +943,12 @@ app.get('/proxy', async (req, res) => {
       // Override Content-Type for .xls segments — don't pipe, send manually
       stream.destroy();
       try {
-        const bufRes = await gotScraping.get(targetUrl.href, {
+        const bufRes = await boundedGotGet(gotScraping, targetUrl.href, {
           headers: proxyHeaders,
           timeout: { request: 30000 },
           throwHttpErrors: false,
-          followRedirect: true,
           http2: false,
-          responseType: 'buffer',
-        });
+        }, 32 * 1024 * 1024);
         if (!res.headersSent) {
           res.status(200);
           res.removeHeader('Content-Type');
@@ -922,14 +966,12 @@ app.get('/proxy', async (req, res) => {
     if (preCt.includes('text/html') && (preSegPath.includes('/content/') || preSegPath.endsWith('.html') || preSegPath.includes('page-'))) {
       stream.destroy();
       try {
-        const bufRes = await gotScraping.get(targetUrl.href, {
+        const bufRes = await boundedGotGet(gotScraping, targetUrl.href, {
           headers: proxyHeaders,
           timeout: { request: 30000 },
           throwHttpErrors: false,
-          followRedirect: true,
           http2: false,
-          responseType: 'buffer',
-        });
+        }, 32 * 1024 * 1024);
         if (!res.headersSent) {
           res.status(200);
           res.removeHeader('Content-Type');
@@ -1022,6 +1064,13 @@ app.get('/subfix', async (req, res) => {
   // through /proxy itself — a /subfix?url=<…/subfix…> loop would recurse).
   if (!/^https?:$/.test(targetUrl.protocol)) return res.status(400).send('Unsupported protocol');
   if (/\/subfix(\?|$)/.test(targetUrl.pathname)) return res.status(400).send('Refusing recursive subfix');
+  // SECURITY-001: public egress only — the scheme check alone still let a
+  // caller point /subfix at loopback / private / link-local addresses.
+  try {
+    await assertPublicHttpUrl(targetUrl);
+  } catch (e) {
+    return res.status(400).send(e.message);
+  }
 
   const { fetchClean } = createRequire(import.meta.url)('./utils/subSanitize.cjs');
   try {
@@ -1056,6 +1105,14 @@ app.get('/range-proxy', async (req, res) => {
     targetUrl = new URL(rawUrl);
   } catch {
     return res.status(400).send('Invalid url parameter');
+  }
+
+  // SECURITY-001: public egress only — /range-proxy used to fetch any URL
+  // (the google-family 302 keeps working; it redirects to the same target).
+  try {
+    await assertPublicHttpUrl(targetUrl);
+  } catch (e) {
+    return res.status(400).send(e.message);
   }
 
   logger.log(`[${ADDON_NAME}] range-proxy ${targetUrl.hostname}${targetUrl.pathname.slice(0, 50)}`);
@@ -1152,7 +1209,7 @@ app.get('/range-proxy', async (req, res) => {
         // `response`+`socket` bound the header phase and stalls instead.
         timeout: { response: 20000, socket: 60000 },
         throwHttpErrors: false,
-        followRedirect: true,
+        followRedirect: gotFollowRedirectGuard(),
         isStream: true,
         http2: false,  // HTTP/1.1 for better streaming compatibility
       });
@@ -1462,6 +1519,19 @@ app.get('/reanime-proxy/*', async (req, res) => {
   try { targetUrl = new URL(rawUrl); }
   catch { return res.status(400).send('Invalid url parameter'); }
 
+  // SECURITY-001/003: public http(s) egress only. The old code passed the raw
+  // string straight to curl (which accepts file://, gopher://, …) without a
+  // scheme check — an unauthenticated arbitrary-local-file-read primitive
+  // (file:///proc/self/environ of the curl child = the Node environment).
+  // The `--` separator below is defense-in-depth: the new URL() parse gate
+  // already rejects option-shaped strings, so argv injection was not a
+  // reachable class, but request data must never sit where an option could.
+  try {
+    await assertPublicHttpUrl(targetUrl);
+  } catch (e) {
+    return res.status(400).send(e.message);
+  }
+
   // CORS headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
@@ -1484,7 +1554,8 @@ app.get('/reanime-proxy/*', async (req, res) => {
       '-H', 'Referer: https://flixcloud.cc/',
       '-H', 'Origin: https://flixcloud.cc',
       '-H', 'Accept: */*',
-      rawUrl,
+      '--',              // SECURITY-003: everything after `--` is a URL, never an option
+      targetUrl.href,    // normalized URL form (scheme-checked above)
     ];
 
     let body;
@@ -1815,7 +1886,7 @@ app.get('/debug/subs', async (req, res) => {
 // This is the SAME code path as /stream/:type/:id.json, so it captures
 // real-world behavior including concurrency, timeouts, and caching.
 // Usage: /debug/stream?type=movie&id=tmdb:155
-app.get('/debug/stream', async (req, res) => {
+app.get('/debug/stream', debugResolveLimit, async (req, res) => {
   const type = req.query.type || 'movie';
   const rawId = req.query.id || 'tmdb:155';
 
@@ -1905,7 +1976,7 @@ app.get('/debug/stream', async (req, res) => {
 
 // Tests a single source by id and returns its raw output + timing + errors.
 // Usage: /debug/source/:sourceId?type=movie&id=tmdb:1081003
-app.get('/debug/source/:sourceId', async (req, res) => {
+app.get('/debug/source/:sourceId', debugResolveLimit, async (req, res) => {
   const { sourceId } = req.params;
   const type = req.query.type || 'movie';
   const rawId = req.query.id || 'tmdb:1081003';
@@ -2116,7 +2187,7 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
 // refresh button). Kicks a fast sequential sweep (short gaps, playback-
 // yielding); statuses update per-source as probes land — the UI keeps
 // polling /api/status while `sweeping` is true.
-app.post('/api/status/refresh', (req, res) => {
+app.post('/api/status/refresh', refreshLimit, (req, res) => {
   const out = requestForcedSweep(sources, ANIME_ONLY_SOURCE_IDS);
   res.setHeader('Cache-Control', 'no-store');
   res.json(out);
@@ -2514,7 +2585,7 @@ function normalisePreviewSample(raw) {
 // change; already-installed addons resolve the same id on every manifest/
 // stream/subtitles request (store > embedded bootstrap). The id is a random
 // per-browser capability — no auth beyond possessing the id.
-app.post('/api/config/:sid', (req, res) => {
+app.post('/api/config/:sid', configWriteLimit, (req, res) => {
   const sid = req.params.sid;
   const out = configSync.setConfig(sid, req.body);
   if (!out.ok) return res.status(400).json(out);
@@ -2522,7 +2593,7 @@ app.post('/api/config/:sid', (req, res) => {
   res.json({ ok: true, sid: out.sid, entries: configSync.stats().entries });
 });
 
-app.get('/api/config/:sid', (req, res) => {
+app.get('/api/config/:sid', configReadLimit, (req, res) => {
   const sid = configSync.normaliseSid(req.params.sid);
   if (!sid) return res.status(400).json({ ok: false, error: 'invalid sync id' });
   const config = configSync.getConfig(sid);
@@ -2551,7 +2622,7 @@ function uploadSniff(buf) {
   if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   return null;
 }
-app.post('/api/upload', express.raw({ type: '*/*', limit: '25mb' }), (req, res) => {
+app.post('/api/upload', uploadLimit, express.raw({ type: '*/*', limit: '25mb' }), (req, res) => {
   const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
   const now = Date.now();
   const hits = (uploadHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
@@ -2717,51 +2788,45 @@ app.get('/debug/seekgate', (req, res) => {
 // needed Range-probe answers from PROD vantage (403-vs-206 classes differ by
 // egress IP), and r.text() on an 18GB video would OOM the instance. The read
 // cap makes probing video URLs safe.
-app.get('/debug/rawfetch', async (req, res) => {
+app.get('/debug/rawfetch', rawfetchLimit, async (req, res) => {
   const rawUrl = req.query.url;
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
     return res.status(400).json({ error: 'query param url required (http/https)' });
   }
   const method = String(req.query.method || 'GET').toUpperCase();
+  const httpMethod = ['GET', 'POST', 'HEAD'].includes(method) ? method : 'GET';
   const body = req.query.body;
   const ct = req.query.ct;
   const rangeHeader = req.query.range && /^bytes=\d+-\d*$/i.test(String(req.query.range)) ? String(req.query.range) : null;
-  const maxBytes = Math.min(parseInt(req.query.maxbytes, 10) || 0, 65536);
+  // SECURITY-002: the read is ALWAYS capped (default 64KB) — the old
+  // `maxbytes`-absent path did `r.text()` on whatever the URL served, so one
+  // request could stream a multi-GB body into memory and OOM the instance.
+  const maxBytes = Math.max(1, Math.min(parseInt(req.query.maxbytes, 10) || 65536, 65536));
   const extraHeaders = {};
   if (ct) extraHeaders['Content-Type'] = ct;
   if (req.query.origin) extraHeaders['Origin'] = req.query.origin;
   if (req.query.referer) extraHeaders['Referer'] = req.query.referer;
   if (rangeHeader) extraHeaders['Range'] = rangeHeader;
+  // SECURITY-001: public egress only — this endpoint used to fetch loopback /
+  // private / link-local URLs verbatim and return status + a body preview.
+  let targetUrl;
+  try {
+    targetUrl = await assertPublicHttpUrl(rawUrl);
+  } catch (e) {
+    return res.status(400).json({ error: e.message });
+  }
   const t0 = Date.now();
   try {
-    const r = await fetch(rawUrl, {
-      method: method === 'GET' ? 'GET' : method,
-      ...(method !== 'GET' && body ? { body } : {}),
+    const r = await guardedFetch(targetUrl, {
+      method: httpMethod,
+      ...(httpMethod !== 'GET' && httpMethod !== 'HEAD' && body ? { body } : {}),
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'Accept': 'text/html,*/*', ...extraHeaders },
       signal: AbortSignal.timeout(12000),
-      redirect: req.query.noredirect ? 'manual' : 'follow',
-    });
-    // Task 96: capped read — stream at most maxBytes, then cancel the body so
-    // an 18GB upstream can never be buffered.
-    let text = '';
-    if (maxBytes > 0 && r.body) {
-      const reader = r.body.getReader();
-      let got = 0;
-      try {
-        while (got < maxBytes) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          text += Buffer.from(value).toString('latin1', 0, Math.min(value.length, maxBytes - got));
-          got += value.length;
-        }
-      } catch {}
-      // reader.cancel() also cancels the underlying stream — do NOT also
-      // call r.body.cancel(): it rejects (stream locked) as an UNHANDLED
-      // promise rejection, and sync try/catch cannot catch it.
-      try { await reader.cancel(); } catch {}
-    } else {
-      text = await r.text();
-    }
+    }, { maxRedirects: req.query.noredirect ? 0 : 5 });
+    const cappedRead = await readCapped(r, maxBytes);
+    // Task 96: capped read — at most maxBytes, then the body stream is
+    // cancelled so an 18GB upstream can never be buffered (SECURITY-002).
+    const text = cappedRead.buf.toString('latin1');
     return res.json({
       url: rawUrl,
       ok: r.ok,

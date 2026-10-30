@@ -340,14 +340,17 @@ async function decryptProxyResponse(d) {
   headers['Range'] = req.headers.range || 'bytes=0-';
 
   const { gotScraping } = await import('got-scraping');
-  const upstream = await gotScraping.get(targetUrl.href, {
+  // SECURITY-002: bounded buffered read. The old gotScraping.get(
+  // responseType:'buffer') pulled the ENTIRE upstream body into memory with
+  // no cap — a single /proxy?xor=…&url=<multi-GB file> request OOM'd the
+  // 512MB instance. Stream + hard cap (64MB ≫ any real segment/playlist).
+  const { boundedGotGet } = require('./egressGuard.cjs');
+  const upstream = await boundedGotGet(gotScraping, targetUrl.href, {
     headers,
     timeout: { request: 30000 },
     throwHttpErrors: false,
-    followRedirect: true,
     http2: false,
-    responseType: 'buffer', // binary-safe — text decoding corrupts TS payloads
-  });
+  }, 64 * 1024 * 1024);
 
   if (upstream.statusCode >= 400) {
     logger.error(`[${addonName}] proxy-decrypt upstream ${upstream.statusCode} for ${targetUrl.hostname}`);

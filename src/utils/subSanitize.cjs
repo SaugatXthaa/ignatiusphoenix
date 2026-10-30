@@ -26,6 +26,7 @@
 'use strict';
 
 const SUBS_FETCH_TIMEOUT_MS = 8000;
+const SUBS_MAX_BYTES = 2 * 1024 * 1024;      // SECURITY-002: subtitles are tiny; a larger body is hostile
 const CLEAN_CACHE_TTL = 6 * 60 * 60 * 1000;   // subtitle sets are stable
 const CLEAN_CACHE_MAX = 500;                  // hard cap (512MB Render tier)
 const cleanCache = new Map();                 // url → { ts, ct, body }
@@ -141,24 +142,24 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
     let ct = 'text/vtt; charset=utf-8';
     let body = null;
     const headers = { 'User-Agent': UA, ...(referer ? { Referer: referer } : {}), ...(origin ? { Origin: origin } : {}) };
-    // Transport ladder mirrors siteSubtitles.transportGet: Fetcher first
-    // (Render-storm safe), bare fetch fallback for local tooling.
-    if (fetcher && ctx) {
-      try {
-        const r = await fetcher.fetchWithTimeout(ctx, new URL(url), { timeout: SUBS_FETCH_TIMEOUT_MS, headers });
-        if (r.status >= 200 && r.status < 300 && r.data) body = r.data;
-      } catch { /* fall through */ }
-    }
-    if (body == null) {
-      try {
-        const res = await fetch(url, { headers, signal: AbortSignal.timeout(SUBS_FETCH_TIMEOUT_MS) });
-        if (res.ok) {
-          body = await res.text();
-          const rawCt = (res.headers.get('content-type') || '').toLowerCase();
+    try {
+      const egressGuard = require('./egressGuard.cjs');
+      const res = await egressGuard.guardedFetch(url, { headers, signal: AbortSignal.timeout(SUBS_FETCH_TIMEOUT_MS) });
+      if (res.status >= 200 && res.status < 300) {
+        const capped = await egressGuard.readCapped(res, SUBS_MAX_BYTES);
+        if (capped.capped) {
+          cappedOut = true; // hostile/oversize body — refuse, no fallback
+        } else {
+          body = capped.buf.toString('utf8');
+          const rawCt = (capped.headers['content-type'] || '').toLowerCase();
           if (rawCt.includes('srt') || /\.srt(\?|$)/i.test(url)) ct = 'application/x-subrip; charset=utf-8';
         }
-      } catch { /* both transports failed */ }
-    }
+      }
+    } catch { /* transport failed */ }
+    // SECURITY-002: NO Fetcher fallback. Fetcher (gotScraping.get) buffers
+    // the entire body before any size check — a host that rejects undici's
+    // fingerprint but accepts got-scraping's could still OOM the instance
+    // through it. The bounded guardedFetch above is the only transport.
     if (body == null) return { status: 502, ct, body: 'Upstream subtitle fetch failed' };
 
     const { body: clean } = sanitizeSubtitle(body, url);

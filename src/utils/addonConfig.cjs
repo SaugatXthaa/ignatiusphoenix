@@ -117,17 +117,22 @@ const SOURCE_TAGS = {
 // 'z' stays accepted for every existing install.
 function decodeSegment(segment) {
   if (!segment || typeof segment !== 'string') return null;
+  // SECURITY-004: inflate output cap — a ~8KB URL segment must never expand
+  // past a few hundred KB (real configs are 2-8KB; 256KB is ~32x headroom).
+  // Without the cap a crafted segment could inflate to GBs and OOM the
+  // instance (unauthenticated DoS). ERR_BUFFER_TOO_LARGE → caught → null.
+  const INFLATE_MAX_BYTES = 256 * 1024;
   try {
     if (segment.startsWith('z') || segment.startsWith('Z')) {
       const b64 = segment.slice(1).replace(/-/g, '+').replace(/_/g, '/');
-      const json = zlib.inflateRawSync(Buffer.from(b64, 'base64')).toString('utf8');
+      const json = zlib.inflateRawSync(Buffer.from(b64, 'base64'), { maxOutputLength: INFLATE_MAX_BYTES }).toString('utf8');
       const parsed = JSON.parse(json);
       return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
     }
     if (segment.startsWith('h') || segment.startsWith('H')) {
       const hex = segment.slice(1).toLowerCase();
       if (!/^[0-9a-f]*$/.test(hex) || hex.length % 2 !== 0) return null;
-      const json = zlib.inflateRawSync(Buffer.from(hex, 'hex')).toString('utf8');
+      const json = zlib.inflateRawSync(Buffer.from(hex, 'hex'), { maxOutputLength: INFLATE_MAX_BYTES }).toString('utf8');
       const parsed = JSON.parse(json);
       return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
     }
