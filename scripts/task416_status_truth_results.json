@@ -1,0 +1,617 @@
+{
+  "at": "2026-10-30T23:56:17.982Z",
+  "rows": [
+    {
+      "id": "videasy",
+      "statusFlag": "DOWN",
+      "delivered": false,
+      "via": null,
+      "results": [
+        {
+          "probe": "Inception",
+          "http": 200,
+          "count": 0,
+          "ms": 2602,
+          "logs": []
+        },
+        {
+          "probe": "Breaking Bad S1E1",
+          "http": 200,
+          "count": 0,
+          "ms": 2655,
+          "logs": []
+        }
+      ]
+    },
+    {
+      "id": "desiflix",
+      "statusFlag": "DOWN",
+      "delivered": false,
+      "via": null,
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 0,
+          "ms": 2299,
+          "logs": [
+            "[DesiFlix] Request: tmdb=85937 type=tv S1E1",
+            "[DesiFlix] TMDB: Demon Slayer: Kimetsu no Yaiba (2019) IMDB: tt9335498",
+            "[DesiFlix] Path /stream/series/tt9335498:1:1.json failed: Empty streams (addon responded but no streams avai",
+            "[DesiFlix] Path /stream/series/tmdb:85937:1:1.json failed: Empty streams (addon responded but no streams avai"
+          ]
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 0,
+          "ms": 1749,
+          "logs": [
+            "[DesiFlix] Request: tmdb=127532 type=tv S1E1",
+            "[DesiFlix] TMDB: Solo Leveling (2024) IMDB: tt21209876",
+            "[DesiFlix] Path /stream/series/tt21209876:1:1.json failed: Empty streams (addon responded but no streams avai",
+            "[DesiFlix] Path /stream/series/tmdb:127532:1:1.json failed: Empty streams (addon responded but no streams avai"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "animesuge",
+      "statusFlag": "DOWN",
+      "delivered": true,
+      "via": "Demon Slayer S1E1",
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 2,
+          "ms": 3406,
+          "logs": [
+            "[AnimeSuge] getStreams: 85937 tv S1E1",
+            "[AnimeSuge] Title: Demon Slayer: Kimetsu no Yaiba (2019)",
+            "[AnimeSuge] Search: https://animesuge.at/api/animesuge/anime/search?keyword=Demon%20Slayer%3A%20Kimetsu%20no%20Yaiba",
+            "[AnimeSuge] Found 7 results (2 guesses)"
+          ]
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 2,
+          "ms": 4576,
+          "logs": [
+            "[AnimeSuge] getStreams: 127532 tv S1E1",
+            "[AnimeSuge] Title: Solo Leveling (2024)",
+            "[AnimeSuge] Search: https://animesuge.at/api/animesuge/anime/search?keyword=Solo%20Leveling",
+            "[AnimeSuge] Found 4 results (1 guesses)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bollyflix",
+      "statusFlag": "DOWN",
+      "delivered": false,
+      "via": null,
+      "results": [
+        {
+          "probe": "RRR",
+          "http": 200,
+          "count": 0,
+          "ms": 34309,
+          "logs": [
+            "[BollyFlix] Request: tmdb=579974 type=movie",
+            "[BollyFlix] TMDB: RRR (2022)",
+            "[BollyFlix] Searching: https://bollyflix.church/search/RRR",
+            "[BollyFlix] Page title: You searched for RRR | BollyFlixBollyflix"
+          ]
+        },
+        {
+          "probe": "Breaking Bad S1E1",
+          "http": 200,
+          "count": 0,
+          "ms": 21601,
+          "logs": [
+            "[BollyFlix] Request: tmdb=1399 type=tv S1E1",
+            "[BollyFlix] TMDB: Game of Thrones (2011)",
+            "[BollyFlix] Searching: https://bollyflix.church/search/Game+of+Thrones",
+            "[BollyFlix] Page title: You searched for Game of Thrones | BollyFlixBollyflix"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vidy",
+      "statusFlag": "DOWN",
+      "delivered": false,
+      "via": null,
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 0,
+          "ms": 6027,
+          "logs": [
+            "[vidy] anikoto leg: provider=demon-slayer-kimetsu-no-yaiba-rzepv ep=1 sub=26 dub=26 → 0 row(s)",
+            "[vidy] miami failed: seed HTTP 403",
+            "[vidy] boise failed: seed HTTP 403",
+            "[vidy] seattle failed: seed HTTP 403"
+          ]
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 0,
+          "ms": 5003,
+          "logs": [
+            "[vidy] anikoto leg: provider=solo-leveling-ilh08 ep=1 sub=12 dub=12 → 0 row(s)",
+            "[vidy] miami failed: seed HTTP 403",
+            "[vidy] boise failed: seed HTTP 403",
+            "[vidy] seattle failed: seed HTTP 403"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "asiantv",
+      "statusFlag": "DOWN",
+      "delivered": true,
+      "via": "Squid Game S1E1",
+      "results": [
+        {
+          "probe": "Squid Game S1E1",
+          "http": 200,
+          "count": 1,
+          "ms": 6460,
+          "logs": []
+        },
+        {
+          "probe": "Squid Game S3E1",
+          "http": 200,
+          "count": 1,
+          "ms": 1601,
+          "logs": []
+        }
+      ]
+    },
+    {
+      "id": "animo",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Demon Slayer S1E1",
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 4,
+          "ms": 8586,
+          "logs": []
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 4,
+          "ms": 6969,
+          "logs": []
+        }
+      ]
+    },
+    {
+      "id": "animegg",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Demon Slayer S1E1",
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 2,
+          "ms": 2110,
+          "logs": []
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 5,
+          "ms": 4340,
+          "logs": []
+        }
+      ]
+    },
+    {
+      "id": "hindmoviez",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": false,
+      "via": null,
+      "results": [
+        {
+          "probe": "RRR",
+          "http": 200,
+          "count": 0,
+          "ms": 10684,
+          "logs": [
+            "[🔵 HindMovie] request: id=579974 type=movie s=null e=null",
+            "[🔵 HindMovie] resolved: \"RRR\" (2022)",
+            "[🔵 HindMovie] Searching WP-JSON by IMDB ID: tt8178634",
+            "[🔵 HindMovie] Matched via IMDB ID!"
+          ]
+        },
+        {
+          "probe": "Breaking Bad S1E1",
+          "http": 200,
+          "count": 0,
+          "ms": 32103,
+          "logs": [
+            "[🔵 HindMovie] request: id=1399 type=tv s=1 e=1",
+            "[🔵 HindMovie] resolved: \"Game of Thrones\" (2011)",
+            "[🔵 HindMovie] Searching WP-JSON by IMDB ID: tt0944947",
+            "[🔵 HindMovie] Matched via IMDB ID!"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "animesdigital",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Demon Slayer S1E1",
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 3,
+          "ms": 10217,
+          "logs": [
+            "[AnimesDigital v1.2.0] tv Demon Slayer: Kimetsu no Yaiba (2019) S1E1",
+            "[AnimesDigital] 3 candidate pages: kimetsu-no-yaiba, kimetsu-no-yaiba-mugen-ressha-hen, kimetsu-no-yaiba-mugen-ressha-hen-dublado",
+            "[AnimesDigital] OK slug=kimetsu-no-yaiba ep=1 url=https://cdn-sv01.maximaimg.online/stream/k/kimetsu-no-yaiba/01.mp4/index.m3u8 rel=100",
+            "[AnimesDigital] OK slug=kimetsu-no-yaiba-mugen-ressha-hen ep=1 url=https://cdn-sv01.maximaimg.online/stream/k/kimetsu-no-yaiba-mugen-ressha-hen/01.mp4/index.m3u8 rel=90"
+          ]
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 2,
+          "ms": 9822,
+          "logs": [
+            "[AnimesDigital v1.2.0] tv Solo Leveling (2024) S1E1",
+            "[AnimesDigital] 2 candidate pages: solo-leveling, solo-leveling-dublado",
+            "[AnimesDigital] OK slug=solo-leveling ep=1 url=https://cdn-sv01.maximaimg.online/stream/s/solo-leveling/01.mp4/index.m3u8 rel=100",
+            "[AnimesDigital] OK slug=solo-leveling-dublado ep=1 url=https://cdn-sv01.maximaimg.online/stream/s/solo-leveling-dublado/01.mp4/index.m3u8 rel=100"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "itachi",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Demon Slayer S1E1",
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 8,
+          "ms": 1201,
+          "logs": [
+            "[itachi] 8 stream(s) for anilistId=101922 ep=1"
+          ]
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 8,
+          "ms": 914,
+          "logs": [
+            "[itachi] 8 stream(s) for anilistId=151807 ep=1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hindmovie",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Demon Slayer S1E1",
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 2,
+          "ms": 9239,
+          "logs": [
+            "[HindMovie] Request: tmdb=85937 type=tv S1E1",
+            "[HindMovie] TMDB: Demon Slayer: Kimetsu no Yaiba IMDB: tt9335498",
+            "[HindMovie] Trying GDShine API...",
+            "[HindMovie] Searching GDShine for: \"Demon.Slayer.Kimetsu.Yaiba.S01E01\""
+          ]
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 3,
+          "ms": 7795,
+          "logs": [
+            "[HindMovie] Request: tmdb=127532 type=tv S1E1",
+            "[HindMovie] TMDB: Solo Leveling IMDB: tt21209876",
+            "[HindMovie] Trying GDShine API...",
+            "[HindMovie] Searching GDShine for: \"Solo.Leveling.S01E01\""
+          ]
+        }
+      ]
+    },
+    {
+      "id": "anichan",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Demon Slayer S1E1",
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 14,
+          "ms": 6535,
+          "logs": []
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 15,
+          "ms": 5899,
+          "logs": []
+        }
+      ]
+    },
+    {
+      "id": "rogmovies",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "RRR",
+      "results": [
+        {
+          "probe": "RRR",
+          "http": 200,
+          "count": 2,
+          "ms": 7065,
+          "logs": [
+            "[RogMovies] RRR: 16 quality rows → 2 direct stream(s)"
+          ]
+        },
+        {
+          "probe": "Breaking Bad S1E1",
+          "http": 200,
+          "count": 0,
+          "ms": 5504,
+          "logs": [
+            "[rogmovies] empty resolve (attempt 1/2), retrying"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fourkhdhubone",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Inception",
+      "results": [
+        {
+          "probe": "Inception",
+          "http": 200,
+          "count": 6,
+          "ms": 5392,
+          "logs": [
+            "[4KHDHubOne] Request: tmdb=27205 type=movie (Fetcher transport)",
+            "[4KHDHubOne] TMDB: Inception (2010)",
+            "[4KHDHubOne] Searching: https://4khdhub.one/?s=Inception",
+            "[4KHDHubOne] Found 1 results"
+          ]
+        },
+        {
+          "probe": "Breaking Bad S1E1",
+          "http": 200,
+          "count": 4,
+          "ms": 5738,
+          "logs": [
+            "[4KHDHubOne] Request: tmdb=1399 type=tv (Fetcher transport)",
+            "[4KHDHubOne] TMDB: Game of Thrones (2011)",
+            "[4KHDHubOne] Searching: https://4khdhub.one/?s=Game%20of%20Thrones",
+            "[4KHDHubOne] Found 1 results"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "nikastream",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Solo Leveling S1E1",
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 0,
+          "ms": 1970,
+          "logs": [
+            "[nikastream] no AniKoto match for \"Demon Slayer: Kimetsu no Yaiba\" ep 1"
+          ]
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 2,
+          "ms": 314,
+          "logs": [
+            "[nikastream] \"Solo Leveling\" ep 1 → 2 embed stream(s) (anikoto solo-leveling-ilh08)",
+            "[nikastream] Solo Leveling S01E01 → 2 card(s) (sub+dub megaplay embeds, anilist 151807)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "hdhub4uv2",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Inception",
+      "results": [
+        {
+          "probe": "Inception",
+          "http": 200,
+          "count": 6,
+          "ms": 1984,
+          "logs": [
+            "[HDHub4u] Request: tmdb=27205 type=movie",
+            "[HDHub4u] TMDB: Inception (2010)",
+            "[HDHub4u] Found 1 results: inception-2010-hindi-bluray-full-movie",
+            "[HDHub4u] 6 links on inception-2010-hindi-bluray-full-movie"
+          ]
+        },
+        {
+          "probe": "Breaking Bad S1E1",
+          "http": 200,
+          "count": 6,
+          "ms": 6797,
+          "logs": [
+            "[HDHub4u] Request: tmdb=1399 type=tv S1E1",
+            "[HDHub4u] TMDB: Game of Thrones (2011)",
+            "[HDHub4u] Found 42 results: sherlock-holmes-a-game-of-shadows-2011-bluray-hindi-dual-audio-x264-full-movie | game-of-thrones-season-1-hindi-org-bluray-all-episodes | game-of-thrones-season-2-hindi-bluray-all-episodes",
+            "[HDHub4u] 24 links on game-of-thrones-season-3-hindi-bluray-all-episodes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "animelover",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Demon Slayer S1E1",
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 2,
+          "ms": 3898,
+          "logs": [
+            "[animelover] Demon Slayer: Kimetsu no Yaiba S01E01 → 2 card(s) (AniList 101922)"
+          ]
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 2,
+          "ms": 2164,
+          "logs": [
+            "[animelover] Solo Leveling S01E01 → 2 card(s) (AniList 151807)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cinelite",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Demon Slayer S1E1",
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 2,
+          "ms": 3942,
+          "logs": [
+            "[cinelite] vidnest dub via megaplay-edge derivation",
+            "[cinelite] Demon Slayer: Kimetsu no Yaiba S01E01 → 2 card(s) (AniList 101922)"
+          ]
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 4,
+          "ms": 3991,
+          "logs": [
+            "[cinelite] vidnest sub via megaplay-edge derivation",
+            "[cinelite] vidnest dub via megaplay-edge derivation",
+            "[cinelite] Solo Leveling S01E01 → 4 card(s) (AniList 151807)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gogoanime",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Demon Slayer S1E1",
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 2,
+          "ms": 6047,
+          "logs": [
+            "[gogoanime] search \"Demon Slayer: Kimetsu no Yaiba\" → 2 article(s)",
+            "[gogoanime] candidates (primary): demon-slayer-kimetsu-no-yaiba, demon-slayer-kimetsu-no-yaiba-online, demon-slayer-kimetsu-no-yaiba-eng",
+            "[gogoanime] demon-slayer-kimetsu-no-yaiba-episode-1-english-subbed/ rows: Mega,SD",
+            "[gogoanime] blogger player no sources (payload 9330b, jw=false)"
+          ]
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 0,
+          "ms": 2261,
+          "logs": [
+            "[gogoanime] search \"Solo Leveling\" → 1 article(s)",
+            "[gogoanime] candidates (primary): solo-leveling, solo-leveling-online, solo-leveling-eng",
+            "[gogoanime] series probe solo-leveling → page prefix solo-leveling-season-2-arise-from-the-shadow unrelated to slug — generic shell, reject",
+            "[gogoanime] series probe solo-leveling-online → https://gogoanime.by/ (redirect/home — reject)"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "atlantic",
+      "statusFlag": "GRACE(up+0)",
+      "delivered": true,
+      "via": "Demon Slayer S1E1",
+      "results": [
+        {
+          "probe": "Demon Slayer S1E1",
+          "http": 200,
+          "count": 2,
+          "ms": 1753,
+          "logs": [
+            "[Atlantic] Request: tmdb=85937 type=tv S1E1 imdb=tt9335498 (origLang pending)",
+            "[Atlantic] gate[a] bootstrap unavailable (gate bootstrap HTTP 403 code=axv) — unsigned fallback",
+            "[Atlantic] aphrodite: ok +775ms",
+            "[Atlantic] helios: ok +799ms"
+          ]
+        },
+        {
+          "probe": "Solo Leveling S1E1",
+          "http": 200,
+          "count": 2,
+          "ms": 1394,
+          "logs": [
+            "[Atlantic] Request: tmdb=127532 type=tv S1E1 imdb=tt21209876 (origLang pending)",
+            "[Atlantic] gate[a] bootstrap unavailable (gate bootstrap HTTP 403 code=axv) — unsigned fallback",
+            "[Atlantic] helios: ok +417ms",
+            "[Atlantic] aphrodite: ok +611ms"
+          ]
+        }
+      ]
+    }
+  ],
+  "prodVerifyAddendum": {
+    "at": "2026-10-31T00:29:48Z (sweep 4, prod 1.9.205)",
+    "fix_shipped": "3616d53 (ASIAN_PROBES + Asian tag routing + grace statusNote + status.html label)",
+    "forced_sweep_observation": "asian basket labels confirmed live on prod (Business Proposal S1E1 / Squid Game S1E1 / Squid Game S3E1); the forced single-shot basket zeroed in an upstream flap window (clean zeros, 6.9s wall, no errors) while /debug/source delivered 1 card each minutes before AND after — the local A/B (task416_asiantv_ab.mjs) proved the monitor path itself delivers 3/3 both parallel and sequential, so the zero was an upstream window, not a path defect",
+    "background_sweep_verdict": "asiantv UP 2 streams — all three asian titles delivered (Squid Game S1E1 ✓, Squid Game S3E1 ✓, Business Proposal S1E1 ✓); moviesmod UP 8 streams (forced-cap timeouts pass at the scheduled 35s cap, the Task-360 documented class); katdrama + desiflix flapped back up (upstream restructure windows); grace-note rows render and clear on delivery",
+    "final_down_rows": [
+      "videasy",
+      "animotvslash",
+      "bollyflix",
+      "vidy",
+      "anisnatch",
+      "kinoger",
+      "hdfilme"
+    ],
+    "final_down_classification": "animotvslash/anisnatch/hdfilme = Task-415 CF walls; videasy/bollyflix/vidy = measured honest zeros; kinoger = timeout-prone upstream (self-heals when it answers within the scheduled cap)"
+  }
+}
