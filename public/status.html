@@ -912,6 +912,7 @@ function providerCard(p, sweepActive) {
     // wrong data.
     const noteLabel = p.probeZero ? "probe empty · real ok"
       : /^Basket came back empty/.test(p.statusNote) ? "basket empty · re-checking"
+      : /^vidy's API/.test(p.statusNote) ? "upstream refuses server"
       : "quick-check note";
     line.append(h("em", { class: "st-note", title: p.statusNote, text: noteLabel }));
     line.append(document.createTextNode(" · "));

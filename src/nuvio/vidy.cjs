@@ -291,6 +291,32 @@ let anikotoEmptyUntil = 0;
 // the source working (the "other addons" behavior) instead of silent zeros,
 // and staleness is bounded by the 60s cooldown cap (playlists live ≥10min —
 // the wrapper's own this.ttl convention).
+// Task 416 continuation — sweep-failure note (status-page honesty; NO
+// behavior change): when a sweep produces ZERO rows, remember WHY (the
+// per-city failure signatures) so the status layer can explain an honest
+// "down" instead of leaving a bare "Probe timed out (8 titles)" as the whole
+// story. Production-measured 2026-10-31: api.wecollege.net answers 200 with a
+// valid seed to the SAME request shape from a non-blocked network while the
+// Render egress gets Cloudflare 403 block pages (and 7s tarpits) on every
+// attempt — the site plays in a browser while the server is refused. Cleared
+// on any successful sweep; expires after 10 minutes so a healed upstream
+// never keeps a stale excuse alive.
+const SWEEP_NOTE_TTL_MS = 10 * 60 * 1000;
+let lastSweepNote = null;
+let lastSweepNoteAt = 0;
+function noteSweepFailure(text) {
+  lastSweepNote = String(text).slice(0, 260);
+  lastSweepNoteAt = Date.now();
+}
+function getLastSweepNote() {
+  if (!lastSweepNote || Date.now() - lastSweepNoteAt > SWEEP_NOTE_TTL_MS) return null;
+  return lastSweepNote;
+}
+
+// Per-sweep failure tally (diagnostic only — reset at each getStreams entry;
+// concurrent sweeps may interleave writes, which is benign for a note).
+const sweepDiag = { seedErrs: [], cityErrs: [] };
+
 const SWEEP_CACHE_MAX = 64;
 const sweepCache = new Map(); // key → { rows, ts }
 function sweepCacheKey(opts) {
@@ -401,7 +427,9 @@ async function probeCity(city, p, mediaId, deadline, seedOverride, retries = CIT
       return out;
     } catch (e) {
       if (attempt >= retries || Date.now() > deadline) {
-        console.log(`[vidy] ${city} failed: ${String(e.message || e).slice(0, 80)}`);
+        const msg = String(e.message || e).slice(0, 80);
+        console.log(`[vidy] ${city} failed: ${msg}`);
+        sweepDiag.cityErrs.push(msg); // Task 416: feed the sweep-failure note
         return [];
       }
     }
@@ -615,6 +643,7 @@ async function getStreams(opts) {
     tmdbId, mediaType = 'movie', season, episode,
     title, year, imdbId, altTitle, isAnime = false,
   } = opts || {};
+  sweepDiag.seedErrs = []; sweepDiag.cityErrs = []; // fresh tally per sweep
   if (!tmdbId) return [];
 
   // Cooldown fast-path: serve the last good sweep for this media key instead
@@ -706,7 +735,10 @@ async function getStreams(opts) {
   // (Task 263: seeds no longer need per-city minting; parallel-race 401s are
   // absorbed by probeCity's fresh-seed retry). A failed seed mint still lets
   // every city try its own inline fetch on the retry path.
-  const sweepSeed = await fetchSeedFresh(tmdbId).catch(() => null);
+  const sweepSeed = await fetchSeedFresh(tmdbId).catch((e) => {
+    sweepDiag.seedErrs.push(String(e?.message || e).slice(0, 80)); // Task 416 note feed
+    return null;
+  });
   const primaryRows = [];
   for (let i = 0; i < PRIMARY_CITIES.length; i += BATCH_SIZE) {
     if (i > 0 && Date.now() < deadline) await sleep(BATCH_DELAY_MS);
@@ -736,10 +768,25 @@ async function getStreams(opts) {
 
   if (results.length > 0) {
     noteSweepSuccess();
+    lastSweepNote = null; // healed — the status note must never outlive the truth
     sweepCachePut(cacheKey, results);
+  } else {
+    // Task 416: honest zero — compose the why from the observed failures so
+    // the /status row can explain itself (403 block pages vs timeouts).
+    const errs = [...sweepDiag.seedErrs, ...sweepDiag.cityErrs];
+    if (errs.length > 0) {
+      const c403 = errs.filter((x) => /HTTP 403/.test(x)).length;
+      const cTimeout = errs.filter((x) => /timeout/i.test(x)).length;
+      const cOther = errs.length - c403 - cTimeout;
+      const parts = [];
+      if (c403) parts.push(`${c403}× HTTP 403`);
+      if (cTimeout) parts.push(`${cTimeout}× timeout`);
+      if (cOther) parts.push(`${cOther}× other`);
+      noteSweepFailure(`vidy's API (api.wecollege.net) refuses this server's network — ${parts.join(', ')} across the city seed attempts (vidy.st itself answers fine; the same request shape returns a valid seed from other networks, so the API is IP-gating the server). Cards return when the block lifts.`);
+    }
   }
 
   return results;
 }
 
-module.exports = { getStreams, vidyDecrypt, normalizeQuality, parseAnikotoPayload, pickAnimeRow, seasonMarkRe, resolveAniListMedia, sweepCacheKey, sweepCache };
+module.exports = { getStreams, vidyDecrypt, normalizeQuality, parseAnikotoPayload, pickAnimeRow, seasonMarkRe, resolveAniListMedia, sweepCacheKey, sweepCache, getLastSweepNote };

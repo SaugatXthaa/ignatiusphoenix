@@ -1,0 +1,57 @@
+{
+  "task": "416 continuation",
+  "user_report": "Vidy is working perfectly in website, check first verify then fix it.",
+  "question": "Is the /status vidy row (down, 'Probe timed out (8 titles)') wrong?",
+  "verdict": "STATUS ROW IS HONEST (vidy genuinely delivers 0 from prod); the ROW'S EXPLANATION was wrong — it blamed the probe instead of the measured upstream cause. Fixed by surfacing the provider's own failure diagnosis as the row's visible statusNote.",
+  "measured_evidence": {
+    "prod_vantage_render_egress": {
+      "seed_endpoint": [
+        { "tool": "rawfetch plain fetch", "status": 403, "durationMs": 12598, "ct": "text/html; charset=UTF-8", "bytes": 4914 },
+        { "tool": "rawfetch plain fetch", "status": 403, "durationMs": 602, "bytes": 4914 },
+        { "tool": "rawfetch plain fetch", "status": 403, "durationMs": 307, "bytes": 4914 },
+        { "tool": "rawfetch plain fetch", "status": 403, "durationMs": 204, "bytes": 4914 }
+      ],
+      "block_page_identity": "Cloudflare error template (IE-conditional 'no-js oldie' markup) — IP-reputation gate on api.wecollege.net",
+      "debug_source_movie": "6/6 city seeds → 'seed HTTP 403' (miami/boise/seattle/phoenix/atlanta/reno)",
+      "debug_source_series": "4/4 city seeds → 'Timeout awaiting request 7000ms' (tarpit shape)",
+      "monitor": "8/8 titles timeout@forced-15s-cap, zero rows",
+      "stream_inception_cached": "15 cards, 0 vidy",
+      "stream_barbie_fresh": "34 cards from 8 other providers, 0 vidy",
+      "vidy_st_homepage_from_prod": { "status": 200, "bytes": 48203 },
+      "anime_vidy_st_from_prod": { "status": 400, "note": "reachable ('Keyword is required') — only the API host blocks" },
+      "db_wecollege_net_from_prod": { "status": 404, "note": "openresty, reachable — TMDB /3 mirror only, not the delivery path" }
+    },
+    "sandbox_vantage_non_blocked": {
+      "seed_curl_vidy_exact_headers": { "status": 200, "durationMs": 518, "body": "{\"seed\":\"59781171.MIqqjluvh0VMST2ygU5JS2\",\"ttlMs\":30000}" },
+      "seed_node_undici_fetch": { "status": 200, "note": "same TLS class as prod rawfetch → rules out TLS-fingerprint blocking; block is IP-based" },
+      "seed_no_referer": { "status": 403, "note": "referer matters too, but prod 403s WITH the exact right headers → IP is the discriminator" },
+      "real_provider_sweep": {
+        "code": "src/nuvio/vidy.cjs getStreams() unmodified, sandbox run",
+        "result": "14 rows (miami 4K/1080p/720p/480p, boise ×4, seattle, phoenix, atlanta ×2)",
+        "duration_s": 27.6,
+        "city_failures": ["reno HTTP 500", "austin HTTP 500", "paris HTTP 500", "berlin timeout 7000ms"]
+      }
+    },
+    "conclusion": "Same request shape: 200 from a non-blocked network, Cloudflare 403 from Render egress, 4+ runs each side. The integration is healthy; the source is IP-gated at the upstream. The user's 'working perfectly in website' is true from a browser (different network); the addon's server is refused.",
+    "forced_cap_note": "vidy's healthy sweep is 27.6s vs the forced sweep's 15s cap — the status page's own Refresh can never honestly judge this source (background 35s cap can). Left untouched: the 15s forced contract (2026-10-15 'minutes-short') is deliberate; the retained-evidence + grace machinery already defends previously-up sources."
+  },
+  "fix": {
+    "scope": "status layer only — zero resolver/stream-path changes",
+    "src_nuvio_vidy_cjs": "sweep-failure note: per-city 403/timeout tally composed into an honest why-note on a zero sweep; cleared on success; 10-min TTL; exported getLastSweepNote",
+    "src_source_Vidy_js": "probeNote() exposes the provider note to the monitor",
+    "src_utils_SourceMonitor_js": "probeSourceBasket reads source.probeNote() and finalizeBasket attaches it as the down row's visible statusNote; verdict math untouched; exported probeSourceBasket for tests",
+    "public_status_html": "distinct 'upstream refuses server' label branch for the note",
+    "version": "1.9.206"
+  },
+  "prod_verify": "pending-push",
+  "suites": {
+    "task416_vidy_note_unit": "24/0",
+    "task416_status_truth_unit": "18/0",
+    "task394_cf_hardening_unit": "24/0",
+    "task394_egress_closure_unit": "31/0",
+    "task110_boot_verify": "OK",
+    "task124_e2e_sync": "24/0",
+    "task266_e2e_config": "ALL PASS (server on :7333)",
+    "task266_unit_subtitles": "38/0"
+  }
+}

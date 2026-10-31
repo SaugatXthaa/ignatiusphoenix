@@ -281,7 +281,12 @@ async function probeSourceBasket(source, isAnimeOnly, sweepN, opts = {}) {
   const basket = basketFor(source, isAnimeOnly, sweepN);
   const rec = record(source.id, source.label || source.id);
   const testedList = await probeBasket(source, basket, opts);
-  finalizeBasket(rec, testedList, opts.timeoutMs === FORCED_PROBE_TIMEOUT_MS ? 'f' : 'b');
+  // Task 416: sources that diagnose their own failures (vidy's sweep-failure
+  // note) explain an honest zero on the /status row — the verdict math below
+  // is untouched; the note only carries the real cause (measured: vidy's API
+  // IP-gates the server egress with Cloudflare 403s while browsers work).
+  const upstreamNote = typeof source.probeNote === 'function' ? source.probeNote() : null;
+  finalizeBasket(rec, testedList, opts.timeoutMs === FORCED_PROBE_TIMEOUT_MS ? 'f' : 'b', upstreamNote);
   return testedList.some((t) => t.success);
 }
 
@@ -289,7 +294,7 @@ async function probeSourceBasket(source, isAnimeOnly, sweepN, opts = {}) {
 // tested row list; mutates the record once (verdict + history + events).
 // rec.status is untouched by silent probes, so at finalize time it still
 // holds the PRE-basket value — that is the health-shift baseline.
-function finalizeBasket(rec, testedList, kind) {
+function finalizeBasket(rec, testedList, kind, upstreamNote = null) {
   const t0 = rec._basketT0 || Date.now();
   delete rec._basketT0;
   const successes = testedList.filter((t) => t.success);
@@ -390,6 +395,13 @@ function finalizeBasket(rec, testedList, kind) {
         rec.error = allTimeout
           ? `Probe timed out (${testedList.length} titles)`
           : `No results across ${testedList.length} titles`;
+        // Task 416: when the source itself diagnosed the failure (vidy's
+        // seed-403/timeout note), the row shows the real cause as its visible
+        // statusNote — the verdict stays an honest down; the note only
+        // explains WHY (measured: vidy's API IP-gates the server egress;
+        // browsers on other networks work, so the user sees "site fine,
+        // status down" and deserves that explanation).
+        if (upstreamNote) rec.statusNote = upstreamNote;
       }
     }
   }
@@ -1102,4 +1114,4 @@ export function getMonitorHistory(sourceId) {
 // history append + streaks) but reads module globals; exporting it lets the
 // unit suite drive real probeSource calls against fake sources instead of
 // re-implementing the bookkeeping.
-export { probeSource };
+export { probeSource, probeSourceBasket };

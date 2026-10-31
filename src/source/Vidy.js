@@ -75,6 +75,21 @@ export class Vidy extends Source {
     this.tags = ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime'];
   }
 
+  // Task 416: the status monitor reads this after a zero basket — the
+  // provider's own last-sweep failure signature (why the honest zero), so the
+  // /status row explains the real cause (measured 2026-10-31: api.wecollege.net
+  // IP-gates the server's egress with Cloudflare 403 block pages while the
+  // same request shape returns a valid seed from other networks) instead of
+  // leaving a bare "Probe timed out (N titles)" as the whole story. Freshness
+  // and clearing live in the provider (10-min TTL, cleared on any success).
+  probeNote() {
+    try {
+      const provider = getProvider();
+      if (!provider || typeof provider.getLastSweepNote !== 'function') return null;
+      return provider.getLastSweepNote();
+    } catch { return null; }
+  }
+
   async handleInternal(ctx, _type, id) {
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year, originalName] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
