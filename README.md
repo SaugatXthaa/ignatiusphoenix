@@ -5,9 +5,9 @@ service that resolves playable streams (with sizes, bitrates, subtitles and
 per-source metadata) for movies, series and anime across a large pool of
 upstream sources, and manages per-user addon configuration through a web UI.
 
-The project began as a faithful port of **sootio-stremio-addon** (see
-Credits) and has since evolved into its own architecture — the port-era
-`lib/` tree described in early revisions no longer exists.
+The project began as a faithful port of the sootio-stremio-addon codebase
+and has since evolved into its own architecture — the port-era `lib/` tree
+described in early revisions no longer exists.
 
 ## Current architecture
 
@@ -111,11 +111,73 @@ set and is not a gate). `security-audit/` contains the standing
 security-audit framework — runbook, finding validators and coverage ledgers —
 used for the periodic full audits.
 
-## Credits
+## Privacy Policy
 
-- **sootio-stremio-addon** — the original codebase PhoeniX was ported from.
-  All credit to the original author `Sooti` (forked from
-  `MrMonkey42/stremio-addon-debrid-search`).
+PhoeniX does not hold your personal data: no sign-up, no email requirement,
+no tracking, no analytics, no advertising — and no media files on the
+servers.
+
+- **Never collected:** your identity (no name, phone number, payment
+  details or ID), your behaviour (no analytics, trackers, fingerprinting or
+  advertising cookies), or your activity — PhoeniX does not know what you
+  stream and keeps no watch history.
+- **The only data that exists is your own saved configuration.** When you
+  press Save, the settings you chose (sources, filters, templates and
+  anything you typed) are stored under the UUID + password you created and
+  are used for nothing except serving your own addon back to you — never
+  sold, never shared, never analyzed, never used for advertising. The only
+  email that can ever be stored is an optional security contact you choose
+  to set, used solely for account-security features.
+- **You hold the only key:** the saved configuration is readable and
+  restorable only with your UUID + password, and install credentials are
+  AES-256-GCM-encrypted with the operator's `SECRET_KEY`.
+- **Your browser:** no configuration is ever kept in the browser — after a
+  reload the editor always boots clean until you sign in.
+- **Erasure:** Danger Zone → Delete account in `/configure` removes your
+  account, saved configuration and every saved version from the server
+  instantly.
+- **Technical caches:** a stream-card cache (titles and sizes — no personal
+  data, no watch history) may be kept so repeated lookups stay fast;
+  operators can disable it with `STREAM_CACHE_DB=0`.
+- **Third-party content:** PhoeniX hosts zero media. When you stream,
+  content flows directly from public third-party websites to your device —
+  under their operators' policies, not ours.
+- **Self-hosting:** if you run your own instance, the data described above
+  lives in your own database (`DATABASE_URL`) — you are the operator of
+  that data.
+
+The `/configure` and `/status` pages carry the full canonical Privacy
+Policy notice; this section summarizes it.
+
+## Disclaimer
+
+PhoeniX is a Stremio/Nuvio addon that programmatically retrieves metadata
+and streaming links from publicly available third-party websites. It does
+**not** host, store, upload, encode or distribute any media files, and it
+is not affiliated with the Stremio or Nuvio projects.
+
+- **How it works:** the addon sends requests to third-party sources to
+  retrieve publicly available information (titles, metadata, stream URLs);
+  all media content is served directly from those third-party servers to
+  the user's device. PhoeniX has no control over the content hosted by
+  third parties.
+- **The developer** does not own, host or control any media content, does
+  not upload, store or process video/audio files, and is not responsible
+  for the legality or availability of content served by third-party
+  sources.
+- **User responsibility:** users are solely responsible for ensuring their
+  use of this addon complies with all applicable laws in their
+  jurisdiction. Access to or use of any content through this addon is at
+  the user's own discretion and risk.
+- **DMCA / copyright takedown:** if you believe a link or metadata item
+  retrieved by this addon infringes your copyright, contact the hosting
+  websites or file hosts rather than this site. Infringing links or
+  metadata items this addon serves are promptly removed or disabled upon
+  receipt of a valid notice.
+
+This addon is provided "AS IS", without warranty of any kind — see the MIT
+license below. The full canonical Disclaimer notice is shown in the
+`/configure` and `/status` UIs.
 
 ## License
 
