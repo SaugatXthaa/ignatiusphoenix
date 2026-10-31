@@ -17,6 +17,14 @@ import { NikaStream } from './NikaStream.js';
 // (Task 248: miami/boise 4K ffprobe-verified, austin multi-audio, language
 // dubs, anikoto anime sub+dub leg wired; Referer-gated hosts → /proxy)
 import { Vidy } from './Vidy.js';
+// tenies.space — TMDB-native Vercel SPA (Task 419, user: "only add if it
+// works"). Server2 videodb.cloud: direct MP4 files on cdn3-videodb.online,
+// upstream verified live BEFORE the code landed (player.php inline file
+// lists, splayer.php whole-season lists, 206-verified CDN bytes, anime
+// measured). Server1 = vidy.st (the 'vidy' source above); server3
+// (allarknow.online) measured browser-attestation terminal — trail in
+// src/nuvio/tenies.cjs + worklog Task 419.
+import { Tenies } from './Tenies.js';
 // atlantic.st — movies/TV/anime via Aphrodite (signed CDN) + Artemis (Orbit 4K
 //   / Nova anime) with granite+natsuki subtitles (Task 48 reverse engineering)
 import { Atlantic } from './Atlantic.js';
@@ -428,6 +436,10 @@ export const createSources = (fetcher) => {
     // with ffprobe; austin multi-audio; language dubs; anikoto sub+dub leg
     // wired — upstream honest-zero as of 2026-10-11, self-heals)
     new Vidy(fetcher),
+    // tenies.space — videodb.cloud direct-MP4 server (Task 419; multi-audio
+    // GEO/RU/EN cards, whole-season serial lists, anime covered; quality
+    // labels filename-first with the measured 4K-bucket rule)
+    new Tenies(fetcher),
     // stellarrip REVIVED 2026-10 (user request) — the 2026-09 removal reason
     // (Task 82/83: egress-IP-class gate on the OLD stream step) is stale: the
     // site shipped a NEW protocol (/api/ui/session + /api/ui/playback PoW +

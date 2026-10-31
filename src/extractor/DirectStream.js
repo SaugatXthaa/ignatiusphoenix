@@ -110,6 +110,16 @@ const DIRECT_CDN_HOSTS = [
   // passthrough untouched, the PLAYER fetches master→variant→segments
   // directly (no /proxy hop needed, no headers).
   'drive.asiantv1.lol',
+  // Task 419: tenies.space — videodb.cloud embed finals. The file URLs ride
+  // cdn3-videodb.online (measured serving direct MP4 bytes to the datacenter
+  // egress, plain 206, no Referer). WITHOUT this row the tenies cards were
+  // silently dropped by ExtractorRegistry (`if (!extractor) return []`) —
+  // /debug/source/tenies showed 4 while the merged /stream shipped 0. The
+  // host is the DASH-form domain cdn3-videodb.online (cdn3-videodb + TLD
+  // online — no dot before 'videodb'), so a suffix row cannot match it; the
+  // exact row is the claimant (a '.videodb.online' suffix row was also added
+  // to DIRECT_CDN_SUFFIXES for any dotted sibling nodes).
+  'cdn3-videodb.online',
 ];
 
 // Google Drive hosts that DON'T support HTTP Range requests.
@@ -136,6 +146,16 @@ const DIRECT_CDN_SUFFIXES = [
   '.acek-cdn.com',
   // Task 197: pixeldrain bypass nodes rotate under cdnNN.pixeldrain.eu.cc.
   '.pixeldrain.eu.cc',
+  // Task 419: tenies.space — videodb.cloud embed finals. The file URLs ride
+  // cdn3-videodb.online (measured serving direct MP4 bytes to the datacenter
+  // egress, plain 206, no Referer); sibling cdnN- nodes exist in the family
+  // → suffix row covers rotation. WITHOUT this row the tenies cards were
+  // silently dropped by ExtractorRegistry (`if (!extractor) return []`) —
+  // /debug/source/tenies showed 4 while the merged /stream shipped 0.
+  '.videodb.online',
+  // (The measured finals host cdn3-videodb.online is the DASH-form domain —
+  // cdn3-videodb + TLD online, no dot before 'videodb' — so a suffix row
+  // cannot match it; the exact row lives in DIRECT_CDN_HOSTS above.)
 ];
 
 function isDirectCdnHost(hostname) {
@@ -167,6 +187,8 @@ const DIRECT_SERVER_NAMES = [
   [/pixeldrain\.dev$/i, 'Pixeldrain'],
   [/^pixeldrain\.com$/i, 'Pixeldrain'],
   [/pixeldrain\.eu\.cc$/i, 'Pixeldrain'],
+  // Task 419: tenies.space videodb.cloud finals
+  [/videodb\.online$/i, 'VideoDB'],
 ];
 function directServerLabel(hostname) {
   for (const [re, name] of DIRECT_SERVER_NAMES) if (re.test(hostname)) return name;
