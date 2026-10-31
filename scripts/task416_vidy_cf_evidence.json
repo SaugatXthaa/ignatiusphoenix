@@ -43,7 +43,12 @@
     "public_status_html": "distinct 'upstream refuses server' label branch for the note",
     "version": "1.9.207 (1.9.206 shipped the fix; 1.9.207 raises the note TTL 10→30min after prod measured the first-sweep read happening before vidy's 24-28s zeroed sweep wrote the note, and the 10-min TTL expiring before the ~28min background cadence)"
   },
-  "prod_verify": "pending-push",
+  "prod_verify": {
+    "1.9.206_first_deploy": "forced sweep ran; vidy statusNote stayed null — measured timing edge: the first basket settles at the 15s race-cap before vidy's zeroed 24-28s sweep writes the note, and the 10-min TTL would expire before the ~28min background cadence",
+    "1.9.207_correction": "SWEEP_NOTE_TTL_MS 10→30min; re-deployed; /debug/source/vidy wrote the note (count 0, 6 seed-403 logs), the next forced sweep's basket READ it — vidy row: status=down + statusNote='vidy's API (api.wecollege.net) refuses this server's network — 7× HTTP 403 across the city seed attempts (vidy.st itself answers fine; …)'",
+    "page": "/status serves the 'upstream refuses server' label branch (verified in the deployed HTML)",
+    "instance": "v1.9.207, 75 rows — 53 up / 22 down / 0 unknown; asiantv still up 2 streams (the earlier Task-416 fix holding)"
+  },
   "suites": {
     "task416_vidy_note_unit": "24/0",
     "task416_status_truth_unit": "18/0",
