@@ -28,6 +28,11 @@ public/uploads/
 # Task-321 *.pem/*.key/*.crt pins after the audit's Turso-token lead.
 .env*
 !.env.example
+!.env.defaults  # Task 420: runtime-loaded non-secret defaults (src/index.js) — do not ignore
 secrets.env
 secrets*.env
 *.jwt
+
+# Task 420 (user-ordered cleanup): agent-scratch dirs never belong in the addon repo
+download/
+agent-ctx/
