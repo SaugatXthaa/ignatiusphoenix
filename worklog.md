@@ -1,5 +1,20 @@
 
 ---
+Task ID: 422-readme-legal-privacy-disclaimer
+Agent: Super Z (main, continuation session)
+Task: User: "Remove the credits from the README, and add privacy policy and disclaimer."
+
+Work Log:
+- SESSION START (rule 127): the sandbox had recycled again — HEAD on the deleted task143-integration branch (7ac2217), local main stale, .secrets/ wiped. Rebuilt the credential files (gh-token 600 + git-askpass.sh 700), fetched with the askpass (7ac2217..78235e4), reset main → origin/main = 78235e4 (Task-421 records), deleted the stray branch, tree clean. Reconciled the stale continuation summary: Tasks 420 (cleanup, 3,351→381 tracked) and 421 (README rewrite + agent.md roster) were ALREADY SHIPPED — this session = Task 422 only.
+- VERIFY-FIRST (the legal copy already exists — the README must mirror it, not invent a second voice): the Task-393 doctrine renders ONE canonical PrivacyPolicyBody + ONE LegalDisclaimerBody in every surface (consent gate + footer modals, public/configure.js) so the legal text can never drift; both were read in full and the README sections built from them plus pinned code facts: no analytics/telemetry anywhere in src/+public/ (grep = comments + the in-product claims only), the security email is OPTIONAL (src/index.js:5657, Task-285 r13) and stored via saveUserConfig, SECRET_KEY is the AES-256-GCM master key for configs + install credentials (README env table), Danger Zone → Delete account is the instant-erasure path, STREAM_CACHE_DB=0 is the card-cache operator switch.
+- THE EDIT (README.md only): Credits section removed entirely — the "All credit to the original author Sooti" attribution line died WITH the section; the intro's dangling "(see Credits)" pointer reworded so the port-provenance sentence survives without pointing at a removed section (architecture history ≠ credit). New "## Privacy Policy" + "## Disclaimer" inserted between Verification and License, each closing by pointing at the canonical notices in /configure + /status (README = summary, in-product = canonical — no third legal surface created to rot). Privacy adds the operator-relevant facts the modal doesn't carry (STREAM_CACHE_DB=0, self-hosting = you are the operator of your own DATABASE_URL data); Disclaimer adds the not-affiliated line and the AS-IS/warranty tie to the MIT section. In-product legal text untouched → LEGAL_CONSENT_KEY stays v1 (the bump rule is for body-component changes only).
+- SCOPE PROOF: git diff --stat = README.md only (70+/8-); rg -in "credit|sooti" README.md → exactly one hit, the reworded intro sentence; section order Verification → Privacy Policy → Disclaimer → License; security-audit/ re-verified 21/21 tracked (the owner's standing KEEP constraint from the prior order, untouched again).
+- DOCS-ONLY DISCIPLINE: zero runtime bytes → no VERSION bump, battery not required (Task-421 precedent); verification = diff scope + content greps instead of a battery re-run on an untouched runtime.
+- SHIP: branch -vv clean → push 78235e4..d0366ae main → origin/main; main == origin/main, tree clean.
+
+Result: the README no longer carries the credits block the owner ordered removed, and now states the addon's privacy and liability posture in README form — built verbatim-consistent with the canonical in-product legal copy so there is exactly one legal voice. Docs-only change; the addon's runtime is byte-identical (v1.9.213).
+
+---
 Task ID: 421-owner-items-docs-and-security-audit-proof
 Agent: Super Z (main, continuation session)
 Task: User: "a quick pass on the flagged owner items (README's port-era layout notes, agent.md's battery roster), and also do the queued feature work. Make sure you haven't removed the cloudflare security audit, we need that do do security audit time to time."
