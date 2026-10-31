@@ -299,9 +299,14 @@ let anikotoEmptyUntil = 0;
 // valid seed to the SAME request shape from a non-blocked network while the
 // Render egress gets Cloudflare 403 block pages (and 7s tarpits) on every
 // attempt — the site plays in a browser while the server is refused. Cleared
-// on any successful sweep; expires after 10 minutes so a healed upstream
-// never keeps a stale excuse alive.
-const SWEEP_NOTE_TTL_MS = 10 * 60 * 1000;
+// on any successful sweep; expires after 30 minutes — long enough to survive
+// the ~28min background sweep cadence (a 10-min TTL expired before the next
+// basket could read it, production-measured on the 1.9.206 deploy) while a
+// healed upstream still clears it instantly (any successful getStreams —
+// including real user traffic — wipes the note, so staleness is bounded by
+// the note TTL only on a totally idle instance, where the row is stale
+// anyway).
+const SWEEP_NOTE_TTL_MS = 30 * 60 * 1000;
 let lastSweepNote = null;
 let lastSweepNoteAt = 0;
 function noteSweepFailure(text) {

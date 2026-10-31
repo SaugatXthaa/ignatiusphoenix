@@ -33,7 +33,7 @@ const IDX = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
 // ① provider-side note machinery
 check('vidy.cjs exports getLastSweepNote', typeof vidyProvider.getLastSweepNote === 'function');
 check('note starts null (fresh boot — no invented excuses)', vidyProvider.getLastSweepNote() === null);
-check('note TTL is 10 minutes', /SWEEP_NOTE_TTL_MS = 10 \* 60 \* 1000/.test(VIDY));
+check('note TTL is 30 minutes (covers the ~28min sweep cadence)', /SWEEP_NOTE_TTL_MS = 30 \* 60 \* 1000/.test(VIDY));
 check('probeCity failures feed the tally', /sweepDiag\.cityErrs\.push\(msg\)/.test(VIDY));
 check('seed failures feed the tally', /sweepDiag\.seedErrs\.push/.test(VIDY));
 check('tally resets per sweep (no cross-sweep contamination)', /sweepDiag\.seedErrs = \[\]; sweepDiag\.cityErrs = \[\];/.test(VIDY));

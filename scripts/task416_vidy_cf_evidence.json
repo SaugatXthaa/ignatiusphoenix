@@ -37,11 +37,11 @@
   },
   "fix": {
     "scope": "status layer only — zero resolver/stream-path changes",
-    "src_nuvio_vidy_cjs": "sweep-failure note: per-city 403/timeout tally composed into an honest why-note on a zero sweep; cleared on success; 10-min TTL; exported getLastSweepNote",
+    "src_nuvio_vidy_cjs": "sweep-failure note: per-city 403/timeout tally composed into an honest why-note on a zero sweep; cleared on success; 30-min TTL (raised from 10-min after the 1.9.206 deploy measured the note expiring before the ~28min background cadence could read it); exported getLastSweepNote",
     "src_source_Vidy_js": "probeNote() exposes the provider note to the monitor",
     "src_utils_SourceMonitor_js": "probeSourceBasket reads source.probeNote() and finalizeBasket attaches it as the down row's visible statusNote; verdict math untouched; exported probeSourceBasket for tests",
     "public_status_html": "distinct 'upstream refuses server' label branch for the note",
-    "version": "1.9.206"
+    "version": "1.9.207 (1.9.206 shipped the fix; 1.9.207 raises the note TTL 10→30min after prod measured the first-sweep read happening before vidy's 24-28s zeroed sweep wrote the note, and the 10-min TTL expiring before the ~28min background cadence)"
   },
   "prod_verify": "pending-push",
   "suites": {

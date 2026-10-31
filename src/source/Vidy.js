@@ -81,7 +81,8 @@ export class Vidy extends Source {
   // IP-gates the server's egress with Cloudflare 403 block pages while the
   // same request shape returns a valid seed from other networks) instead of
   // leaving a bare "Probe timed out (N titles)" as the whole story. Freshness
-  // and clearing live in the provider (10-min TTL, cleared on any success).
+  // and clearing live in the provider (30-min TTL — survives the ~28min
+  // background sweep cadence; cleared on any success).
   probeNote() {
     try {
       const provider = getProvider();
