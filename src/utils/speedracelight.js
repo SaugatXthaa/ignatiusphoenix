@@ -162,13 +162,11 @@ import srlSeed from './srlSeed.cjs';
 async function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 export async function fetchSeed(fetcher, ctx, tmdbId) {
-  // Task 73: confirmed-down API (definitive edge 5xx cached by the shared
-  // store) — fail instantly without a doomed HTTP call. Consumers' existing
-  // error paths turn this into their normal honest-zero handling; the mark
-  // self-heals within 120s of upstream recovery.
-  if (srlSeed.isSrlDown()) {
-    throw new Error('speedracelight down (cached edge 5xx) — fast-fail');
-  }
+// (Task 73 upstream-down fast-fail REMOVED Task 420 — dead subsystem by
+  // construction: the detector probeSeedDown had zero callers, so the trip
+  // lever never fired and the consumer guard could never throw. Full trail:
+  // worklog Task 420. If a future measured outage re-needs it, re-derive
+  // from git history (task73-era srlSeed.cjs).)
   const key = String(tmdbId);
   const cached = srlSeed.getCached(key);
   if (cached) return cached;

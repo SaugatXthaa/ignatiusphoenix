@@ -915,7 +915,6 @@ export function requestForcedSweep(sources, animeOnlyIds) {
   })().catch(() => { forcedRunning = false; });
   return { ok: true, started: true };
 }
-export function isForcedSweepRunning() { return forcedRunning; }
 
 // ── r34: durable snapshot (save at sweep end, restore at boot) ──────────────
 // The monitor's state is in-memory only; Render free-tier spin-downs erased it

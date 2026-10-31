@@ -35,11 +35,6 @@ function end() {
   lastReleaseAt = Date.now();
 }
 
-/** Current in-flight playback request count. */
-function pressureNow() {
-  return pressure;
-}
-
 /**
  * Resolve `true` as soon as no playback request has been in flight for
  * `settleMs` (hysteresis so background work doesn't start-stop between
@@ -56,4 +51,4 @@ async function quiet(maxMs = 60000, settleMs = 1500) {
   return false;
 }
 
-module.exports = { begin, end, pressureNow, quiet };
+module.exports = { begin, end, quiet };

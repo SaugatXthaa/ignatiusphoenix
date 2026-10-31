@@ -44,8 +44,8 @@ const VIDZEE_AES_SEED = env('VIDZEE_AES_SEED', '4f2a9c7d1e8b3a6f0d5c2e9a7b1f4d8c
 // (STELLAR_GDN_KEY REMOVED 2026-10 — stellar.gdn removed by user request;
 //  Task 357 terminal verdict. No consumer after src/nuvio/stellar_engine.cjs deletion.)
 
-// nhdapi.com — X-API-Key header (consumer: src/source/NowHDTime.js)
-const NOWHDTIME_API_KEY = env('NOWHDTIME_API_KEY', '7d5239afc1d0a4fa374587d1d3feb1b0');
+// (NOWHDTIME_API_KEY REMOVED Task 420 — dead since the Task-96 source removal;
+//  zero consumers, stale consumer comment dropped per rule 11.)
 
 // streams.iqsmartgames.com — API token (consumer: src/nuvio/hindmovie.cjs)
 const HINDMOVIE_TOKEN = env('HINDMOVIE_TOKEN', 'e11a7debaaa4f5d25b671706ffe4d2acb56efbd4');
@@ -82,7 +82,7 @@ module.exports = {
   // Class A
   TMDB_PRIMARY, TMDB_SECONDARY, TMDB_TERTIARY,
   // Class B (wired)
-  VIDZEE_AES_SEED, NOWHDTIME_API_KEY,
+  VIDZEE_AES_SEED,
   HINDMOVIE_TOKEN, OTAKU_XOR_KEY,
   // Task 110 (Nuvio-repo providers, readable ports)
   CASTLE_APK_SIGN_KEY,

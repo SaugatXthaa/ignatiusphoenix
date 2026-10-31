@@ -23,13 +23,16 @@
 //     source/NikaStream.js          — AniList GQL: entry + final-hop
 //     source/PlayImdb.js            — mine rung: entry + final-hop
 //     utils/EgressWatch.js          — ipify echo: entry assert (ESM import)
-//     utils/srlSeed.cjs             — seed probe: entry assert
+//     utils/srlSeed.cjs             — (dial REMOVED Task 420: probeSeedDown was
+//                                     dead code, zero callers; file is now a
+//                                     pure cache store — absence pinned)
 //
 //   LEFT BARE ON PURPOSE (documented, not regression):
 //     nuvio/cinecat-engine/*.js, nuvio/{hindmoviez,movieblast,playimdb}.cjs —
 //       the audit's BLOCKED coverage unit (obfuscated vendor bundles, dial
 //       policy unverifiable from source);
-//     vendor/stellar/engine.js — the wasm loader fetching its own module asset.
+//     (vendor/stellar/engine.js REMOVED Task 420 — dead vendor code, zero refs;
+//       its exception row left the allowed list with it.)
 //
 // §1 per-file guard pins (entry+final-hop present, refusal fail-closed)
 // §2 census closure (the census script reports only the documented set)
@@ -92,7 +95,11 @@ console.log('§1 per-file guard pins');
   t('EgressWatch ipify dial entry-asserts', /assertPublicProbeEntry\('https:\/\/api\.ipify\.org\?format=json'\)/.test(ew));
 
   const sr = read('src/utils/srlSeed.cjs');
-  t('srlSeed probe entry-asserts', /assertPublicProbeEntry\(url\)/.test(sr) && sr.includes("require('./guardedProbe.cjs')"));
+  // Task 420 re-pin: probeSeedDown (the file's only outbound dial) was removed
+  // as dead code (zero callers — the Task-73 breaker could never fire). The
+  // honest pin is now the ABSENCE of dials: any future dial re-added here must
+  // re-introduce the entry-assert policy explicitly, never silently.
+  t('srlSeed carries no outbound dial (Task 420 dead-subsystem removal)', !/fetch\(|assertPublicProbeEntry|guardedProbe/.test(sr));
 }
 
 console.log('§2 census closure');
@@ -107,7 +114,6 @@ console.log('§2 census closure');
     'nuvio/hindmoviez.cjs',
     'nuvio/movieblast.cjs',
     'nuvio/playimdb.cjs',
-    'vendor/stellar/engine.js',
   ];
   const { execSync } = await import('child_process');
   let out = '';
