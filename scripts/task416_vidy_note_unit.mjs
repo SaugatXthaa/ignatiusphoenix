@@ -95,9 +95,12 @@ check('status.html renders the upstream note as "upstream refuses server"', /"up
 check('status.html keeps the existing note labels', ST.includes('basket empty · re-checking') && ST.includes('probe empty · real ok') && ST.includes('quick-check note'));
 
 // ⑥ version + record comment
-check('VERSION bumped to 1.9.207 (1.9.206 + the deploy-measured TTL correction)', /const VERSION = '1\.9\.207';/.test(IDX));
-check('VERSION comment records the measured root cause', /api\.wecollege\.net.*IP-gates the server's egress with Cloudflare 403/.test(IDX));
-check('VERSION comment records the healthy-network proof (14 rows @ 27.6s)', /14 rows \(4K→480p, 5 cities\) in 27\.6s/.test(IDX));
+// §66 shape-pins (re-pointed Task 417: the literal 1.9.207 pins went stale at
+// every later bump — pin the SHAPES that must survive, not the number).
+check('VERSION stays semver-shaped', /const VERSION = '\d+\.\d+\.\d+';/.test(IDX));
+check('vidy.cjs records the measured root cause (api.wecollege.net IP-gates the Render egress)', /api\.wecollege\.net IP-gates the Render/.test(readFileSync(new URL('../src/nuvio/vidy.cjs', import.meta.url), 'utf8')));
+check('vidy sweep note carries the healthy-network proof (same shape works from other networks)', /the same request shape returns a valid seed from other networks/.test(readFileSync(new URL('../src/nuvio/vidy.cjs', import.meta.url), 'utf8')));
+check('vidy sweep note names the accepted-egress fix (VIDY_RELAY_URL / VIDY_PROXY_URL / operator whitelist)', /VIDY_RELAY_URL|VIDY_PROXY_URL/.test(readFileSync(new URL('../src/nuvio/vidy.cjs', import.meta.url), 'utf8')));
 check('monitor exports probeSourceBasket for the behavioral suite', /export \{ probeSource, probeSourceBasket \};/.test(MON));
 
 console.log(`\n${pass} passed, ${fail} failed`);

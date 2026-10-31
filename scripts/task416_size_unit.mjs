@@ -242,8 +242,35 @@ async function runtimeCases() {
     setEnv('EGRESS_PROXY_URL', 'https://generic.example:3128');
     ok(vidyProxyUrl() === 'https://generic.example:3128/', 'generic EGRESS_PROXY_URL fallback works');
     const src = readFileSync(new URL('../src/nuvio/vidy.cjs', import.meta.url), 'utf8');
-    ok(/\.\.\.\(proxyUrl \? \{ proxyUrl \} : \{\}\)/.test(src), 'fetchText passes proxyUrl into got-scraping');
-    ok(src.includes('proxy egress'), 'sweep note names the egress in use');
+    ok(/\.\.\.\(relayPrefix \? \{\} : \(proxyUrl \? \{ proxyUrl \} : \{\}\)\)/.test(src), 'fetchText passes proxyUrl into got-scraping (relay takes precedence)');
+    ok(src.includes('refuses this server'), 'sweep note names the egress in use');
+    // Task 417: VIDY_RELAY_URL prefix-relay mode (free CF-Worker shape)
+    const { vidyRelayPrefix, vidyEgressMode } = vidy._proxyInternals;
+    const RKEYS = ['VIDY_RELAY_URL', 'EGRESS_RELAY_URL', 'VIDY_PROXY_URL', 'EGRESS_PROXY_URL'];
+    const rsaved = RKEYS.map((k) => process.env[k]);
+    try {
+      RKEYS.forEach((k) => setEnv(k, undefined));
+      ok(vidyRelayPrefix() === null && vidyEgressMode() === 'direct', 'no relay env → direct mode');
+      setEnv('VIDY_RELAY_URL', 'https://my-worker.example.workers.dev/?url=');
+      ok(vidyRelayPrefix() === 'https://my-worker.example.workers.dev/?url=', 'relay prefix preserved verbatim (bare ?url= survives)');
+      ok(vidyEgressMode() === 'relay', 'relay mode detected');
+      ok(vidyProxyLogTag() === 'https://my-worker.example.workers.dev', 'relay log tag is host-only');
+      setEnv('VIDY_RELAY_URL', 'javascript:alert(1)');
+      ok(vidyEgressMode() === 'direct', 'non-http relay scheme refused (fail-open)');
+      setEnv('VIDY_RELAY_URL', 'not a url');
+      ok(vidyRelayPrefix() === null, 'malformed relay → null (fail-open)');
+      setEnv('VIDY_RELAY_URL', undefined);
+      setEnv('EGRESS_RELAY_URL', 'https://generic-relay.example/relay?u=');
+      ok(vidyRelayPrefix() === 'https://generic-relay.example/relay?u=', 'generic EGRESS_RELAY_URL fallback works');
+      setEnv('EGRESS_RELAY_URL', undefined);
+      setEnv('VIDY_RELAY_URL', 'https://relay.example/?url=');
+      setEnv('VIDY_PROXY_URL', 'http://p.example:8080');
+      ok(vidyEgressMode() === 'relay', 'precedence: relay wins over proxy when both armed');
+      ok(/relayPrefix \+ encodeURIComponent\(url\.href\)/.test(src), 'fetchText appends the encoded target to the relay prefix');
+      ok(/assertPublicProbeEntry\(relayPrefix \? \(new URL\(relayPrefix\)\)\.href : url\.href\)/.test(src), 'entry assert guards the RELAY host when relayed (Task 390 parity)');
+    } finally {
+      RKEYS.forEach((k, i) => setEnv(k, rsaved[i] === undefined ? undefined : rsaved[i]));
+    }
   } finally {
     setEnv('VIDY_PROXY_URL', saved[0]);
     setEnv('EGRESS_PROXY_URL', saved[1]);

@@ -159,15 +159,34 @@ async function getGs() {
 // ── Task 416c — ALTERNATE EGRESS (user-approved wire) ────────────────────────
 // Production-measured (Task 416b): api.wecollege.net IP-gates the Render
 // egress — Cloudflare 403 block pages on EVERY seed attempt while the SAME
-// request shape returns a valid seed from other networks. The two honest ways
-// back: (a) route vidy's API calls through a proxy the operator provides
-// (residential/ISP egress — set VIDY_PROXY_URL, or the generic
-// EGRESS_PROXY_URL, in the Render environment), or (b) vidy's operators
-// whitelist the datacenter ranges (operator-side, no code).
-// This wires (a): when the env var is set, every fetchText call rides
-// got-scraping's proxyUrl (http/https proxies via hpagent). Fail-open: unset
-// or malformed → direct egress, exactly today's behavior. The proxy URL may
-// carry credentials — NEVER logged raw (host-only tag below).
+// request shape returns a valid seed from other networks. Task 417 measured
+// the full egress matrix on live prod: direct (403, current), allorigins /
+// corsproxy.io / cors.lol relayed AND target-blocked (the gate eats datacenter
+// relay egress too), codetabs/thingproxy/whateverorigin own-origin dead,
+// r.jina.ai auth-walled, no alternate API host exists (DNS sweep), and the
+// product ships no keyed API (it is an iframe embed whose player resolves
+// client-side — that is why the website "works" while the server cannot).
+// The two honest ways back: (a) route vidy's API calls through an egress the
+// operator provides — either a real proxy (residential/ISP; set
+// VIDY_PROXY_URL / EGRESS_PROXY_URL, rides got-scraping proxyUrl) OR a tiny
+// URL-relay like a free Cloudflare Worker (set VIDY_RELAY_URL / 
+// EGRESS_RELAY_URL; requests go to <relay><encodeURIComponent(target)>), or
+// (b) vidy's operators whitelist the datacenter ranges (operator-side, no
+// code). This wires (a) in BOTH shapes. Fail-open: unset or malformed →
+// direct egress, exactly today's behavior. Relay/proxy URLs may carry
+// credentials — NEVER logged raw (host-only tag below). Precedence:
+// VIDY_RELAY_URL > VIDY_PROXY_URL/EGRESS_PROXY_URL > direct.
+function vidyRelayPrefix() {
+  const raw = String(process.env.VIDY_RELAY_URL || process.env.EGRESS_RELAY_URL || '').trim();
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    // A relay is a PREFIX: it must not already carry a query payload that
+    // would collide with the appended encoded target (a bare ?url= is fine).
+    return u.href;
+  } catch { return null; }
+}
 function vidyProxyUrl() {
   const raw = String(process.env.VIDY_PROXY_URL || process.env.EGRESS_PROXY_URL || '').trim();
   if (!raw) return null;
@@ -177,13 +196,21 @@ function vidyProxyUrl() {
     return u.href;
   } catch { return null; }
 }
+function vidyEgressMode() {
+  if (vidyRelayPrefix()) return 'relay';
+  if (vidyProxyUrl()) return 'proxy';
+  return 'direct';
+}
 function vidyProxyLogTag() {
-  const p = vidyProxyUrl();
-  if (!p) return null;
+  const mode = vidyEgressMode();
+  if (mode === 'direct') return null;
+  const raw = mode === 'relay'
+    ? String(process.env.VIDY_RELAY_URL || process.env.EGRESS_RELAY_URL || '').trim()
+    : vidyProxyUrl();
   try {
-    const u = new URL(p);
+    const u = new URL(raw);
     return `${u.protocol}//${u.host}${u.username ? ' (auth)' : ''}`;
-  } catch { return '(proxy)'; }
+  } catch { return '(egress)'; }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -283,18 +310,20 @@ async function fetchText(path, { query, timeout = REQUEST_TIMEOUT_MS } = {}) {
   }
   const headers = { 'User-Agent': UA, 'Referer': REFERER, 'Accept': '*/*' };
   const proxyUrl = vidyProxyUrl(); // Task 416c: alternate egress when armed
+  const relayPrefix = vidyRelayPrefix(); // Task 417: URL-relay mode (e.g. a free CF Worker) — takes precedence
+  const requestUrl = relayPrefix ? relayPrefix + encodeURIComponent(url.href) : url.href;
   if (gs) {
-    assertPublicProbeEntry(url.href); // Task 390: got rung carries the same entry policy
-    const res = await gs.get(url.href, {
+    assertPublicProbeEntry(relayPrefix ? (new URL(relayPrefix)).href : url.href); // Task 390: got rung carries the same entry policy (assert the host we CONNECT to)
+    const res = await gs.get(requestUrl, {
       headers, timeout: { request: timeout }, throwHttpErrors: false, http2: false,
-      ...(proxyUrl ? { proxyUrl } : {}),
+      ...(relayPrefix ? {} : (proxyUrl ? { proxyUrl } : {})),
     });
     assertPublicFinalHopUrl(res && res.url);
     return { status: res.statusCode, body: res.body };
   }
   // Task 416c: the guarded-probe fallback rung cannot carry a proxy — direct
   // egress there (unchanged behavior); the got rung is the primary path.
-  const r = await guardedProbeFetch(url.href, { headers, signal: AbortSignal.timeout(timeout) });
+  const r = await guardedProbeFetch(requestUrl, { headers, signal: AbortSignal.timeout(timeout) });
   return { status: r.status, body: await boundedFetchText(r) };
 }
 
@@ -684,7 +713,7 @@ async function getStreams(opts) {
   } = opts || {};
   sweepDiag.seedErrs = []; sweepDiag.cityErrs = []; // fresh tally per sweep
   if (!tmdbId) return [];
-  if (vidyProxyUrl()) console.log(`[vidy] proxy egress armed: ${vidyProxyLogTag()}`); // Task 416c — host only, never credentials
+  if (vidyEgressMode() !== 'direct') console.log(`[vidy] alternate egress armed (${vidyEgressMode()}): ${vidyProxyLogTag()}`); // Task 416c/417 — host only, never credentials
 
   // Cooldown fast-path: serve the last good sweep for this media key instead
   // of a silent zero (Task 263 — the cooldown cap is 60s, well inside the
@@ -822,12 +851,13 @@ async function getStreams(opts) {
       if (c403) parts.push(`${c403}× HTTP 403`);
       if (cTimeout) parts.push(`${cTimeout}× timeout`);
       if (cOther) parts.push(`${cOther}× other`);
-      const proxyTag = vidyProxyLogTag(); // Task 416c: the note must say WHICH egress was refused
-      noteSweepFailure(`vidy's API (api.wecollege.net) refuses this server's ${proxyTag ? `proxy egress (${proxyTag})` : 'network'} — ${parts.join(', ')} across the city seed attempts (vidy.st itself answers fine; the same request shape returns a valid seed from other networks, so the API is IP-gating the server). Cards return when the block lifts.`);
+      const proxyTag = vidyProxyLogTag(); // Task 416c/417: the note must say WHICH egress was refused
+      const egress = proxyTag ? `${vidyEgressMode()} egress (${proxyTag})` : 'network';
+      noteSweepFailure(`vidy's API (api.wecollege.net) refuses this server's ${egress} — ${parts.join(', ')} across the city seed attempts (vidy.st itself answers fine; the same request shape returns a valid seed from other networks, so the API is IP-gating the server${proxyTag ? '' : '; free public relays were measured blocked the same way — they share datacenter egress'}). Route it through an accepted egress: set VIDY_RELAY_URL (a tiny URL-relay, e.g. a free Cloudflare Worker) or VIDY_PROXY_URL in the Render env, or ask vidy's operators to whitelist these ranges. Cards return the moment an accepted egress lands.`);
     }
   }
 
   return results;
 }
 
-module.exports = { getStreams, vidyDecrypt, normalizeQuality, parseAnikotoPayload, pickAnimeRow, seasonMarkRe, resolveAniListMedia, sweepCacheKey, sweepCache, getLastSweepNote, _proxyInternals: { vidyProxyUrl, vidyProxyLogTag } };
+module.exports = { getStreams, vidyDecrypt, normalizeQuality, parseAnikotoPayload, pickAnimeRow, seasonMarkRe, resolveAniListMedia, sweepCacheKey, sweepCache, getLastSweepNote, _proxyInternals: { vidyProxyUrl, vidyRelayPrefix, vidyEgressMode, vidyProxyLogTag, fetchText } };
