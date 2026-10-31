@@ -906,7 +906,14 @@ function providerCard(p, sweepActive) {
     // Task 360: any monitor row note (probeZero real-request upgrades AND the
     // forced-cap retained-evidence class) gets a visible explainer — the
     // tooltip carries the full sentence.
-    line.append(h("em", { class: "st-note", title: p.statusNote, text: p.probeZero ? "probe empty · real ok" : "quick-check note" }));
+    // Task 416: the Task-174 grace class ("up" held over one empty basket)
+    // now carries its own statusNote — labeled distinctly so a green UP dot
+    // over a probe-derived "0 streams" explains itself instead of reading as
+    // wrong data.
+    const noteLabel = p.probeZero ? "probe empty · real ok"
+      : /^Basket came back empty/.test(p.statusNote) ? "basket empty · re-checking"
+      : "quick-check note";
+    line.append(h("em", { class: "st-note", title: p.statusNote, text: noteLabel }));
     line.append(document.createTextNode(" · "));
   }
   if (p.responseTimeMs) {

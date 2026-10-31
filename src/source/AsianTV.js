@@ -339,7 +339,11 @@ export class AsianTV extends Source {
     // (dead eIds happen); 15min keeps the roster honest.
     this.ttl = 15 * 60 * 1000;
     // Configure-UI classification (Task 110 auto-sync — instance-declared).
-    this.tags = ['HLS', '1080p', 'Direct', 'Series', 'Subtitles'];
+    // Task 416: the 'Asian' tag routes the status monitor's probe basket to
+    // the asian pool — this source serves Asian dramas/movies ONLY, and the
+    // general western basket structurally zeroed every sweep (status painted
+    // "down" while the chain delivered Squid Game on prod).
+    this.tags = ['Asian', 'HLS', '1080p', 'Direct', 'Series', 'Subtitles'];
   }
 
   async handleInternal(ctx, _type, id) {

@@ -198,6 +198,21 @@ const ANIME_PROBES = [
   { raw: 'tmdb:101172:1:1', label: 'Swallowed Star S1E1', type: 'series', tmdb: 101172 },
 ];
 
+// Task 416: ASIAN probes — asiantv1.lol serves Asian dramas/movies ONLY
+// (HK TVB / K-drama / C-drama — the registry comment), so the general
+// western basket (Dune 2/Inception/Shawshank + Breaking Bad/GoT) zeroed
+// EVERY sweep and painted a delivering source DOWN: prod 2026-10-31 showed
+// status "down" while /debug/source delivered 1 card each on THREE asian
+// titles through the real chain. The same class-gap the Task 301 donghua
+// fix closed for animecube. All three ids delivery-proven on prod asiantv
+// this window; Alchemy of Souls/Vincenzo measured honest-zero — NOT pinned
+// (the Task-174 doctrine: never pin an unproven title).
+const ASIAN_PROBES = [
+  { raw: 'tmdb:93405:1:1', label: 'Squid Game S1E1', type: 'series', tmdb: 93405 },
+  { raw: 'tmdb:93405:3:1', label: 'Squid Game S3E1', type: 'series', tmdb: 93405 },
+  { raw: 'tmdb:154825:1:1', label: 'Business Proposal S1E1', type: 'series', tmdb: 154825 },
+];
+
 // Task 316: SERIES probes — the general basket previously tested movies
 // ONLY ("series-capable sources get the movie too" — they are all movie+
 // series scrapers), so a source whose TV catalog works but whose movie
@@ -234,6 +249,13 @@ function basketFor(source, isAnimeOnly, sweepN) {
       ...pick(ANIME_PROBES, 3, sweepN),
       ...pick(ANIME_MOVIE_PROBES, 2, sweepN),
     ];
+  }
+  // Task 416: asian-class sources (the 'Asian' tag) probe the asian pool —
+  // the general basket structurally zeroes on asian-only catalogs, exactly
+  // like the donghua sources did before the Task 301 pool. The pool is 3,
+  // so pick(3) covers it fully every sweep.
+  if (tags.includes('Asian')) {
+    return [...pick(ASIAN_PROBES, 3, sweepN)];
   }
   const basket = [
     ...pick(MOVIE_PROBES, 3, sweepN),
@@ -354,6 +376,15 @@ function finalizeBasket(rec, testedList, kind) {
         // upstream contention must not repaint a working source.
         rec.status = 'up';
         rec.error = `No results across ${testedList.length} titles — re-checking next sweep`;
+        // Task 416: the grace row must explain itself — a green UP dot over
+        // a probe-derived "0 streams" read as wrong data (user report; 14 of
+        // 15 grace rows re-measured DELIVERING through /debug/source the same
+        // day). statusNote is the field the /status page renders as a visible
+        // explainer; the streams number stays probe-derived truth (this
+        // basket found zero). Cleared by the next basket in every branch.
+        rec.statusNote = prevEvidence.streams > 0
+          ? `Basket came back empty — the previous full check delivered ${prevEvidence.streams} streams; re-checking next sweep`
+          : 'Basket came back empty — re-checking next sweep';
       } else {
         rec.status = 'down';
         rec.error = allTimeout
