@@ -45,7 +45,7 @@ console.log('§1 static shape pins');
   t('UI: card sits signed-in-only between Security Email and Danger Zone', cfg.indexOf('"Addon access"') > 0 && cfg.indexOf('"Addon access"') < cfg.indexOf('"Danger Zone"') && cfg.indexOf('"Security Email"') < cfg.indexOf('"Addon access"'));
   t('UI: protected-URL copy field + trust row gated on requiresAddonPassword', cfg.includes('copyProtectedUrl') && cfg.includes('Your protected install URL') && /requiresAddonPassword \? h\("div", \{ style: \{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", paddingTop: "4px" \} \},/.test(cfg));
   const html = fs.readFileSync(path.join(ROOT, 'public', 'configure.html'), 'utf8');
-  t('buster: configure.js hand pin bumped to v281 (Task 411)', html.includes('/public/configure.js?v=281'), (html.match(/configure\.js\?v=\d+/) || [])[0]);
+  t('buster: configure.js hand pin bumped to v282 (Task 417b polish)', html.includes('/public/configure.js?v=282'), (html.match(/configure\.js\?v=\d+/) || [])[0]);
 
   // uuidFromAccountSid ↔ sidForUuid round trip (pure logic, mirrored shape)
   const u = 'a1b2c3d4-e5f6-4789-a012-3456789abcde';

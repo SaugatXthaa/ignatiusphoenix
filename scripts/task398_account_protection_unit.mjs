@@ -69,7 +69,7 @@ t('rotate state + handlers are GONE', ['rotatePwOpen', 'requestRotateInstall', '
 t('rotate dialog inputs are GONE', !jsSrc.includes('rotate-pw-input') && !jsSrc.includes('rotate-addon-pw-input'));
 t('no code posts to the rotate route', !jsSrc.includes('/api/account/rotate-install/'));
 t('Danger Zone keeps Reset + Delete (the surviving arms)', jsSrc.includes('"Reset to defaults"') && jsSrc.includes('"Permanently delete account"'));
-t('js hand pin bumped v280 → v281 (Task 411)', htmlSrc.includes('configure.js?v=281'));
+t('js hand pin bumped v281 → v282 (Task 417b polish)', htmlSrc.includes('configure.js?v=282'));
 
 // ── §4: real-server serve arms ─────────────────────────────────────────────
 console.log('§4 real-server arms (:7199)');

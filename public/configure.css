@@ -1448,7 +1448,11 @@
          narrow viewports and panned the whole page sideways. */
       .tab-head > div:first-child { min-width: 0; max-width: 100%; }
       .tab-head h2 { margin: 0; font-size: 1.35rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
-      .tab-head p { margin: 6px 0 0; color: var(--muted); font-size: 0.88rem; line-height: 1.5; max-width: min(60ch, 100%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      /* Task 417b polish: the old nowrap+ellipsis cut tab subtitles mid-word
+         ("…instantly and sy…" at 1440px). The cell already carries
+         min-width:0 (Task 108) so natural wrapping cannot pan the page —
+         wrap instead of truncating; the 60ch cap keeps the measure. */
+      .tab-head p { margin: 6px 0 0; color: var(--muted); font-size: 0.88rem; line-height: 1.5; max-width: min(60ch, 100%); }
       .tab-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
       .kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-bottom: 16px; }
       .kpi-card { padding: 14px 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); display: grid; gap: 6px; }

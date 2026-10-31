@@ -3176,7 +3176,7 @@ function LegalDisclaimerBody() {
     h("h4", { className: "legal-doc-h" }, "DMCA / Copyright Takedown:"),
     h("p", { className: "legal-doc-p" }, "If you believe that a link or metadata item retrieved by this addon infringes your copyright, please contact ",
       h("strong", null, "the hosting websites or file hosts rather than to this website"), "."),
-    h("p", { className: "legal-doc-p" }, "We will promptly remove or disable any infringing website upon receipt of a valid notice."),
+    h("p", { className: "legal-doc-p" }, "We will promptly remove or disable access to any infringing link or metadata item that this addon serves upon receipt of a valid notice."),
     h("p", { className: "legal-doc-p" }, "This addon is provided ",
       h("strong", null, "\u201CAS IS\u201D"), " without warranty of any kind."),
   );
@@ -9352,7 +9352,9 @@ function App() {
                               ? h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" } }, "Testing…")
                               : subTest?.[p.id]?.valid
                                 ? h("span", { className: "subkey-chip is-ok", title: `${subTest[p.id].message}${subTest[p.id].latencyMs ? ` · ${subTest[p.id].latencyMs}ms` : ""}` }, "Valid")
-                                : h("span", { className: "subkey-chip is-bad", title: subTest?.[p.id] ? subTest[p.id].message : "No key provided — paste this provider's API key to test it" }, "Invalid"),
+                                : (subKeys?.[p.id] || "").trim()
+                                ? h("span", { className: "subkey-chip is-bad", title: subTest?.[p.id] ? subTest[p.id].message : "Testing failed or not yet tested — paste the key again to retest" }, "Invalid")
+                                : h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" }, title: "Optional — the built-in keyless layers already serve every language; a key only deepens coverage" }, "Optional"),
                             h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Get key"),
                           ),
                         ),
