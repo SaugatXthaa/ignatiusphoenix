@@ -1,10 +1,18 @@
 #!/usr/bin/env bash
-# Task 397/400 — run the full local verification battery (v1.9.195):
-# egress-closure re-proof + every suite pinned in Tasks 390-400.
+# Task 397/400 runner, Task-420 roster re-alignment (owner-approved).
+# Authoritative battery: 24 suites (see agent.md §1). Usage:
+#   bash scripts/task397_battery.sh              # full run, one server boot
+#   bash scripts/task397_battery.sh <first> <last>  # 1-based chunk (sandbox-safe)
+# task266_e2e_config expects a pre-booted server on :7333 (its documented
+# convention) — automated here. task124_e2e_sync spawns its own server.
+# task269_wiring_audit reports a documented pre-existing 130/8 stale-pin set
+# and is NOT a gate (worklog Task 417b / Task 420).
 set -u
-cd /home/z/my-project/phoenix-analysis
+cd "$(dirname "$0")/.." || exit 1
 
-LOG=/home/z/my-project/scripts/task397_battery.log
+FIRST="${1:-1}"
+LAST="${2:-24}"
+LOG=/tmp/task397_battery_c${FIRST}-${LAST}.log
 : > "$LOG"
 
 echo "== pkill old instances =="
@@ -22,12 +30,16 @@ if [ "$UP" != "1" ]; then echo "SERVER FAILED TO BOOT"; tail -30 "$LOG"; kill $S
 echo "server up (pid $SRV): $(curl -s http://127.0.0.1:7163/health | head -c 120)"
 
 SUITES=(
-  task400_activity_panel_unit.mjs
-  task398_account_protection_unit.mjs
-  task396_hunt_unit.mjs
-  task393_consent_unit.mjs
-  task394_egress_closure_unit.mjs
+  task419_tenies_unit.mjs
+  task416_size_unit.mjs
+  task416_vidy_note_unit.mjs
+  task416_status_truth_unit.mjs
   task394_cf_hardening_unit.mjs
+  task394_egress_closure_unit.mjs
+  task393_consent_unit.mjs
+  task398_account_protection_unit.mjs
+  task404_account_protection.mjs
+  task408_4k_sources_unit.mjs
   task100_unit.mjs
   task124_unit.mjs
   task141_unit.mjs
@@ -35,25 +47,48 @@ SUITES=(
   task382_sanitize_unit.mjs
   task388_reorder_and_hunt.mjs
   task390_unit.mjs
+  task396_hunt_unit.mjs
+  task400_activity_panel_unit.mjs
+  task269_wiring_audit.mjs
+  task266_unit_subtitles.mjs
+  task110_boot_verify.mjs
+  task124_e2e_sync.mjs
+  task266_e2e_config.mjs
 )
 
-PASS=0; FAIL=0; FAILED=()
-for s in "${SUITES[@]}"; do
+PASS=0; FAIL=0; FAILED=""
+for idx in $(seq "$FIRST" "$LAST"); do
+  s="${SUITES[$((idx-1))]}"
+  [ -z "$s" ] && continue
   echo ""
-  echo "=== $s ==="
+  echo "=== [$idx] $s ==="
+  # task266_e2e_config convention: the operator boots :7333 first.
+  SRV266=""
+  if [ "$s" = "task266_e2e_config.mjs" ]; then
+    PORT=7333 nohup node src/index.js >>"$LOG" 2>&1 &
+    SRV266=$!
+    for i in $(seq 1 40); do
+      curl -s --max-time 2 http://127.0.0.1:7333/health | grep -q '"status":"ok"' && break
+      sleep 1
+    done
+  fi
   OUT=$(timeout 300 node "scripts/$s" 2>&1)
   RC=$?
-  # summary line: last line usually has N/M; also grep common pass markers
+  if [ -n "$SRV266" ]; then
+    kill $SRV266 2>/dev/null
+    pkill -f "node src/index.js" 2>/dev/null
+    sleep 1
+  fi
   TAILLINE=$(echo "$OUT" | tail -4 | tr '\n' ' | ')
   echo "rc=$RC  tail: $TAILLINE"
-  echo "$OUT" | tail -6 >> "$LOG"
-  if [ $RC -eq 0 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); FAILED+=("$s"); fi
+  { echo "--- $s (rc=$RC)"; echo "$OUT" | tail -6; echo; } >> "$LOG"
+  if [ "$RC" -eq 0 ]; then PASS=$((PASS+1)); else FAIL=$((FAIL+1)); FAILED="$FAILED $s"; fi
 done
 
 echo ""
 echo "==================================="
-echo "BATTERY: $PASS passed, $FAIL failed"
-if [ $FAIL -gt 0 ]; then printf 'FAILED: %s\n' "${FAILED[@]}"; fi
+echo "BATTERY[c${FIRST}-${LAST}]: $PASS passed, $FAIL failed"
+if [ "$FAIL" -gt 0 ]; then echo "FAILED:$FAILED"; fi
 echo "full tails in $LOG"
 
 kill $SRV 2>/dev/null
