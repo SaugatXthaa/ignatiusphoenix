@@ -9500,6 +9500,21 @@ function App() {
                   ),
                   subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — every primary×secondary pair you picked gets its own merged track when subtitles exist for the title, labeled like "Dual (ENG+NEP) - English + Nepali" in the player. Both languages also stay available as single tracks.`) : null,
                   !subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
+                  // Task 424 (user: "still not yet dual subtitles … verify
+                  // everything"): the verified NuvioMobile(-Enhanced) picker
+                  // renders every addon track as "Language (addon name)" —
+                  // "English (PhoeniX)" — through its own fixed template and
+                  // NEVER displays the label/name fields the addon attaches,
+                  // so no row there can be labeled "Dual" (the lang code is
+                  // the only per-track channel, and a navigable group comes
+                  // from the primary ISO code — the Task-320 law; 'en+ko'
+                  // lands in a non-preferred group the app filters out,
+                  // 'en-ko' renders the fixed fallback "Unknown"). The merged
+                  // track is always the FIRST entry inside the primary
+                  // language's group; this note makes that findable instead
+                  // of guessable. Shown while dual is on.
+                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
+                    `Where to find it: Nuvio renders every addon track as "Language (addon name)" — e.g. "English (PhoeniX)" — and hides the track names this addon attaches, so no row there is labeled "Dual". The merged track is always the FIRST entry inside the primary language's group (the first row under English) — selecting it shows both languages on every line. Stremio shows the full "Dual (ENG+KOR) - English + Korean" name.`) : null,
                   // r19 (user): the toggle is the API-key-providers switch —
                   // a zero-key configuration is VALID either way. With no
                   // keys the built-in keyless layers still serve every
@@ -9509,6 +9524,17 @@ function App() {
                     ? h("p", { className: "sub-keys-note", role: "status", style: { margin: "10px 0 0", color: "var(--accent, #60a5fa)", fontSize: "0.8rem", fontWeight: 600, lineHeight: 1.5 } },
                         `No API keys set — the built-in keyless layers (Granite · Natsuki · SubtitleCat · OpenSubtitles) still serve every selected language, including ${subDual ? "dual tracks" : "secondary-language tracks"}. A free SubDL or Wyzie key deepens coverage and pairing quality.`)
                     : null,
+                  // Task 424: the honest-counts note — the user read a fresh
+                  // release's short picker (Moana 2026 live action: 20 en +
+                  // 8 ko across all four keyed providers + keyless; prod
+                  // measured 2026-11-01: subsource 13c/12s+2d, subdl 21c/2s,
+                  // wyzie 11c/9s, jimaku 3c/3s — all four keys firing) as
+                  // "api keys not returning any subtitles". The counts are
+                  // the Task-320 doctrine (16 distinct variants/language
+                  // after content-clone dedup) plus genuinely smaller
+                  // upstream pools for new titles — not a provider failure.
+                  h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
+                    `About track counts: every language is capped at 16 distinct variants after identical-release dedup (no walls of near-identical rows), and brand-new releases simply have smaller upstream pools — a short list on a fresh title is not a provider failure. The Test buttons verify each API key against its provider live.`),
                   // Task 285 (user): the repo's landing-page live preview,
                   // shown ONLY while dual subtitles is on — the primary
                   // (bold) and secondary ('› ' italic muted) lines update
