@@ -41,7 +41,10 @@ const jsSrc = fs.readFileSync(path.join(ROOT, 'public/configure.js'), 'utf8');
 
 // ── §1: static server pins — the trace machinery is GONE ───────────────────
 console.log('§1 static server pins (trace machinery absent)');
-t('VERSION is 1.9.199', srvSrc.includes("const VERSION = '1.9.199';"));
+// Task 420 re-pin: literal '1.9.199' → semver shape (Task-417a SHAPE-pin law —
+// literal VERSION pins go stale on every legitimate bump; the trace-machinery
+// absence pins below are the real content of this section).
+t('VERSION is a semver literal', /const VERSION = '1\.\d+\.\d+';/.test(srvSrc));
 t('no noteVersionTrace code (doc comment may name history)', !srvSrc.includes('function noteVersionTrace') && !srvSrc.includes('noteVersionTrace('));
 t('no versionTraceMem ring code', !srvSrc.includes('const versionTraceMem') && !srvSrc.includes('versionTraceMem.get'));
 t('no traceKeyFor code', !srvSrc.includes('function traceKeyFor') && !srvSrc.includes('traceKeyFor('));

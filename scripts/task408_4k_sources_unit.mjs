@@ -113,13 +113,16 @@ try {
   if (up) {
     const health = await (await fetch(`${BASE}/health`)).json();
     t('health: version is a current 1.9.x (shape pin)', /^1\.9\.\d+$/.test(health.version || ''), health.version);
-    t('health: 75 sources after revival', (health.sources || []).length === 75, (health.sources || []).length);
+    // Task 420 re-pin 75→76: Task 419 added 'tenies' as the 76th registered source
+    // (task408 was not in the 419 battery, so the pin aged silently; the identical
+    // 2-fail set reproduces on pristine origin/main — pre-existing, test-only change).
+    t('health: 76 sources after revival', (health.sources || []).length === 76, (health.sources || []).length);
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
 
     const sj = await (await fetch(`${BASE}/sources.json`)).json();
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
-    t('/sources.json: 75 rows', arr.length === 75, arr.length);
+    t('/sources.json: 76 rows', arr.length === 76, arr.length);
     t('/sources.json: movieshuntv2 row present', arr.some((s) => s.id === 'movieshuntv2'), 'row');
     const mhv2 = arr.find((s) => s.id === 'movieshuntv2');
     t('/sources.json: movieshuntv2 carries the 4K tag', mhv2 && (mhv2.tags || []).includes('4K'), JSON.stringify(mhv2?.tags));
