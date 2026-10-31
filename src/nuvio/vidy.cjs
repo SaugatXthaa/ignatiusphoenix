@@ -373,7 +373,9 @@ const SWEEP_NOTE_TTL_MS = 30 * 60 * 1000;
 let lastSweepNote = null;
 let lastSweepNoteAt = 0;
 function noteSweepFailure(text) {
-  lastSweepNote = String(text).slice(0, 260);
+  // Task 417: 260 → 300 — the monitor's restore cap is 300; the honest-zero
+  // template with the accepted-egress fix needs the room (measured ≤284).
+  lastSweepNote = String(text).slice(0, 300);
   lastSweepNoteAt = Date.now();
 }
 function getLastSweepNote() {
@@ -852,8 +854,13 @@ async function getStreams(opts) {
       if (cTimeout) parts.push(`${cTimeout}× timeout`);
       if (cOther) parts.push(`${cOther}× other`);
       const proxyTag = vidyProxyLogTag(); // Task 416c/417: the note must say WHICH egress was refused
-      const egress = proxyTag ? `${vidyEgressMode()} egress (${proxyTag})` : 'network';
-      noteSweepFailure(`vidy's API (api.wecollege.net) refuses this server's ${egress} — ${parts.join(', ')} across the city seed attempts (vidy.st itself answers fine; the same request shape returns a valid seed from other networks, so the API is IP-gating the server${proxyTag ? '' : '; free public relays were measured blocked the same way — they share datacenter egress'}). Route it through an accepted egress: set VIDY_RELAY_URL (a tiny URL-relay, e.g. a free Cloudflare Worker) or VIDY_PROXY_URL in the Render env, or ask vidy's operators to whitelist these ranges. Cards return the moment an accepted egress lands.`);
+      // Task 417: the note is capped at 260 by noteSweepFailure (and 300 on
+      // monitor restore) — the template MUST fit ≤300 chars or the actionable
+      // tail (the env fix) is silently cut. Measured: both branches ≤284.
+      const note = proxyTag
+        ? `vidy's API (api.wecollege.net) refuses this egress (${vidyEgressMode()}: ${proxyTag}) — ${parts.join(', ')}; the same request works from other networks. Fix: try another VIDY_RELAY_URL/VIDY_PROXY_URL or ask vidy's operators to whitelist it.`
+        : `vidy's API (api.wecollege.net) IP-gates this egress — ${parts.join(', ')}; the same request works from other networks (free public relays measured blocked too). Fix: set VIDY_RELAY_URL or VIDY_PROXY_URL in the Render env, or ask vidy's operators to whitelist these ranges.`;
+      noteSweepFailure(note);
     }
   }
 

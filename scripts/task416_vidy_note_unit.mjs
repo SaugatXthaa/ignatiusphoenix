@@ -38,7 +38,7 @@ check('probeCity failures feed the tally', /sweepDiag\.cityErrs\.push\(msg\)/.te
 check('seed failures feed the tally', /sweepDiag\.seedErrs\.push/.test(VIDY));
 check('tally resets per sweep (no cross-sweep contamination)', /sweepDiag\.seedErrs = \[\]; sweepDiag\.cityErrs = \[\];/.test(VIDY));
 check('zero sweep composes the why (403/timeout classification)', /c403 = errs\.filter/.test(VIDY) && /cTimeout = errs\.filter/.test(VIDY));
-check('note names the real host + the IP-gate finding', /api\.wecollege\.net.*IP-gating|IP-gating the server/.test(VIDY));
+check('note names the real host + the IP-gate finding', /api\.wecollege\.net.*IP-gat(e|ing)/.test(VIDY));
 check('success clears the note (healed upstream never keeps a stale excuse)', /lastSweepNote = null; \/\/ healed/.test(VIDY));
 
 // ② wrapper exposure
@@ -99,8 +99,29 @@ check('status.html keeps the existing note labels', ST.includes('basket empty ·
 // every later bump — pin the SHAPES that must survive, not the number).
 check('VERSION stays semver-shaped', /const VERSION = '\d+\.\d+\.\d+';/.test(IDX));
 check('vidy.cjs records the measured root cause (api.wecollege.net IP-gates the Render egress)', /api\.wecollege\.net IP-gates the Render/.test(readFileSync(new URL('../src/nuvio/vidy.cjs', import.meta.url), 'utf8')));
-check('vidy sweep note carries the healthy-network proof (same shape works from other networks)', /the same request shape returns a valid seed from other networks/.test(readFileSync(new URL('../src/nuvio/vidy.cjs', import.meta.url), 'utf8')));
-check('vidy sweep note names the accepted-egress fix (VIDY_RELAY_URL / VIDY_PROXY_URL / operator whitelist)', /VIDY_RELAY_URL|VIDY_PROXY_URL/.test(readFileSync(new URL('../src/nuvio/vidy.cjs', import.meta.url), 'utf8')));
+check('vidy sweep note carries the healthy-network proof (same request works from other networks)', /the same request works from other networks/.test(readFileSync(new URL('../src/nuvio/vidy.cjs', import.meta.url), 'utf8')));
+{
+  const VSRC = readFileSync(new URL('../src/nuvio/vidy.cjs', import.meta.url), 'utf8');
+  check('vidy sweep note names the accepted-egress fix (VIDY_RELAY_URL / VIDY_PROXY_URL / operator whitelist)', /VIDY_RELAY_URL|VIDY_PROXY_URL/.test(VSRC));
+  // Task 417: the note is cap-truncated (writer 300, restore 300) — pin that
+  // BOTH templates fit ≤300 chars under the longest plausible interpolations,
+  // or the actionable tail is silently cut (measured live on prod: the 1.9.210
+  // template exceeded the 260 cap and VIDY_RELAY_URL never rendered).
+  const m = VSRC.match(/const note = proxyTag\s*\? `([^`]+)`\s*:\s*`([^`]+)`;/);
+  check('both sweep-note templates are present (armed + direct branches)', !!m);
+  if (m) {
+    const tally = '56\u00d7 HTTP 403, 2\u00d7 timeout, 1\u00d7 other'; // longest plausible tally
+    const tag = 'https://some-relay.example.workers.dev (auth)';     // longest plausible tag
+    const lens = [m[1], m[2]].map((t) => t
+      .replace(/\$\{parts\.join\(', '\)\}/g, tally)
+      .replace(/\$\{vidyEgressMode\(\)\}/g, 'relay')
+      .replace(/\$\{proxyTag\}/g, tag)
+      .length);
+    check(`armed template fits the 300-char cap (measured ${lens[0]})`, lens[0] <= 300, lens[0]);
+    check(`direct template fits the 300-char cap (measured ${lens[1]})`, lens[1] <= 300, lens[1]);
+  }
+  check('noteSweepFailure writer cap is 300 (matches the monitor restore cap)', /lastSweepNote = String\(text\)\.slice\(0, 300\)/.test(VSRC));
+}
 check('monitor exports probeSourceBasket for the behavioral suite', /export \{ probeSource, probeSourceBasket \};/.test(MON));
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -243,7 +243,7 @@ async function runtimeCases() {
     ok(vidyProxyUrl() === 'https://generic.example:3128/', 'generic EGRESS_PROXY_URL fallback works');
     const src = readFileSync(new URL('../src/nuvio/vidy.cjs', import.meta.url), 'utf8');
     ok(/\.\.\.\(relayPrefix \? \{\} : \(proxyUrl \? \{ proxyUrl \} : \{\}\)\)/.test(src), 'fetchText passes proxyUrl into got-scraping (relay takes precedence)');
-    ok(src.includes('refuses this server'), 'sweep note names the egress in use');
+    ok(/refuses this egress|IP-gates this egress/.test(src), 'sweep note names the egress in use (armed names it, direct says IP-gates)');
     // Task 417: VIDY_RELAY_URL prefix-relay mode (free CF-Worker shape)
     const { vidyRelayPrefix, vidyEgressMode } = vidy._proxyInternals;
     const RKEYS = ['VIDY_RELAY_URL', 'EGRESS_RELAY_URL', 'VIDY_PROXY_URL', 'EGRESS_PROXY_URL'];
