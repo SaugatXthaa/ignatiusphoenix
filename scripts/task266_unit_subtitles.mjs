@@ -568,6 +568,71 @@ t('search fingerprint changes with prefs (no stale cached tracks)', async () => 
   assert.equal(r3.tracks.length, 0); // exclude with the only row being HI → empty, own fetch
 });
 
+// ─── Task 423: the subtitle wipe-guard predicate (public/subWipeGuard.js) ───
+const WG = await import('../public/subWipeGuard.js');
+
+t('subWipeKind: null on absent saved or screen state', () => {
+  assert.equal(WG.subWipeKind(null, { keys: 0 }), null);
+  assert.equal(WG.subWipeKind({ keys: 0 }, null), null);
+});
+
+t('subWipeKind: fresh account (empty saved) never fires', () => {
+  const saved = { keys: 0, primary: [], secondary: [], dual: false };
+  const screen = { keys: 0, primary: ['en'], secondary: [], dual: false };
+  assert.equal(WG.subWipeKind(saved, screen), null);
+});
+
+t('subWipeKind: gains never fire (adding secondary/dual/keys)', () => {
+  const saved = { keys: 0, primary: ['en'], secondary: [], dual: false };
+  const screen = { keys: 2, primary: ['en'], secondary: ['ko'], dual: true };
+  assert.equal(WG.subWipeKind(saved, screen), null);
+});
+
+t('subWipeKind: deliberate language EDIT (ko → ar) never fires', () => {
+  const saved = { keys: 0, primary: ['en'], secondary: ['ko'], dual: true };
+  const screen = { keys: 0, primary: ['en'], secondary: ['ar'], dual: true };
+  assert.equal(WG.subWipeKind(saved, screen), null);
+});
+
+t('subWipeKind: secondary wipe fires', () => {
+  const saved = { keys: 0, primary: ['en'], secondary: ['ko'], dual: true };
+  const screen = { keys: 0, primary: ['en'], secondary: [], dual: true };
+  assert.equal(WG.subWipeKind(saved, screen), 'secondary');
+});
+
+t('subWipeKind: dual wipe fires (saved dual on → screen off)', () => {
+  const saved = { keys: 0, primary: ['en'], secondary: [], dual: true };
+  const screen = { keys: 0, primary: ['en'], secondary: [], dual: false };
+  assert.equal(WG.subWipeKind(saved, screen), 'dual');
+});
+
+t('subWipeKind: keys wipe fires (saved 2 keys → screen 0)', () => {
+  const saved = { keys: 2, primary: ['en'], secondary: [], dual: false };
+  const screen = { keys: 0, primary: ['en'], secondary: [], dual: false };
+  assert.equal(WG.subWipeKind(saved, screen), 'keys');
+});
+
+t('subWipeKind: partial key count drop does NOT fire (not a full wipe)', () => {
+  const saved = { keys: 2, primary: ['en'], secondary: [], dual: false };
+  const screen = { keys: 1, primary: ['en'], secondary: [], dual: false };
+  assert.equal(WG.subWipeKind(saved, screen), null);
+});
+
+t('subWipeKind: non-default primary reduced to bare default fires', () => {
+  const saved = { keys: 0, primary: ['en', 'ja'], secondary: [], dual: false };
+  const screen = { keys: 0, primary: ['en'], secondary: [], dual: false };
+  assert.equal(WG.subWipeKind(saved, screen), 'primary');
+  const saved2 = { keys: 0, primary: ['ja'], secondary: [], dual: false };
+  const screen2 = { keys: 0, primary: ['en'], secondary: [], dual: false };
+  assert.equal(WG.subWipeKind(saved2, screen2), 'primary');
+});
+
+t('subWipeKind: the Task-423 wipe shape (en+ko+dual saved, defaults screen)', () => {
+  const saved = { keys: 0, primary: ['en'], secondary: ['ko'], dual: true };
+  const screen = { keys: 0, primary: ['en'], secondary: [], dual: false };
+  assert.equal(WG.subWipeKind(saved, screen), 'secondary');
+});
+
 // Task 267 runner: execute every queued test in order, awaiting async ones.
 for (const { name, fn } of TESTS) {
   try { await fn(); pass++; console.log(`  ok ${name}`); }

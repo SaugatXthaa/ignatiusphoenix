@@ -36,6 +36,7 @@
 // makes the dual-React dispatcher failure structurally impossible.
 import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs";
 import { createRoot } from "./vendor/react-dom-client.mjs";
+import { subWipeKind } from "./subWipeGuard.js";
 
 const h = React.createElement;
 
@@ -3340,6 +3341,12 @@ function App() {
   // with the empty server copy.
   const [subRescue, setSubRescue] = useState(null);
   const subRescueSaveRef = useRef(false);
+  // Task 423 wipe-guard: the divergence signature the user confirmed with
+  // "Save anyway" — consuming it stops the SAME lossy save shape from
+  // re-asking; any screen or saved-state change produces a new signature
+  // and re-arms the guard. Also surfaces the armed confirm button.
+  const subWipeConfirmRef = useRef(null);
+  const [saveGateWipe, setSaveGateWipe] = useState(null);
   // Task 285 r5: client mirror of the server's account-level subtitle
   // inheritance — a pre-subtitle-era version snapshot (no sub_* fields, no
   // sub_era marker) keeps the CURRENT dashboard subtitle state so the editor
@@ -5831,6 +5838,39 @@ function App() {
     });
   }, [subKeys, subtitlesDisabled]);
   async function ensureSubtitleSaveReady() {
+    // Task 423 WIPE GUARD — first save that would ERASE saved subtitle
+    // settings asks once (the codebase's press-then-confirm pattern). The
+    // save is a FULL-CONFIG overwrite: a fresh-booted dashboard (r30 — no
+    // localStorage, the Subtitles tab boots to factory defaults) saving an
+    // unrelated change (a source toggle, a theme) used to silently wipe the
+    // account's saved languages/dual/keys — the user's 2026-11-01 report
+    // ("i have got both english and Korean … still dual subtitles is not
+    // working and showing for any primary or secondary languages") measured
+    // exactly that on prod: the account row carried ZERO sub keys while the
+    // dashboard draft showed them configured. After the wipe the unsaved
+    // banner correctly stays hidden (screen defaults == wiped row), so the
+    // loss was invisible. The guard fires only on LOSS directions (a
+    // deliberate ko→ar edit, a gain, or a fresh account never asks); the
+    // divergence signature is consumed by "Save anyway" so the SAME shape
+    // does not re-ask, while any new divergence re-arms it.
+    const savedSub = activeSubBaseline();
+    if (savedSub) {
+      const screenSub = {
+        keys: SUB_KEY_IDS.filter((id) => String(subKeys?.[id] || "").trim()).length,
+        primary: (subPrimaryLangs || []).map((c) => String(c).toLowerCase()),
+        secondary: (subSecondaryLangs || []).map((c) => String(c).toLowerCase()),
+        dual: !!subDual,
+        disabled: !!subtitlesDisabled,
+      };
+      const wipeKind = subWipeKind(savedSub, screenSub);
+      if (wipeKind) {
+        const sig = JSON.stringify([savedSub, screenSub]);
+        if (subWipeConfirmRef.current !== sig) {
+          const savedCopy = `${savedSub.keys || 0} key(s) · primary ${(savedSub.primary || []).join(", ") || "none"} · secondary ${(savedSub.secondary || []).join(", ") || "none"} · dual ${savedSub.dual ? "on" : "off"}`;
+          return { block: `This save would erase the saved subtitle settings (currently: ${savedCopy}). The screen no longer carries them (${wipeKind}). Restore the settings above first, or press "Save anyway" to confirm the removal.`, wipe: sig };
+        }
+      }
+    }
     if (subtitlesDisabled) return null;
     const setIds = SUB_KEY_IDS.filter((id) => (subKeys?.[id] || "").trim());
     if (!setIds.length) {
@@ -6093,6 +6133,7 @@ function App() {
     if (!canGenerate || savingCfg || subGateChecking) return;
     setAccountMsg(null);
     setSaveGateMsg(null);
+    setSaveGateWipe(null);
     subSaveWarnRef.current = null;
     setSubGateChecking(true);
     let gate = null;
@@ -6100,6 +6141,7 @@ function App() {
     setSubGateChecking(false);
     if (gate && gate.block) {
       setSaveGateMsg(gate.block);
+      setSaveGateWipe(gate.wipe || null);
       setAccountMsg({ kind: "err", text: gate.block });
       return;
     }
@@ -9274,7 +9316,16 @@ function App() {
           ),
           // Task 267 save gate — the exact reason a Save was refused shows
           // here (the Overview save area shows the same text via accountMsg).
-          saveGateMsg ? h("div", { className: "auth-error", role: "alert", style: { marginBottom: "12px" } }, saveGateMsg) : null,
+          // Task 423: a WIPE-gated save arms the one-press confirm here —
+          // "Save anyway" consumes the divergence signature and re-runs the
+          // save; Dismiss leaves the saved settings untouched.
+          saveGateMsg ? h("div", { className: "auth-error", role: "alert", style: { marginBottom: "12px" } },
+            saveGateMsg,
+            saveGateWipe ? h("div", { style: { marginTop: "10px", display: "flex", gap: "8px", flexWrap: "wrap" } },
+              h("button", { type: "button", className: "button", onClick: () => { subWipeConfirmRef.current = saveGateWipe; setSaveGateWipe(null); setSaveGateMsg(null); setAccountMsg(null); void requestSave(); } }, "Save anyway — erase the saved subtitle settings"),
+              h("button", { type: "button", className: "button ghost", onClick: () => { setSaveGateWipe(null); setSaveGateMsg(null); setAccountMsg(null); } }, "Keep saved settings"),
+            ) : null,
+          ) : null,
           // Task 285 r4 (img_5164/5165 — "i already configured … still not
           // showing"): the unmissable unsaved-changes banner. The addon
           // serves the SAVED server copy — this screen's toggles are drafts
