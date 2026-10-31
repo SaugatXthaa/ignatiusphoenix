@@ -1766,6 +1766,25 @@ export class StreamResolver {
         if (converted && converted.id) subsTmdbId = converted.id;
       } catch { /* no TMDB mapping — providers degrade to imdb-id search */ }
     }
+    // Task 416c — the REAL runtime fetch, kicked off in parallel with the
+    // source resolves (TMDB details are cached 24h in tmdb.js; the /find
+    // mapping above was already awaited and is cached). NEVER blocks the
+    // resolve: if it has not settled by the post-probe finalize, this resolve
+    // ships without estimates and the next one (runtime cached) carries them
+    // — fail-open, zero added latency.
+    const runtimeState = { settled: false, value: null };
+    if (subsTmdbId && /^\d+$/.test(String(subsTmdbId))) {
+      import('./tmdb.js').then(({ getRuntimeMinutes }) => getRuntimeMinutes(this.fetcher, ctx, {
+        tmdbId: { id: subsTmdbId },
+        season: (typeof id === 'object' && id.season != null) ? id.season : null,
+        episode: (typeof id === 'object' && id.episode != null) ? id.episode : null,
+      })).then((m) => {
+        runtimeState.settled = true;
+        runtimeState.value = Number(m) > 0 ? Number(m) : null;
+      }).catch(() => { runtimeState.settled = true; runtimeState.value = null; });
+    } else {
+      runtimeState.settled = true; // no numeric id — nothing to fetch, estimates stay off
+    }
     const subsState = { settled: false, value: [] };
     // r19 (user): the engine ALWAYS runs — the subtitles toggle now gates
     // only the four API-key providers (keysDisabled inside subOpts), so the
@@ -2560,6 +2579,30 @@ export class StreamResolver {
       const probeWindowMs = phaseWindow('metaProbe', allSettled ? 3500 : 1800);
       await probeMissingMeta(urlResults, { windowMs: probeWindowMs });
     } catch { /* probes are strictly additive — never block the response */ }
+    // Task 416c finalize — sizes ↔ bitrates cross-fill AFTER the probe phase,
+    // so BOTH provenance classes get BOTH figures:
+    //   • bytes (title-parsed OR probe-fed) + real runtime → honest ~Mbps
+    //     average bitrate. (Probe-fed bytes previously NEVER got §10c's
+    //     estimate — enrichMeta runs BEFORE the probe, so the fourkhdhub-class
+    //     cards showed 💾 GB with no speed line. Measured on prod: 7/17
+    //     Inception cards carried size, none carried bitrate.)
+    //   • bandwidth (real master-manifest BANDWIDTH) + real runtime → ~GB
+    //     estimated footprint, so HLS cards — the only class with NO size
+    //     channel at all — show one too.
+    // Fill-only, both ways: no runtime (TMDB down/slow, no numeric id) or no
+    // probed field → the card ships exactly as before. Nothing fabricated.
+    if (runtimeState.value) {
+      const rtSec = runtimeState.value * 60;
+      for (const r of urlResults) {
+        const m = r?.meta;
+        if (!m) continue;
+        if (m.bytes && !m.bandwidth && m.bitrateEstimate == null) {
+          m.bitrateEstimate = Math.round((m.bytes * 8) / rtSec);
+        } else if (!m.bytes && Number(m.bandwidth) > 0 && m.sizeEstimate == null) {
+          m.sizeEstimate = Math.round((m.bandwidth * rtSec) / 8);
+        }
+      }
+    }
     // The old 1c default (was inside enrichMeta): a display label for video
     // streams that carry NO real height anywhere — real data already landed
     // above, so this guess is last-resort only.

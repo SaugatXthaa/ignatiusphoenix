@@ -174,3 +174,61 @@ export const getTmdbNameAndYear = async (fetcher, ctx, tmdbId, language) => {
   }
   return p;
 };
+
+// ---------------------------------------------------------------------------
+// Task 416c — REAL RUNTIME for the honest bitrate/size estimates (user:
+// "make every sources return with sizes and bitrates (like 20mbps, 7.5mbps)").
+// A direct file's bytes ÷ runtime = its true average bitrate; an HLS master's
+// BANDWIDTH × runtime = its true byte footprint. Both need the title's REAL
+// runtime — release names carry it only sometimes, so enrichMeta's title
+// parse covers a minority of cards. This helper fetches it from TMDB
+// (episode runtime for series — episodes vary; show fallback otherwise) and
+// caches 24h: runtimes never change. Same dedup/cache discipline as the
+// maps above; a null result is cached too (negatives stop re-bursting, the
+// caller treats null as "no estimate this resolve" — fail-open).
+// ---------------------------------------------------------------------------
+const RUNTIME_TTL = 24 * 60 * 60 * 1000;
+const runtimeCache = new Map();     // `${type}:${id}:${s}:${e}` → { value, ts }
+const inflightRuntime = new Map();  // same key → Promise<minutes|null>
+
+export const getRuntimeMinutes = async (fetcher, ctx, { tmdbId, season = null, episode = null } = {}) => {
+  if (!tmdbId || !tmdbId.id) throw new NotFoundError('runtime: no tmdb id');
+  const type = season != null ? 'tv' : 'movie';
+  const key = `${type}:${tmdbId.id}:${season || 0}:${episode || 0}`;
+  const cached = runtimeCache.get(key);
+  if (cached && Date.now() - cached.ts < RUNTIME_TTL) {
+    if (cached.value == null) throw new NotFoundError(`runtime: none for ${key}`);
+    return cached.value;
+  }
+  let p = inflightRuntime.get(key);
+  if (!p) {
+    p = (async () => {
+      let minutes = null;
+      if (type === 'movie') {
+        const d = await tmdbFetch(fetcher, ctx, `/movie/${tmdbId.id}`);
+        minutes = Number(d?.runtime) > 0 ? Number(d.runtime) : null;
+      } else {
+        // Episode runtime first (a show's episodes genuinely vary); the show
+        // detail's episode_run_time array is the fallback.
+        try {
+          const ep = await tmdbFetch(fetcher, ctx, `/tv/${tmdbId.id}/season/${season}/episode/${episode}`);
+          minutes = Number(ep?.runtime) > 0 ? Number(ep.runtime) : null;
+        } catch { /* episode fetch failed — show fallback below */ }
+        if (!minutes) {
+          const show = await tmdbFetch(fetcher, ctx, `/tv/${tmdbId.id}`);
+          const arr = Array.isArray(show?.episode_run_time) ? show.episode_run_time : [];
+          minutes = Number(arr[0]) > 0 ? Number(arr[0]) : null;
+        }
+      }
+      mapSetCapped(runtimeCache, key, { value: minutes, ts: Date.now() });
+      return minutes;
+    })();
+    const tracked = p.finally(() => inflightRuntime.delete(key));
+    tracked.catch(() => {}); // cleanup chain must NEVER become an unhandled rejection (Node 24 kills the process)
+    inflightRuntime.set(key, tracked);
+    p = tracked;
+  }
+  const minutes = await p;
+  if (minutes == null) throw new NotFoundError(`runtime: none for ${key}`);
+  return minutes;
+};

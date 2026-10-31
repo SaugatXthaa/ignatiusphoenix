@@ -128,7 +128,13 @@ export function buildNativeTitle(urlResult) {
   if (specs.length > 0) titleLines.push(specs.join(' · '));
 
   // Line 3: File size
+  // Task 416c: HLS cards have NO byte channel at all (manifests carry
+  // BANDWIDTH, not Content-Length) — when the resolver derived an estimated
+  // footprint from the REAL manifest bandwidth × the title's REAL runtime,
+  // render it with the "~" honesty convention the bitrate line already uses.
+  // Real bytes always win; nothing fabricated when the runtime was unknown.
   if (meta.bytes) titleLines.push(`💾 ${bytes.format(meta.bytes)}`);
+  else if (meta.sizeEstimate) titleLines.push(`💾 ~${bytes.format(meta.sizeEstimate)} (est)`);
 
   // Line 4: Audio languages with flags (e.g. "Audio: 🇮🇳 Hindi, 🇺🇸 English").
   // meta.countryCodes is the language-flag system: sources set it directly

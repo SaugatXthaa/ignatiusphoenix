@@ -358,6 +358,17 @@ function looksLikeVideoContentType(res) {
   return !/^text\/|html|json|xml/.test(ct);
 }
 
+// Task 416c — the SNIFF. A manifest served without a .m3u8-shaped URL (cinecat's
+// zstream ?payload= relays, API-playlist routes) carries NO usable byte size,
+// but its body is a master playlist with REAL BANDWIDTH/RESOLUTION/CODECS.
+// Parse it from the same single request instead of voiding it on the 8MB guard.
+function parseSniffedManifest(body) {
+  if (typeof body !== 'string' || !body.includes('#EXTM3U')) return null;
+  const variants = parseHlsVariants(body);
+  if (!variants.length) return null; // media playlist → nothing to learn
+  return { hls: { variants, audioGroups: parseHlsAudioGroups(body) } };
+}
+
 async function probeDirectFileSize(url, timeoutMs, windowSignal, probeHeaders = null) {
   let res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal, ...(probeHeaders ? { headers: probeHeaders } : {}) });
   // Task 285b: some CDNs answer byte-range requests with 428 (Precondition
@@ -370,6 +381,17 @@ async function probeDirectFileSize(url, timeoutMs, windowSignal, probeHeaders = 
     res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal, range: false, ...(probeHeaders ? { headers: probeHeaders } : {}) });
   }
   try {
+    // Task 416c sniff (BEFORE the video-content-type guard — mpegurl IS a
+    // "video" content-type to looksLikeVideoContentType, but a tiny manifest
+    // body can never satisfy MIN_DIRECT_BYTES, so the old path silently voided
+    // every wrapped-relay master). A small mpegurl response is read capped and
+    // parsed: real bandwidth/resolution/codec from ONE request.
+    const ct = String(res.headers?.get('content-type') || '').toLowerCase();
+    const declaredLen = Number(res.headers?.get('content-length') || 0);
+    if (ct.includes('mpegurl') && (!declaredLen || declaredLen <= MAX_MANIFEST_BYTES)) {
+      const body = await readCappedText(res, MAX_MANIFEST_BYTES);
+      return parseSniffedManifest(body);
+    }
     if (!looksLikeVideoContentType(res)) return null;
     if (res.status === 206) {
       const cr = res.headers?.get('content-range') || '';
@@ -382,6 +404,11 @@ async function probeDirectFileSize(url, timeoutMs, windowSignal, probeHeaders = 
       // file size — abort the body before it downloads.
       const total = Number(res.headers?.get('content-length') || 0);
       if (Number.isFinite(total) && total >= MIN_DIRECT_BYTES) return { bytes: total };
+      // Task 416c: a small/unknown-length 200 with a video-ish content-type
+      // can still be a manifest (some CDNs serve text/plain masters). Sniff a
+      // 4KB head — bounded, body cancelled in the finally below either way.
+      const body = await readCappedText(res, 4096);
+      return parseSniffedManifest(body);
     }
     return null;
   } finally {
@@ -401,15 +428,41 @@ function unwrapProxiedUrl(href) {
   return href;
 }
 
-// ── Probe-result cache (per stream URL) ─────────────────────────────────────
+// Task 416c — is this the ADDON'S OWN /dl/<payload> card URL (playtime law:
+// re-resolved fresh at play time, never probed)? The payload segment is
+// base64url JSON {r,u} — decoding and checking the SHAPE is the discriminator,
+// because upstream hosts legitimately use /dl/ paths of their own (measured:
+// desiflix's herokuapp /dl/<opaque-token> direct files must STILL be probed;
+// the first-cut path-prefix regex silently voided them). An opaque token fails
+// JSON.parse → not self-routed → probe it.
+function isSelfDlPayload(href) {
+  try {
+    const u = new URL(href);
+    const m = /^\/dl\/([A-Za-z0-9_-]+)$/.exec(u.pathname);
+    if (!m) return false;
+    const json = JSON.parse(Buffer.from(m[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
+    return !!(json && typeof json === 'object' && typeof json.u === 'string' && /^https?:/i.test(json.u));
+  } catch { return false; }
+}
+
+// ── Probe-result cache (per stream URL) ─────────────────────────────────
 // resolve() rebuilds its urlResults on EVERY request (warm requests included),
 // so without a cache the same manifests would be re-fetched per request.
-// Results (including failures) are cached per target URL: positives 10min
-// (mirrors typical source TTLs), negatives 60s so a dead host isn't hammered
-// but gets retried soon. Bounded map — oldest entries dropped first.
-const POSITIVE_TTL_MS = 10 * 60 * 1000;
-const NEGATIVE_TTL_MS = 60 * 1000;
-const PROBE_CACHE_MAX = 600;
+// Results (including failures) are cached per target URL.
+// Task 416c (user: "make every source return with sizes and bitrates"):
+// a probe result is a property of the URL, not of the moment — a file's byte
+// size NEVER changes and a master playlist's BANDWIDTH is as static as the
+// content it serves — so positives now cache 12h (was 10min). The cache key
+// is the resolved stream URL itself, so short-lived-token sources (atlantic,
+// movielinkbd…) rotate keys every resolve and re-probe naturally; nothing
+// stale can attach to a live card. Negatives 60s → 3min: a dead/429ing host
+// is retried soon but stops being hammered on EVERY resolve of the same
+// title. Map raised 600 → 4000 entries (each entry is a tiny object;
+// ~4000 × <300B ≈ ~1MB) so a busy instance doesn't LRU-thrash its coverage
+// — the whole point is that coverage ACCUMULATES across opens.
+const POSITIVE_TTL_MS = 12 * 60 * 60 * 1000;
+const NEGATIVE_TTL_MS = 3 * 60 * 1000;
+const PROBE_CACHE_MAX = 4000;
 const probeCache = new Map(); // url → { ts, data } (data = object or null)
 
 function cacheGet(url) {
@@ -459,12 +512,24 @@ function candidatesFor(results) {
   // candidates now fill the cap FIRST (stable order preserved), HLS second.
   // Same cap, same window, same cache — zero latency change; the probe
   // budget just lands where it can actually add what templates render.
+  // Task 416c (user: "make every sources return with sizes and bitrates"):
+  //   • /dl/<payload> cards are NEVER probed — /dl re-resolves the upstream
+  //     chain FRESH at play time (playtime law, Task 150), so a probe would
+  //     mint real hub walks per resolve against upstream rate limits for a
+  //     size figure that belongs to a URL the player will never see.
+  //   • The UN-CLASSED remainder (Format.unknown cards: cinecat's zstream
+  //     ?payload= relays, workers.dev /d/ links, API-playlist routes — URL
+  //     shapes with no .mp4/.mkv/.m3u8 evidence) joins the size-seeker half
+  //     with kind 'unknown' and the SNIFF probe: a manifest body yields real
+  //     bandwidth/resolution/codec, a video body yields real bytes — measured,
+  //     never guessed.
   const direct = [];
   const hls = [];
   for (const r of results) {
     if (!r || r.error || !r.url?.href) continue;
     const meta = r.meta || {};
     const href = String(r.url.href || '');
+    if (isSelfDlPayload(href)) continue; // Task 416c: playtime law — ONLY the self-routed {r,u} payload form
     const target = unwrapProxiedUrl(href);
     const isHls = r.format === 'hls' || /\.m3u8(?:$|\?)/i.test(target);
     const isDirect = !isHls && (r.format === 'mp4' || DIRECT_FILE_RE.test(target));
@@ -472,7 +537,7 @@ function candidatesFor(results) {
       // Real bandwidth/resolution/codec come from the master manifest.
       // Task 285: audio codec/channels/languages ride the SAME manifest, so
       // a card missing those is a probe candidate too (fill-if-missing;
-      // the 10-min per-URL probe cache keeps warm requests free).
+      // the per-URL probe cache keeps warm requests free).
       if (meta.bandwidth == null || meta.height == null || (meta.codec == null && meta.codecs == null)
         || meta.audioCodec == null || meta.audioChannels == null
         || !Array.isArray(meta.countryCodes) || meta.countryCodes.length === 0) {
@@ -482,6 +547,8 @@ function candidatesFor(results) {
       if (meta.bytes == null && meta.folderSize == null && meta.bandwidth == null) {
         direct.push({ r, kind: 'direct', target });
       }
+    } else if (meta.bytes == null && meta.folderSize == null && meta.bandwidth == null) {
+      direct.push({ r, kind: 'unknown', target }); // Task 416c: sniff class, size-seeker half
     }
   }
   // Task 302: source-interleave the HLS remainder. The completion-order HLS
@@ -553,7 +620,9 @@ function mergeProbeMeta(r, kind, probed) {
   }
   if (probed.bandwidth != null && meta.bandwidth == null) meta.bandwidth = probed.bandwidth;
   if (probed.codec != null && meta.codec == null && meta.codecs == null) meta.codec = probed.codec;
-  if (kind === 'direct' && probed.bytes != null && meta.bytes == null) meta.bytes = probed.bytes;
+  // Task 416c: the unknown (sniffed) class merges bytes exactly like direct —
+  // a video-body answer IS the file's true size, whatever shape the URL had.
+  if ((kind === 'direct' || kind === 'unknown') && probed.bytes != null && meta.bytes == null) meta.bytes = probed.bytes;
   // Task 285 — audio-side fills (fill-if-missing, same contract):
   if (probed.audioCodec != null && meta.audioCodec == null) meta.audioCodec = probed.audioCodec;
   if (probed.audioChannels != null && meta.audioChannels == null) meta.audioChannels = probed.audioChannels;
@@ -582,23 +651,26 @@ export async function probeMissingMeta(results, { windowMs = 3000, signal = null
     if (after !== before) enriched++;
   };
 
-  // Cache hits fill immediately — no window needed for them.
+  // Cache hits fill immediately — no window needed for them. Task 416c:
+  // SHAPE-driven, not kind-driven — a direct/unknown candidate whose cached
+  // entry turned out to be a sniffed manifest ({hls}) takes the variant path
+  // exactly like an HLS candidate would.
   const misses = [];
   for (const c of candidates) {
     const cached = cacheGet(c.target);
     if (cached !== undefined) {
       if (cached) {
-        const variants = cached.hls?.variants || cached.hls || [];
-        const probed = c.kind === 'hls'
-          ? hlsMetaFromVariants(variants, c.r.meta?.height ?? null)
-          : (cached.bytes != null ? { bytes: cached.bytes } : null);
-        if (probed) {
-          if (c.kind === 'hls') {
-            const audio = hlsAudioMeta(cached.hls?.audioGroups, probed.codecsAttr);
+        let probed = null;
+        if (cached.hls?.variants?.length) {
+          probed = hlsMetaFromVariants(cached.hls.variants, c.r.meta?.height ?? null);
+          if (probed) {
+            const audio = hlsAudioMeta(cached.hls.audioGroups, probed.codecsAttr);
             Object.assign(probed, audio || {});
           }
-          apply(c, probed);
+        } else if (cached.bytes != null) {
+          probed = { bytes: cached.bytes };
         }
+        if (probed) apply(c, probed);
       }
     } else {
       misses.push(c);
@@ -631,9 +703,23 @@ export async function probeMissingMeta(results, { windowMs = 3000, signal = null
               apply(c, probed);
             }
           } else {
+            // Task 416c: direct AND unknown classes share the sniff-capable
+            // probe — its result can be {bytes} OR a sniffed {hls} manifest;
+            // both shapes cache and merge the same way.
             const probed = await probeDirectFileSize(c.target, timeoutMs, window.signal, probeHeaders);
-            cachePut(c.target, probed ? { bytes: probed.bytes } : null);
-            if (probed && !window.signal.aborted) apply(c, probed);
+            cachePut(c.target, probed ? probed : null);
+            if (probed && !window.signal.aborted) {
+              if (probed.hls?.variants?.length) {
+                const m = hlsMetaFromVariants(probed.hls.variants, c.r.meta?.height ?? null);
+                if (m) {
+                  const audio = hlsAudioMeta(probed.hls.audioGroups, m.codecsAttr);
+                  Object.assign(m, audio || {});
+                  apply(c, m);
+                }
+              } else if (probed.bytes != null) {
+                apply(c, { bytes: probed.bytes });
+              }
+            }
           }
         } catch { /* fail-open: unreachable/slow/garbage target → keep meta as-is */ }
       }
@@ -659,6 +745,8 @@ export const __internals = {
   cacheGet,
   cachePut,
   probeCache,
+  parseSniffedManifest,
+  isSelfDlPayload,
   probeDirectFileSize,
   probeHlsVariants,
   probeHeadersFor,

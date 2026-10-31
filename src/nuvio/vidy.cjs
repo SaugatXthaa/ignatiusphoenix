@@ -156,6 +156,36 @@ async function getGs() {
   return _gs;
 }
 
+// ── Task 416c — ALTERNATE EGRESS (user-approved wire) ────────────────────────
+// Production-measured (Task 416b): api.wecollege.net IP-gates the Render
+// egress — Cloudflare 403 block pages on EVERY seed attempt while the SAME
+// request shape returns a valid seed from other networks. The two honest ways
+// back: (a) route vidy's API calls through a proxy the operator provides
+// (residential/ISP egress — set VIDY_PROXY_URL, or the generic
+// EGRESS_PROXY_URL, in the Render environment), or (b) vidy's operators
+// whitelist the datacenter ranges (operator-side, no code).
+// This wires (a): when the env var is set, every fetchText call rides
+// got-scraping's proxyUrl (http/https proxies via hpagent). Fail-open: unset
+// or malformed → direct egress, exactly today's behavior. The proxy URL may
+// carry credentials — NEVER logged raw (host-only tag below).
+function vidyProxyUrl() {
+  const raw = String(process.env.VIDY_PROXY_URL || process.env.EGRESS_PROXY_URL || '').trim();
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.href;
+  } catch { return null; }
+}
+function vidyProxyLogTag() {
+  const p = vidyProxyUrl();
+  if (!p) return null;
+  try {
+    const u = new URL(p);
+    return `${u.protocol}//${u.host}${u.username ? ' (auth)' : ''}`;
+  } catch { return '(proxy)'; }
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Cipher — ported byte-for-byte from the vidy.st bundle (module 1229) and
 // verified against live payloads (magic "mvm1"). Do not "simplify": the
@@ -252,14 +282,18 @@ async function fetchText(path, { query, timeout = REQUEST_TIMEOUT_MS } = {}) {
     if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
   }
   const headers = { 'User-Agent': UA, 'Referer': REFERER, 'Accept': '*/*' };
+  const proxyUrl = vidyProxyUrl(); // Task 416c: alternate egress when armed
   if (gs) {
     assertPublicProbeEntry(url.href); // Task 390: got rung carries the same entry policy
     const res = await gs.get(url.href, {
       headers, timeout: { request: timeout }, throwHttpErrors: false, http2: false,
+      ...(proxyUrl ? { proxyUrl } : {}),
     });
     assertPublicFinalHopUrl(res && res.url);
     return { status: res.statusCode, body: res.body };
   }
+  // Task 416c: the guarded-probe fallback rung cannot carry a proxy — direct
+  // egress there (unchanged behavior); the got rung is the primary path.
   const r = await guardedProbeFetch(url.href, { headers, signal: AbortSignal.timeout(timeout) });
   return { status: r.status, body: await boundedFetchText(r) };
 }
@@ -650,6 +684,7 @@ async function getStreams(opts) {
   } = opts || {};
   sweepDiag.seedErrs = []; sweepDiag.cityErrs = []; // fresh tally per sweep
   if (!tmdbId) return [];
+  if (vidyProxyUrl()) console.log(`[vidy] proxy egress armed: ${vidyProxyLogTag()}`); // Task 416c — host only, never credentials
 
   // Cooldown fast-path: serve the last good sweep for this media key instead
   // of a silent zero (Task 263 — the cooldown cap is 60s, well inside the
@@ -787,11 +822,12 @@ async function getStreams(opts) {
       if (c403) parts.push(`${c403}× HTTP 403`);
       if (cTimeout) parts.push(`${cTimeout}× timeout`);
       if (cOther) parts.push(`${cOther}× other`);
-      noteSweepFailure(`vidy's API (api.wecollege.net) refuses this server's network — ${parts.join(', ')} across the city seed attempts (vidy.st itself answers fine; the same request shape returns a valid seed from other networks, so the API is IP-gating the server). Cards return when the block lifts.`);
+      const proxyTag = vidyProxyLogTag(); // Task 416c: the note must say WHICH egress was refused
+      noteSweepFailure(`vidy's API (api.wecollege.net) refuses this server's ${proxyTag ? `proxy egress (${proxyTag})` : 'network'} — ${parts.join(', ')} across the city seed attempts (vidy.st itself answers fine; the same request shape returns a valid seed from other networks, so the API is IP-gating the server). Cards return when the block lifts.`);
     }
   }
 
   return results;
 }
 
-module.exports = { getStreams, vidyDecrypt, normalizeQuality, parseAnikotoPayload, pickAnimeRow, seasonMarkRe, resolveAniListMedia, sweepCacheKey, sweepCache, getLastSweepNote };
+module.exports = { getStreams, vidyDecrypt, normalizeQuality, parseAnikotoPayload, pickAnimeRow, seasonMarkRe, resolveAniListMedia, sweepCacheKey, sweepCache, getLastSweepNote, _proxyInternals: { vidyProxyUrl, vidyProxyLogTag } };
