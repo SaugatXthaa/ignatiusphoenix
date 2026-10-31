@@ -1,0 +1,84 @@
+{
+ "when": "2026-10-31T13:09:14.678Z",
+ "base": "https://ignatiusphoenix-7u20.onrender.com",
+ "checks": [
+  {
+   "label": "Inception COLD (1st open)",
+   "n": 41,
+   "withSize": 14,
+   "withBitrate": 14,
+   "both": 14,
+   "est": 0,
+   "hls": 15,
+   "samples": [
+    "Inception (2010) | 2160p · BluRay · HEVC · DD · 5.1 · HDR · 10-bit · MP4 · ~16.9 Mbps | 💾 17.5GB | Audio: 🇮\ud83c",
+    "Inception (2010) | 2160p · BluRay · HEVC · DD · 5.1 · HDR · 10-bit · MP4 · ~16.9 Mbps | 💾 17.5GB | Audio: 🇮\ud83c",
+    "Inception (2010) | 1080p · BluRay · HEVC · DD · 5.1 · 10-bit · MP4 · ~17.1 Mbps | 💾 17.7GB | Audio: 🇮🇳 Hind",
+    "Inception (2010) | 1080p · BluRay · AVC · DD · 5.1 · MP4 · ~5.65 Mbps | 💾 5.84GB | Audio: 🇮🇳 Hindi, 🇺🇸 En",
+    "Inception (2010) • | 1080p · BluRay · AVC · MP4 · ~3.49 Mbps | 💾 3.61GB | Audio: 🇺🇸 English | Subs: 🇺🇸 En",
+    "Inception (2010) | 1080p · WebDL · MP4 · ~3.1 Mbps | 💾 3.2GB | Audio: 🇺🇸 English, 🇮🇳 Hindi | 🔗 Nuvio fro",
+    "Inception (2010) • | 1080p · BluRay · AVC · HLS · ~3.02 Mbps | 💾 3.12GB | Audio: 🇺🇸 English | Subs: 🇺🇸 En",
+    "Inception (2010) | 1080p · WebDL · HEVC · 10-bit · MP4 · ~2.6 Mbps | 💾 2.69GB | Audio: 🇺🇸 English, 🇮🇳 Hin"
+   ]
+  },
+  {
+   "label": "Inception WARM (2nd open, +25s)",
+   "n": 98,
+   "withSize": 48,
+   "withBitrate": 48,
+   "both": 48,
+   "est": 2,
+   "hls": 34,
+   "samples": [
+    "Inception (2010) | 2160p · BluRay · HEVC · DD+ · 5.1 · Dolby Vision · 10-bit · ~63.8 Mbps | 💾 65.95GB | Audio",
+    "Inception (2010) | 2160p · BluRay · HEVC · DD+ · 5.1 · Dolby Vision · 10-bit · ~34.4 Mbps | 💾 35.55GB | Audio",
+    "Inception (2010) | 2160p · BluRay · HEVC · DD+ · 5.1 · 10-bit · ~29 Mbps | 💾 30.03GB | Audio: 🇮🇳 Hindi, 🇺\ud83c",
+    "Inception (2010) | 2160p · BluRay · HEVC · DD · 5.1 · HDR · 10-bit · MP4 · ~16.9 Mbps | 💾 17.5GB | Audio: 🇮\ud83c",
+    "Inception (2010) | 2160p · BluRay · HEVC · DD · 5.1 · HDR · 10-bit · MP4 · ~16.9 Mbps | 💾 17.5GB | Audio: 🇮\ud83c",
+    "Inception (2010) | 2160p · BluRay · AVC · DTS · HLS · ~8.15 Mbps | 💾 8.43GB | 🔗 2Peckle",
+    "Inception (2010) | 2160p · AVC · AAC · HLS · ~352 Kbps | 💾 ~373.11MB (est) | Audio: 🇺🇸 English | 🔗 Nuvio f",
+    "Inception (2010) (2Peckle Original) | 1080p · BluRay · AVC · DTS · MP4 · ~46.4 Mbps | 💾 47.98GB | 🔗 2Peckle"
+   ]
+  },
+  {
+   "label": "Squid Game S1E1 (episode runtime)",
+   "n": 25,
+   "withSize": 7,
+   "withBitrate": 7,
+   "both": 7,
+   "est": 0,
+   "hls": 7,
+   "samples": [
+    "Squid Game S01E01 | 2160p · BluRay · HEVC · Atmos · 5.1 · HDR · 10-bit · ~20.4 Mbps | 💾 8.69GB | Audio: 🇮🇳 ",
+    "Squid Game | 2160p · WebDL · HEVC · Atmos · 5.1 · 10-bit · MP4 · ~13.3 Mbps | 💾 5.68GB | Audio: 🇺🇸 English,",
+    "Squid Game S01E01 | 2160p · BluRay · HEVC · Atmos · 5.1 · 10-bit · ~13.3 Mbps | 💾 5.68GB | Audio: 🇮🇳 Hindi,",
+    "Squid Game S01E01 | 1080p · WebRip · MP4 · ~9.15 Mbps | 💾 3.9GB | Audio: 🇮🇳 Hindi, 🇺🇸 English, 🇮🇳 Tamil",
+    "Squid Game S01E01 | 1080p · BluRay · DD+ · 5.1 · ~6.9 Mbps | 💾 2.94GB | Audio: 🇮🇳 Hindi, 🇺🇸 English | 🏷️",
+    "Squid Game S01E01 | 1080p · WebRip · MP4 · ~5.63 Mbps | 💾 2.4GB | Audio: 🇮🇳 Hindi, 🇺🇸 English, 🇮🇳 Tamil",
+    "Squid Game S01E01 | 1080p · BluRay · HEVC · Atmos · 5.1 · HDR · 10-bit · ~4.88 Mbps | 💾 2.08GB | Audio: 🇮🇳 "
+   ]
+  }
+ ],
+ "inceptionAccumulation": {
+  "coldBoth": 14,
+  "warmBoth": 48,
+  "coldN": 41,
+  "warmN": 98
+ },
+ "vidy": {
+  "status": "down",
+  "noteHead": "vidy's API (api.wecollege.net) refuses this server's network — 56× HTTP 403 across the city seed attempts (vidy.st itsel",
+  "namesProxy": false,
+  "namesDirectNetwork": true,
+  "titlesTested": 8,
+  "titlesDelivered": 0
+ },
+ "asiantv": {
+  "status": "up",
+  "streams": 1,
+  "tt": 3,
+  "td": 1
+ },
+ "version": "1.9.208",
+ "sweepCount": 11
+}
