@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
-# Task 397/400 runner, Task-420 roster re-alignment (owner-approved).
-# Authoritative battery: 24 suites (see agent.md §1). Usage:
+# Task 397/400 runner, Task-420 roster re-alignment (owner-approved);
+# Task-426 roster extension: +task426_translation_unit (25 suites).
+# Authoritative battery: 25 suites (see agent.md §1). Usage:
 #   bash scripts/task397_battery.sh              # full run, one server boot
 #   bash scripts/task397_battery.sh <first> <last>  # 1-based chunk (sandbox-safe)
 # task266_e2e_config expects a pre-booted server on :7333 (its documented
 # convention) — automated here. task124_e2e_sync spawns its own server.
-# task269_wiring_audit reports a documented pre-existing 130/8 stale-pin set
-# and is NOT a gate (worklog Task 417b / Task 420).
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
 FIRST="${1:-1}"
-LAST="${2:-24}"
+LAST="${2:-25}"
 LOG=/tmp/task397_battery_c${FIRST}-${LAST}.log
 : > "$LOG"
 
@@ -30,6 +29,7 @@ if [ "$UP" != "1" ]; then echo "SERVER FAILED TO BOOT"; tail -30 "$LOG"; kill $S
 echo "server up (pid $SRV): $(curl -s http://127.0.0.1:7163/health | head -c 120)"
 
 SUITES=(
+  task426_translation_unit.mjs
   task419_tenies_unit.mjs
   task416_size_unit.mjs
   task416_vidy_note_unit.mjs

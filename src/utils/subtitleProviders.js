@@ -52,6 +52,9 @@ import {
 // its pair policy (QUALITY_GATE_THRESHOLD 0.85, MAX_PAIR_ATTEMPTS 3).
 import dualMerge from '../vendor/dualsub/dualMerge.cjs';
 const { mergePhoenixCues, QUALITY_GATE_THRESHOLD, MAX_PAIR_ATTEMPTS } = dualMerge;
+// Task 426: AI translation engine (StremioSubMaker feature port) — the
+// xlat materialization arm + the install translation-config vault.
+import { materializeTranslatedTrack, rememberTrConfig, getTrConfigFor } from './subtitleTranslation.js';
 // Task 285 r18 (user): the FULL keyless layer — granite (r17) + natsuki +
 // subtitlecat + anonymous OpenSubtitles ride EVERY install with zero keys.
 // The OS quarter lives in its own module (the retired SubtitleFetcher.js
@@ -67,6 +70,9 @@ export const SUB_PROVIDERS = Object.freeze([
   { id: 'subdl', name: 'SubDL', site: 'https://subdl.com', keyUrl: 'https://subdl.com/', keyLabel: 'SubDL API key', configKey: 'subdl_api_key' },
   { id: 'wyzie', name: 'Wyzie Subs', site: 'https://sub.wyzie.io', keyUrl: 'https://sub.wyzie.io/', keyLabel: 'Wyzie API key (free)', configKey: 'wyzie_api_key' },
   { id: 'jimaku', name: 'Jimaku', site: 'https://jimaku.cc', keyUrl: 'https://jimaku.cc/', keyLabel: 'Jimaku API key', configKey: 'jimaku_api_key' },
+  // Task 426 (StremioSubMaker port): the fifth keyed provider — Subs.ro,
+  // Romanian-focused inventory (ro/en/ita/fra/ger/ung/gre/por/spa).
+  { id: 'subsro', name: 'Subs.ro', site: 'https://subs.ro', keyUrl: 'https://subs.ro/api', keyLabel: 'Subs.ro API key', configKey: 'subsro_api_key' },
 ]);
 
 export const SUB_CONFIG_KEYS = Object.freeze(SUB_PROVIDERS.map((p) => p.configKey));
@@ -286,6 +292,20 @@ export function rememberSubKeys(syncId, rawConfig) {
     const v = rawConfig[k];
     if (typeof v === 'string' && v.trim()) keys[k] = v.trim().slice(0, 300);
   }
+  // Task 426: the translation config rides the SAME cadence into its own
+  // vault (provider/targets/keys) — materialization resolves it by sid
+  // exactly like the sub keys, env rung last. An install whose substance is
+  // TRANSLATION-ONLY (no sub keys — e.g. keyless googletranslate targets)
+  // still mints a capability token here: its Make-entry refs resolve the tr
+  // config through the same token→sid map, instead of falling into the anon
+  // namespace where k='' can never name the install (measured live: the
+  // first probe round answered "translation provider not configured" for
+  // exactly that class).
+  try {
+    rememberTrConfig(sid, rawConfig);
+    const tk = getTrConfigFor(sid);
+    if (tk && (tk.provider || Object.keys(tk.keys || {}).length || tk.customUrl)) rememberInstallToken(sid);
+  } catch { /* tr vault is best-effort */ }
   if (!Object.keys(keys).length) return;
   if (keyVault.size >= KEY_VAULT_MAX) {
     const oldest = keyVault.keys().next().value;
@@ -323,6 +343,12 @@ export function subtitleRefNamespace(syncId, storeLookup) {
     const vk = getSubKeysFor(sid);
     if (vk && Object.keys(vk).length) return sid;
   } catch { /* fall through to the store rung */ }
+  // Task 426: a translation-carrying install is NOT anon — its Make refs
+  // need the capability token to reach the tr vault (see rememberSubKeys).
+  try {
+    const tk = getTrConfigFor(sid);
+    if (tk && (tk.provider || Object.keys(tk.keys || {}).length || tk.customUrl)) return sid;
+  } catch { /* fall through */ }
   if (typeof storeLookup === 'function') {
     try {
       const raw = storeLookup(sid);
@@ -432,11 +458,13 @@ export function decodeTrackRef(b64) {
   } catch { return null; }
 }
 
-function trackUrlFor(hostUrl, ref) {
+export function trackUrlFor(hostUrl, ref) {
   if (!hostUrl) return null;
   const base = String(hostUrl).replace(/\/+$/, '');
   return `${base}${SUBTITLE_FILE_PATH}/${encodeTrackRef(ref)}.vtt`;
 }
+// Task 426: exported for the /subtitles route's "Make {Language} (AI)" entry
+// builder — the xlat refs ride the exact same URL shape as every track.
 
 // ─── Candidate scoring (sync-first) ──────────────────────────────────────
 // Higher = better expected sync. Release matches lead; NTSC-film fps rates
@@ -2056,19 +2084,262 @@ async function searchOpenSubtitlesWrapper(fetcher, ctx, q, log) {
   return osub.searchOpenSubtitles(fetcher, ctx, { ...q, osubLangs: [...new Set(wanted)], osubReverse: OSUB3_REVERSE }, log);
 }
 
+// ─── Task 426: four more sources (StremioSubMaker feature port) ──────────
+// Owner order: "integrate … all subtitles sources … without breaking
+// anything". Protocol knowledge credited to github.com/xtremexq/StremioSubMaker
+// (AGPL-3.0); the adapters below are written for THIS engine's candidate/ref
+// contract. Live-verified shapes 2026-11-01:
+//   tsdb  api.thesubtitledb.org — keyless, by-imdb/by-tmdb, /get/{id} files
+//   scs   stremio-community-subtitles.top — keyless (community token),
+//         stremio-native path API, slow upstream (10-20s) → own 10s budget
+//   osv3  opensubtitles-v3.strem.io — Stremio's public OpenSubtitles mirror,
+//         keyless; files live on subsN.strem.io (measured live: Inception
+//         tt1375666 → subtitles[] with abs urls + 639-2b lang codes)
+//   subsro subs.ro/api/v1.0 — keyed (X-Subs-Api-Key), Romanian-focused
+
+// The Subtitle Database — keyless. Search ladder: imdb → tmdb(movie/tv).
+async function searchTsdb(fetcher, ctx, q, log) {
+  const langs = [...q.langSet].map((c) => PHOENIX_LANG_TO_OSUB3[c] || c.split('-')[0]).filter(Boolean);
+  let path = null;
+  if (q.imdbId) path = `/v1/by-imdb/${q.imdbId.toLowerCase()}`;
+  else if (q.tmdbId) path = `/v1/by-tmdb/${q.type === 'tv' ? 'tv' : 'movie'}/${q.tmdbId}`;
+  if (!path) return [];
+  if (q.type === 'tv' && q.season) {
+    path += `/season/${q.season}`;
+    if (q.episode) path += `/episode/${q.episode}`;
+  }
+  const url = `https://api.thesubtitledb.org${path}?lang=${encodeURIComponent(langs.join(','))}&limit=100`;
+  try {
+    const r = await fget(fetcher, ctx, url, { headers: { Accept: 'application/json' } });
+    if (r.status !== 200) { log(`tsdb HTTP ${r.status}`); return []; }
+    const j = JSON.parse(r.body);
+    const items = Array.isArray(j?.subtitles?.items) ? j.subtitles.items : [];
+    const out = [];
+    for (const row of items) {
+      const id = String(row?.id ?? '').trim();
+      if (!/^\d+$/.test(id)) continue;
+      // Result codes ride 639-2b family (pob/zt/…) — map back through the
+      // OSUB3 reverse table, then accept bare 2-letter rows as-is.
+      const rawCode = String(row?.language || '').trim().toLowerCase();
+      const code = OSUB3_REVERSE[rawCode] || (/^[a-z]{2}$/.test(rawCode) ? rawCode
+        : (rawCode === 'pob' ? 'pt-br' : rawCode === 'zht' ? 'zt' : rawCode === 'spa' || rawCode === 'spn' ? 'es' : null));
+      const full = code && q.langSet.has(code) ? code
+        : (code === 'pt' && q.langSet.has('pt-br') ? 'pt-br' : null)
+        || (code === 'es' && q.langSet.has('es-419') ? 'es-419' : null)
+        // zt (traditional Chinese) joins the zh bucket the same way the
+        // dual-merge repo's languageMap does.
+        || (code === 'zt' && q.langSet.has('zh') ? 'zh' : null);
+      if (!full) continue;
+      const releaseMatch = q.releaseName
+        && String(row?.release_name || '').toLowerCase().includes(String(q.releaseName).toLowerCase().slice(0, 12));
+      out.push({
+        provider: 'tsdb',
+        langCode: full,
+        langName: SUB_LANG_BY_CODE[full]?.name || full,
+        release: String(row?.release_name || ''),
+        releaseMatch: Boolean(releaseMatch),
+        hi: row?.hearing_impaired === true,
+        machineTranslated: row?.ai_transcribed === true,
+        foreignOnly: false,
+        downloads: Number(row?.downloads) || undefined,
+        rating: Number(row?.rating) || undefined,
+        ref: { p: 'tsdb', u: `https://api.thesubtitledb.org/get/${id}`, l: full },
+      });
+    }
+    return out;
+  } catch (e) {
+    log(`tsdb fail: ${e?.status ?? e?.message ?? e}`);
+    return [];
+  }
+}
+
+// Stremio Community Subtitles — keyless (community token; SCS_MANIFEST_TOKEN
+// env override). Stremio-native path API; needs an imdb id (tmdb-only titles
+// already convert upstream in fetchProviderSubtitles). Upstream is slow
+// (measured 10-20s by the reference port) — the searcher budget below is 10s
+// and a timeout degrades to an honest empty like any provider.
+const SCS_API_BASE = 'https://stremio-community-subtitles.top';
+const SCS_COMMUNITY_TOKEN = 'yNejf3661w9R1Agdh7ARxE8MzhSVpL2TzMn5jueHFzw';
+async function searchScs(fetcher, ctx, q, log) {
+  if (!q.imdbId) return [];
+  const token = String(process.env.SCS_MANIFEST_TOKEN || '').trim() || SCS_COMMUNITY_TOKEN;
+  // Stremio id path: movie/tt… or series/tt…:s:e — bare movie/series roots
+  // return the whole title's inventory; only episodes pin s:e.
+  const isEp = q.type === 'tv' && q.season && q.episode;
+  const contentId = isEp ? `${q.imdbId}:${q.season}:${q.episode}` : q.imdbId;
+  const params = [];
+  if (q.releaseName) params.push(`filename=${encodeURIComponent(String(q.releaseName).slice(0, 200))}`);
+  const url = `${SCS_API_BASE}/${token}/subtitles/${q.type === 'tv' ? 'series' : 'movie'}/${contentId}/${params.length ? `${params.join('&')}.json` : '.json'}`;
+  try {
+    const r = await fget(fetcher, ctx, url, { headers: { Accept: 'application/json' }, timeoutMs: 10_000 });
+    if (r.status !== 200) { log(`scs HTTP ${r.status}`); return []; }
+    const j = JSON.parse(r.body);
+    const rows = Array.isArray(j?.subtitles) ? j.subtitles : [];
+    const out = [];
+    for (const row of rows) {
+      const dlUrl = String(row?.url || '');
+      const m = /\/download\/([^/]+)\.(?:vtt|srt|ass|ssa|sub)(?:[?#]|$)/i.exec(dlUrl);
+      if (!m?.[1]) continue;
+      const rawCode = String(row?.lang || '').trim().toLowerCase();
+      const code = OSUB3_REVERSE[rawCode] || (/^[a-z]{2}(-[a-z0-9]{2,4})?$/.test(rawCode) ? rawCode : null);
+      const full = code && q.langSet.has(code) ? code
+        : (code === 'pt' && q.langSet.has('pt-br') ? 'pt-br' : null)
+        || (code === 'es' && q.langSet.has('es-419') ? 'es-419' : null);
+      if (!full) continue;
+      let ident = decodeURIComponent(m[1]);
+      if (!/^[A-Za-z0-9_-]+$/.test(ident)) ident = Buffer.from(ident, 'utf8').toString('base64url');
+      out.push({
+        provider: 'scs',
+        langCode: full,
+        langName: SUB_LANG_BY_CODE[full]?.name || full,
+        release: '',
+        releaseMatch: false,
+        hi: false,
+        machineTranslated: false,
+        foreignOnly: false,
+        ref: { p: 'scs', u: `${SCS_API_BASE}/${token}/download/${encodeURIComponent(ident)}.vtt`, l: full },
+      });
+    }
+    return out;
+  } catch (e) {
+    log(`scs fail: ${e?.status ?? e?.message ?? e}`);
+    return [];
+  }
+}
+
+// OpenSubtitles V3 via Stremio's public mirror — keyless. Same 639-2b
+// language map as the XML-RPC layer; files ride abs urls on subsN.strem.io
+// and answer in SRT/VTT (zip-wrapped variants go through the same extractor
+// every provider uses at materialization).
+async function searchOpenSubtitlesV3(fetcher, ctx, q, log) {
+  if (!q.imdbId) return [];
+  const wanted = [...q.langSet].map((c) => PHOENIX_LANG_TO_OSUB3[c] || null).filter(Boolean);
+  if (!wanted.length) return [];
+  const isEp = q.type === 'tv' && q.season && q.episode;
+  const path = q.type === 'tv'
+    ? `series/${q.imdbId.toLowerCase()}${isEp ? `:${q.season}:${q.episode}` : ''}.json`
+    : `movie/${q.imdbId.toLowerCase()}.json`;
+  try {
+    const r = await fget(fetcher, ctx, `https://opensubtitles-v3.strem.io/subtitles/${path}`, { headers: { Accept: 'application/json' } });
+    if (r.status !== 200) { log(`osv3 HTTP ${r.status}`); return []; }
+    const j = JSON.parse(r.body);
+    const rows = Array.isArray(j?.subtitles) ? j.subtitles : [];
+    const wantedSet = new Set(wanted);
+    const out = [];
+    for (const row of rows) {
+      const dlUrl = String(row?.url || '');
+      if (!/^https:\/\//i.test(dlUrl)) continue;
+      const raw = String(row?.lang || '').trim().toLowerCase();
+      if (!wantedSet.has(raw)) continue;
+      const full = OSUB3_REVERSE[raw] || raw;
+      if (!q.langSet.has(full)) continue;
+      const fileName = String(row?.subtitleFileName || row?.movieReleaseName || '');
+      const releaseMatch = q.releaseName && fileName.toLowerCase().includes(String(q.releaseName).toLowerCase().slice(0, 12));
+      out.push({
+        provider: 'osv3',
+        langCode: full,
+        langName: SUB_LANG_BY_CODE[full]?.name || full,
+        release: fileName,
+        releaseMatch: Boolean(releaseMatch),
+        hi: false,
+        machineTranslated: false,
+        foreignOnly: false,
+        downloads: undefined,
+        ref: { p: 'osv3', u: dlUrl, l: full },
+      });
+    }
+    return out;
+  } catch (e) {
+    log(`osv3 fail: ${e?.status ?? e?.message ?? e}`);
+    return [];
+  }
+}
+
+// Subs.ro — keyed (X-Subs-Api-Key header). Romanian-first inventory with a
+// fixed language set (ro,en,ita,fra,ger,ung,gre,por,spa); searches run only
+// when at least one selected language maps onto it.
+const SUBSRO_LANG_MAP = Object.freeze({
+  ro: 'ro', en: 'en', it: 'ita', fr: 'fra', de: 'ger', hu: 'ung', el: 'gre', pt: 'por', 'pt-br': 'por', es: 'spa', 'es-419': 'spa',
+});
+const SUBSRO_REVERSE = Object.freeze({
+  ro: 'ro', en: 'en', ita: 'it', fra: 'fr', ger: 'de', ung: 'hu', gre: 'el', por: 'pt', spa: 'es',
+});
+async function searchSubsRo(fetcher, ctx, q, log) {
+  const key = q.keys.subsro_api_key;
+  if (!key) return [];
+  const cool = authBlocked('subsro', key);
+  if (cool) { log(`subsro: auth-fail cooldown ${Math.ceil(cool / 60000)}m left`); return []; }
+  const langs = [...new Set([...q.langSet].map((c) => SUBSRO_LANG_MAP[c]).filter(Boolean))];
+  if (!langs.length) return []; // honest skip — nothing selected maps
+  const field = q.imdbId ? 'imdbid' : 'tmdbid';
+  const value = q.imdbId ? String(q.imdbId).replace(/^tt/i, '') : String(q.tmdbId || '');
+  if (!value) return [];
+  const url = `https://subs.ro/api/v1.0/search/${field}/${value}?language=${encodeURIComponent(langs.join(','))}`;
+  try {
+    const r = await fget(fetcher, ctx, url, { headers: { Accept: 'application/json', 'X-Subs-Api-Key': key } });
+    if (r.status === 401 || r.status === 403) {
+      authFail('subsro', key, `HTTP ${r.status} invalid-key`);
+      log(`subsro auth rejected (HTTP ${r.status}) — cooldown 20m`);
+      return [];
+    }
+    if (r.status !== 200) { log(`subsro HTTP ${r.status}`); return []; }
+    authClear('subsro');
+    const j = JSON.parse(r.body);
+    if (j?.status !== 200 || !Array.isArray(j?.items)) return [];
+    const out = [];
+    for (const row of j.items) {
+      const id = String(row?.id ?? '').trim();
+      if (!/^\d+$/.test(id)) continue;
+      const raw = String(row?.language || '').trim().toLowerCase();
+      const code = SUBSRO_REVERSE[raw] || (raw === 'en' ? 'en' : raw === 'ro' ? 'ro' : null);
+      const full = code && q.langSet.has(code) ? code
+        : (code === 'pt' && q.langSet.has('pt-br') ? 'pt-br' : null)
+        || (code === 'es' && q.langSet.has('es-419') ? 'es-419' : null);
+      if (!full) continue;
+      const name = String(row?.description || row?.title || '').trim();
+      const releaseMatch = q.releaseName && name.toLowerCase().includes(String(q.releaseName).toLowerCase().slice(0, 12));
+      out.push({
+        provider: 'subsro',
+        langCode: full,
+        langName: SUB_LANG_BY_CODE[full]?.name || full,
+        release: name,
+        releaseMatch: Boolean(releaseMatch),
+        hi: /hearing|hi\b|sdh/i.test(name),
+        machineTranslated: /machine|auto-translat/i.test(String(row?.translator || '')),
+        foreignOnly: /forced/i.test(name),
+        downloads: undefined,
+        ref: { p: 'subsro', u: `https://subs.ro/api/v1.0/subtitle/${id}/download`, l: full },
+      });
+    }
+    return out;
+  } catch (e) {
+    const st = e?.status ?? e?.statusCode;
+    if (st === 401 || st === 403) {
+      authFail('subsro', key, `HTTP ${st} invalid-key`);
+      log(`subsro auth rejected (HTTP ${st}) — cooldown 20m`);
+    } else log(`subsro fail: ${st ? `HTTP ${st}` : e?.message ?? e}`);
+    return [];
+  }
+}
+
 const SEARCHERS = {
   subsource: searchSubsource,
   subdl: searchSubdl,
   wyzie: searchWyzie,
   jimaku: searchJimaku,
+  subsro: searchSubsRo,
 };
 // Keyless providers ride EVERY install (r17: granite; r18: the full layer —
 // user order "include this the keyless layers (granite/natsuki/subtitlecat
-// scrapers + anonymous OpenSubtitles").
-const KEYLESS_SEARCHERS = [searchGranite, searchNatsuki, searchSubtitleCat, searchOpenSubtitlesWrapper];
+// scrapers + anonymous OpenSubtitles"; Task 426: + The Subtitle Database,
+// Stremio Community Subtitles, and the OpenSubtitles V3 public mirror).
+const KEYLESS_SEARCHERS = [searchGranite, searchNatsuki, searchSubtitleCat, searchOpenSubtitlesWrapper, searchTsdb, searchScs, searchOpenSubtitlesV3];
 // The /subtitle-file route validates ref.p against this set too — keyless
 // refs materialize exactly like the keyed providers' refs.
-export const KEYLESS_PROVIDER_IDS = Object.freeze(['granite', 'natsuki', 'subtitlecat', 'osub']);
+export const KEYLESS_PROVIDER_IDS = Object.freeze(['granite', 'natsuki', 'subtitlecat', 'osub', 'tsdb', 'scs', 'osv3']);
+// Task 426: the AI-translation ref kind (p:'xlat') is validated + served
+// through materializeTrack's own arm (see below) — it carries the SOURCE
+// ref inside and materializes through the same allowlisted paths.
 
 // ─── Materialization — ref → normalized VTT text ─────────────────────────
 // Host allowlist per provider (defense-in-depth against reforged refs; the
@@ -2089,6 +2360,15 @@ const ALLOWED_HOSTS = {
   // is pinned inside opensubtitlesXmlRpc.cjs, never ref-controlled).
   natsuki: /^natsuki\.hls\.lol$/,
   subtitlecat: /^(www\.)?subtitlecat\.com$/,
+  // Task 426: tsdb files live on the search host itself (/get/{id}) which
+  // 302s to files.thesubtitledb.org (same-org redirect, measured live) —
+  // both hosts allowlisted; scs serves /download/{id}.vtt from its API host;
+  // the OS V3 mirror's files ride subsN.strem.io (measured live:
+  // subs5.strem.io for Inception).
+  tsdb: /^(api|files)\.thesubtitledb\.org$/,
+  scs: /^stremio-community-subtitles\.top$/,
+  osv3: /^([a-z0-9-]{1,20}\.)?strem\.io$/,
+  subsro: /^subs\.ro$/,
 };
 
 // r18: cue-level sanitize ran on every keyless provider's payload (the
@@ -2112,6 +2392,7 @@ const ENV_KEY_FIELDS = Object.freeze({
   subdl: 'SUBDL_API_KEY',
   wyzie: 'WYZIE_API_KEY',
   jimaku: 'JIMAKU_API_KEY',
+  subsro: 'SUBSRO_API_KEY',
 });
 
 // ─── Task 286: keyed-provider auth-failure cooldown ──────────────────────
@@ -2323,6 +2604,43 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger 
 
   const job = (async () => {
     try {
+      // Task 426: AI-translation refs (p:'xlat') — never block on the AI.
+      // The job starts in the background and THIS call returns the loading
+      // VTT (or the cached/error payload) within the route's 12s wall; the
+      // player's reselect then picks up the finished translation. The source
+      // ref inside materializes through the SAME single-ref path below
+      // (allowlist + sanitizer + cache all apply). A nested xlat inside
+      // ref.src is attacker-forged — the same one-level rule as duals above.
+      if (ref.p === 'xlat') {
+        const src = ref.src;
+        if (!src || typeof src !== 'object' || src.p === 'dual' || src.p === 'xlat'
+          || (!SUB_PROVIDERS.some((p) => p.id === src.p) && !KEYLESS_PROVIDER_IDS.includes(src.p))) {
+          mlog(`xlat ref: source ref rejected (${src?.p || 'missing'}) — ref ${refDesc}`);
+          return null;
+        }
+        const r = await materializeTranslatedTrack(ref, {
+          fetcher, ctx,
+          materializeRef: (inner) => materializeTrack(fetcher, ctx, inner, { storeLookup, logger }),
+          storeLookup,
+          sidForToken,
+          langOk: (c) => !!SUB_LANG_BY_CODE[c],
+          langName: (c) => SUB_LANG_BY_CODE[c]?.name || c,
+          logger: { warn: (msg) => mlog(String(msg).replace(/^\[tr\] /, `xlat: `)) },
+        });
+        if (!r?.vtt) { mlog(`xlat: ${r?.error || 'no payload'} — ref ${refDesc}`); return null; }
+        // Pending payloads must not pin in the 6h file cache NOR the CDN —
+        // the player's reselect needs the fresh result. Only DONE payloads
+        // ride the normal cache (the route also distinguishes via
+        // trJobPending for its Cache-Control header).
+        if (!r.pending && r.vtt.length < 2 * 1024 * 1024) {
+          const b = Buffer.byteLength(r.vtt, 'utf8');
+          fileCache.set(key, { ts: Date.now(), vtt: r.vtt, size: b });
+          fileCacheBytes += b;
+          fileCacheSweep();
+        }
+        return r.vtt;
+      }
+
       // Dual refs: materialize both sides, run the vendored
       // stremio-dual-subtitles engine (auto-align via cross-correlation + drift
       // correction, repo merge format), applying the repo's pair policy: try up
@@ -2426,6 +2744,12 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger 
           return null;
         }
         bytes = Buffer.from(text, 'utf8');
+      } else if (ref.p === 'tsdb' || ref.p === 'scs' || ref.p === 'osv3' || ref.p === 'subsro') {
+        // Task 426: the four new sources download straight from their
+        // allowlisted ref.u (tsdb 302s to files.thesubtitledb.org — same-org
+        // redirect, the Fetcher follows it; scs serves VTT; osv3 serves the
+        // file or a zip; subsro serves the subtitle file directly).
+        bytes = await downloadBytes(fetcher, ctx, ref.p, ref.u);
       } else {
         mlog(`unknown provider '${ref.p}' — ref ${refDesc}`);
         return null;
@@ -3071,6 +3395,15 @@ export async function testSubKey(fetcher, ctx, providerId, key) {
         if (r.status === 200) { authClear('jimaku'); return finish(true, 'Key accepted by Jimaku'); }
         if (r.status === 401 || r.status === 403) { authFail('jimaku', k, `HTTP ${r.status} (test)`); return finish(false, `Jimaku rejected the key (HTTP ${r.status})`); }
         return finish(false, `Jimaku responded HTTP ${r.status}`);
+      }
+      case 'subsro': {
+        // Task 426: Subs.ro speaks the key through the X-Subs-Api-Key header;
+        // a known-good public lookup (Inception by imdb) is the ping.
+        const r = await fget(fetcher, ctx, 'https://subs.ro/api/v1.0/search/imdbid/1375666?language=en', { headers: { ...headers, 'X-Subs-Api-Key': k } });
+        const body = (() => { try { return JSON.parse(r.body); } catch { return {}; } })();
+        if (r.status === 200 && body?.status === 200) { authClear('subsro'); return finish(true, 'Key accepted by Subs.ro'); }
+        if (r.status === 401 || r.status === 403 || body?.status === 401 || body?.status === 403) { authFail('subsro', k, `HTTP ${r.status} (test)`); return finish(false, 'Subs.ro rejected the key (invalid or expired)'); }
+        return finish(false, `Subs.ro responded HTTP ${r.status}`);
       }
       default:
         return finish(false, 'Unknown provider');

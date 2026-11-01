@@ -119,7 +119,14 @@ import {
   KEYLESS_PROVIDER_IDS,
   SUB_LANG_BY_CODE,
   envProviderKeysArmed,
+  trackUrlFor,
 } from './utils/subtitleProviders.js';
+// Task 426: AI translation (StremioSubMaker feature port) — the Make-entry
+// gate reads the registry, the Test button pings providers, and the
+// /subtitle-file route distinguishes pending jobs for its Cache-Control.
+import {
+  TR_PROVIDERS, TR_PROVIDER_IDS, testTrProvider, trJobPending, trJobState, envTrConfig,
+} from './utils/subtitleTranslation.js';
 // (reanimeSegmentKey import REMOVED Task 264 with the /reanime-proxy route.)
 // Task 54: playback-priority gate — /proxy + /range-proxy raise it while
 // serving so the resolver's post-budget background work can yield to playback.
@@ -211,7 +218,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.215';  // Task 424 (user: "Check still not yet dual subtitles and fix it, also check if our api keys subtitles are not returning any subtitles? Only 20 english and 8 Korean from all 4 providers and keyless provider for moana 2026 live action, there is something wrong check and fix it without breaking and without guessing, verify everything."): VERIFY-FIRST VERDICT — nothing is broken server-side; the report is a client-rendering limitation, now documented in-product. Production evidence (scripts/task424_*.mjs, 2026-11-01, Moana 2026 live action = TMDB 1108427): /subtitles plain face X-Phoenix-Subs-Debug keys=4 primary=1 secondary=1 dual=1 cfgSrc=owner-default kp=subsource:13c/12s+2d/1099ms,subdl:21c/2s/695ms,wyzie:11c/9s/1094ms,jimaku:3c/3s/2800ms — ALL FOUR keyed providers fire and ship (the "api keys not returning any subtitles" hypothesis REFUTED: keyed face 32 tracks vs keyless-only throwaway face 19 tracks, ko 8 vs 1 — the keys add 13 tracks incl. most of Korean); /stream 99/99 cards carry the full set incl. the dual; the dual track (phoenix-1, lang=en, FIRST in the response) materializes byte-verified 187,677B / 1,389 cues / 11,094 Hangul chars with the '<b>EN</b> › <i><font>KO</font></i>' merge in 707ms. CLIENT AUDIT (luqmanfadlli/NuvioMobile-Enhanced @ enhanced 93893a4 — the user's actual app, identified by its 'Sync by ear' string; subtitle model files BYTE-IDENTICAL to NuvioMedia/NuvioMobile cmp-rewrite): addon subtitle rows render ONLY the addonName chip + languageLabelForCode(lang) + the fixed display template '{langLabel(raw)} ({addonName})' = the user's screenshot "PhoeniX / English (PhoeniX)" verbatim; the addon's label field is a 5th-priority language fallback and NEVER renders; grouping = subtitleLanguageKey = substringBefore('-') of the normalized code, then a showOnlyPreferredLanguages filter (the user's chips None/English(20)/Korean(8) = ours 17 en incl. dual + 8 ko + ~3 from the other installed addon; ja/ar/fi chips hidden by that filter). 'en+ko' normalizes to its own non-preferred group → filtered invisible (Task 320's measured hiding, re-proven in current source); 'en-ko' groups under 'en' but the row title renders the app's fixed fallback "Unknown" — NO lang code can render the word "Dual" (the title channels are a fixed string table). Changing the dual lang = trading a verified-working invisible track for a mislabeled "Unknown" row + breaking the Task-320 pinned contract → REFUSED per "without breaking and without guessing". SHIPPED instead: the Subtitles tab gains two honest notes — (1) dual placement ("first entry inside the primary language's group; Stremio shows the full Dual name"), shown while dual is on; (2) the honest-counts doctrine (16 distinct variants/language after content-clone dedup + smaller new-release upstream pools + the Test buttons as the live per-key verdict). VERSION 1.9.214→1.9.215 (configure.js runtime bytes only; cache buster is content-derived, no pin bump).  // Task 423 (user: "i have got both english and Korean or any secondary languages but still dual subtitles is not working and showing for any primary or secondary languages. Do check on production as well to verify and fix. Verify first don't guess only."): DUAL SUBTITLES — verified end-to-end on prod (throwaway accounts, all five faces): the dual pipeline WORKS on every configured path (s-form /su<sid>/subtitles 39 tracks +1 dual, the real client path /stremio/:uuid/subtitles cfgSrc=store 39+1 dual, native query params ?sub_langs_primary=en&sub_langs_secondary=ko&sub_dual=on 39+1 dual incl. the R14-01 refused account-sid shape, /stremio/:uuid/stream 75/75 cards carrying dual tracks, and the merged dual VTT byte-verified: 1422 cues, 813 Hangul cues, '<b>English</b> › <i><font>Korean</font></i>' format; series Squid Game S1E1 also ships a dual track). ROOT CAUSE of the user's report = a CONFIG-LOSS class, not the engine: the operator's store row measured with ZERO sub_* keys (x-phoenix-subs-debug cfgSrc=none; primary=0; secondary=0; dual=0) — the full-config save overwrites the row, so any fresh-booted dashboard (r30: no localStorage → Subtitles tab boots to factory defaults) saving an unrelated change silently erased the saved en+ko+dual, after which the engine correctly resolves primary=['en'] default + secondary=[] + dual=false → single en/ko/… tracks still ship from the keyless layer but NO dual ever appears (exactly the report). TWO FIXES: (1) CLIENT WIPE GUARD (public/subWipeGuard.js pure predicate + ensureSubtitleSaveReady gate + one-press 'Save anyway' confirm in the Subtitles tab): a save that would ERASE saved subtitle state (keys→0, secondary→empty, dual on→off, non-default primary→bare default) now blocks ONCE with an honest message naming what would be lost; deliberate edits (ko→ar), gains and fresh accounts never fire; the divergence signature is consumed by the confirm so the same shape doesn't re-ask (10 new unit tests in task266_unit_subtitles → 48/0). (2) SERVER OWNER-FALLBACK hardening (ownerSubtitleConfig): the config-less/query inheritance source is now the most-recent row that CARRIES subtitle substance keys (sub_era the marker excluded), not the most-recent row's empty fields — 'I configured Korean in my dashboard' keeps meaning the generic install serves Korean (Task 318 doctrine) even after an unrelated wipe. Prod re-verified post-fix plan: /health 1.9.214, all configured faces still dual-capable, cfgSrc observation on the live store.  // Task 419 (user: "Also add this source and make it work upto 4k... make sure to get all servers and provider from this source... only add if it works. Don't just guess only." — https://tenies.space/): NEW SOURCE 'tenies' onboarded verify-first — tenies.space is a TMDB-native Vercel SPA whose own client bundle plays every title through exactly three embed servers (measured 2026-10-31): server1 vidy.st = already shipped as 'vidy' (Task 248; prod egress still CF-blocked — matrix re-measured today: sandbox seed 200 via got-scraping while prod seed 403, honest note stays); server2 videodb.cloud = THE NEW SOURCE (player.php HTML ships the full per-title file list inline [SD]/[HD]×{Lang}URL, splayer.php returns the whole season one-file-per-episode, cdn3-videodb.online serves direct MP4 bytes to the datacenter egress (HTTP 206 plain), anime measured (AoT S1E1 HD+SD), nonexistent ids → 404+no-list honest zero); server3 allarknow.online = measured BROWSER-ATTESTATION TERMINAL (PoW cracked and verified: /sarn {challenge,nonce,uap}, uap==sha256(UA), /vorf proof sha256(nonce|acceptis-prefix|uap||) → {ok,token}; the stream step POST /bnsi/<kind>/<fileId> demands a 'Borth' rolling-signature header = fpHash|Ms(MM(MJ(prev))) over three decoded string-shuffle permutations with a canvas/WebGL fingerprint hash — garbage-Borth A/B all 404 → server-side replication = emulating a browser fingerprint against an adversarial verifier, guess-adjacent, not shipped; full trail in src/nuvio/tenies.cjs + worklog). Engine quality labels: filename marker first (_4K/_HD/_SD), site bucket otherwise, and the [4K] bucket alone NEVER claims 4K (measured on Inception 27205: the 4K bucket lists the same *_HD.mp4 URLs as the HD bucket) — no fabricated 4K; real bytes/bitrate ride the Task-416c probe layer. Cards ship browser-UA only (plain 206 verified, no /proxy hop); subtitle field measured EMPTY upstream → none claimed. Unit pins in scripts/task419_tenies_unit.mjs. // Task 417c: the honest-zero note was cap-truncated (writer 260 < template) so the actionable tail (VIDY_RELAY_URL fix) never rendered on prod — templates re-fitted to ≤300 under pessimistic interpolation (pinned 274/287), writer cap 260→300 to match the monitor restore cap; length pins added so it cannot regress silently  // Task 417b config-UI polish: empty subtitle-key boxes show a muted Optional chip (was alarming red Invalid on an intentionally-optional field — contradicted the Task-285-r18 zero-keys-is-valid doctrine), tab subtitles wrap instead of cutting mid-word (Task-108 min-width:0 guard makes wrapping safe), DMCA sentence says what the addon can actually do (remove/disable access to a served link or metadata item, not 'remove any infringing website'); js hand pin v281→v282  // Task 417a: vidy VIDY_RELAY_URL prefix-relay mode + honest-egress sweep note (measured matrix: every free relay blocked by the same CF IP gate); unset envs = byte-identical  // Task 416c (user: "Make every sources return with sizes and bitrates (like 20mbps, 7.5mbps)"): SIZES+BITRATES ON EVERY SOURCE — measured prod gaps fixed in the probe layer only (zero resolver/stream-path behavior change): (1) Format.unknown cards (cinecat zstream ?payload= relays, workers.dev /d/ links, API-playlist shapes) were probed by NO bucket — they now enter the size-seeker half as kind 'unknown' with a SNIFF probe (manifest body → real BANDWIDTH/RESOLUTION/CODECS, video body → real Content-Range bytes); (2) direct-file probes that receive an m3u8 body were silently voided by the 8MB guard — mpegurl/#EXTM3U answers now parse as master manifests from the same single request; (3) probe-fed bytes NEVER got a bitrate (enrichMeta §10c runs BEFORE the probe phase — the fourkhdhub class showed 💾GB with no speed line) — a post-probe finalize cross-fills BOTH ways against the title's REAL TMDB runtime (new cached getRuntimeMinutes: movie runtime / episode runtime with show fallback, 24h cache): bytes→~Mbps, bandwidth→~GB est (native card renders the (est) marker; nothing fabricated when the runtime is unknown); (4) probe positives now cache 12h (was 10min — a file's size never changes), negatives 3min, map 4000 — coverage ACCUMULATES across opens; (5) /dl/<payload> cards are never probed (playtime law). VIDY ALTERNATE EGRESS wired per user approval: VIDY_PROXY_URL/EGRESS_PROXY_URL env rides got-scraping proxyUrl (http/https, fail-open, creds never logged; sweep note names the egress in use) — a residential/ISP proxy in the Render env brings vidy back without touching any other source.
+const VERSION = '1.9.216';  // Task 426 (user: "implement these features from this repo [StremioSubMaker] … all features, all subtitles sources, all ai translation providers without breaking anything, and also add experimental mark for dual subtitles"): FEATURE PORT shipped verify-first — (1) FOUR NEW SUBTITLE SOURCES from the reference repo's eight: tsdb (api.thesubtitledb.org, keyless, by-imdb/by-tmdb ladder + /get/{id} files), scs (stremio-community-subtitles.top, keyless community token + SCS_MANIFEST_TOKEN env, stremio-native path API, 10s budget for the measured 10-20s upstream), osv3 (opensubtitles-v3.strem.io, Stremio's public OpenSubtitles mirror — live-verified on Inception tt1375666: subtitles[] with abs subsN.strem.io urls + 639-2b langs, reusing the engine's PHOENIX_LANG_TO_OSUB3 map both ways), subsro (subs.ro/api/v1.0, the FIFTH KEYED provider — X-Subs-Api-Key header, fixed lang set ro/en/ita/fra/ger/ung/gre/por/spa, auth-cooldown class reused, UI key box + live Test verdict). The remaining four reference sources (OpenSubtitles=our osub XML-RPC layer, SubDL, SubSource, Wyzie, Jimaku) were already shipped. (2) AI TRANSLATION ENGINE (src/utils/subtitleTranslation.js, new) — all 11 providers: gemini (generativelanguage v1beta x-goog-api-key), openai/xai/deepseek/mistral/openrouter/cfworkers/custom (OpenAI-compatible chat/completions family; cfworkers key=ACCOUNT_ID|TOKEN), anthropic (v1/messages + anthropic-version), deepl (aligned text[] on api-free/api by :fx suffix), googletranslate (unofficial keyless endpoint, ||| delimiter split); XML-tags workflow default (entries reconstructed by id — SubMaker's best-sync default) + numbered-timestamps alternative; batches of 40 (char-capped), 3 attempts, concurrency 2, honest count-mismatch failure. Picker flow = the reference's loading-then-reselect: /subtitles gains "Make {Language} (AI)" entries (picker face ONLY, ≤6 sources × targets, 24 cap; lang=target code so NuvioMobile groups it under the user's selected language per the Task-320 law) whose xlat refs NEVER block on the AI — first fetch starts the bounded background job (2 per install / 6 per server, 60s error cooldown, 6h cache) and serves a loading VTT within the 12s route wall; reselect loads the result. Keys resolve sid→vault→store-row→env (TR_* env rung, same doctrine as the sub keys), never ride URLs; custom provider URL is SSRF-guarded (https + private-range refusal); nested xlat/dual inside a source ref is rejected (r22 one-level rule); export/import strips tr_*_api_key via the existing isApiKeyField regex. (3) CONFIG: manifest gains subsro_api_key + 13 tr_* keys; the Subtitles tab gains the AI Translation (Experimental) section — provider pill grid (11), per-provider key box + live Test (/api/subtitles/test-translation, one real one-cue round-trip, same CSRF posture as test-keys), custom URL/model, model override, XML/Numbered workflow segmented, target-language dropdown (cap 6). (4) EXPERIMENTAL MARK for dual subtitles (owner order): manifest sub_dual title, the dashboard dual row (chip beside the switch), the dual-on note, and picker dual labels carry it; task269 chains added for every new key (subsro + tr_enabled/provider/targets/gemini/workflow/custom_url) and the 4→5 provider-key export-strip pin re-pinned. Battery roster 24→25 (+task426_translation_unit 68/0); task269 168/0.  // Task 424 (user: "Check still not yet dual subtitles and fix it, also check if our api keys subtitles are not returning any subtitles? Only 20 english and 8 Korean from all 4 providers and keyless provider for moana 2026 live action, there is something wrong check and fix it without breaking and without guessing, verify everything."): VERIFY-FIRST VERDICT — nothing is broken server-side; the report is a client-rendering limitation, now documented in-product. Production evidence (scripts/task424_*.mjs, 2026-11-01, Moana 2026 live action = TMDB 1108427): /subtitles plain face X-Phoenix-Subs-Debug keys=4 primary=1 secondary=1 dual=1 cfgSrc=owner-default kp=subsource:13c/12s+2d/1099ms,subdl:21c/2s/695ms,wyzie:11c/9s/1094ms,jimaku:3c/3s/2800ms — ALL FOUR keyed providers fire and ship (the "api keys not returning any subtitles" hypothesis REFUTED: keyed face 32 tracks vs keyless-only throwaway face 19 tracks, ko 8 vs 1 — the keys add 13 tracks incl. most of Korean); /stream 99/99 cards carry the full set incl. the dual; the dual track (phoenix-1, lang=en, FIRST in the response) materializes byte-verified 187,677B / 1,389 cues / 11,094 Hangul chars with the '<b>EN</b> › <i><font>KO</font></i>' merge in 707ms. CLIENT AUDIT (luqmanfadlli/NuvioMobile-Enhanced @ enhanced 93893a4 — the user's actual app, identified by its 'Sync by ear' string; subtitle model files BYTE-IDENTICAL to NuvioMedia/NuvioMobile cmp-rewrite): addon subtitle rows render ONLY the addonName chip + languageLabelForCode(lang) + the fixed display template '{langLabel(raw)} ({addonName})' = the user's screenshot "PhoeniX / English (PhoeniX)" verbatim; the addon's label field is a 5th-priority language fallback and NEVER renders; grouping = subtitleLanguageKey = substringBefore('-') of the normalized code, then a showOnlyPreferredLanguages filter (the user's chips None/English(20)/Korean(8) = ours 17 en incl. dual + 8 ko + ~3 from the other installed addon; ja/ar/fi chips hidden by that filter). 'en+ko' normalizes to its own non-preferred group → filtered invisible (Task 320's measured hiding, re-proven in current source); 'en-ko' groups under 'en' but the row title renders the app's fixed fallback "Unknown" — NO lang code can render the word "Dual" (the title channels are a fixed string table). Changing the dual lang = trading a verified-working invisible track for a mislabeled "Unknown" row + breaking the Task-320 pinned contract → REFUSED per "without breaking and without guessing". SHIPPED instead: the Subtitles tab gains two honest notes — (1) dual placement ("first entry inside the primary language's group; Stremio shows the full Dual name"), shown while dual is on; (2) the honest-counts doctrine (16 distinct variants/language after content-clone dedup + smaller new-release upstream pools + the Test buttons as the live per-key verdict). VERSION 1.9.214→1.9.215 (configure.js runtime bytes only; cache buster is content-derived, no pin bump).  // Task 423 (user: "i have got both english and Korean or any secondary languages but still dual subtitles is not working and showing for any primary or secondary languages. Do check on production as well to verify and fix. Verify first don't guess only."): DUAL SUBTITLES — verified end-to-end on prod (throwaway accounts, all five faces): the dual pipeline WORKS on every configured path (s-form /su<sid>/subtitles 39 tracks +1 dual, the real client path /stremio/:uuid/subtitles cfgSrc=store 39+1 dual, native query params ?sub_langs_primary=en&sub_langs_secondary=ko&sub_dual=on 39+1 dual incl. the R14-01 refused account-sid shape, /stremio/:uuid/stream 75/75 cards carrying dual tracks, and the merged dual VTT byte-verified: 1422 cues, 813 Hangul cues, '<b>English</b> › <i><font>Korean</font></i>' format; series Squid Game S1E1 also ships a dual track). ROOT CAUSE of the user's report = a CONFIG-LOSS class, not the engine: the operator's store row measured with ZERO sub_* keys (x-phoenix-subs-debug cfgSrc=none; primary=0; secondary=0; dual=0) — the full-config save overwrites the row, so any fresh-booted dashboard (r30: no localStorage → Subtitles tab boots to factory defaults) saving an unrelated change silently erased the saved en+ko+dual, after which the engine correctly resolves primary=['en'] default + secondary=[] + dual=false → single en/ko/… tracks still ship from the keyless layer but NO dual ever appears (exactly the report). TWO FIXES: (1) CLIENT WIPE GUARD (public/subWipeGuard.js pure predicate + ensureSubtitleSaveReady gate + one-press 'Save anyway' confirm in the Subtitles tab): a save that would ERASE saved subtitle state (keys→0, secondary→empty, dual on→off, non-default primary→bare default) now blocks ONCE with an honest message naming what would be lost; deliberate edits (ko→ar), gains and fresh accounts never fire; the divergence signature is consumed by the confirm so the same shape doesn't re-ask (10 new unit tests in task266_unit_subtitles → 48/0). (2) SERVER OWNER-FALLBACK hardening (ownerSubtitleConfig): the config-less/query inheritance source is now the most-recent row that CARRIES subtitle substance keys (sub_era the marker excluded), not the most-recent row's empty fields — 'I configured Korean in my dashboard' keeps meaning the generic install serves Korean (Task 318 doctrine) even after an unrelated wipe. Prod re-verified post-fix plan: /health 1.9.214, all configured faces still dual-capable, cfgSrc observation on the live store.  // Task 419 (user: "Also add this source and make it work upto 4k... make sure to get all servers and provider from this source... only add if it works. Don't just guess only." — https://tenies.space/): NEW SOURCE 'tenies' onboarded verify-first — tenies.space is a TMDB-native Vercel SPA whose own client bundle plays every title through exactly three embed servers (measured 2026-10-31): server1 vidy.st = already shipped as 'vidy' (Task 248; prod egress still CF-blocked — matrix re-measured today: sandbox seed 200 via got-scraping while prod seed 403, honest note stays); server2 videodb.cloud = THE NEW SOURCE (player.php HTML ships the full per-title file list inline [SD]/[HD]×{Lang}URL, splayer.php returns the whole season one-file-per-episode, cdn3-videodb.online serves direct MP4 bytes to the datacenter egress (HTTP 206 plain), anime measured (AoT S1E1 HD+SD), nonexistent ids → 404+no-list honest zero); server3 allarknow.online = measured BROWSER-ATTESTATION TERMINAL (PoW cracked and verified: /sarn {challenge,nonce,uap}, uap==sha256(UA), /vorf proof sha256(nonce|acceptis-prefix|uap||) → {ok,token}; the stream step POST /bnsi/<kind>/<fileId> demands a 'Borth' rolling-signature header = fpHash|Ms(MM(MJ(prev))) over three decoded string-shuffle permutations with a canvas/WebGL fingerprint hash — garbage-Borth A/B all 404 → server-side replication = emulating a browser fingerprint against an adversarial verifier, guess-adjacent, not shipped; full trail in src/nuvio/tenies.cjs + worklog). Engine quality labels: filename marker first (_4K/_HD/_SD), site bucket otherwise, and the [4K] bucket alone NEVER claims 4K (measured on Inception 27205: the 4K bucket lists the same *_HD.mp4 URLs as the HD bucket) — no fabricated 4K; real bytes/bitrate ride the Task-416c probe layer. Cards ship browser-UA only (plain 206 verified, no /proxy hop); subtitle field measured EMPTY upstream → none claimed. Unit pins in scripts/task419_tenies_unit.mjs. // Task 417c: the honest-zero note was cap-truncated (writer 260 < template) so the actionable tail (VIDY_RELAY_URL fix) never rendered on prod — templates re-fitted to ≤300 under pessimistic interpolation (pinned 274/287), writer cap 260→300 to match the monitor restore cap; length pins added so it cannot regress silently  // Task 417b config-UI polish: empty subtitle-key boxes show a muted Optional chip (was alarming red Invalid on an intentionally-optional field — contradicted the Task-285-r18 zero-keys-is-valid doctrine), tab subtitles wrap instead of cutting mid-word (Task-108 min-width:0 guard makes wrapping safe), DMCA sentence says what the addon can actually do (remove/disable access to a served link or metadata item, not 'remove any infringing website'); js hand pin v281→v282  // Task 417a: vidy VIDY_RELAY_URL prefix-relay mode + honest-egress sweep note (measured matrix: every free relay blocked by the same CF IP gate); unset envs = byte-identical  // Task 416c (user: "Make every sources return with sizes and bitrates (like 20mbps, 7.5mbps)"): SIZES+BITRATES ON EVERY SOURCE — measured prod gaps fixed in the probe layer only (zero resolver/stream-path behavior change): (1) Format.unknown cards (cinecat zstream ?payload= relays, workers.dev /d/ links, API-playlist shapes) were probed by NO bucket — they now enter the size-seeker half as kind 'unknown' with a SNIFF probe (manifest body → real BANDWIDTH/RESOLUTION/CODECS, video body → real Content-Range bytes); (2) direct-file probes that receive an m3u8 body were silently voided by the 8MB guard — mpegurl/#EXTM3U answers now parse as master manifests from the same single request; (3) probe-fed bytes NEVER got a bitrate (enrichMeta §10c runs BEFORE the probe phase — the fourkhdhub class showed 💾GB with no speed line) — a post-probe finalize cross-fills BOTH ways against the title's REAL TMDB runtime (new cached getRuntimeMinutes: movie runtime / episode runtime with show fallback, 24h cache): bytes→~Mbps, bandwidth→~GB est (native card renders the (est) marker; nothing fabricated when the runtime is unknown); (4) probe positives now cache 12h (was 10min — a file's size never changes), negatives 3min, map 4000 — coverage ACCUMULATES across opens; (5) /dl/<payload> cards are never probed (playtime law). VIDY ALTERNATE EGRESS wired per user approval: VIDY_PROXY_URL/EGRESS_PROXY_URL env rides got-scraping proxyUrl (http/https, fail-open, creds never logged; sweep note names the egress in use) — a residential/ISP proxy in the Render env brings vidy back without touching any other source.
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -752,13 +759,36 @@ function manifestConfigArray() {
   // Task 266: official subtitle providers — native-screen parity with the
   // custom configure UI (keys + language lists + dual toggle). Task 270:
   // four providers (OpenSubtitles removed completely); Get key URLs updated.
+  // Task 426: the fifth keyed provider (Subs.ro) + the AI translation block
+  // (StremioSubMaker port) + the dual EXPERIMENTAL mark (owner order).
   cfg.push({ key: 'subsource_api_key', type: 'text', title: 'SubSource API key' });
   cfg.push({ key: 'subdl_api_key', type: 'text', title: 'SubDL API key' });
   cfg.push({ key: 'wyzie_api_key', type: 'text', title: 'Wyzie API key (free at sub.wyzie.io)' });
   cfg.push({ key: 'jimaku_api_key', type: 'text', title: 'Jimaku API key' });
+  cfg.push({ key: 'subsro_api_key', type: 'text', title: 'Subs.ro API key' });
   cfg.push({ key: 'sub_langs_primary', type: 'text', title: 'Subtitle languages (comma ISO codes, e.g. en,ja,es)' });
   cfg.push({ key: 'sub_langs_secondary', type: 'text', title: 'Secondary subtitle languages (comma ISO codes)' });
-  cfg.push({ key: 'sub_dual', type: 'checkbox', title: 'Dual subtitles (merge primary + secondary)', default: 'unchecked' });
+  cfg.push({ key: 'sub_dual', type: 'checkbox', title: 'Dual subtitles (merge primary + secondary) — Experimental', default: 'unchecked' });
+  // Task 426: AI translation — experimental feature block. Provider keys
+  // feed the "Make {Language} (AI)" picker entries; googletranslate needs no
+  // key; custom needs tr_custom_url + tr_custom_model.
+  cfg.push({ key: 'tr_enabled', type: 'checkbox', title: 'AI subtitle translation (Experimental)', default: 'unchecked' });
+  cfg.push({ key: 'tr_provider', type: 'text', title: 'AI translation provider (gemini|openai|anthropic|deepl|deepseek|xai|mistral|openrouter|cfworkers|googletranslate|custom)' });
+  cfg.push({ key: 'tr_target_langs', type: 'text', title: 'AI translation target languages (comma ISO codes, e.g. ko,hi)' });
+  cfg.push({ key: 'tr_gemini_api_key', type: 'text', title: 'AI: Google Gemini API key' });
+  cfg.push({ key: 'tr_openai_api_key', type: 'text', title: 'AI: OpenAI API key' });
+  cfg.push({ key: 'tr_anthropic_api_key', type: 'text', title: 'AI: Anthropic API key' });
+  cfg.push({ key: 'tr_deepl_api_key', type: 'text', title: 'AI: DeepL API key' });
+  cfg.push({ key: 'tr_deepseek_api_key', type: 'text', title: 'AI: DeepSeek API key' });
+  cfg.push({ key: 'tr_xai_api_key', type: 'text', title: 'AI: xAI (Grok) API key' });
+  cfg.push({ key: 'tr_mistral_api_key', type: 'text', title: 'AI: Mistral API key' });
+  cfg.push({ key: 'tr_openrouter_api_key', type: 'text', title: 'AI: OpenRouter API key' });
+  cfg.push({ key: 'tr_cloudflare_api_key', type: 'text', title: 'AI: Cloudflare key (ACCOUNT_ID|API_TOKEN)' });
+  cfg.push({ key: 'tr_custom_api_key', type: 'text', title: 'AI: Custom provider API key (optional)' });
+  cfg.push({ key: 'tr_custom_url', type: 'text', title: 'AI: Custom provider base URL (https, OpenAI-compatible)' });
+  cfg.push({ key: 'tr_custom_model', type: 'text', title: 'AI: Custom provider model name' });
+  cfg.push({ key: 'tr_model', type: 'text', title: 'AI: model override (defaults per provider)' });
+  cfg.push({ key: 'tr_workflow', type: 'text', title: 'AI translation workflow (xml|numbered)' });
   // Task 318: the febbox ui cookie powers the Aether / 2Peckle / cinecat-FEB
   // source class (the febbox share chain + module API). Deployment-level
   // credential — the dashboard Subtitles-tab/sources credential box and this
@@ -5120,6 +5150,79 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         };
       })
       .filter(s => s.url);
+
+    // ─── Task 426: "Make {Language} (AI)" translation entries ─────────────
+    // The StremioSubMaker flow (github.com/xtremexq/StremioSubMaker, AGPL-3.0
+    // — flow design credited there), ported to this engine: for each
+    // configured target language × the best available source track, the
+    // picker gains one entry whose URL is an xlat ref. Selecting it starts
+    // the background AI job and serves a loading cue; reselecting loads the
+    // finished translation (SubMaker's exact "wait ~1-3 min, reselect" UX).
+    // Picker-face ONLY (never /stream cards), gated on the install actually
+    // configuring translation (provider + targets + usable key), bounded
+    // (≤6 sources × targets, 24 entries total), and keyed by the same
+    // capability-token rules as every track — no key material in URLs.
+    let makeCount = 0;
+    try {
+      const tr = ac.subTranslation;
+      if (tr?.enabled && Array.isArray(tr.targets) && tr.targets.length && list.length) {
+        const trEnv = envTrConfig();
+        const trKeys = { ...(trEnv.keys || {}), ...(tr.keys || {}) };
+        const trProvider = (tr.provider || trEnv.provider || '').trim().toLowerCase();
+        const provOk = trProvider === 'googletranslate'
+          || (trProvider === 'custom' && (tr.customUrl || trEnv.customUrl) && (tr.customModel || trEnv.customModel || tr.model || trEnv.model))
+          || (TR_PROVIDERS.some((p) => p.id === trProvider) && !!(trKeys[trProvider] || trEnv.keys?.[trProvider]))
+          // No explicit provider chosen: the engine auto-rides the single
+          // keyed provider (subtitleTranslation.effectiveProviderAuto).
+          || (!trProvider && (() => { const keyed = TR_PROVIDERS.filter((p) => p.keyRequired && (trKeys[p.id] || trEnv.keys?.[p.id] || '').trim()); return keyed.length === 1 ? keyed[0].id : null; })());
+        if (provOk) {
+          // One ranked source per language (singles only — translating a
+          // merged dual track would translate the pair twice over).
+          const srcTracks = [];
+          const seenLangs = new Set();
+          for (const t of list) {
+            if (!t?.url || t.dual) continue;
+            const code = String(t.lang || '').toLowerCase();
+            if (!SUB_LANG_BY_CODE[code] || seenLangs.has(code)) continue;
+            const tok = /\/subtitle-file\/([A-Za-z0-9_-]+?)(?:\.vtt)?(?:[?#]|$)/i.exec(String(t.url));
+            const srcRef = tok ? decodeTrackRef(tok[1]) : null;
+            if (!srcRef || !srcRef.p || srcRef.p === 'dual' || srcRef.p === 'xlat') continue;
+            seenLangs.add(code);
+            srcTracks.push({ track: t, srcRef });
+            if (srcTracks.length >= 6) break;
+          }
+          for (const target of tr.targets) {
+            if (!SUB_LANG_BY_CODE[target] || makeCount >= 24) continue;
+            const tName = SUB_LANG_BY_CODE[target].name;
+            for (const { track, srcRef } of srcTracks) {
+              if (srcRef.l === target || makeCount >= 24) continue;
+              const srcLabel = String(track.label || SUB_LANG_BY_CODE[srcRef.l]?.name || srcRef.l);
+              const ref = { p: 'xlat', src: srcRef, to: target, w: tr.workflow === 'numbered' ? 'n' : 'x', k: srcRef.k || '' };
+              const url = trackUrlFor(hostUrlFromReq(req), ref);
+              if (!url) continue;
+              out.push({
+                id: `phoenix-make-${makeCount + 1}`,
+                lang: target,
+                label: `Make ${tName} (AI) — from ${srcLabel}`,
+                url,
+              });
+              makeCount++;
+            }
+          }
+        }
+      }
+    } catch { /* Make entries are additive — a builder bug never breaks the picker */ }
+
+    // ─── Task 426: EXPERIMENTAL marks (owner order: "add experimental mark
+    // for dual subtitles") — dual ships flagged everywhere it is configured:
+    // the manifest key title below, the dashboard Subtitles tab, and this
+    // picker label (the merged track itself carries the marker in Stremio
+    // clients that render labels).
+    if (ac.subDual) {
+      for (const t of out) {
+        if (t.dual && t.label && !/\(experimental\)/i.test(t.label)) t.label = `${t.label} — Experimental`;
+      }
+    }
     // Task 285 r3: SELF-DIAGNOSTICS for the "secondary/dual subtitles not
     // showing" class — the failure is invisible from outside (empty picker =
     // zero candidates, zero keys, config lost, or race timeout all render the
@@ -5173,6 +5276,9 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         `keys=${keyCount}`, `primary=${langsP}`, `secondary=${langsS}`, `dual=${dualOn ? 1 : 0}`,
         `tracks=${out.length}`, `dualTracks=${out.filter((t) => String(t.lang || '').includes('+') || /dual/i.test(t.label || '')).length}`,
         `raceTimeout=${raceTimedOut}`,
+        // Task 426: how many AI-translation entries this picker carries (0
+        // when translation is unconfigured — the honest default).
+        makeCount ? `make=${makeCount}` : null,
         // Task 317: where the subtitle config came from — store / query /
         // owner-default / query-sync-store / none. The "secondary never
         // shows" class is a CONFIG-DELIVERY failure; this makes the delivery
@@ -5214,8 +5320,11 @@ app.get('/subtitle-file/:ref', async (req, res) => {
   const rawRef = String(req.params.ref || '').replace(/\.vtt$/i, '');
   const ref = decodeTrackRef(rawRef);
   // Task 285 r17: keyless granite refs materialize like any provider ref.
+  // Task 426: xlat refs (AI translation) carry the SOURCE ref inside and
+  // materialize through the same allowlisted single-ref paths.
   if (!ref || typeof ref.p !== 'string'
-    || (ref.p !== 'dual' && !SUB_PROVIDERS.some((p) => p.id === ref.p) && !KEYLESS_PROVIDER_IDS.includes(ref.p))) {
+    || (ref.p !== 'dual' && ref.p !== 'xlat'
+      && !SUB_PROVIDERS.some((p) => p.id === ref.p) && !KEYLESS_PROVIDER_IDS.includes(ref.p))) {
     return res.status(400).send('bad subtitle ref');
   }
   try {
@@ -5259,7 +5368,13 @@ app.get('/subtitle-file/:ref', async (req, res) => {
       return res.status(404).send('subtitle unavailable');
     }
     res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
-    res.setHeader('Cache-Control', 'public, max-age=21600');
+    // Task 426: a still-RUNNING translation job must never pin its loading
+    // cue, and a FAILED job's honest error cue must not pin either (the
+    // cooldown-lapsed retry has to reach the player) — both ride a 5s TTL
+    // while finished translations cache 6h like every other track.
+    const trState = ref.p === 'xlat' ? trJobState(ref) : null;
+    if (trState === 'pending' || trState === 'error') res.setHeader('Cache-Control', 'public, max-age=5');
+    else res.setHeader('Cache-Control', 'public, max-age=21600');
     if (isJimakuServe) logger.info(`[jimaku-ship] materialize ok bytes=${Buffer.byteLength(vtt, 'utf8')} ms=${Date.now() - serveT0}`);
     res.send(vtt);
   } catch (e) {
@@ -5292,6 +5407,37 @@ app.post('/api/subtitles/test-keys', mkTier(SUBKEY_TEST_LIMIT_GLOBAL, () => 'glo
   ]);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ results, languages: SUB_LANGUAGES });
+});
+
+// ─── Task 426: real-time AI translation provider test (configure UI) ─────
+// One real one-cue translation round-trip per press. Same CSRF posture as
+// test-keys (same-origin browser or operator token) — the endpoint spends
+// the install's AI quota and must not be scriptable cross-origin.
+app.post('/api/subtitles/test-translation', mkTier(SUBKEY_TEST_LIMIT_GLOBAL, () => 'global', 'subkey-test-global'), mkTier(SUBKEY_TEST_LIMIT_PER_CLIENT, xffClientKey, 'subkey-test-per-client'), async (req, res) => {
+  const origin = String(req.headers.origin || '');
+  const host = String(req.headers.host || '');
+  const originOk = origin && /^https?:\/\//i.test(origin) && new URL(origin).host === host;
+  const tokenOk = process.env.ADDON_PASSWORD && addonPasswordMatches(req.headers['x-phoenix-token']);
+  if (!originOk && !tokenOk) {
+    return res.status(403).json({ error: 'Provider testing requires a same-origin browser request or the operator token.' });
+  }
+  const body = (req.body && typeof req.body === 'object') ? req.body : {};
+  const provider = String(body.provider || '').trim().toLowerCase();
+  const trCfg = {
+    provider,
+    keys: {},
+    model: typeof body.model === 'string' ? body.model.trim().slice(0, 120) : '',
+    customUrl: typeof body.customUrl === 'string' ? body.customUrl.trim().slice(0, 300) : '',
+    customModel: typeof body.customModel === 'string' ? body.customModel.trim().slice(0, 120) : '',
+  };
+  // Key rides the body under the provider id; googletranslate needs none.
+  if (typeof body.key === 'string' && body.key.trim()) trCfg.keys[provider] = body.key.trim().slice(0, 400);
+  const result = await Promise.race([
+    testTrProvider(fetcher, { hostUrl: hostUrlFromReq(req) }, provider, trCfg),
+    new Promise(resolve => setTimeout(() => resolve({ provider, valid: false, message: 'Provider test timed out (90s cap exceeded upstream)', latencyMs: 90_000 }), 60_000)),
+  ]);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ result, providers: TR_PROVIDERS.map((p) => ({ id: p.id, label: p.label, keyRequired: p.keyRequired, defaultModel: p.defaultModel, keyHint: p.keyHint || '' })) });
 });
 
 // Real-time source status — the payload the configure UI's per-source dots

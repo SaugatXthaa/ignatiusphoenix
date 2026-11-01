@@ -1612,9 +1612,30 @@ const SUB_PROVIDERS_UI = [
   { id: "subdl", name: "SubDL", site: "https://subdl.com", keyUrl: "https://subdl.com/", configKey: "subdl_api_key", hint: "subdl.com" },
   { id: "wyzie", name: "Wyzie Subs", site: "https://sub.wyzie.io", keyUrl: "https://sub.wyzie.io/", configKey: "wyzie_api_key", hint: "free key at sub.wyzie.io" },
   { id: "jimaku", name: "Jimaku", site: "https://jimaku.cc", keyUrl: "https://jimaku.cc/", configKey: "jimaku_api_key", hint: "jimaku.cc (anime subs — romaji/english/japanese titles)" },
+  // Task 426 (StremioSubMaker port): the fifth keyed provider — Subs.ro,
+  // Romanian-focused inventory (ro/en/ita/fra/ger/ung/gre/por/spa).
+  { id: "subsro", name: "Subs.ro", site: "https://subs.ro", keyUrl: "https://subs.ro/api", configKey: "subsro_api_key", hint: "subs.ro — Romanian-first inventory (ro, en, it, fr, de, hu, el, pt, es)" },
 ];
 const SUB_CONFIG_KEYS = SUB_PROVIDERS_UI.map((p) => p.configKey);
 const SUB_KEY_IDS = SUB_PROVIDERS_UI.map((p) => p.id);
+// ── Task 426: AI translation providers (SubMaker port, Experimental) ──
+// Mirror of the server-side TR_PROVIDERS table (src/utils/subtitleTranslation.js).
+// One provider is ACTIVE (trProvider); its key box rides below the picker.
+// googletranslate needs no key; custom needs a base URL + model.
+const TR_PROVIDERS_UI = [
+  { id: "gemini", label: "Google Gemini", configKey: "tr_gemini_api_key", keyRequired: true, defaultModel: "gemini-flash-latest", hint: "aistudio.google.com — free tier available" },
+  { id: "openai", label: "OpenAI", configKey: "tr_openai_api_key", keyRequired: true, defaultModel: "gpt-4o-mini", hint: "platform.openai.com" },
+  { id: "anthropic", label: "Anthropic Claude", configKey: "tr_anthropic_api_key", keyRequired: true, defaultModel: "claude-3-5-haiku-latest", hint: "console.anthropic.com" },
+  { id: "deepl", label: "DeepL", configKey: "tr_deepl_api_key", keyRequired: true, defaultModel: "", hint: "free keys end with :fx" },
+  { id: "deepseek", label: "DeepSeek", configKey: "tr_deepseek_api_key", keyRequired: true, defaultModel: "deepseek-chat", hint: "platform.deepseek.com" },
+  { id: "xai", label: "xAI (Grok)", configKey: "tr_xai_api_key", keyRequired: true, defaultModel: "grok-2-latest", hint: "console.x.ai" },
+  { id: "mistral", label: "Mistral", configKey: "tr_mistral_api_key", keyRequired: true, defaultModel: "mistral-small-latest", hint: "console.mistral.ai" },
+  { id: "openrouter", label: "OpenRouter", configKey: "tr_openrouter_api_key", keyRequired: true, defaultModel: "openai/gpt-4o-mini", hint: "openrouter.ai — one key, many models" },
+  { id: "cfworkers", label: "Cloudflare AI", configKey: "tr_cloudflare_api_key", keyRequired: true, defaultModel: "@cf/meta/llama-3.1-8b-instruct", hint: "key format: ACCOUNT_ID|API_TOKEN" },
+  { id: "googletranslate", label: "Google Translate", configKey: "", keyRequired: false, defaultModel: "", hint: "no key needed — unofficial free endpoint" },
+  { id: "custom", label: "Custom (OpenAI-compatible)", configKey: "tr_custom_api_key", keyRequired: false, defaultModel: "", hint: "Ollama / LM Studio / LocalAI — needs base URL + model" },
+];
+const TR_PROVIDER_IDS_UI = TR_PROVIDERS_UI.map((p) => p.id);
 // Task 268 (user): the Subtitles save-gate warning shows this EXACT text,
 // same to same, never reworded — "for subtitle warning only" (no other
 // warning text in the app may change).
@@ -3321,7 +3342,7 @@ function App() {
   // master switch (subtitlesDisabled inverted) lives at the TOP of the
   // Subtitles tab ONLY (Task 268 removed the Sources-tab copy);
   // every setting below is only configurable while it is ON.
-  const [subKeys, setSubKeys] = useState({ subsource: "", subdl: "", wyzie: "", jimaku: "" });
+  const [subKeys, setSubKeys] = useState({ subsource: "", subdl: "", wyzie: "", jimaku: "", subsro: "" });
   // Task 318: the febbox ui cookie — the deployment-level credential that
   // powers the Aether / 2Peckle / cinecat-FEB source class. Rides the saved
   // config as febbox_ui_token exactly like the subtitle provider keys.
@@ -3383,6 +3404,21 @@ function App() {
   const [subTypes, setSubTypes] = useState({ translated: true, retail: true, machine: true, forced: true });
   const [subHi, setSubHi] = useState("include");
   const [subPlatform, setSubPlatform] = useState("app");
+  // ── Task 426: AI translation state (SubMaker port, Experimental) ──
+  // One active provider; its key box + optional model override; target
+  // languages are the picker's "Make {Language} (AI)" entry set.
+  const [trEnabled, setTrEnabled] = useState(false);
+  const [trProvider, setTrProvider] = useState("gemini");
+  const [trKeys, setTrKeys] = useState({});
+  const [trTargets, setTrTargets] = useState([]);
+  const [trModel, setTrModel] = useState("");
+  const [trWorkflow, setTrWorkflow] = useState("xml");
+  const [trCustomUrl, setTrCustomUrl] = useState("");
+  const [trCustomModel, setTrCustomModel] = useState("");
+  const [trTest, setTrTest] = useState(null);
+  const [trTesting, setTrTesting] = useState(false);
+  const [trLangQuery, setTrLangQuery] = useState("");
+  const [trDdOpen, setTrDdOpen] = useState(false);
   // Save gating (user contract): Subtitles ON requires ≥1 provider key that
   // the live Test API key verdict marks VALID — otherwise Save is refused
   // for signed-in users and the create-password dialog never opens for new
@@ -4093,7 +4129,7 @@ function App() {
   // so a Themes-tab-only edit or a FebBox-cookie-only edit IS a version diff
   // and MUST light "Save this change" in the same commit (the memos used to
   // return the cached false and the edit indicator silently lied).
-  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]);
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trTargets, trModel, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]);
   // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
   // "reload + re-login must reset to the last-saved settings for the main
   // overview AND all config versions, with no save prompt for discarded
@@ -4120,7 +4156,7 @@ function App() {
   // Task 387 (P3 hunt): activeTemplateId joins the deps — buildConfig emits
   // formatter_active_id from it, so an apply/clear that changes the build
   // MUST recompute the dirty verdict in the same commit.
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]);
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trTargets, trModel, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -4218,7 +4254,7 @@ function App() {
       setSavedBaseline(stableConfigJson(buildConfig()));
     } catch { /* keep the interim baseline */ }
   // Task 387: activeTemplateId joins the deps (buildConfig emits the marker).
-  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trTargets, trModel, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -5622,6 +5658,19 @@ function App() {
     if (subTypesCsv) config.sub_types = subTypesCsv;
     if (subHi && subHi !== "include") config.sub_hi = subHi;
     if (subPlatform && subPlatform !== "app") config.sub_platform = subPlatform;
+    // ── Task 426: AI translation (Experimental) rides the saved config with
+    // the same emit rules as the sub keys: keys only when non-empty,
+    // targets as an ordered csv, enabled only when on.
+    if (trEnabled) config.tr_enabled = "on";
+    if (trProvider) config.tr_provider = trProvider;
+    if (Array.isArray(trTargets) && trTargets.length) config.tr_target_langs = trTargets.join(",");
+    for (const p of TR_PROVIDERS_UI) {
+      if (p.configKey && trKeys?.[p.id]) config[p.configKey] = trKeys[p.id];
+    }
+    if (String(trCustomUrl || "").trim()) config.tr_custom_url = String(trCustomUrl).trim();
+    if (String(trCustomModel || "").trim()) config.tr_custom_model = String(trCustomModel).trim();
+    if (String(trModel || "").trim()) config.tr_model = String(trModel).trim();
+    if (trWorkflow && trWorkflow !== "xml") config.tr_workflow = trWorkflow;
     if (disableDirect) config.disable_direct = "on";
     if (minSizeGb !== "" && Number(minSizeGb) > 0) config.min_size_gb = Number(minSizeGb);
     if (maxSizeGb !== "" && Number(maxSizeGb) > 0) config.max_size_gb = Number(maxSizeGb);
@@ -5961,7 +6010,7 @@ function App() {
   // lists and the dual toggle survived both paths (a reset that kept API
   // keys was never a reset).
   function resetSubtitleDraftSettings() {
-    setSubKeys({ subsource: "", subdl: "", wyzie: "", jimaku: "" });
+    setSubKeys({ subsource: "", subdl: "", wyzie: "", jimaku: "", subsro: "" });
     setSubTest(null);
     setSubTestSig("");
     setSubPrimaryLangs(["en"]);
@@ -5970,6 +6019,18 @@ function App() {
     setSubTypes({ translated: true, retail: true, machine: true, forced: true });
     setSubHi("include");
     setSubPlatform("app");
+    // Task 426: translation state resets with the rest of the draft.
+    setTrEnabled(false);
+    setTrProvider("gemini");
+    setTrKeys({});
+    setTrTargets([]);
+    setTrModel("");
+    setTrWorkflow("xml");
+    setTrCustomUrl("");
+    setTrCustomModel("");
+    setTrTest(null);
+    setTrLangQuery("");
+    setTrDdOpen(false);
     setSubLangQueryP("");
     setSubLangQueryS("");
     setSaveGateMsg(null);
@@ -6080,7 +6141,7 @@ function App() {
   // the fresh render and presses Save with the restored values.
   function restoreSubRescue() {
     if (!subRescue) return;
-    setSubKeys({ subsource: "", subdl: "", wyzie: "", jimaku: "", ...(subRescue.keys || {}) });
+    setSubKeys({ subsource: "", subdl: "", wyzie: "", jimaku: "", subsro: "", ...(subRescue.keys || {}) });
     setSubPrimaryLangs(Array.isArray(subRescue.primary) && subRescue.primary.length ? subRescue.primary : ["en"]);
     setSubSecondaryLangs(Array.isArray(subRescue.secondary) ? subRescue.secondary : []);
     setSubDual(!!subRescue.dual);
@@ -6923,7 +6984,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme]);
+  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trTargets, trModel, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme]);
   // Task 226 (img 5086/5087): the copied overview URL and the Install
   // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
   // before the effect re-ran (or on a restored tab) handed out the giant
@@ -8245,6 +8306,7 @@ function App() {
       subdl: typeof config.subdl_api_key === "string" ? config.subdl_api_key : "",
       wyzie: typeof config.wyzie_api_key === "string" ? config.wyzie_api_key : "",
       jimaku: typeof config.jimaku_api_key === "string" ? config.jimaku_api_key : "",
+      subsro: typeof config.subsro_api_key === "string" ? config.subsro_api_key : "",
     });
     // Task 318: restore the febbox credential with the same flat-map shape.
     setFebboxToken(typeof config.febbox_ui_token === "string" ? config.febbox_ui_token : "");
@@ -8272,6 +8334,28 @@ function App() {
     })());
     setSubHi(["exclude", "only"].includes(String(config.sub_hi || "")) ? String(config.sub_hi) : "include");
     setSubPlatform(String(config.sub_platform || "") === "webapp" ? "webapp" : "app");
+    // ── Task 426: restore the AI translation state (always full-shape —
+    // absent fields are the defaults, mirroring the sub-keys restore).
+    setTrEnabled(config.tr_enabled === "on" || config.tr_enabled === true);
+    setTrProvider(TR_PROVIDER_IDS_UI.includes(String(config.tr_provider || "")) ? String(config.tr_provider) : "gemini");
+    setTrTargets(
+      (Array.isArray(config.tr_target_langs) ? config.tr_target_langs : String(config.tr_target_langs || "").split(","))
+        .map((c) => String(c || "").trim().toLowerCase())
+        .filter((c) => /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(c))
+        .slice(0, 6)
+    );
+    setTrKeys((() => {
+      const next = {};
+      for (const p of TR_PROVIDERS_UI) {
+        if (p.configKey && typeof config[p.configKey] === "string" && config[p.configKey].trim()) next[p.id] = config[p.configKey].trim().slice(0, 400);
+      }
+      return next;
+    })());
+    setTrCustomUrl(typeof config.tr_custom_url === "string" ? config.tr_custom_url : "");
+    setTrCustomModel(typeof config.tr_custom_model === "string" ? config.tr_custom_model : "");
+    setTrModel(typeof config.tr_model === "string" ? config.tr_model : "");
+    setTrWorkflow(String(config.tr_workflow || "") === "numbered" ? "numbered" : "xml");
+    setTrTest(null);
     setSubTest(null); // stale verdicts never survive a restore
     setSubTestSig("");
     // Task 285 r4: login restores are the one place the SERVER's own bytes
@@ -9496,9 +9580,15 @@ function App() {
                   ),
                   h("div", { className: "option-row", style: { marginTop: "14px" } },
                     h("span", { className: "option-label" }, "Dual subtitles", h("span", { className: "help-icon", "data-tooltip": "Merges your primary and secondary languages into one track: primary bold on top, secondary italic beneath ('> line'). The secondary is auto-aligned to the primary's timeline first (constant offsets, fps drift and cut shifts), so both lines follow the same speech. Off = both languages still return as separate tracks you can switch between." }, "?")),
-                    h("button", { type: "button", role: "switch", "aria-checked": subDual, "aria-label": "Dual subtitles on/off", className: `switch${subDual ? " is-on" : ""}`, onClick: () => setSubDual((v) => !v) }),
+                    // Task 426 (owner: "add experimental mark for dual subtitles"):
+                    // the flag lives beside the control — visible before you
+                    // toggle, not buried in a tooltip.
+                    h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px" } },
+                      h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" }, title: "Experimental — merging and auto-alignment are still being tuned; report anything odd" }, "Experimental"),
+                      h("button", { type: "button", role: "switch", "aria-checked": subDual, "aria-label": "Dual subtitles on/off", className: `switch${subDual ? " is-on" : ""}`, onClick: () => setSubDual((v) => !v) }),
+                    ),
                   ),
-                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — every primary×secondary pair you picked gets its own merged track when subtitles exist for the title, labeled like "Dual (ENG+NEP) - English + Nepali" in the player. Both languages also stay available as single tracks.`) : null,
+                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — every primary×secondary pair you picked gets its own merged track when subtitles exist for the title, labeled like "Dual (ENG+NEP) - English + Nepali" in the player. Both languages also stay available as single tracks. Experimental: alignment quality varies by title.`) : null,
                   !subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
                   // Task 424 (user: "still not yet dual subtitles … verify
                   // everything"): the verified NuvioMobile(-Enhanced) picker
@@ -9607,6 +9697,132 @@ function App() {
                         h("span", null, label),
                       )),
                   ),
+                ),
+                // ── Task 426: AI Translation (SubMaker port) — EXPERIMENTAL ──
+                // All 11 providers from the reference repo, one active at a
+                // time. Selecting a target language mints "Make {Language}
+                // (AI)" picker entries; selecting one in the player starts
+                // the translation and a reselect loads it.
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "AI Translation"),
+                    h("span", { className: "section-meta" }, `Experimental · ${trEnabled ? "on" : "off"} · ${trTargets.length} target${trTargets.length === 1 ? "" : "s"}`),
+                  ),
+                  h("p", { style: { margin: "0 0 12px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } },
+                    "EXPERIMENTAL. Adds \u201CMake {Language} (AI)\u201D entries to the subtitle picker: pick one, wait ~1\u20133 minutes while your AI provider translates a source subtitle, then reselect the entry to load it. Translations are cached; a provider key (or the keyless Google Translate) is required."),
+                  h("div", { className: "option-row", style: { marginBottom: "12px" } },
+                    h("span", { className: "option-label" }, "Enable AI translation"),
+                    h("button", { type: "button", role: "switch", "aria-checked": trEnabled, "aria-label": "AI translation on/off", className: `switch${trEnabled ? " is-on" : ""}`, onClick: () => setTrEnabled((v) => !v) }),
+                  ),
+                  trEnabled ? h("div", { style: { display: "grid", gap: "12px" } },
+                    // Provider picker — pill cards, one active.
+                    h("div", null,
+                      h("span", { className: "option-label", style: { display: "block", marginBottom: "8px" } }, "Provider"),
+                      h("div", { className: "sub-type-grid" },
+                        TR_PROVIDERS_UI.map((p) =>
+                          h("button", {
+                            type: "button", key: p.id,
+                            className: `sub-type-card${trProvider === p.id ? " is-active" : ""}`,
+                            "aria-pressed": trProvider === p.id,
+                            title: p.hint || "",
+                            onClick: () => { setTrProvider(p.id); setTrTest(null); },
+                          },
+                            h("span", { className: "sub-type-check" }, trProvider === p.id ? h(Check, { size: 13 }) : null),
+                            h("span", { className: "sub-type-label" }, p.label),
+                          )),
+                      ),
+                      (() => {
+                        const p = TR_PROVIDERS_UI.find((x) => x.id === trProvider);
+                        return p ? h("span", { style: { display: "block", marginTop: "8px", color: "var(--subtle)", fontSize: "0.74rem" } }, p.hint) : null;
+                      })(),
+                    ),
+                    // Active provider key box + live test (googletranslate has none).
+                    (() => {
+                      const p = TR_PROVIDERS_UI.find((x) => x.id === trProvider);
+                      if (!p || !p.configKey) return null;
+                      return h("div", { style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },
+                        h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
+                          h("span", { style: { fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } }, `${p.label} API key`),
+                          h("span", { className: `subkey-chip${trTest ? (trTest.valid ? " is-ok" : " is-bad") : ""}`, title: trTest?.message || "" },
+                            trTesting ? "Testing\u2026" : trTest ? (trTest.valid ? "Valid" : "Invalid") : (String(trKeys?.[p.id] || "").trim() ? "Untested" : "Optional")),
+                        ),
+                        h("input", {
+                          type: "text",
+                          value: trKeys?.[p.id] || "",
+                          placeholder: `${p.label} API key${p.id === "cfworkers" ? " (ACCOUNT_ID|API_TOKEN)" : ""}`,
+                          "aria-label": `${p.label} API key`,
+                          onChange: (e) => setTrKeys((prev) => ({ ...(prev || {}), [p.id]: e.target.value })),
+                        }),
+                        h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, p.hint),
+                        h("div", { style: { display: "flex", gap: "10px", flexWrap: "wrap", marginTop: "4px" } },
+                          h("button", {
+                            className: "button", type: "button", disabled: trTesting,
+                            onClick: async () => {
+                              if (trTesting) return;
+                              setTrTesting(true);
+                              try {
+                                const r = await fetchResilient("/api/subtitles/test-translation", {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ provider: p.id, key: trKeys?.[p.id] || "", model: trModel || "", customUrl: trCustomUrl || "", customModel: trCustomModel || "" }),
+                                });
+                                const data = await r.json();
+                                setTrTest(data?.result || { valid: false, message: "Test request failed" });
+                              } catch {
+                                setTrTest({ valid: false, message: "Test request failed" });
+                              } finally {
+                                setTrTesting(false);
+                              }
+                            },
+                          }, trTesting ? "Testing\u2026" : "Test provider"),
+                        ),
+                      );
+                    })(),
+                    // Custom provider needs URL + model.
+                    trProvider === "custom" ? h("div", { style: { display: "grid", gap: "8px" } },
+                      h("input", { type: "text", value: trCustomUrl, placeholder: "Base URL — https://your-server/v1 (OpenAI-compatible)", "aria-label": "Custom provider base URL", onChange: (e) => setTrCustomUrl(e.target.value) }),
+                      h("input", { type: "text", value: trCustomModel, placeholder: "Model name (e.g. qwen2.5:7b)", "aria-label": "Custom provider model", onChange: (e) => setTrCustomModel(e.target.value) }),
+                      h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, "Private/loopback addresses are refused; https required."),
+                    ) : null,
+                    // Optional model override (skipped for keyless/no-model).
+                    !("" === (TR_PROVIDERS_UI.find((x) => x.id === trProvider) || {}).defaultModel || trProvider === "custom") ? h("input", {
+                      type: "text", value: trModel,
+                      placeholder: `Model override (default: ${(TR_PROVIDERS_UI.find((x) => x.id === trProvider) || {}).defaultModel})`,
+                      "aria-label": "AI model override",
+                      onChange: (e) => setTrModel(e.target.value),
+                    }) : null,
+                    // Workflow segmented (SubMaker's two sync workflows).
+                    h("div", null,
+                      h("span", { className: "option-label", style: { display: "block", marginBottom: "8px" } }, "Translation workflow"),
+                      h("div", { className: "sub-seg-row" },
+                        [["xml", "XML Tags", "Best sync — entries reconstructed by id (default)"], ["numbered", "Numbered", "Reattaches original timestamps by entry number"]].map(([id, label, tip]) =>
+                          h("button", {
+                            type: "button", key: id, title: tip,
+                            className: `sub-seg-card${trWorkflow === id ? " is-active" : ""}`,
+                            "aria-pressed": trWorkflow === id,
+                            onClick: () => setTrWorkflow(id),
+                          },
+                            h("span", null, label),
+                          )),
+                      ),
+                    ),
+                    // Target languages — same alphabetical dropdown.
+                    h("div", { className: "option-block" },
+                      h("span", { className: "option-label" }, "Target languages", h("span", { className: "help-icon", "data-tooltip": "Each selected language adds \u201CMake {Language} (AI)\u201D entries to the subtitle picker for every source subtitle language found. Cap: 6 targets, 24 entries per picker." }, "?")),
+                      subLangDropdown({
+                        selected: trTargets,
+                        onToggle: (code) => setTrTargets((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (prev.length >= 6 ? prev : [...prev, code])),
+                        onClear: () => setTrTargets([]),
+                        open: trDdOpen,
+                        setOpen: setTrDdOpen,
+                        query: trLangQuery,
+                        setQuery: setTrLangQuery,
+                        label: "Select target languages (max 6)",
+                      }),
+                    ),
+                    h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.74rem", lineHeight: 1.5 } },
+                      "Keys are sent only to this addon's server and the AI provider you chose — never embedded in subtitle URLs. Translation jobs are rate-limited (2 per install concurrently, 6 per server) and cached for 6 hours."),
+                  ) : null,
                 ),
                 // ── How delivery works (no rate-limit warnings anywhere) ──
                 h("section", { className: "section", style: { marginTop: "16px" } },

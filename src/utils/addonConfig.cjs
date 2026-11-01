@@ -220,6 +220,10 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     subPrimaryLangs: null,     // [ISO-639-1 codes] user order
     subSecondaryLangs: null,   // [ISO-639-1 codes] user order
     subDual: false,            // dual-subtitle merge toggle
+    // Task 426: AI translation (StremioSubMaker port) — null = no tr_* keys
+    // present; shape: { enabled, provider, targets, keys, model, workflow,
+    // customUrl, customModel }.
+    subTranslation: null,
     hasAny: false,
   };
   if (!raw || typeof raw !== 'object') return cfg;
@@ -358,7 +362,9 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     return out;
   };
   const subKeys = {};
-  for (const k of ['subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key']) {
+  // Task 426: the fifth keyed provider (Subs.ro, StremioSubMaker port) joins
+  // the same subKeys admission list — one trim+cap rule for every key.
+  for (const k of ['subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key', 'subsro_api_key']) {
     const v = raw[k];
     if (typeof v === 'string' && v.trim()) subKeys[k] = v.trim().slice(0, 300);
   }
@@ -396,6 +402,45 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     // silently dropped here. A checked native toggle now maps to 'webapp'
     // (the only platform the web dashboard has ever shipped).
     else if (pl === 'on' || pl === '1' || pl === 'true') { cfg.subPlatform = 'webapp'; cfg.hasAny = true; }
+  }
+
+  // ── Task 426: AI translation config (StremioSubMaker port, experimental) ──
+  // Admission-only here (shapes + caps); the engine's TR_PROVIDERS table is
+  // the single source of truth for ids/models. Segments stay small: keys
+  // trim to 300 like every other secret, targets cap at 6, model at 120.
+  const on2 = on; // alias for readability below
+  const trProviderRaw = typeof raw.tr_provider === 'string' ? raw.tr_provider.trim().toLowerCase() : '';
+  const trTargets = [];
+  {
+    const arr = Array.isArray(raw.tr_target_langs) ? raw.tr_target_langs : String(raw.tr_target_langs ?? '').split(',');
+    for (const c of arr) {
+      const code = String(c || '').trim().toLowerCase();
+      if (/^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(code) && !trTargets.includes(code)) trTargets.push(code);
+      if (trTargets.length >= 6) break;
+    }
+  }
+  const trKeys = {};
+  for (const k of ['tr_gemini_api_key', 'tr_openai_api_key', 'tr_anthropic_api_key', 'tr_deepl_api_key', 'tr_deepseek_api_key', 'tr_xai_api_key', 'tr_mistral_api_key', 'tr_openrouter_api_key', 'tr_cloudflare_api_key', 'tr_custom_api_key']) {
+    const v = raw[k];
+    if (typeof v === 'string' && v.trim()) trKeys[k] = v.trim().slice(0, 300);
+  }
+  const trCustomUrl = typeof raw.tr_custom_url === 'string' ? raw.tr_custom_url.trim().slice(0, 300) : '';
+  if (raw.tr_enabled != null || trProviderRaw || trTargets.length || Object.keys(trKeys).length || trCustomUrl
+    || (typeof raw.tr_model === 'string' && raw.tr_model.trim()) || raw.tr_workflow != null) {
+    cfg.subTranslation = {
+      // enabled is ONLY true when something actionable rides along — a stray
+      // tr_enabled=on without provider/targets/keys must never mint Make
+      // entries that would 404 at materialization.
+      enabled: on2(raw.tr_enabled) === true && !!(trProviderRaw || Object.keys(trKeys).length) && trTargets.length > 0,
+      provider: trProviderRaw,
+      targets: trTargets,
+      keys: trKeys,
+      model: typeof raw.tr_model === 'string' ? raw.tr_model.trim().slice(0, 120) : '',
+      workflow: raw.tr_workflow === 'numbered' ? 'numbered' : 'xml',
+      customUrl: trCustomUrl,
+      customModel: typeof raw.tr_custom_model === 'string' ? raw.tr_custom_model.trim().slice(0, 120) : '',
+    };
+    cfg.hasAny = true;
   }
   return cfg;
 }

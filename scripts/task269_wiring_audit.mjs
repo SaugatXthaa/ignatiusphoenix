@@ -16,6 +16,9 @@ const idx = readFileSync(join(ROOT, 'src/index.js'), 'utf8');
 const ac = readFileSync(join(ROOT, 'src/utils/addonConfig.cjs'), 'utf8');
 const sr = readFileSync(join(ROOT, 'src/utils/StreamResolver.js'), 'utf8');
 const sp = readFileSync(join(ROOT, 'src/utils/subtitleProviders.js'), 'utf8');
+// Task 426: the AI translation engine is its own module — full-chain consume
+// needles may live there.
+const tr = readFileSync(join(ROOT, 'src/utils/subtitleTranslation.js'), 'utf8');
 
 let pass = 0, fail = 0; const fails = [];
 const ok = (cond, name) => { if (cond) { pass++; } else { fail++; fails.push(name); console.error(`FAIL ${name}`); } };
@@ -93,7 +96,7 @@ function chain(name, { emit, manifest, parse, consume }) {
   ok(emit.every((n) => has(ui, n)), `${name}: UI emits → ${emit.length} marker(s)`);
   if (manifest) ok(has(idx, manifest), `${name}: manifest registers`);
   ok(parse.every((n) => (has(ac, n) || has(idx, n))), `${name}: server parses → ${parse.length} marker(s)`);
-  ok(consume.every((n) => (has(sr, n) || has(idx, n) || has(ui, n) || has(sp, n))), `${name}: consumed → ${consume.length} marker(s)`);
+  ok(consume.every((n) => (has(sr, n) || has(idx, n) || has(ui, n) || has(sp, n) || has(tr, n))), `${name}: consumed → ${consume.length} marker(s)`);
 }
 chain('subtitles_disabled', {
   emit: ['if (subtitlesDisabled) config.subtitles_disabled = "on";'],
@@ -128,6 +131,51 @@ chain('jimaku_api_key', {
   manifest: "key: 'jimaku_api_key'",
   parse: ["'jimaku_api_key'"],
   consume: ['jimaku'],
+});
+// Task 426 (StremioSubMaker port): the fifth keyed provider + the AI
+// translation block. Every chain below was verified live at its gate site
+// when it shipped (worklog Task 426).
+chain('subsro_api_key', {
+  emit: ['subsro: ""'],
+  manifest: "key: 'subsro_api_key'",
+  parse: ["'subsro_api_key'", 'cfg.subKeys = subKeys'],
+  consume: ['searchSubsRo'],
+});
+chain('tr_enabled', {
+  emit: ['if (trEnabled) config.tr_enabled = "on";'],
+  manifest: "key: 'tr_enabled'",
+  parse: ['on2(raw.tr_enabled)'],
+  consume: ['tr?.enabled'],
+});
+chain('tr_provider', {
+  emit: ['config.tr_provider = trProvider;'],
+  manifest: "key: 'tr_provider'",
+  parse: ['trProviderRaw'],
+  consume: ['sanitizeProvider(raw.tr_provider)'],
+});
+chain('tr_target_langs', {
+  emit: ['config.tr_target_langs = trTargets.join(",");'],
+  manifest: "key: 'tr_target_langs'",
+  parse: ['cfg.subTranslation = {'],
+  consume: ['Array.isArray(tr.targets) && tr.targets.length'],
+});
+chain('tr_gemini_api_key', {
+  emit: ['config[p.configKey] = trKeys[p.id];'],
+  manifest: "key: 'tr_gemini_api_key'",
+  parse: ["'tr_gemini_api_key'", 'cfg.subTranslation'],
+  consume: ['effectiveProviderAuto'],
+});
+chain('tr_workflow', {
+  emit: ['if (trWorkflow && trWorkflow !== "xml") config.tr_workflow = trWorkflow;'],
+  manifest: "key: 'tr_workflow'",
+  parse: ["raw.tr_workflow === 'numbered'"],
+  consume: ['sanitizeWorkflow'],
+});
+chain('tr_custom_url', {
+  emit: ['config.tr_custom_url = String(trCustomUrl).trim();'],
+  manifest: "key: 'tr_custom_url'",
+  parse: ['trCustomUrl'],
+  consume: ['validateCustomBaseUrl'],
 });
 // Task 270 (user): the OpenSubtitles chain was REMOVED — the audit now
 // asserts its functional absence at every layer instead of its presence.
@@ -286,7 +334,11 @@ ok(has(ui, 'apiKeysExcluded: impexExcludeApiKeys'), 'export stamps metadata.apiK
 ok(has(ui, 'config[p.configKey] = subKeys[p.id]'), 'provider keys emitted via the SUB_PROVIDERS_UI loop');
 const uiProviderTable = ui.slice(ui.indexOf('const SUB_PROVIDERS_UI'), ui.indexOf('const SUB_CONFIG_KEYS'));
 const tableKeys = [...uiProviderTable.matchAll(/configKey: "([a-z_]+_api_key)"/g)].map((m) => m[1]);
-ok(tableKeys.length === 4 && tableKeys.every((k) => /_api_?key$/.test(k)), 'all four provider config keys match the isApiKeyField strip regex', tableKeys.join(', '));
+// Task 426 re-pin (owner order: integrate ALL sources from the
+// StremioSubMaker repo): Subs.ro joins SUB_PROVIDERS_UI as the fifth keyed
+// provider, so the export-strip contract now covers five keys. Every one
+// still matches the isApiKeyField strip regex.
+ok(tableKeys.length === 5 && tableKeys.every((k) => /_api_?key$/.test(k)), 'all five provider config keys match the isApiKeyField strip regex', tableKeys.join(', '));
 ok(has(ui, '"Exclude API keys from export"') && (ui.match(/"Exclude API keys from export"/g) || []).length >= 2, 'exclude toggle labeled for switch + text');
 ok(has(ui, 'impexExcludeApiKeys\n        ? h("span"') || (ui.includes('API keys will be excluded for security') && ui.includes('Full configuration including API keys will be exported')), 'both toggle-state explanations present');
 // Import: keys excluded in the file are honestly noted; keys present re-enter the draft.

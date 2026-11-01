@@ -272,16 +272,17 @@ t('sanitizeLangList validates against the table and dedupes', () => {
   assert.deepEqual(SP.sanitizeLangList(''), []);
 });
 
-t('SUB_PROVIDERS carries the four official integrations with key boxes (Task 270: OpenSubtitles removed)', () => {
+t('SUB_PROVIDERS carries the five official integrations with key boxes (Task 270: OpenSubtitles removed; Task 426: Subs.ro joins — StremioSubMaker source port, owner order "all subtitles sources")', () => {
   const ids = SP.SUB_PROVIDERS.map((p) => p.id);
-  assert.deepEqual(ids, ['subsource', 'subdl', 'wyzie', 'jimaku']);
+  assert.deepEqual(ids, ['subsource', 'subdl', 'wyzie', 'jimaku', 'subsro']);
   for (const p of SP.SUB_PROVIDERS) {
     assert.match(p.configKey, /_api_key$/);
     assert.match(p.keyUrl, /^https:/);
   }
-  // Task 270: the Get key URLs are EXACTLY the user-specified targets.
+  // Task 270: the Get key URLs are EXACTLY the user-specified targets;
+  // Task 426: Subs.ro's API docs page rides the same slot.
   assert.deepEqual(SP.SUB_PROVIDERS.map((p) => p.keyUrl),
-    ['https://subsource.net/', 'https://subdl.com/', 'https://sub.wyzie.io/', 'https://jimaku.cc/']);
+    ['https://subsource.net/', 'https://subdl.com/', 'https://sub.wyzie.io/', 'https://jimaku.cc/', 'https://subs.ro/api']);
   assert.equal(SP.SUB_LANGUAGES.length >= 60, true);
 });
 

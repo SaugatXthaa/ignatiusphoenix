@@ -15,12 +15,15 @@ This is a HARD constraint, ranked with the security rules. Concretely:
   fix's code comment (every fix carries its img-number/user-quote provenance)
   and the rules.md entry that records it.
 - **Regression batteries before every push.** The authoritative runner is
-  `scripts/task397_battery.sh` — the Task-420 roster of 24 suites: task419,
+  `scripts/task397_battery.sh` — the Task-420 roster of 24 suites extended by
+  Task 426 (owner order: integrate the StremioSubMaker features) to 25:
+  task426 (translation unit), task419,
   task416 (size / vidy-note / status-truth), task394 (cf + egress), task393,
   task398, task404, task408, task100, task124 (unit + e2e), task141, task143,
   task382, task388, task390, task396, task400, task266 (unit + e2e),
-  task110 boot-verify, and task269 wiring-audit (its 130/8 stale-pin set is
-  the one documented non-gating result). It runs against the changed bytes
+  task110 boot-verify, and task269 wiring-audit (fully green since the Task
+  425 re-pin — a pinned failure is a real regression unless re-pinned with
+  evidence). It runs against the changed bytes
   BEFORE the commit. A pinned failure is either a real regression (fix the
   code) or a documented re-pin (bump the pin AND say why in the commit
   message). The legacy suites retained on disk (task285r26/r28/r29_unit,
