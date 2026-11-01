@@ -490,10 +490,8 @@
 
       /* ── Task 392 (bolded Task 393; split notices Task 395): Privacy
          Policy + Disclaimer footer links + modals (parity with the configure
-         page — the legal copy is the addon's, so the status page carries the
-         same bold no-hosting one-liner + BOTH links at the bottom) ── */
-      .footer-legal-text { max-width: 560px; font-weight: 400; }
-      .footer-legal-text strong { font-weight: 700; }
+         page — Task 430: the no-hosting one-liner is removed, the footer is
+         exactly the two legal links) ── */
       .footer-legal-btn {
         background: none;
         border: none;
@@ -1037,22 +1035,19 @@ function buildChrome() {
     document.body.classList.add("embed-mode");
     shell.append(metricRow, section);
   } else {
-    // Task 392 (bolded Task 393; two links Task 395): the footer now carries
-    // the no-hosting one-liner (bold-highlighted, mirroring the configure
-    // page's footer) + the Privacy Policy link and the Disclaimer link BESIDE
-    // it, each opening its OWN modal above — the status page is part of the
-    // site, so the legal links follow it here too. Embed mode keeps no
-    // footer (unchanged).
+    // Task 392 (bolded Task 393; two links Task 395): the footer carries the
+    // Privacy Policy link and the Disclaimer link BESIDE each other, each
+    // opening its OWN modal above — the status page is part of the site, so
+    // the legal links follow it here too. Embed mode keeps no footer
+    // (unchanged). Task 430 (owner: "only keep privacy and policy and
+    // disclaimer for all configuration ui pages and sections"): the
+    // no-hosting one-liner is REMOVED here as well.
     const legalBtn = h("button", { type: "button", class: "footer-legal-btn", text: "Privacy Policy" });
     legalBtn.addEventListener("click", openPrivacyModal);
     const disclaimerBtn = h("button", { type: "button", class: "footer-legal-btn", text: "Disclaimer" });
     disclaimerBtn.addEventListener("click", openDisclaimerModal);
     shell.append(topbar, metricRow, section, h("div", { class: "footer" },
       h("span", { text: "PhoeniX source monitor · data every 30s · live re-check every 5 min" }),
-      h("span", { class: "footer-legal-text" },
-        h("strong", null, "PhoeniX"),
-        " retrieves metadata and streaming links from publicly available third-party websites — it ",
-        h("strong", null, "hosts no media files.")),
       legalBtn,
       disclaimerBtn,
     ));

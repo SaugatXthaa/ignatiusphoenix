@@ -131,7 +131,10 @@ console.log('§1 static source pins (configure page)');
   const footIdx = js.indexOf('h("footer", { className: "app-footer" }');
   t('app-footer exists', footIdx > 0, footIdx);
   t('footer sits AFTER the content div (bottom of .main-col)', footIdx > js.indexOf('className: "content"'), footIdx);
-  t('footer one-liner is bold-highlighted (hosts no media files.)', /h\("strong", null, "hosts no media files\."\)/.test(js));
+  // Task 430 re-pin (owner: "only keep privacy and policy and disclaimer"): the
+  // one-line no-hosting notice is REMOVED — the footer is exactly the two links.
+  t('footer one-liner REMOVED (Task 430: no description text)', !js.includes('hosts no media files.') || !/app-footer-text/.test(js));
+  t('footer carries NO app-footer-text span at all', !js.includes('app-footer-text'));
   t('footer link 1 is Privacy Policy (opens the privacy-only modal)', /onClick: \(\) => setNoticeOpen\("privacy"\), "aria-haspopup": "dialog" \}, "Privacy Policy"/.test(js));
   t('footer link 2 is Disclaimer BESIDE it (opens the disclaimer-only modal)', /onClick: \(\) => setNoticeOpen\("disclaimer"\), "aria-haspopup": "dialog" \}, "Disclaimer"/.test(js));
   t('Privacy Policy link comes FIRST, Disclaimer beside it', (() => { const seg = js.slice(footIdx, footIdx + 1200); const p = seg.indexOf('"Privacy Policy"'); const d = seg.indexOf('"Disclaimer"'); return p >= 0 && d > p; })());
@@ -169,7 +172,9 @@ console.log('§1b static source pins (status page parity)');
   t('status disclaimer mirrors the copy (same section headings + bold)', ['How it works:', 'User Responsibility:', 'DMCA / Copyright Takedown:', 'without warranty of any kind', 'b("does NOT host, store, upload, encode, or distribute any media files")'].every((s) => statusHtml.includes(s)));
   t('status cross-reference points at the footer Disclaimer notice', statusHtml.includes('the Disclaimer notice in the footer has the full detail') && !statusHtml.includes('see the Legal Disclaimer below'));
   t('status combined two-section modal is GONE (no divider/section-title)', !statusHtml.includes('legal-doc-divider') && !statusHtml.includes('legal-doc-section-title'));
-  t('status footer one-liner is bold-highlighted', /h\("strong", null, "hosts no media files\."\)/.test(statusHtml));
+  // Task 430 re-pin: the status page's no-hosting one-liner is REMOVED too —
+  // the footer keeps exactly the monitor line + the two legal links.
+  t('status footer one-liner REMOVED (Task 430: no description text)', !statusHtml.includes('footer-legal-text') && !statusHtml.includes('hosts no media files.'));
   t('status modals closable (Close + backdrop + Escape)', statusHtml.includes('backdrop.addEventListener("mousedown"') && statusHtml.includes('if (e.key === "Escape")'));
   t('status light theme handled (:root[data-theme="light"] backdrop)', statusHtml.includes(':root[data-theme="light"] .legal-backdrop'));
 }

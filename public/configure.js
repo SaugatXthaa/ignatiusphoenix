@@ -9827,13 +9827,21 @@ function App() {
                   // Learn targets mint "Learn {Language} (AI)" picker entries
                   // whose output is dual-language cues — translation bold on
                   // top, the original line beneath.
-                  trEnabled ? h("div", { className: "option-block", style: { marginTop: "14px" } },
+                  // Task 430 (owner: "fix this learn mode its little off, make
+                  // it show options little inside, make it to show exactly
+                  // like other options"): the double-surface wrapper block is
+                  // gone — the toggle row is the SAME option-row pattern as
+                  // the Dual subtitles row below, the chooser is the SAME
+                  // option-block pattern as the Primary/Secondary language
+                  // blocks, and the whole group sits a modest 18px inset so
+                  // it reads as the dependent setting it is.
+                  trEnabled ? h("div", { style: { marginTop: "14px", marginLeft: "18px" } },
                     h("div", { className: "option-row", style: { marginBottom: trLearnEnabled ? "10px" : "0" } },
                       h("span", { className: "option-label" }, "Learn mode", h("span", { className: "help-icon", "data-tooltip": "AI Learn Mode — mints Learn {Language} (AI) subtitle entries that show the translation bold on top with the original line beneath, for language learning. Pick the learn languages below; requires AI translation to be enabled." }, "?")),
                       h("button", { type: "button", role: "switch", "aria-checked": trLearnEnabled, "aria-label": "Learn mode on/off", className: `switch${trLearnEnabled ? " is-on" : ""}`, onClick: () => setTrLearnEnabled((v) => !v) }),
                     ),
-                    trLearnEnabled ? h("div", null,
-                      h("span", { className: "option-label", style: { display: "block", marginBottom: "8px" } }, "Learn languages"),
+                    trLearnEnabled ? h("div", { className: "option-block" },
+                      h("span", { className: "option-label", style: { marginBottom: "8px" } }, "Learn languages"),
                       subLangDropdown({
                         selected: trLearnLangs,
                         onToggle: (code) => setTrLearnLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
@@ -10732,16 +10740,14 @@ function App() {
       // User order (Task 395): "First show the privacy and policy beside of
       // that add disclaimer option at the bottom footer." — Privacy Policy
       // first, the Disclaimer option BESIDE it, each opening its OWN notice
-      // modal above. The one-line no-hosting notice keeps the bold emphasis.
+      // modal above. Task 430 (owner: "Also remove this description text,
+      // PhoeniX retrieves metadata and streaming links … only keep privacy
+      // and policy and disclaimer"): the one-line no-hosting notice is
+      // REMOVED completely — the footer carries exactly the two legal links.
       // Sits at the bottom of .main-col (flex column over min-height:100vh,
       // .content is flex:1 → the footer hugs the viewport bottom on short
       // pages and follows the scroll on long ones).
       h("footer", { className: "app-footer" },
-        h("span", { className: "app-footer-text" },
-          h("strong", null, LEGAL_ADDON_NAME),
-          " retrieves metadata and streaming links from publicly available third-party websites — it ",
-          h("strong", null, "hosts no media files."),
-        ),
         h("button", { className: "app-footer-link", type: "button", onClick: () => setNoticeOpen("privacy"), "aria-haspopup": "dialog" }, "Privacy Policy"),
         h("button", { className: "app-footer-link", type: "button", onClick: () => setNoticeOpen("disclaimer"), "aria-haspopup": "dialog" }, "Disclaimer"),
       ),

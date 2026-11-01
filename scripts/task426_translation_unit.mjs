@@ -106,6 +106,58 @@ const CUES = [
     eq(r.cues.map((c) => c.text), ['Ciao', 'Riga'], 'googletranslate splits the delimiter payload');
   } finally { globalThis.fetch = origFetch; }
 }
+// Task 430: the keyless endpoint is METHOD-WALKED — a 429 on one method
+// walks to the next (here: single GET 429s → single-post answers), the walk
+// covers two hosts × two paths × two verbs, and the sticky method rides
+// first on later calls.
+{
+  const origFetch = globalThis.fetch;
+  const methodsSeen = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    methodsSeen.push(`${init.method || 'GET'} ${u.replace(/^https:\/\//, '').slice(0, 70)}`);
+    if (methodsSeen.length === 1) return { status: 429, text: async () => 'Sorry...' };
+    return { status: 200, text: async () => JSON.stringify([
+      [['Ciao', 'Hello world.'], ['||| ', '||| '], ['Riga', 'Second line.']],
+    ]) };
+  };
+  try {
+    const r = await translateCues(mkFetcher([]), ctx, CUES.slice(0, 2), { provider: 'googletranslate', targetLang: 'it', targetName: 'Italian', workflow: 'xml', trCfg: { provider: 'googletranslate', keys: {} } });
+    eq(r.cues.map((c) => c.text), ['Ciao', 'Riga'], 'googletranslate walks 429 → next method and still aligns');
+    ok(methodsSeen.length >= 2 && methodsSeen[0].includes('translate_a/single'), `walk started at single-GET (${methodsSeen[0]})`);
+    ok(methodsSeen.some((m) => m.startsWith('POST ')), `the walk covered a second verb (${methodsSeen.join(' | ')})`);
+  } finally { globalThis.fetch = origFetch; }
+}
+// Task 430: the t-shape (translate_a/t) rides the same contract — the walk
+// lands on a method whose parser matches (the strict single parsers refuse a
+// t-shape body instead of mapping characters), and the flat ||| split aligns
+// the group.
+{
+  const origFetch = globalThis.fetch;
+  const shapesSeen = [];
+  globalThis.fetch = async (url) => {
+    shapesSeen.push(String(url).includes('/translate_a/t') ? 't' : 'single');
+    return { status: 200, text: async () => JSON.stringify([['Ciao ||| Riga', 'en']]) };
+  };
+  try {
+    const r = await translateCues(mkFetcher([]), ctx, CUES.slice(0, 2), { provider: 'googletranslate', targetLang: 'it', targetName: 'Italian', workflow: 'xml', trCfg: { provider: 'googletranslate', keys: {} } });
+    eq(r.cues.map((c) => c.text), ['Ciao', 'Riga'], 't-shape body walks to the t parser + flat ||| split aligns');
+    ok(shapesSeen.length >= 3, `the shape miss walked across the single methods first (${shapesSeen.join(',')})`);
+  } finally { globalThis.fetch = origFetch; }
+}
+// Task 430: every method 429 → the honest throttle verdict (the batch retry
+// and the provider chain take over from here).
+{
+  const origFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => { calls++; return { status: 429, text: async () => 'Sorry...' }; };
+  try {
+    let threw = null;
+    try { await translateCues(mkFetcher([]), ctx, CUES.slice(0, 2), { provider: 'googletranslate', targetLang: 'it', targetName: 'Italian', workflow: 'xml', trCfg: { provider: 'googletranslate', keys: {} } }); } catch (e) { threw = e; }
+    ok(/429/.test(String(threw?.message)), `all-methods-429 throws the honest throttle verdict (${threw?.message})`);
+    ok(calls >= 4, `the walk covered every method before throwing (${calls} dials)`);
+  } finally { globalThis.fetch = origFetch; }
+}
 // cfworkers key parsing → account id lands in the URL
 {
   let seen = '';

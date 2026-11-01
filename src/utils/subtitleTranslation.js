@@ -45,6 +45,23 @@
 //     enabled) + the TR_LEARN_* env rung. Combined minting stays capped
 //     (targets + learn ≤ the 24-entry picker cap; learnLangs ≤ 6).
 //
+// Task 430 (owner: "Check why is it showing 429 from render and try with
+// different methods to make it work"):
+//   • ROOT CAUSE (reproduced live on prod 2026-11-02): the keyless Google
+//     Translate provider had exactly ONE method — translate_a/single
+//     client=gtx GET — and Render's shared datacenter egress IP is
+//     IP-throttled on it (the provider test answered HTTP 429 twice in 51s;
+//     the Task-426/427/428 recorded throttle class).
+//   • FIX — the keyless endpoint is METHOD-WALKED: four methods spanning
+//     two hosts × two paths × two verbs (single GET, single POST-form,
+//     translate_a/t GET, clients5.google.com dict-chrome-ex GET). A 429 on
+//     one method walks to the next (sticky: the last method that answered
+//     rides first); every method parses into the SAME segment-pair contract
+//     and the ||| delimiter group-split (measured: ||| survives the t-shape
+//     translation). Non-429 errors stay honest single-shot failures.
+//   • Group calls are paced 300ms apart so a long job cannot burst its way
+//     into the throttle window.
+//
 // Design contract (mirrors the engine's laws):
 //   • The picker gains "Make {Language} (AI)" entries ONLY on the /subtitles
 //     route (never on /stream cards) and ONLY when the install configured a
@@ -88,7 +105,7 @@ export const TR_PROVIDERS = Object.freeze([
   { id: 'mistral', label: 'Mistral', configKey: 'tr_mistral_api_key', keyRequired: true, defaultModel: 'mistral-small-latest', keyHint: 'console.mistral.ai' },
   { id: 'openrouter', label: 'OpenRouter', configKey: 'tr_openrouter_api_key', keyRequired: true, defaultModel: 'openai/gpt-4o-mini', keyHint: 'openrouter.ai — one key, many models' },
   { id: 'cfworkers', label: 'Cloudflare Workers AI', configKey: 'tr_cloudflare_api_key', keyRequired: true, defaultModel: '@cf/meta/llama-3.1-8b-instruct', keyHint: 'format: ACCOUNT_ID|API_TOKEN' },
-  { id: 'googletranslate', label: 'Google Translate', configKey: '', keyRequired: false, defaultModel: '', keyHint: 'no key needed — unofficial free endpoint (Google IP-throttles some datacenter hosts; a keyed provider is the reliable path there)' },
+  { id: 'googletranslate', label: 'Google Translate', configKey: '', keyRequired: false, defaultModel: '', keyHint: 'no key needed — unofficial free endpoint (walks 4 request methods; Google still IP-throttles some datacenter hosts — a keyed provider is the most reliable path)' },
   { id: 'custom', label: 'Custom (OpenAI-compatible)', configKey: 'tr_custom_api_key', keyRequired: false, needsUrl: true, defaultModel: '', keyHint: 'Ollama / LM Studio / LocalAI — needs base URL + model' },
 ]);
 
@@ -570,13 +587,16 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow) {
     case 'googletranslate': {
       // Unofficial free endpoint — entries joined with a delimiter, one
       // request per ~1200 chars, split back on return (SubMaker's approach).
-      // Alignment (measured live 2026-11-01): Google returns the response as
-      // sentence segments carrying [translated, ORIGINAL] — the delimiter
-      // rides as its own segment ("||| "). We therefore walk the segments
-      // and cut entries at delimiter segments instead of blindly joining and
-      // re-splitting (the naive split desyncs on punctuation/merges); if the
-      // walk still doesn't yield one part per entry, the group falls back to
-      // per-entry single requests (groups are ≤1200 chars ≈ ≤25 entries).
+      // Task 430: the endpoint is METHOD-WALKED (owner: "Check why is it
+      // showing 429 from render and try with different methods to make it
+      // work") — Google IP-throttles datacenter egresses (Render's shared IP
+      // measured 429 twice in 51s on the single-GET method, 2026-11-02) and
+      // that single method was the whole story. Four methods now span two
+      // hosts × two paths × two verbs; a 429 walks to the next; the last
+      // method that ANSWERED rides first (sticky). All parsers share ONE
+      // contract — an array of segment pairs whose FIRST slot is translated
+      // text — so the delimiter walk and the per-entry fallback are
+      // method-agnostic.
       const out = new Map();
       const groups = [];
       let cur = [];
@@ -586,14 +606,57 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow) {
         cur.push(e); curLen += e.text.length;
       }
       if (cur.length) groups.push(cur);
-      const gtCall = async (text) => {
-        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(prov.targetLang)}&dt=t&q=${encodeURIComponent(text)}`;
-        // egress-guard (pinned origin, stronger than the generic public-URL
-        // policy): the unofficial endpoint is a compile-time constant — any
-        // drift at this dial site is a bug, not a target. isPublicHttpUrl
-        // keeps the same entry policy every other addon transport hop has.
-        const dialUrl = new URL(url);
-        if (dialUrl.protocol !== 'https:' || dialUrl.hostname !== 'translate.googleapis.com') {
+      const GT_HOSTS = new Set(['translate.googleapis.com', 'clients5.google.com']);
+      // t-shape parse: translate_a/t answers [["trans", srcLang], …] (the
+      // second slot is the DETECTED SOURCE LANG, not the original line) or a
+      // bare ["trans", srcLang] for single-sentence input — both normalize to
+      // segment pairs with an empty original slot. STRICT: string elements
+      // under j[0] are the t-shape itself (the single parser would otherwise
+      // map CHARACTERS) — a shape miss walks to the next method instead.
+      const gtParseT = (j) => {
+        if (!Array.isArray(j)) return null;
+        if (Array.isArray(j[0])) return j.map((s) => [String(s?.[0] ?? ''), String(s?.[1] ?? '')]);
+        if (typeof j[0] === 'string') return [[String(j[0] ?? ''), '']];
+        return null;
+      };
+      const gtParseSingle = (j) => {
+        // single-shape STRICT: j[0] must be an array of segment ARRAYS
+        // ([trans, orig, …]) — a t-shape body (strings under j[0]) must NOT
+        // parse here as character pairs; it walks to the next method.
+        if (!Array.isArray(j?.[0]) || !j[0].every((s) => Array.isArray(s))) return null;
+        return j[0].map((s) => [String(s?.[0] ?? ''), String(s?.[1] ?? '')]);
+      };
+      const GT_METHODS = [
+        {
+          id: 'single', verb: 'GET',
+          path: (q, tl) => `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(q)}`,
+          parse: gtParseSingle,
+        },
+        {
+          id: 'single-post', verb: 'POST',
+          path: (_q, tl) => `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t`,
+          form: (q) => `q=${encodeURIComponent(q)}`,
+          parse: gtParseSingle,
+        },
+        {
+          id: 't', verb: 'GET',
+          path: (q, tl) => `https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(q)}`,
+          parse: gtParseT,
+        },
+        {
+          id: 'chrome', verb: 'GET',
+          path: (q, tl) => `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`,
+          parse: gtParseT,
+        },
+      ];
+      let gtSticky = 0; // last method that answered — rides first until it 429s
+      const gtRaw = async (m, q, tl) => {
+        const dialUrl = new URL(m.path(q, tl));
+        // egress-guard (pinned origins, stronger than the generic public-URL
+        // policy): every method's dial site is a compile-time constant — any
+        // drift is a bug, not a target. isPublicHttpUrl keeps the same entry
+        // policy every other addon transport hop has.
+        if (dialUrl.protocol !== 'https:' || !GT_HOSTS.has(dialUrl.hostname)) {
           throw new Error('egress-guard: pinned translate origin drift');
         }
         if (!isPublicHttpUrl(dialUrl)) throw new Error('egress-guard: non-public target');
@@ -601,56 +664,98 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow) {
         // addon's https+header fingerprint on this endpoint (measured live
         // 2026-11-01: undici 200 / addon transport 429 in 522ms even with a
         // browser UA) while the browser-UA undici shape sails through. The
-        // host is a pinned constant (no ref-controlled SSRF surface) and the
+        // hosts are pinned constants (no ref-controlled SSRF surface) and the
         // endpoint is unofficial/keyless — browser-shaped like its real
-        // clients. 20s abort keeps the batch budget honest. The endpoint
-        // also IP-throttles bursts (measured: rapid probe bursts → 429
-        // "Sorry" page, full recovery after ~45s quiet) — one 15s-backed
-        // retry per call keeps a long job from dying on a transient
-        // throttle window.
-        const call = async () => {
-          const gt = await fetch(url, {
-            headers: { 'User-Agent': UA_BROWSER, 'Accept': '*/*', 'Accept-Language': 'en' },
-            signal: AbortSignal.timeout(20_000),
-          });
-          if (gt.status !== 200) throw new Error(`HTTP ${gt.status}${gt.status === 429 ? ' (rate limited — retry later)' : ''}`);
-          const j = JSON.parse(await gt.text());
-          return Array.isArray(j?.[0]) ? j[0] : null;
-        };
-        try {
-          return await call();
-        } catch (e) {
-          if (!/429/.test(String(e?.message))) throw e;
-          await new Promise((r) => setTimeout(r, 15_000));
-          return await call();
+        // clients. 20s abort keeps the batch budget honest.
+        const headers = { 'User-Agent': UA_BROWSER, 'Accept': '*/*', 'Accept-Language': 'en' };
+        const init = { headers, signal: AbortSignal.timeout(20_000) };
+        if (m.verb === 'POST') {
+          init.method = 'POST';
+          init.body = m.form(q);
+          headers['Content-Type'] = 'application/x-www-form-urlencoded';
         }
+        const gt = await fetch(dialUrl, init);
+        if (gt.status === 429) {
+          const e = new Error('HTTP 429 (rate limited — retry later)');
+          e.walkOn = true; // the throttle class — walk to the next method
+          throw e;
+        }
+        if (gt.status !== 200) throw new Error(`HTTP ${gt.status}`);
+        const segs = m.parse(JSON.parse(await gt.text()));
+        if (!segs) {
+          // 200 with an unexpected body — try the next method's shape before
+          // failing honestly (the walk reports the last verdict).
+          const e = new Error('unexpected translation response shape');
+          e.walkOn = true;
+          throw e;
+        }
+        return segs;
+      };
+      const gtCall = async (q) => {
+        let lastErr = null;
+        for (let n = 0; n < GT_METHODS.length; n++) {
+          const mi = (gtSticky + n) % GT_METHODS.length;
+          try {
+            const segs = await gtRaw(GT_METHODS[mi], q, prov.targetLang);
+            gtSticky = mi;
+            return segs;
+          } catch (e) {
+            if (!e?.walkOn) throw e; // non-walkable verdicts are honest failures
+            lastErr = e; // 429 / shape miss → walk to the next method
+          }
+        }
+        throw lastErr || new Error('HTTP 429 (rate limited — retry later)');
       };
       const isDelim = (s) => /^\s*\|\|\|[\s.]*$/.test(String(s || ''));
-      const translateOne = async (text) => {
-        const segs = await gtCall(text);
-        return segs.map((s) => String(s?.[0] || '')).join('').trim();
+      // ONE splitter for every method shape: the segment walk cuts at
+      // delimiter SEGMENTS (single-family: the ||| rides as its own segment
+      // on the original side); the flat cut splits the joined translated
+      // text on ||| (t/chrome: measured ||| survives translation). Whichever
+      // cut aligns wins; a miss keeps the honest per-entry fallback so the
+      // cue alignment NEVER lies.
+      const splitSegs = (segs, count) => {
+        const walk = (() => {
+          const parts = Array.from({ length: count }, () => []);
+          let idx = 0;
+          for (const seg of segs) {
+            const orig = String(seg?.[1] ?? '');
+            const trans = String(seg?.[0] ?? '');
+            if (isDelim(orig) || isDelim(trans)) { idx++; continue; }
+            if (idx >= count) break;
+            parts[idx].push(trans);
+          }
+          const okWalk = idx === count - 1 && parts.every((p) => p.join('').trim().length);
+          return okWalk ? parts.map((p) => p.join('').trim()) : null;
+        })();
+        if (walk) return walk;
+        const flat = segs.map((s) => String(s?.[0] ?? '')).join('');
+        const parts = flat.split(/\s*\|\|\|\s*/);
+        return parts.length === count ? parts.map((p) => p.trim()) : null;
       };
       for (const g of groups) {
         const joined = g.map((e) => e.text).join(' ||| ');
-        const segs = await gtCall(joined);
-        const parts = g.map(() => []);
-        let idx = 0;
-        for (const seg of segs) {
-          const orig = String(seg?.[1] ?? '');
-          const trans = String(seg?.[0] ?? '');
-          if (isDelim(orig) || isDelim(trans)) { idx++; continue; }
-          if (idx >= g.length) break;
-          parts[idx].push(trans);
-        }
-        const aligned = idx === g.length - 1 && parts.every((p) => p.join('').trim().length);
+        let aligned = null;
+        let groupErr = null;
+        try {
+          aligned = splitSegs(await gtCall(joined), g.length);
+        } catch (e) { groupErr = e; }
         if (aligned) {
-          g.forEach((e, i) => out.set(e.id, parts[i].join('').trim()));
+          g.forEach((e, i) => out.set(e.id, aligned[i]));
+        } else if (groupErr) {
+          // A thrown group verdict (429 after the full method walk, a 5xx, a
+          // shape miss) fails the batch honestly — the batch retry and the
+          // provider chain decide what happens next. Per-entry here would
+          // only multiply doomed calls.
+          throw groupErr;
         } else {
-          // Honest fallback: the delimiter walk desynced (Google merged or
+          // Honest fallback: the group cut desynced (Google merged or
           // mangled a boundary) — translate the group entry-by-entry so the
           // cue alignment NEVER lies.
-          for (const e of g) out.set(e.id, await translateOne(e.text));
+          for (const e of g) out.set(e.id, (splitSegs(await gtCall(e.text), 1) || ['']).join('').trim());
         }
+        // Task 430 pacing: a 1389-cue track is ~28 group calls — small gaps
+        // keep the job from bursting into Google's IP throttle window.
+        if (groups.length > 1) await new Promise((r) => setTimeout(r, 300));
       }
       return JSON.stringify([...out.entries()].map(([id, text]) => ({ id, text })));
     }

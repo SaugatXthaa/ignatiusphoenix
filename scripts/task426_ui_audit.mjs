@@ -125,6 +125,23 @@ out.checks.learnBetweenSecondaryAndDual = await page.evaluate(() => {
 await page.locator('button[aria-label="Learn mode on/off"]').click();
 await page.waitForTimeout(400);
 out.checks.learnChooserAppears = (await page.locator('button.sub-dd-box', { hasText: 'Select learn languages' }).count()) === 1;
+// 5a-430 (owner: "make it show options little inside, make it to show exactly
+// like other options"): the learn group is INSET — its option-row sits 18px
+// right of the Dual subtitles row (the same row pattern, so the delta is the
+// wrapper's margin) — and the chooser is the SAME option-block pattern as the
+// Primary/Secondary language blocks (label + sub-dd-box inside one block).
+out.checks.learnInsetVsDual = await page.evaluate(() => {
+  const rowOf = (t) => [...document.querySelectorAll('.option-row')].find((n) => (n.textContent || '').includes(t));
+  const learn = rowOf('Learn mode'); const dual = rowOf('Dual subtitles');
+  if (!learn || !dual) return -1;
+  return Math.round(learn.getBoundingClientRect().left - dual.getBoundingClientRect().left);
+});
+out.checks.learnRowAndBlockPattern = await page.evaluate(() => {
+  const learnRow = [...document.querySelectorAll('.option-row')].find((n) => (n.textContent || '').includes('Learn mode'));
+  const wrap = learnRow?.parentElement;
+  const block = wrap?.querySelector(':scope > .option-block');
+  return !!learnRow && !!block && !!block.querySelector('.sub-dd-box') && !!block.querySelector('.option-label');
+});
 await page.locator('button.sub-dd-box', { hasText: 'Select learn languages' }).click({ force: true });
 await page.waitForTimeout(400);
 out.checks.learnPanelOpens = (await page.locator('.sub-dd-panel[aria-label="Select learn languages"]').count()) === 1;
@@ -224,6 +241,18 @@ out.checks.noSectionClips = await page.evaluate(() => {
 });
 await page.screenshot({ path: '/tmp/ui426_subtitles.png', fullPage: false });
 
+// 8b-430. the site footer (owner: "only keep privacy and policy and
+//     disclaimer for all configuration ui pages and sections"): exactly the
+//     two legal links, the no-hosting description GONE.
+out.checks.footerLegalOnly = await page.evaluate(() => {
+  const f = document.querySelector('footer.app-footer');
+  if (!f) return 'missing';
+  const text = (f.innerText || '').trim();
+  if (/retrieves metadata|hosts no media/i.test(text)) return 'desc-present';
+  const links = [...f.querySelectorAll('button.app-footer-link')].map((b) => b.textContent.trim());
+  return JSON.stringify(links) === JSON.stringify(['Privacy Policy', 'Disclaimer']) ? 'ok' : `links:${links.join('|')}`;
+});
+
 // mobile pass — the nav drawer is intentionally off-canvas on mobile
 // (task425 measured right=-11), so tabs open via a DOM click and the
 // layout is measured as-rendered.
@@ -272,6 +301,8 @@ const pass = out.consoleErrors.length === 0 && out.pageErrors.length === 0
   && c.workflowSegGone && c.sourceDropdownGone && c.targetDropdownGone && c.bypassGone
   && c.learnToggleAppearsAfterAiOn && c.learnBetweenSecondaryAndDual
   && c.learnChooserAppears && c.learnPanelOpens && c.learnRowTicks
+  && c.learnInsetVsDual >= 14 && c.learnInsetVsDual <= 22 && c.learnRowAndBlockPattern
+  && c.footerLegalOnly === 'ok'
   && c.geminiKeyBox && c.testProviderBtn && c.customFieldsAppear
   && c.multiPillsActive && c.keyBoxesBelowFirst && c.failoverLabels && c.perBoxTestButtons
   && c.metaProviderCount && c.untickClearsExtras

@@ -2384,7 +2384,8 @@
       }
 
       /* ── Task 392: the site footer (Task 395: Privacy Policy + Disclaimer
-         links side by side at the bottom) ── */
+         links side by side at the bottom; Task 430: the no-hosting notice
+         is removed — the footer is exactly the two legal links) ── */
       .app-footer {
         border-top: 1px solid var(--line);
         padding: 14px 24px;
@@ -2398,7 +2399,6 @@
         font-size: 0.78rem;
         line-height: 1.5;
       }
-      .app-footer-text { max-width: 760px; }
       .app-footer-link {
         background: none;
         border: none;

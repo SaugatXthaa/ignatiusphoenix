@@ -19,6 +19,9 @@ const sp = readFileSync(join(ROOT, 'src/utils/subtitleProviders.js'), 'utf8');
 // Task 426: the AI translation engine is its own module — full-chain consume
 // needles may live there.
 const tr = readFileSync(join(ROOT, 'src/utils/subtitleTranslation.js'), 'utf8');
+// Task 430: the status page is the second configuration-UI surface — footer
+// parity is pinned on both.
+const statusHtml = readFileSync(join(ROOT, 'public/status.html'), 'utf8');
 
 let pass = 0, fail = 0; const fails = [];
 const ok = (cond, name) => { if (cond) { pass++; } else { fail++; fails.push(name); console.error(`FAIL ${name}`); } };
@@ -195,8 +198,14 @@ chain('tr_learn_langs (Task 429 Learn Mode re-add)', {
 // Task 429: the learn UI contract — the toggle lives UNDER the Secondary
 // language block (inside the Languages card), renders ONLY while AI
 // translation is enabled, and the chooser rides the shared dropdown.
+// Task 430 re-pin (owner: "make it show options little inside, make it to
+// show exactly like other options"): the double-surface wrapper block is
+// gone — the group is a plain inset wrapper (18px) whose toggle row is the
+// SAME option-row pattern as the Dual row and whose chooser is the SAME
+// option-block pattern as the Primary/Secondary language blocks.
 ok(ui.indexOf('"Learn mode on/off"') > ui.indexOf('"Select secondary languages"') && ui.indexOf('"Learn mode on/off"') < ui.indexOf('"Dual subtitles on/off"'), '429 learn toggle renders between the Secondary dropdown and the Dual row');
-ok(/trEnabled \? h\("div", \{ className: "option-block", style: \{ marginTop: "14px" \} \},\s*h\("div", \{ className: "option-row", style: \{ marginBottom: trLearnEnabled \? "10px" : "0" \} \},\s*h\("span", \{ className: "option-label" \}, "Learn mode"/.test(ui), '429 learn block is trEnabled-gated (AI on \u2192 only then visible)');
+ok(/trEnabled \? h\("div", \{ style: \{ marginTop: "14px", marginLeft: "18px" \} \},\s*h\("div", \{ className: "option-row", style: \{ marginBottom: trLearnEnabled \? "10px" : "0" \} \},\s*h\("span", \{ className: "option-label" \}, "Learn mode"/.test(ui), '430 learn group is the 18px-inset wrapper + SAME option-row pattern (trEnabled-gated)');
+ok(/trLearnEnabled \? h\("div", \{ className: "option-block" \},\s*h\("span", \{ className: "option-label", style: \{ marginBottom: "8px" \} \}, "Learn languages"/.test(ui), '430 learn chooser is the SAME option-block pattern as the language blocks');
 chain('sub_langs_secondary → AI targets (the Task 428 merge)', {
   emit: ['config.sub_langs_secondary = subSecondaryLangs.join(",")'],
   manifest: "key: 'sub_langs_secondary'",
@@ -367,6 +376,20 @@ for (const setter of ['setSubKeys(', 'setSubPrimaryLangs(', 'setSubSecondaryLang
 }
 // Dirty-dependency arrays include the subtitle states (save/sync gating reacts)
 ok(has(ui, 'subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform'), 'subtitle states ride dirty-dep arrays');
+
+// ── 6b. Task 430 footer contract (owner: "only keep privacy and policy and
+//        disclaimer for all configuration ui pages and sections") — the
+//        no-hosting description is REMOVED from BOTH configuration-UI
+//        footers; exactly the two legal links remain. The legal MODAL
+//        bodies keep their full copy (that is the Privacy Policy/Disclaimer
+//        content the owner wants kept).
+const FOOTER_DESC = 'retrieves metadata and streaming links from publicly available third-party websites';
+ok((ui.match(/app-footer-text/g) || []).length === 0, '430 configure footer: the no-hosting description span is gone');
+ok(/h\("footer", \{ className: "app-footer" \},\s*h\("button", \{ className: "app-footer-link"[^}]+setNoticeOpen\("privacy"\)[\s\S]*?h\("button", \{ className: "app-footer-link"[^}]+setNoticeOpen\("disclaimer"\)/.test(ui), '430 configure footer: exactly Privacy Policy + Disclaimer remain');
+ok(!statusHtml.includes('footer-legal-text'), '430 status footer: the no-hosting description span is gone');
+ok(/class: "footer-legal-btn", text: "Privacy Policy"/.test(statusHtml) && /class: "footer-legal-btn", text: "Disclaimer"/.test(statusHtml), '430 status footer: exactly Privacy Policy + Disclaimer remain');
+ok((ui.match(new RegExp(FOOTER_DESC, 'g')) || []).length === 1 && (statusHtml.match(new RegExp(FOOTER_DESC, 'g')) || []).length === 1, '430 the description sentence survives ONLY inside the two legal modal bodies (kept by owner order)');
+ok(has(css, '.app-footer-link') && !has(css, '.app-footer-text'), '430 unused .app-footer-text CSS rule removed');
 
 // ── 7. Language dropdown contract (Task 268): alphabetical, ticks ──────
 ok(has(ui, 'localeCompare'), 'dropdown alphabetical sort present');
