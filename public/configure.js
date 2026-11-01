@@ -1901,6 +1901,222 @@ const DUAL_PREVIEW_TEXTS = {
   te: "హలో, మీరు ఈ రోజు ఎలా ఉన్నారు?", ur: "ہیلو، آج آپ کیسے ہیں؟",
   uz: "Salom, bugun qandaysiz?", cy: "Helo, sut ydych chi heddiw?",
 };
+// ─── Task 427: the reference repo’s extended language list ──────────
+// Ported from github.com/xtremexq/StremioSubMaker allLanguages.js (AGPL-3.0,
+// credited; codes lowercased to ride this addon’s lowercase language
+// pipeline). MERGED into SUB_LANG_TABLE right below, so the primary dropdown,
+// the secondary dropdown AND the AI target dropdown all offer the full
+// combined list (owner: “merge the primary and secondary languages from that
+// repo to ours for ai translation also and for the subtitles provider”).
+const TR_EXT_LANG_TABLE = [
+  { code: 'ab', name: 'Abkhaz' },
+  { code: 'ace', name: 'Acehnese' },
+  { code: 'ach', name: 'Acholi' },
+  { code: 'ak', name: 'Akan' },
+  { code: 'alz', name: 'Alur' },
+  { code: 'ar-dz', name: 'Arabic (Algeria)' },
+  { code: 'ar-bh', name: 'Arabic (Bahrain)' },
+  { code: 'ar-eg', name: 'Arabic (Egypt)' },
+  { code: 'ar-iq', name: 'Arabic (Iraq)' },
+  { code: 'ar-jo', name: 'Arabic (Jordan)' },
+  { code: 'ar-kw', name: 'Arabic (Kuwait)' },
+  { code: 'ar-lb', name: 'Arabic (Lebanon)' },
+  { code: 'ar-ly', name: 'Arabic (Libya)' },
+  { code: 'ar-ma', name: 'Arabic (Morocco)' },
+  { code: 'ar-om', name: 'Arabic (Oman)' },
+  { code: 'ar-qa', name: 'Arabic (Qatar)' },
+  { code: 'ar-sa', name: 'Arabic (Saudi Arabia)' },
+  { code: 'ar-sy', name: 'Arabic (Syria)' },
+  { code: 'ar-tn', name: 'Arabic (Tunisia)' },
+  { code: 'ar-ae', name: 'Arabic (UAE)' },
+  { code: 'ar-ye', name: 'Arabic (Yemen)' },
+  { code: 'as', name: 'Assamese' },
+  { code: 'awa', name: 'Awadhi' },
+  { code: 'ay', name: 'Aymara' },
+  { code: 'ban', name: 'Balinese' },
+  { code: 'bm', name: 'Bambara' },
+  { code: 'ba', name: 'Bashkir' },
+  { code: 'btx', name: 'Batak Karo' },
+  { code: 'bts', name: 'Batak Simalungun' },
+  { code: 'bbc', name: 'Batak Toba' },
+  { code: 'bem', name: 'Bemba' },
+  { code: 'bew', name: 'Betawi' },
+  { code: 'bho', name: 'Bhojpuri' },
+  { code: 'bik', name: 'Bikol' },
+  { code: 'bs-cyrl', name: 'Bosnian (Cyrillic)' },
+  { code: 'bua', name: 'Buryat' },
+  { code: 'yue', name: 'Cantonese' },
+  { code: 'ceb', name: 'Cebuano' },
+  { code: 'chr', name: 'Cherokee' },
+  { code: 'hne', name: 'Chhattisgarhi' },
+  { code: 'zh-cn', name: 'Chinese (Simplified)' },
+  { code: 'zh-tw', name: 'Chinese (Traditional)' },
+  { code: 'zh-hk', name: 'Chinese (Hong Kong)' },
+  { code: 'zh-sg', name: 'Chinese (Singapore)' },
+  { code: 'ctg', name: 'Chittagonian' },
+  { code: 'cv', name: 'Chuvash' },
+  { code: 'co', name: 'Corsican' },
+  { code: 'crh', name: 'Crimean Tatar' },
+  { code: 'prs', name: 'Dari' },
+  { code: 'dv', name: 'Dhivehi (Maldivian)' },
+  { code: 'din', name: 'Dinka' },
+  { code: 'doi', name: 'Dogri' },
+  { code: 'dov', name: 'Dombe' },
+  { code: 'nl-be', name: 'Dutch (Belgium)' },
+  { code: 'nl-nl', name: 'Dutch (Netherlands)' },
+  { code: 'dyu', name: 'Dyula' },
+  { code: 'dz', name: 'Dzongkha' },
+  { code: 'en-au', name: 'English (Australia)' },
+  { code: 'en-ca', name: 'English (Canada)' },
+  { code: 'en-in', name: 'English (India)' },
+  { code: 'en-ie', name: 'English (Ireland)' },
+  { code: 'en-nz', name: 'English (New Zealand)' },
+  { code: 'en-ph', name: 'English (Philippines)' },
+  { code: 'en-sg', name: 'English (Singapore)' },
+  { code: 'en-za', name: 'English (South Africa)' },
+  { code: 'en-gb', name: 'English (UK)' },
+  { code: 'en-us', name: 'English (US)' },
+  { code: 'ee', name: 'Ewe' },
+  { code: 'fo', name: 'Faroese' },
+  { code: 'fj', name: 'Fijian' },
+  { code: 'fil', name: 'Filipino' },
+  { code: 'fr-be', name: 'French (Belgium)' },
+  { code: 'fr-ca', name: 'French (Canada)' },
+  { code: 'fr-fr', name: 'French (France)' },
+  { code: 'fr-ch', name: 'French (Switzerland)' },
+  { code: 'fy', name: 'Frisian' },
+  { code: 'ff', name: 'Fulani (Fula)' },
+  { code: 'gaa', name: 'Ga' },
+  { code: 'lg', name: 'Ganda (Luganda)' },
+  { code: 'de-at', name: 'German (Austria)' },
+  { code: 'de-de', name: 'German (Germany)' },
+  { code: 'de-ch', name: 'German (Switzerland)' },
+  { code: 'gn', name: 'Guarani' },
+  { code: 'cnh', name: 'Hakha Chin' },
+  { code: 'hak', name: 'Hakka' },
+  { code: 'bgc', name: 'Haryanvi' },
+  { code: 'ha', name: 'Hausa' },
+  { code: 'haw', name: 'Hawaiian' },
+  { code: 'hil', name: 'Hiligaynon' },
+  { code: 'hmn', name: 'Hmong' },
+  { code: 'hrx', name: 'Hunsrik' },
+  { code: 'ig', name: 'Igbo' },
+  { code: 'ilo', name: 'Ilocano' },
+  { code: 'it-it', name: 'Italian (Italy)' },
+  { code: 'it-ch', name: 'Italian (Switzerland)' },
+  { code: 'jv', name: 'Javanese' },
+  { code: 'pam', name: 'Kapampangan' },
+  { code: 'cgg', name: 'Kiga' },
+  { code: 'ki', name: 'Kikuyu' },
+  { code: 'rw', name: 'Kinyarwanda' },
+  { code: 'ktu', name: 'Kituba' },
+  { code: 'gom', name: 'Konkani' },
+  { code: 'ko-kr', name: 'Korean (South Korea)' },
+  { code: 'ko-kp', name: 'Korean (North Korea)' },
+  { code: 'kri', name: 'Krio' },
+  { code: 'ckb', name: 'Kurdish (Sorani)' },
+  { code: 'ky', name: 'Kyrgyz' },
+  { code: 'lo', name: 'Lao' },
+  { code: 'ltg', name: 'Latgalian' },
+  { code: 'la', name: 'Latin' },
+  { code: 'lij', name: 'Ligurian' },
+  { code: 'li', name: 'Limburgish' },
+  { code: 'ln', name: 'Lingala' },
+  { code: 'lmo', name: 'Lombard' },
+  { code: 'luo', name: 'Luo' },
+  { code: 'mag', name: 'Magahi' },
+  { code: 'mai', name: 'Maithili' },
+  { code: 'mak', name: 'Makassar' },
+  { code: 'mg', name: 'Malagasy' },
+  { code: 'ms-arab', name: 'Malay (Jawi)' },
+  { code: 'mi', name: 'Maori' },
+  { code: 'chm', name: 'Meadow Mari' },
+  { code: 'mni-mtei', name: 'Meitei (Manipuri)' },
+  { code: 'cdo', name: 'Min Dong' },
+  { code: 'nan', name: 'Min Nan (Hokkien)' },
+  { code: 'min', name: 'Minang' },
+  { code: 'lus', name: 'Mizo' },
+  { code: 'nv', name: 'Navajo' },
+  { code: 'new', name: 'Nepalbhasa (Newari)' },
+  { code: 'nso', name: 'Northern Sotho (Sepedi)' },
+  { code: 'nb', name: 'Norwegian (Bokmål)' },
+  { code: 'nn', name: 'Norwegian (Nynorsk)' },
+  { code: 'nus', name: 'Nuer' },
+  { code: 'ny', name: 'Nyanja (Chichewa)' },
+  { code: 'oc', name: 'Occitan' },
+  { code: 'or', name: 'Odia (Oriya)' },
+  { code: 'om', name: 'Oromo' },
+  { code: 'os', name: 'Ossetian' },
+  { code: 'pag', name: 'Pangasinan' },
+  { code: 'pap', name: 'Papiamento' },
+  { code: 'ps', name: 'Pashto' },
+  { code: 'pa-arab', name: 'Punjabi (Shahmukhi)' },
+  { code: 'qu', name: 'Quechua' },
+  { code: 'raj', name: 'Rajasthani' },
+  { code: 'rom', name: 'Romani' },
+  { code: 'sm', name: 'Samoan' },
+  { code: 'sg', name: 'Sango' },
+  { code: 'sa', name: 'Sanskrit' },
+  { code: 'gd', name: 'Scottish Gaelic' },
+  { code: 'sr-cyrl', name: 'Serbian (Cyrillic)' },
+  { code: 'sr-latn', name: 'Serbian (Latin)' },
+  { code: 'st', name: 'Sesotho' },
+  { code: 'crs', name: 'Seychellois Creole' },
+  { code: 'shn', name: 'Shan' },
+  { code: 'sn', name: 'Shona' },
+  { code: 'scn', name: 'Sicilian' },
+  { code: 'szl', name: 'Silesian' },
+  { code: 'sd', name: 'Sindhi' },
+  { code: 'nr', name: 'South Ndebele' },
+  { code: 'es-ar', name: 'Spanish (Argentina)' },
+  { code: 'es-bo', name: 'Spanish (Bolivia)' },
+  { code: 'es-cl', name: 'Spanish (Chile)' },
+  { code: 'es-co', name: 'Spanish (Colombia)' },
+  { code: 'es-cr', name: 'Spanish (Costa Rica)' },
+  { code: 'es-cu', name: 'Spanish (Cuba)' },
+  { code: 'es-do', name: 'Spanish (Dominican Republic)' },
+  { code: 'es-ec', name: 'Spanish (Ecuador)' },
+  { code: 'es-sv', name: 'Spanish (El Salvador)' },
+  { code: 'es-gt', name: 'Spanish (Guatemala)' },
+  { code: 'es-hn', name: 'Spanish (Honduras)' },
+  { code: 'es-mx', name: 'Spanish (Mexico)' },
+  { code: 'es-ni', name: 'Spanish (Nicaragua)' },
+  { code: 'es-pa', name: 'Spanish (Panama)' },
+  { code: 'es-py', name: 'Spanish (Paraguay)' },
+  { code: 'es-pe', name: 'Spanish (Peru)' },
+  { code: 'es-pr', name: 'Spanish (Puerto Rico)' },
+  { code: 'es-es', name: 'Spanish (Spain)' },
+  { code: 'es-uy', name: 'Spanish (Uruguay)' },
+  { code: 'es-ve', name: 'Spanish (Venezuela)' },
+  { code: 'suk', name: 'Sukuma' },
+  { code: 'su', name: 'Sundanese' },
+  { code: 'ss', name: 'Swati' },
+  { code: 'sv-fi', name: 'Swedish (Finland)' },
+  { code: 'sv-se', name: 'Swedish (Sweden)' },
+  { code: 'syl', name: 'Sylheti' },
+  { code: 'tg', name: 'Tajik' },
+  { code: 'zgh', name: 'Tamazight (Tifinagh)' },
+  { code: 'tt', name: 'Tatar' },
+  { code: 'tet', name: 'Tetum' },
+  { code: 'bo', name: 'Tibetan' },
+  { code: 'ti', name: 'Tigrinya' },
+  { code: 'ts', name: 'Tsonga' },
+  { code: 'tn', name: 'Tswana' },
+  { code: 'tk', name: 'Turkmen' },
+  { code: 'tw', name: 'Twi' },
+  { code: 'ug', name: 'Uyghur' },
+  { code: 've', name: 'Venda' },
+  { code: 'wo', name: 'Wolof' },
+  { code: 'wuu', name: 'Wu (Shanghainese)' },
+  { code: 'xh', name: 'Xhosa' },
+  { code: 'yi', name: 'Yiddish' },
+  { code: 'yo', name: 'Yoruba' },
+  { code: 'yua', name: 'Yucatec Maya' },
+  { code: 'zu', name: 'Zulu' },
+];
+for (const e of TR_EXT_LANG_TABLE) {
+  if (!SUB_LANG_TABLE.some((l) => l.code === e.code)) SUB_LANG_TABLE.push({ code: e.code, name: e.name, native: "" });
+}
 // Task 267: the dropdown lists every country language ALPHABETICALLY.
 const SUB_LANGS_ALPHA = [...SUB_LANG_TABLE].sort((a, b) => a.name.localeCompare(b.name));
 
@@ -3419,6 +3635,21 @@ function App() {
   const [trTesting, setTrTesting] = useState(false);
   const [trLangQuery, setTrLangQuery] = useState("");
   const [trDdOpen, setTrDdOpen] = useState(false);
+  // ── Task 427: the remaining SubMaker translation settings — secondary
+  // fallback provider (with its own live Test verdict), source languages
+  // (translate from), Learn Mode (dual-language output) and bypass cache.
+  const [trSecondaryEnabled, setTrSecondaryEnabled] = useState(false);
+  const [trSecondaryProvider, setTrSecondaryProvider] = useState("");
+  const [trSecTest, setTrSecTest] = useState(null);
+  const [trSecTesting, setTrSecTesting] = useState(false);
+  const [trSourceLangs, setTrSourceLangs] = useState([]);
+  const [trSrcDdOpen, setTrSrcDdOpen] = useState(false);
+  const [trSrcQuery, setTrSrcQuery] = useState("");
+  const [trLearnEnabled, setTrLearnEnabled] = useState(false);
+  const [trLearnLangs, setTrLearnLangs] = useState([]);
+  const [trLearnDdOpen, setTrLearnDdOpen] = useState(false);
+  const [trLearnQuery, setTrLearnQuery] = useState("");
+  const [trBypassCache, setTrBypassCache] = useState(false);
   // Save gating (user contract): Subtitles ON requires ≥1 provider key that
   // the live Test API key verdict marks VALID — otherwise Save is refused
   // for signed-in users and the create-password dialog never opens for new
@@ -5671,6 +5902,14 @@ function App() {
     if (String(trCustomModel || "").trim()) config.tr_custom_model = String(trCustomModel).trim();
     if (String(trModel || "").trim()) config.tr_model = String(trModel).trim();
     if (trWorkflow && trWorkflow !== "xml") config.tr_workflow = trWorkflow;
+    // ── Task 427: the remaining SubMaker translation settings ride the saved
+    // config with the same emit rules (booleans only when on, lists as csv).
+    if (trSecondaryEnabled) config.tr_secondary_enabled = "on";
+    if (trSecondaryEnabled && trSecondaryProvider) config.tr_secondary_provider = trSecondaryProvider;
+    if (Array.isArray(trSourceLangs) && trSourceLangs.length) config.tr_source_langs = trSourceLangs.join(",");
+    if (trLearnEnabled) config.tr_learn_enabled = "on";
+    if (Array.isArray(trLearnLangs) && trLearnLangs.length) config.tr_learn_langs = trLearnLangs.join(",");
+    if (trBypassCache) config.tr_bypass_cache = "on";
     if (disableDirect) config.disable_direct = "on";
     if (minSizeGb !== "" && Number(minSizeGb) > 0) config.min_size_gb = Number(minSizeGb);
     if (maxSizeGb !== "" && Number(maxSizeGb) > 0) config.max_size_gb = Number(maxSizeGb);
@@ -6031,6 +6270,19 @@ function App() {
     setTrTest(null);
     setTrLangQuery("");
     setTrDdOpen(false);
+    // Task 427: the extended translation settings reset with the draft.
+    setTrSecondaryEnabled(false);
+    setTrSecondaryProvider("");
+    setTrSecTest(null);
+    setTrSecTesting(false);
+    setTrSourceLangs([]);
+    setTrSrcDdOpen(false);
+    setTrSrcQuery("");
+    setTrLearnEnabled(false);
+    setTrLearnLangs([]);
+    setTrLearnDdOpen(false);
+    setTrLearnQuery("");
+    setTrBypassCache(false);
     setSubLangQueryP("");
     setSubLangQueryS("");
     setSaveGateMsg(null);
@@ -8354,7 +8606,26 @@ function App() {
     setTrCustomUrl(typeof config.tr_custom_url === "string" ? config.tr_custom_url : "");
     setTrCustomModel(typeof config.tr_custom_model === "string" ? config.tr_custom_model : "");
     setTrModel(typeof config.tr_model === "string" ? config.tr_model : "");
-    setTrWorkflow(String(config.tr_workflow || "") === "numbered" ? "numbered" : "xml");
+    setTrWorkflow(["numbered", "json", "timestamps"].includes(String(config.tr_workflow || "")) ? String(config.tr_workflow) : "xml");
+    // ── Task 427: restore the extended translation settings (defaults when
+    // absent, mirroring the sub-keys restore).
+    setTrSecondaryEnabled(config.tr_secondary_enabled === "on" || config.tr_secondary_enabled === true);
+    setTrSecondaryProvider(TR_PROVIDER_IDS_UI.includes(String(config.tr_secondary_provider || "")) ? String(config.tr_secondary_provider) : "");
+    setTrSourceLangs(
+      (Array.isArray(config.tr_source_langs) ? config.tr_source_langs : String(config.tr_source_langs || "").split(","))
+        .map((c) => String(c || "").trim().toLowerCase())
+        .filter((c) => /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(c))
+        .slice(0, 3)
+    );
+    setTrLearnEnabled(config.tr_learn_enabled === "on" || config.tr_learn_enabled === true);
+    setTrLearnLangs(
+      (Array.isArray(config.tr_learn_langs) ? config.tr_learn_langs : String(config.tr_learn_langs || "").split(","))
+        .map((c) => String(c || "").trim().toLowerCase())
+        .filter((c) => /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(c))
+        .slice(0, 6)
+    );
+    setTrBypassCache(config.tr_bypass_cache === "on" || config.tr_bypass_cache === true);
+    setTrSecTest(null);
     setTrTest(null);
     setSubTest(null); // stale verdicts never survive a restore
     setSubTestSig("");
@@ -9614,17 +9885,9 @@ function App() {
                     ? h("p", { className: "sub-keys-note", role: "status", style: { margin: "10px 0 0", color: "var(--accent, #60a5fa)", fontSize: "0.8rem", fontWeight: 600, lineHeight: 1.5 } },
                         `No API keys set — the built-in keyless layers (Granite · Natsuki · SubtitleCat · OpenSubtitles) still serve every selected language, including ${subDual ? "dual tracks" : "secondary-language tracks"}. A free SubDL or Wyzie key deepens coverage and pairing quality.`)
                     : null,
-                  // Task 424: the honest-counts note — the user read a fresh
-                  // release's short picker (Moana 2026 live action: 20 en +
-                  // 8 ko across all four keyed providers + keyless; prod
-                  // measured 2026-11-01: subsource 13c/12s+2d, subdl 21c/2s,
-                  // wyzie 11c/9s, jimaku 3c/3s — all four keys firing) as
-                  // "api keys not returning any subtitles". The counts are
-                  // the Task-320 doctrine (16 distinct variants/language
-                  // after content-clone dedup) plus genuinely smaller
-                  // upstream pools for new titles — not a provider failure.
-                  h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
-                    `About track counts: every language is capped at 16 distinct variants after identical-release dedup (no walls of near-identical rows), and brand-new releases simply have smaller upstream pools — a short list on a fresh title is not a provider failure. The Test buttons verify each API key against its provider live.`),
+                  // Task 427 (owner order): the Task-424 "About track counts"
+                  // paragraph is REMOVED completely ("And also remove dual
+                  // subtitles this words About track counts: … , completely").
                   // Task 285 (user): the repo's landing-page live preview,
                   // shown ONLY while dual subtitles is on — the primary
                   // (bold) and secondary ('› ' italic muted) lines update
@@ -9634,82 +9897,24 @@ function App() {
                     h("div", { className: "dual-preview-primary" }, DUAL_PREVIEW_TEXTS[subPrimaryLangs[0]] || DUAL_PREVIEW_DEFAULT),
                     subSecondaryLangs.length ? h("div", { className: "dual-preview-secondary" }, DUAL_PREVIEW_TEXTS[subSecondaryLangs[0]] || DUAL_PREVIEW_DEFAULT) : null,
                   ) : null,
-                ),
-                // ── Subtitle Type (subsource same-to-same: Translated /
-                // Retail / Machine AI / Forced pill checkboxes, all on by
-                // default — our colors, no rate-limit warnings) ──
-                h("section", { className: "section", style: { marginTop: "16px" } },
-                  h("div", { className: "section-header" },
-                    h("h3", { className: "section-title" }, h(FilterIcon, { size: 14 }), "Subtitle Type"),
-                    h("span", { className: "section-meta" }, `${Object.entries(subTypes || {}).filter(([, v]) => v).length}/4 selected`),
-                  ),
-                  h("div", { className: "sub-type-grid" },
-                    [["translated", "Translated"], ["retail", "Retail"], ["machine", "Machine/AI"], ["forced", "Forced"]].map(([id, label]) =>
-                      h("button", {
-                        type: "button", key: id,
-                        className: `sub-type-card${subTypes?.[id] ? " is-active" : ""}`,
-                        "aria-pressed": !!subTypes?.[id],
-                        onClick: () => setSubTypes((p) => ({ ...(p || {}), [id]: !p[id] })),
-                      },
-                        h("span", { className: "sub-type-check" }, subTypes?.[id] ? h(Check, { size: 13 }) : null),
-                        h("span", { className: "sub-type-label" }, label),
-                      )),
-                  ),
-                ),
-                // ── Hearing Impairment (subsource same-to-same: INCLUDE /
-                // EXCLUDE / ONLY segmented cards with the ear-off icon;
-                // Task 268: info paragraph removed, icon a size bigger) ──
-                h("section", { className: "section", style: { marginTop: "16px" } },
-                  h("div", { className: "section-header" },
-                    h("h3", { className: "section-title" }, h(EarOff, { size: 14 }), "Hearing Impairment"),
-                    h("span", { className: "section-meta" }, subHi.toUpperCase()),
-                  ),
-                  h("div", { className: "sub-seg-row" },
-                    [["include", "INCLUDE"], ["exclude", "EXCLUDE"], ["only", "ONLY"]].map(([id, label]) =>
-                      h("button", {
-                        type: "button", key: id,
-                        className: `sub-seg-card${subHi === id ? " is-active" : ""}`,
-                        "aria-pressed": subHi === id,
-                        onClick: () => setSubHi(id),
-                      },
-                        h(EarOff, { size: 22 }),
-                        h("span", null, label),
-                      )),
-                  ),
-                ),
-                // ── Platform (subsource same-to-same: APP / WEBAPP — drives
-                // the install deep-link the same way the reference addon does:
-                // APP → stremio://, WEBAPP → web.stremio.com addons page) ──
-                h("section", { className: "section", style: { marginTop: "16px" } },
-                  h("div", { className: "section-header" },
-                    h("h3", { className: "section-title" }, h(Monitor, { size: 14 }), "Platform"),
-                    h("span", { className: "section-meta" }, subPlatform === "webapp" ? "WEBAPP" : "APP"),
-                  ),
-                  h("div", { className: "sub-seg-row" },
-                    [["app", "APP", Monitor], ["webapp", "WEBAPP", AppWindow]].map(([id, label, Icon]) =>
-                      h("button", {
-                        type: "button", key: id,
-                        className: `sub-seg-card${subPlatform === id ? " is-active" : ""}`,
-                        "aria-pressed": subPlatform === id,
-                        onClick: () => setSubPlatform(id),
-                      },
-                        h(Icon, { size: 22 }),
-                        h("span", null, label),
-                      )),
-                  ),
-                ),
-                // ── Task 426: AI Translation (SubMaker port) — EXPERIMENTAL ──
-                // All 11 providers from the reference repo, one active at a
-                // time. Selecting a target language mints "Make {Language}
-                // (AI)" picker entries; selecting one in the player starts
-                // the translation and a reselect loads it.
+                // ── Task 426/427: AI Translation (StremioSubMaker port) ──
+                // Owner Task 427 orders applied: NO Experimental mark
+                // anywhere ("Remove experimental tag for ai translation"),
+                // the section sits DIRECTLY BELOW the dual-subtitles block
+                // ("Move ai translation to below of dual subtitles"), and the
+                // remaining repo features ride here — a SECONDARY fallback
+                // provider (the repo's multi-provider feature), all FOUR
+                // workflows (xml · numbered · json · timestamps), source
+                // languages (translate from), Learn Mode (dual-language
+                // output) and bypass cache. The Test buttons still verify
+                // each API key against its provider live, completely.
                 h("section", { className: "section", style: { marginTop: "16px" } },
                   h("div", { className: "section-header" },
                     h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "AI Translation"),
-                    h("span", { className: "section-meta" }, `Experimental · ${trEnabled ? "on" : "off"} · ${trTargets.length} target${trTargets.length === 1 ? "" : "s"}`),
+                    h("span", { className: "section-meta" }, `${trEnabled ? "on" : "off"} · ${trTargets.length + trLearnLangs.length} target${trTargets.length + trLearnLangs.length === 1 ? "" : "s"}`),
                   ),
                   h("p", { style: { margin: "0 0 12px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } },
-                    "EXPERIMENTAL. Adds \u201CMake {Language} (AI)\u201D entries to the subtitle picker: pick one, wait ~1\u20133 minutes while your AI provider translates a source subtitle, then reselect the entry to load it. Translations are cached; a provider key (or the keyless Google Translate) is required."),
+                    "Adds \u201CMake {Language} (AI)\u201D entries to the subtitle picker: pick one, wait ~1\u20133 minutes while your AI provider translates a source subtitle, then reselect the entry to load it. Translations are cached; a provider key (or the keyless Google Translate) is required."),
                   h("div", { className: "option-row", style: { marginBottom: "12px" } },
                     h("span", { className: "option-label" }, "Enable AI translation"),
                     h("button", { type: "button", role: "switch", "aria-checked": trEnabled, "aria-label": "AI translation on/off", className: `switch${trEnabled ? " is-on" : ""}`, onClick: () => setTrEnabled((v) => !v) }),
@@ -9725,7 +9930,7 @@ function App() {
                             className: `sub-type-card${trProvider === p.id ? " is-active" : ""}`,
                             "aria-pressed": trProvider === p.id,
                             title: p.hint || "",
-                            onClick: () => { setTrProvider(p.id); setTrTest(null); },
+                            onClick: () => { setTrProvider(p.id); setTrTest(null); if (trSecondaryProvider === p.id) setTrSecondaryProvider(""); },
                           },
                             h("span", { className: "sub-type-check" }, trProvider === p.id ? h(Check, { size: 13 }) : null),
                             h("span", { className: "sub-type-label" }, p.label),
@@ -9791,11 +9996,83 @@ function App() {
                       "aria-label": "AI model override",
                       onChange: (e) => setTrModel(e.target.value),
                     }) : null,
-                    // Workflow segmented (SubMaker's two sync workflows).
+                    // ── Task 427: Fallback provider (the repo's multi-provider
+                    // feature) — a failed batch retries on this second
+                    // provider after the main one exhausts its attempts; the
+                    // secondary must differ from the main and carry its own
+                    // key (its own live Test verdict below).
+                    h("div", { style: { display: "grid", gap: "8px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px" } },
+                      h("div", { className: "option-row" },
+                        h("span", { className: "option-label" }, "Fallback provider", h("span", { className: "help-icon", "data-tooltip": "If a translation batch fails on the main provider, the same batch retries on this second provider. Must differ from the main provider and have its own key." }, "?")),
+                        h("button", { type: "button", role: "switch", "aria-checked": trSecondaryEnabled, "aria-label": "Fallback provider on/off", className: `switch${trSecondaryEnabled ? " is-on" : ""}`, onClick: () => { setTrSecondaryEnabled((v) => !v); setTrSecTest(null); } }),
+                      ),
+                      trSecondaryEnabled ? h("div", { style: { display: "grid", gap: "8px" } },
+                        h("div", { className: "sub-type-grid" },
+                          TR_PROVIDERS_UI.filter((p) => p.id !== trProvider).map((p) =>
+                            h("button", {
+                              type: "button", key: p.id,
+                              className: `sub-type-card${trSecondaryProvider === p.id ? " is-active" : ""}`,
+                              "aria-pressed": trSecondaryProvider === p.id,
+                              title: p.hint || "",
+                              onClick: () => { setTrSecondaryProvider(p.id); setTrSecTest(null); },
+                            },
+                              h("span", { className: "sub-type-check" }, trSecondaryProvider === p.id ? h(Check, { size: 13 }) : null),
+                              h("span", { className: "sub-type-label" }, p.label),
+                            )),
+                        ),
+                        (() => {
+                          const p = TR_PROVIDERS_UI.find((x) => x.id === trSecondaryProvider);
+                          if (!p) return h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, "Pick a second provider — it only fires when the main one fails.");
+                          if (!p.configKey) return h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, `${p.label} needs no key — ${p.hint}`);
+                          return h("div", { style: { display: "grid", gap: "6px" } },
+                            h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
+                              h("span", { style: { fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } }, `${p.label} API key (fallback)`),
+                              h("span", { className: `subkey-chip${trSecTest ? (trSecTest.valid ? " is-ok" : " is-bad") : ""}`, title: trSecTest?.message || "" },
+                                trSecTesting ? "Testing\u2026" : trSecTest ? (trSecTest.valid ? "Valid" : "Invalid") : (String(trKeys?.[p.id] || "").trim() ? "Untested" : "Optional")),
+                            ),
+                            h("input", {
+                              type: "text",
+                              value: trKeys?.[p.id] || "",
+                              placeholder: `${p.label} API key${p.id === "cfworkers" ? " (ACCOUNT_ID|API_TOKEN)" : ""}`,
+                              "aria-label": `${p.label} API key (fallback)`,
+                              onChange: (e) => setTrKeys((prev) => ({ ...(prev || {}), [p.id]: e.target.value })),
+                            }),
+                            h("div", { style: { display: "flex", gap: "10px", flexWrap: "wrap" } },
+                              h("button", {
+                                className: "button", type: "button", disabled: trSecTesting,
+                                onClick: async () => {
+                                  if (trSecTesting) return;
+                                  setTrSecTesting(true);
+                                  try {
+                                    const r = await fetchResilient("/api/subtitles/test-translation", {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ provider: p.id, key: trKeys?.[p.id] || "", model: trModel || "", customUrl: trCustomUrl || "", customModel: trCustomModel || "" }),
+                                    });
+                                    const data = await r.json();
+                                    setTrSecTest(data?.result || { valid: false, message: "Test request failed" });
+                                  } catch {
+                                    setTrSecTest({ valid: false, message: "Test request failed" });
+                                  } finally {
+                                    setTrSecTesting(false);
+                                  }
+                                },
+                              }, trSecTesting ? "Testing\u2026" : "Test provider"),
+                            ),
+                          );
+                        })(),
+                      ) : null,
+                    ),
+                    // Workflow segmented — all FOUR SubMaker workflows.
                     h("div", null,
                       h("span", { className: "option-label", style: { display: "block", marginBottom: "8px" } }, "Translation workflow"),
                       h("div", { className: "sub-seg-row" },
-                        [["xml", "XML Tags", "Best sync — entries reconstructed by id (default)"], ["numbered", "Numbered", "Reattaches original timestamps by entry number"]].map(([id, label, tip]) =>
+                        [
+                          ["xml", "XML Tags", "Best sync — entries reconstructed by id (default)"],
+                          ["numbered", "Numbered", "Reattaches original timestamps by entry number"],
+                          ["json", "JSON", "Structured JSON in/out — parsed back by id (XML fallback on malformed replies)"],
+                          ["timestamps", "Timestamps", "Timecodes ride the prompt as context; the reply stays id-based, so sync can never drift"],
+                        ].map(([id, label, tip]) =>
                           h("button", {
                             type: "button", key: id, title: tip,
                             className: `sub-seg-card${trWorkflow === id ? " is-active" : ""}`,
@@ -9806,12 +10083,28 @@ function App() {
                           )),
                       ),
                     ),
+                    // Task 427: Source languages (translate from) — the repo's
+                    // sourceLanguages (max 3). Empty = every source language
+                    // found mints Make entries (the Task 426 behavior).
+                    h("div", { className: "option-block" },
+                      h("span", { className: "option-label" }, "Source languages (translate from)", h("span", { className: "help-icon", "data-tooltip": "Optional. When set, \u201CMake (AI)\u201D entries are minted only from source subtitles in these languages (max 3). Empty = every source language found." }, "?")),
+                      subLangDropdown({
+                        selected: trSourceLangs,
+                        onToggle: (code) => setTrSourceLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (prev.length >= 3 ? prev : [...prev, code])),
+                        onClear: () => setTrSourceLangs([]),
+                        open: trSrcDdOpen,
+                        setOpen: setTrSrcDdOpen,
+                        query: trSrcQuery,
+                        setQuery: setTrSrcQuery,
+                        label: "Select source languages (max 3 — empty = all)",
+                      }),
+                    ),
                     // Target languages — same alphabetical dropdown.
                     h("div", { className: "option-block" },
-                      h("span", { className: "option-label" }, "Target languages", h("span", { className: "help-icon", "data-tooltip": "Each selected language adds \u201CMake {Language} (AI)\u201D entries to the subtitle picker for every source subtitle language found. Cap: 6 targets, 24 entries per picker." }, "?")),
+                      h("span", { className: "option-label" }, "Target languages", h("span", { className: "help-icon", "data-tooltip": "Each selected language adds \u201CMake {Language} (AI)\u201D entries to the subtitle picker for every source subtitle language found. Cap: 6 targets (shared with Learn Mode), 24 entries per picker." }, "?")),
                       subLangDropdown({
                         selected: trTargets,
-                        onToggle: (code) => setTrTargets((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (prev.length >= 6 ? prev : [...prev, code])),
+                        onToggle: (code) => setTrTargets((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (prev.length + trLearnLangs.length >= 6 ? prev : [...prev, code])),
                         onClear: () => setTrTargets([]),
                         open: trDdOpen,
                         setOpen: setTrDdOpen,
@@ -9820,15 +10113,100 @@ function App() {
                         label: "Select target languages (max 6)",
                       }),
                     ),
+                    // ── Task 427: Learn Mode (the repo's learnMode — dual-
+                    // language WebVTT entries): learn targets mint "Learn
+                    // {Language} (AI)" entries whose cues carry the
+                    // translation bold on top and the ORIGINAL line beneath.
+                    h("div", { style: { display: "grid", gap: "8px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px" } },
+                      h("div", { className: "option-row" },
+                        h("span", { className: "option-label" }, "Learn Mode", h("span", { className: "help-icon", "data-tooltip": "Learn Mode languages get \u201CLearn {Language} (AI)\u201D entries whose subtitles carry the translation on top and the original line beneath — read both, learn the language. Combined with targets: max 6." }, "?")),
+                        h("button", { type: "button", role: "switch", "aria-checked": trLearnEnabled, "aria-label": "Learn Mode on/off", className: `switch${trLearnEnabled ? " is-on" : ""}`, onClick: () => setTrLearnEnabled((v) => !v) }),
+                      ),
+                      trLearnEnabled ? subLangDropdown({
+                        selected: trLearnLangs,
+                        onToggle: (code) => setTrLearnLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (trTargets.length + prev.length >= 6 ? prev : [...prev, code])),
+                        onClear: () => setTrLearnLangs([]),
+                        open: trLearnDdOpen,
+                        setOpen: setTrLearnDdOpen,
+                        query: trLearnQuery,
+                        setQuery: setTrLearnQuery,
+                        label: "Select Learn Mode languages",
+                      }) : null,
+                    ),
+                    // ── Task 427: Bypass cache (the repo's "Bypass Cache"
+                    // setting) — a reselect starts a FRESH translation job
+                    // instead of serving the cached result.
+                    h("div", { className: "option-row" },
+                      h("span", { className: "option-label" }, "Bypass cache", h("span", { className: "help-icon", "data-tooltip": "Force re-translation: a reselect starts a fresh job instead of serving the cached translation. Costs new provider spend." }, "?")),
+                      h("button", { type: "button", role: "switch", "aria-checked": trBypassCache, "aria-label": "Bypass cache on/off", className: `switch${trBypassCache ? " is-on" : ""}`, onClick: () => setTrBypassCache((v) => !v) }),
+                    ),
                     h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.74rem", lineHeight: 1.5 } },
                       "Keys are sent only to this addon's server and the AI provider you chose — never embedded in subtitle URLs. Translation jobs are rate-limited (2 per install concurrently, 6 per server) and cached for 6 hours."),
                   ) : null,
                 ),
-                // ── How delivery works (no rate-limit warnings anywhere) ──
+                ),
+                // ── Subtitle Type (subsource same-to-same: Translated /
+                // Retail / Machine AI / Forced pill checkboxes, all on by
+                // default — our colors, no rate-limit warnings) ──
                 h("section", { className: "section", style: { marginTop: "16px" } },
-                  h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Zap, { size: 14 }), "Delivery & sync")),
-                  h("p", { style: { margin: "0 0 8px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Tracks are fetched from each provider's official API, unzipped, cleaned of ad-spam cue blocks, normalized to valid WebVTT and cached for 6 hours — the player receives a stable URL that serves the corrected file. Every provider format decodes: SRT, WebVTT, SSA/ASS (override tags stripped), SBV, TTML/DFXP and broadcast SCC closed captions."),
-                  h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Sync: release-matched and fps-matched variants rank first, every language keeps two variants so a badly-synced file is one tap away from its alternate, and dual tracks auto-align the secondary line to the primary's timeline before merging (constant offsets, fps drift, cut shifts) — both lines follow the same speech, not just the same container timeline."),
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(FilterIcon, { size: 14 }), "Subtitle Type"),
+                    h("span", { className: "section-meta" }, `${Object.entries(subTypes || {}).filter(([, v]) => v).length}/4 selected`),
+                  ),
+                  h("div", { className: "sub-type-grid" },
+                    [["translated", "Translated"], ["retail", "Retail"], ["machine", "Machine/AI"], ["forced", "Forced"]].map(([id, label]) =>
+                      h("button", {
+                        type: "button", key: id,
+                        className: `sub-type-card${subTypes?.[id] ? " is-active" : ""}`,
+                        "aria-pressed": !!subTypes?.[id],
+                        onClick: () => setSubTypes((p) => ({ ...(p || {}), [id]: !p[id] })),
+                      },
+                        h("span", { className: "sub-type-check" }, subTypes?.[id] ? h(Check, { size: 13 }) : null),
+                        h("span", { className: "sub-type-label" }, label),
+                      )),
+                  ),
+                ),
+                // ── Hearing Impairment (subsource same-to-same: INCLUDE /
+                // EXCLUDE / ONLY segmented cards with the ear-off icon;
+                // Task 268: info paragraph removed, icon a size bigger) ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(EarOff, { size: 14 }), "Hearing Impairment"),
+                    h("span", { className: "section-meta" }, subHi.toUpperCase()),
+                  ),
+                  h("div", { className: "sub-seg-row" },
+                    [["include", "INCLUDE"], ["exclude", "EXCLUDE"], ["only", "ONLY"]].map(([id, label]) =>
+                      h("button", {
+                        type: "button", key: id,
+                        className: `sub-seg-card${subHi === id ? " is-active" : ""}`,
+                        "aria-pressed": subHi === id,
+                        onClick: () => setSubHi(id),
+                      },
+                        h(EarOff, { size: 22 }),
+                        h("span", null, label),
+                      )),
+                  ),
+                ),
+                // ── Platform (subsource same-to-same: APP / WEBAPP — drives
+                // the install deep-link the same way the reference addon does:
+                // APP → stremio://, WEBAPP → web.stremio.com addons page) ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(Monitor, { size: 14 }), "Platform"),
+                    h("span", { className: "section-meta" }, subPlatform === "webapp" ? "WEBAPP" : "APP"),
+                  ),
+                  h("div", { className: "sub-seg-row" },
+                    [["app", "APP", Monitor], ["webapp", "WEBAPP", AppWindow]].map(([id, label, Icon]) =>
+                      h("button", {
+                        type: "button", key: id,
+                        className: `sub-seg-card${subPlatform === id ? " is-active" : ""}`,
+                        "aria-pressed": subPlatform === id,
+                        onClick: () => setSubPlatform(id),
+                      },
+                        h(Icon, { size: 22 }),
+                        h("span", null, label),
+                      )),
+                  ),
                 ),
             ),
           ),

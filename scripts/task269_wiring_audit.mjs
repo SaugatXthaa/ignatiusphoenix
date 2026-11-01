@@ -73,11 +73,15 @@ ok((ui.match(/keys? (set|valid)[^<]*</g) || []).length >= 0 && !has(ui, 'of set 
 ok(has(ui, 'subTestingId === p.id'), 'per-provider Testing… chip wired');
 
 // ── 4. Subtitles section order (Task 268): Primary → Secondary → Dual →
-//      Type → HI → Platform, then Delivery/sync ────────────────────────
+//      AI Translation (Task 427: moved DIRECTLY below the dual block,
+//      owner order "Move ai translation to below of dual subtitles") →
+//      Type → HI → Platform. The Task-426 "Delivery & sync" section was
+//      REMOVED after Platform (Task 427 owner order).
 const order = [
   ['Primary language', 'primary label'],
   ['Secondary language', 'secondary label'],
   ['Dual subtitles on/off', 'dual label'],
+  ['"AI Translation"', 'ai translation section (below dual)'],
   ['"Subtitle Type"', 'type section'],
   ['"Hearing Impairment"', 'hi section'],
   ['"Platform"', 'platform section'],
@@ -168,14 +172,53 @@ chain('tr_gemini_api_key', {
 chain('tr_workflow', {
   emit: ['if (trWorkflow && trWorkflow !== "xml") config.tr_workflow = trWorkflow;'],
   manifest: "key: 'tr_workflow'",
-  parse: ["raw.tr_workflow === 'numbered'"],
-  consume: ['sanitizeWorkflow'],
+  // Task 427 re-pin (stale): all FOUR SubMaker workflows admit now.
+  parse: ["['numbered', 'json', 'timestamps'].includes(raw.tr_workflow)"],
+  consume: ['sanitizeWorkflow', "ref.w === 'j' ? 'json' : ref.w === 't' ? 'timestamps'"],
 });
 chain('tr_custom_url', {
   emit: ['config.tr_custom_url = String(trCustomUrl).trim();'],
   manifest: "key: 'tr_custom_url'",
   parse: ['trCustomUrl'],
   consume: ['validateCustomBaseUrl'],
+});
+// Task 427 (owner: "add multiple providers for ai translation … add all
+// other remaining features"): the six new translation keys, full-chain.
+chain('tr_secondary_enabled', {
+  emit: ['if (trSecondaryEnabled) config.tr_secondary_enabled = "on";'],
+  manifest: "key: 'tr_secondary_enabled'",
+  parse: ['on2(raw.tr_secondary_enabled)'],
+  consume: ['trCfg?.secondaryEnabled'],
+});
+chain('tr_secondary_provider', {
+  emit: ['config.tr_secondary_provider = trSecondaryProvider;'],
+  manifest: "key: 'tr_secondary_provider'",
+  parse: ['trSecondaryRaw'],
+  consume: ['effectiveSecondaryProvider'],
+});
+chain('tr_source_langs', {
+  emit: ['config.tr_source_langs = trSourceLangs.join(",");'],
+  manifest: "key: 'tr_source_langs'",
+  parse: ['trSourceLangs'],
+  consume: ['tr.sourceLangs'],
+});
+chain('tr_learn_enabled', {
+  emit: ['if (trLearnEnabled) config.tr_learn_enabled = "on";'],
+  manifest: "key: 'tr_learn_enabled'",
+  parse: ['on2(raw.tr_learn_enabled)'],
+  consume: ['Learn Mode targets join the minting set'],
+});
+chain('tr_learn_langs', {
+  emit: ['config.tr_learn_langs = trLearnLangs.join(",");'],
+  manifest: "key: 'tr_learn_langs'",
+  parse: ['trLearnLangs'],
+  consume: ['mergeLearnCues'],
+});
+chain('tr_bypass_cache', {
+  emit: ['if (trBypassCache) config.tr_bypass_cache = "on";'],
+  manifest: "key: 'tr_bypass_cache'",
+  parse: ['on2(raw.tr_bypass_cache)'],
+  consume: ['trCfg.bypassCache'],
 });
 // Task 270 (user): the OpenSubtitles chain was REMOVED — the audit now
 // asserts its functional absence at every layer instead of its presence.

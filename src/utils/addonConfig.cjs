@@ -355,9 +355,9 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
       const code = String(c || '').trim().toLowerCase();
       if (isLangCode(code) && !out.includes(code)) out.push(code);
       // Task 267: unlimited selection — the cap is the full language table
-      // (81 entries at the 2026-10-15 repo-parity expansion) with headroom,
-      // not an arbitrary 24/68.
-      if (out.length >= 96) break;
+      // (285 entries since the Task 427 extended-languages merge) with
+      // headroom, not an arbitrary 24/68/96.
+      if (out.length >= 320) break;
     }
     return out;
   };
@@ -410,23 +410,37 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   // trim to 300 like every other secret, targets cap at 6, model at 120.
   const on2 = on; // alias for readability below
   const trProviderRaw = typeof raw.tr_provider === 'string' ? raw.tr_provider.trim().toLowerCase() : '';
-  const trTargets = [];
-  {
-    const arr = Array.isArray(raw.tr_target_langs) ? raw.tr_target_langs : String(raw.tr_target_langs ?? '').split(',');
+  const langCodes = (v, max) => {
+    const arr = Array.isArray(v) ? v : String(v ?? '').split(',');
+    const outp = [];
     for (const c of arr) {
+      // Cap check FIRST — max=0 (the combined targets+learn room being used
+      // up) must admit nothing, not leak one entry past the gate.
+      if (outp.length >= max) break;
       const code = String(c || '').trim().toLowerCase();
-      if (/^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(code) && !trTargets.includes(code)) trTargets.push(code);
-      if (trTargets.length >= 6) break;
+      if (/^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(code) && !outp.includes(code)) outp.push(code);
     }
-  }
+    return outp;
+  };
+  const trTargets = langCodes(raw.tr_target_langs, 6);
+  // Task 427: the repo's Learn Mode (learnTargetLanguages) — learn langs are
+  // additional targets whose output carries the original line; the repo caps
+  // the COMBINED target set at 6 ("Maximum of {limit} total target languages
+  // allowed (including Learn Mode)") — learn langs trim to fit after targets.
+  const trLearnLangs = langCodes(raw.tr_learn_langs, Math.max(0, 6 - trTargets.length));
+  // Task 427: source languages (translate from) — the repo's maxSourceLanguages=3.
+  const trSourceLangs = langCodes(raw.tr_source_langs, 3);
   const trKeys = {};
   for (const k of ['tr_gemini_api_key', 'tr_openai_api_key', 'tr_anthropic_api_key', 'tr_deepl_api_key', 'tr_deepseek_api_key', 'tr_xai_api_key', 'tr_mistral_api_key', 'tr_openrouter_api_key', 'tr_cloudflare_api_key', 'tr_custom_api_key']) {
     const v = raw[k];
     if (typeof v === 'string' && v.trim()) trKeys[k] = v.trim().slice(0, 300);
   }
   const trCustomUrl = typeof raw.tr_custom_url === 'string' ? raw.tr_custom_url.trim().slice(0, 300) : '';
+  const trSecondaryRaw = typeof raw.tr_secondary_provider === 'string' ? raw.tr_secondary_provider.trim().toLowerCase() : '';
   if (raw.tr_enabled != null || trProviderRaw || trTargets.length || Object.keys(trKeys).length || trCustomUrl
-    || (typeof raw.tr_model === 'string' && raw.tr_model.trim()) || raw.tr_workflow != null) {
+    || (typeof raw.tr_model === 'string' && raw.tr_model.trim()) || raw.tr_workflow != null
+    || trSecondaryRaw || raw.tr_secondary_enabled != null || trSourceLangs.length || trLearnLangs.length
+    || raw.tr_learn_enabled != null || raw.tr_bypass_cache != null) {
     cfg.subTranslation = {
       // enabled is ONLY true when something actionable rides along — a stray
       // tr_enabled=on without provider/targets/keys must never mint Make
@@ -436,9 +450,19 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
       targets: trTargets,
       keys: trKeys,
       model: typeof raw.tr_model === 'string' ? raw.tr_model.trim().slice(0, 120) : '',
-      workflow: raw.tr_workflow === 'numbered' ? 'numbered' : 'xml',
+      // Task 427: all four SubMaker workflows ride (xml|numbered|json|timestamps).
+      workflow: ['numbered', 'json', 'timestamps'].includes(raw.tr_workflow) ? raw.tr_workflow : 'xml',
       customUrl: trCustomUrl,
       customModel: typeof raw.tr_custom_model === 'string' ? raw.tr_custom_model.trim().slice(0, 120) : '',
+      // Task 427: multi-provider fallback + the remaining SubMaker settings.
+      // The repo's rules: secondary must differ from main and be configured;
+      // the engine re-validates at job time (single source of truth).
+      secondaryEnabled: on2(raw.tr_secondary_enabled) === true && !!trSecondaryRaw && trSecondaryRaw !== trProviderRaw,
+      secondaryProvider: trSecondaryRaw || '',
+      sourceLangs: trSourceLangs,
+      learnEnabled: on2(raw.tr_learn_enabled) === true,
+      learnLangs: trLearnLangs,
+      bypassCache: on2(raw.tr_bypass_cache) === true,
     };
     cfg.hasAny = true;
   }

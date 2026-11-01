@@ -55,6 +55,9 @@ const { mergePhoenixCues, QUALITY_GATE_THRESHOLD, MAX_PAIR_ATTEMPTS } = dualMerg
 // Task 426: AI translation engine (StremioSubMaker feature port) — the
 // xlat materialization arm + the install translation-config vault.
 import { materializeTranslatedTrack, rememberTrConfig, getTrConfigFor } from './subtitleTranslation.js';
+// Task 427: the reference repo's extended language table merges into the
+// known-language set below (owner order verbatim in the SUB_LANGUAGES note).
+import { TR_EXT_LANGUAGES } from './trLanguages.js';
 // Task 285 r18 (user): the FULL keyless layer — granite (r17) + natsuki +
 // subtitlecat + anonymous OpenSubtitles ride EVERY install with zero keys.
 // The OS quarter lives in its own module (the retired SubtitleFetcher.js
@@ -118,7 +121,13 @@ export const SUBTITLE_FILE_PATH = '/subtitle-file';
 // code = ISO 639-1 (the addon's canonical form), name = English display,
 // native = endonym. Provider-specific request formats derive from these.
 
-export const SUB_LANGUAGES = Object.freeze([
+// Task 427: the literal below is OUR base table; the exported SUB_LANGUAGES
+// is base + the reference repo's extended language list (src/utils/trLanguages.js,
+// owner order: "use extended languages list from the repo … for the subtitles
+// provider") — our entries keep their native names, the repo's extras ride as
+// {code, name, native: ''}. SUB_LANG_BY_CODE therefore knows every extended
+// code too, so AI targets AND primary/secondary subtitle selections accept them.
+const SUB_LANGUAGES_BASE = [
   { code: 'en', name: 'English', native: 'English' },
   { code: 'es', name: 'Spanish', native: 'Español' },
   // Task 285 bug-hunt: the repo's languageMap carries 'spl' = Spanish (Latin
@@ -205,6 +214,14 @@ export const SUB_LANGUAGES = Object.freeze([
   { code: 'so', name: 'Somali', native: 'Soomaali' },
   { code: 'cy', name: 'Welsh', native: 'Cymraeg' },
   { code: 'zt', name: 'Chinese (Traditional)', native: '繁體中文' },
+];
+
+const SUB_LANG_BASE_BY_CODE = Object.fromEntries(SUB_LANGUAGES_BASE.map((l) => [l.code, l]));
+export const SUB_LANGUAGES = Object.freeze([
+  ...SUB_LANGUAGES_BASE,
+  ...TR_EXT_LANGUAGES
+    .filter((e) => !SUB_LANG_BASE_BY_CODE[e.code])
+    .map((e) => ({ code: e.code, name: e.name, native: '' })),
 ]);
 
 export const SUB_LANG_BY_CODE = Object.freeze(

@@ -8,6 +8,24 @@
 // security model (allowlisted hosts, capability tokens, no keys in URLs),
 // cache/sanitize layers and config plumbing are all PhoeniX-native.
 //
+// Task 427 additions (owner: "use extended languages list from the repo …
+// add multiple providers for ai translation … add all other remaining
+// features that we don't have from that repo for subtitles"):
+//   • FOUR workflows (config.js:1281's set): xml (default) · numbered ·
+//     json (structured I/O) · timestamps (timecodes ride the PROMPT for
+//     context; reconstruction stays id-based — this engine NEVER trusts
+//     AI-penned timecodes, so sync cannot drift).
+//   • Multi-provider fallback (the repo's primary/secondary provider
+//     feature): a configured SECONDARY provider takes each failed batch
+//     after the primary exhausts its retries; both verdicts ride the error.
+//   • Smart caching (the repo's shared translation database, server-local):
+//     the job key hashes the SOURCE IDENTITY with the capability token
+//     stripped — two installs translating the same file share one job.
+//   • Learn Mode (the repo's learnTargetLanguages): learn targets produce
+//     dual-language cues — translation bold on top, original beneath.
+//   • Source languages (translate-from) gate Make-entry minting; bypass
+//     cache forces a fresh job past the done-cache.
+//
 // Design contract (mirrors the engine's laws):
 //   • The picker gains "Make {Language} (AI)" entries ONLY on the /subtitles
 //     route (never on /stream cards) and ONLY when the install configured a
@@ -89,7 +107,10 @@ const sanitizeTargets = (raw, max = 6) => {
   return out;
 };
 const sanitizeProvider = (raw) => (TR_BY_ID.has(String(raw || '').trim().toLowerCase()) ? String(raw).trim().toLowerCase() : null);
-const sanitizeWorkflow = (raw) => (String(raw || '').trim().toLowerCase() === 'numbered' ? 'numbered' : 'xml');
+// Task 427: all FOUR SubMaker workflows (the repo's config.js:1281 — its
+// 'original' is our 'numbered', its 'ai' is our 'timestamps').
+const TR_WORKFLOWS = Object.freeze(['xml', 'numbered', 'json', 'timestamps']);
+const sanitizeWorkflow = (raw) => (TR_WORKFLOWS.includes(String(raw || '').trim().toLowerCase()) ? String(raw).trim().toLowerCase() : 'xml');
 
 // ─── Install translation-config vault (parallel to the sub-keys vault) ───
 // rememberTrConfig rides rememberSubKeys' call sites (same syncId cadence);
@@ -119,6 +140,12 @@ export function rememberTrConfig(syncId, rawConfig) {
     workflow: sanitizeWorkflow(rawConfig.tr_workflow),
     customUrl: typeof rawConfig.tr_custom_url === 'string' ? rawConfig.tr_custom_url.trim().slice(0, 300) : '',
     customModel: typeof rawConfig.tr_custom_model === 'string' ? rawConfig.tr_custom_model.trim().slice(0, 120) : '',
+    // Task 427: multi-provider fallback + the remaining SubMaker settings.
+    secondaryEnabled: rawConfig.tr_secondary_enabled === 'on' || rawConfig.tr_secondary_enabled === '1' || rawConfig.tr_secondary_enabled === 'true' || rawConfig.tr_secondary_enabled === true,
+    secondaryProvider: sanitizeProvider(rawConfig.tr_secondary_provider),
+    sourceLangs: sanitizeTargets(rawConfig.tr_source_langs, 3),
+    learnLangs: sanitizeTargets(rawConfig.tr_learn_langs, 6),
+    bypassCache: rawConfig.tr_bypass_cache === 'on' || rawConfig.tr_bypass_cache === '1' || rawConfig.tr_bypass_cache === 'true' || rawConfig.tr_bypass_cache === true,
   };
   if (!cfg.enabled && !Object.keys(keys).length && !cfg.customUrl) return; // nothing to remember
   if (trVault.size >= TR_VAULT_MAX) trVault.delete(trVault.keys().next().value);
@@ -147,6 +174,11 @@ export function envTrConfig() {
     workflow: sanitizeWorkflow(process.env.TR_WORKFLOW),
     customUrl: String(process.env.TR_CUSTOM_URL || '').trim().slice(0, 300),
     customModel: String(process.env.TR_CUSTOM_MODEL || '').trim().slice(0, 120),
+    secondaryEnabled: ['1', 'true', 'on'].includes(String(process.env.TR_SECONDARY_ENABLED || '').trim().toLowerCase()),
+    secondaryProvider: sanitizeProvider(process.env.TR_SECONDARY_PROVIDER),
+    sourceLangs: sanitizeTargets(process.env.TR_SOURCE_LANGS, 3),
+    learnLangs: sanitizeTargets(process.env.TR_LEARN_LANGS, 6),
+    bypassCache: ['1', 'true', 'on'].includes(String(process.env.TR_BYPASS_CACHE || '').trim().toLowerCase()),
   };
 }
 
@@ -164,7 +196,7 @@ export function resolveTrConfigFor(sid, storeLookup) {
     }
     return out;
   };
-  let cfg = merge({ provider: null, targets: [], keys: {}, model: '', workflow: 'xml', customUrl: '', customModel: '' }, envTrConfig());
+  let cfg = merge({ provider: null, targets: [], keys: {}, model: '', workflow: 'xml', customUrl: '', customModel: '', secondaryEnabled: false, secondaryProvider: null, sourceLangs: [], learnLangs: [], bypassCache: false }, envTrConfig());
   cfg = merge(cfg, getTrConfigFor(sid));
   if (typeof storeLookup === 'function' && sid) {
     try {
@@ -193,6 +225,11 @@ function rememberTrConfigShape(raw) {
     workflow: sanitizeWorkflow(raw.tr_workflow),
     customUrl: typeof raw.tr_custom_url === 'string' ? raw.tr_custom_url.trim().slice(0, 300) : '',
     customModel: typeof raw.tr_custom_model === 'string' ? raw.tr_custom_model.trim().slice(0, 120) : '',
+    secondaryEnabled: raw.tr_secondary_enabled === 'on' || raw.tr_secondary_enabled === '1' || raw.tr_secondary_enabled === 'true' || raw.tr_secondary_enabled === true,
+    secondaryProvider: sanitizeProvider(raw.tr_secondary_provider),
+    sourceLangs: sanitizeTargets(raw.tr_source_langs, 3),
+    learnLangs: sanitizeTargets(raw.tr_learn_langs, 6),
+    bypassCache: raw.tr_bypass_cache === 'on' || raw.tr_bypass_cache === '1' || raw.tr_bypass_cache === 'true' || raw.tr_bypass_cache === true,
   };
 }
 
@@ -222,6 +259,21 @@ export function effectiveProviderAuto(trCfg) {
   return null;
 }
 
+// Task 427: the repo's multi-provider feature (config.js: secondaryProvider —
+// "Enables multiple AI providers. You can set primary/secondary providers").
+// The secondary is usable only when enabled, VALID, and different from the
+// primary (the repo's exact rule: matches-main → disable; not configured →
+// disable). Returns the effective provider or null.
+export function effectiveSecondaryProvider(trCfg, primaryProv) {
+  if (!trCfg?.secondaryEnabled) return null;
+  const secId = sanitizeProvider(trCfg.secondaryProvider);
+  if (!secId) return null;
+  const primaryId = String(primaryProv?.id || trCfg.provider || '').toLowerCase();
+  if (secId === primaryId) return null; // the repo: matches main → disable
+  const sec = effectiveProvider(trCfg, secId);
+  return sec || null;
+}
+
 // ─── SSRF guard for the Custom provider's base URL ────────────────────────
 // The user's own OpenAI-compatible server. Private/loopback/link-local
 // targets are refused (the addon server would otherwise become a proxy into
@@ -246,16 +298,42 @@ export function validateCustomBaseUrl(raw) {
 }
 
 // ─── Prompts (XML-tags workflow default — SubMaker's best-sync default) ──
+// Task 427: the json + timestamps shapes join (the repo's 'json' and 'ai'
+// workflows). The timestamps prompt carries timecodes as CONTEXT; the reply
+// is still id-tagged — original timings are re-attached verbatim, so an AI
+// that mangles timecodes can never desync a track (this engine's honest-sync
+// law; the repo trusts AI timecodes, we do not).
 function systemPrompt(targetName, workflow) {
   const shape = workflow === 'numbered'
     ? 'a numbered list "N. translated text" with the SAME numbers and count'
-    : 'XML entries <e id="N">translated text</e> with the SAME ids and count';
-  return `You are a professional subtitle translator. Translate each entry into ${targetName}. Preserve meaning, tone, and any HTML-ish tags (<i>, <b>) inside an entry. Keep proper nouns and names unchanged. Never merge, split, add, or drop entries. Reply ONLY with the translations in ${shape} — no commentary, no code fences.`;
+    : workflow === 'json'
+      ? 'a JSON array of objects {"id":N,"text":"translated text"} with the SAME ids and count'
+      : 'XML entries <e id="N">translated text</e> with the SAME ids and count';
+  const timing = workflow === 'timestamps'
+    ? ' Each entry is prefixed with its subtitle timecode — use it only as context for tone and pacing; never echo timecodes back.'
+    : '';
+  return `You are a professional subtitle translator. Translate each entry into ${targetName}. Preserve meaning, tone, and any HTML-ish tags (<i>, <b>) inside an entry. Keep proper nouns and names unchanged. Never merge, split, add, or drop entries.${timing} Reply ONLY with the translations in ${shape} — no commentary, no code fences.`;
 }
+
+const fmtTs = (ms) => {
+  const v = Math.max(0, Math.floor(Number(ms) || 0));
+  const h = Math.floor(v / 3600000);
+  const m = Math.floor((v % 3600000) / 60000);
+  const s = Math.floor((v % 60000) / 1000);
+  const mmm = v % 1000;
+  const p2 = (n) => String(n).padStart(2, '0');
+  return `${p2(h)}:${p2(m)}:${p2(s)}.${String(mmm).padStart(3, '0')}`;
+};
 
 function buildBatchPayload(entries, workflow) {
   if (workflow === 'numbered') {
     return entries.map((e, i) => `${e.id}. ${e.text}`).join('\n');
+  }
+  if (workflow === 'json') {
+    return JSON.stringify(entries.map((e) => ({ id: e.id, text: e.text })));
+  }
+  if (workflow === 'timestamps') {
+    return entries.map((e) => `${e.id} | ${e.t || ''} | ${e.text}`).join('\n');
   }
   return entries.map((e) => `<e id="${e.id}">${e.text}</e>`).join('\n');
 }
@@ -263,7 +341,26 @@ function buildBatchPayload(entries, workflow) {
 function parseBatchResponse(text, workflow, expectedIds) {
   const src = String(text || '').replace(/```[a-z]*\n?/gi, '').trim();
   const out = new Map();
-  if (workflow === 'numbered') {
+  if (workflow === 'json') {
+    // Structured I/O first; if the model answered prose/JSON-in-prose, fall
+    // back to the XML scan (the repo's json→xml fallback, same doctrine).
+    try {
+      const j = JSON.parse(src);
+      if (Array.isArray(j)) {
+        for (const row of j) {
+          const id = Number(row?.id);
+          const body = String(row?.text ?? '').trim();
+          if (Number.isFinite(id) && body) out.set(id, body);
+        }
+      }
+    } catch { /* fall through to the XML scan */ }
+    if (!out.size) {
+      for (const m of src.matchAll(/<e\s+id\s*=\s*["']?(\d{1,4})["']?\s*>([\s\S]*?)<\/e>/gi)) {
+        const body = m[2].replace(/<\/?[a-z][^>]*>/gi, (tag) => (/^<\/?(i|b|u|font|ruby|rt)\b/i.test(tag) ? tag : '')).trim();
+        if (body) out.set(Number(m[1]), body);
+      }
+    }
+  } else if (workflow === 'numbered') {
     for (const m of src.matchAll(/(?:^|\n)\s*(\d{1,4})\.\s*/g)) {
       const at = m.index + m[0].length;
       const next = src.slice(at).search(/(?:\n\s*\d{1,4}\.\s|$)/);
@@ -271,6 +368,8 @@ function parseBatchResponse(text, workflow, expectedIds) {
       if (body) out.set(Number(m[1]), body);
     }
   } else {
+    // xml AND timestamps share the id-tagged reply (timestamps entries ride
+    // the payload; only the id matters for reconstruction).
     for (const m of src.matchAll(/<e\s+id\s*=\s*["']?(\d{1,4})["']?\s*>([\s\S]*?)<\/e>/gi)) {
       const body = m[2].replace(/<\/?[a-z][^>]*>/gi, (tag) => (/^<\/?(i|b|u|font|ruby|rt)\b/i.test(tag) ? tag : '')).trim();
       if (body) out.set(Number(m[1]), body);
@@ -496,7 +595,14 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
   // The custom provider's base URL rides trCfg, not the registry entry —
   // carry it on the effective provider so callProvider sees it.
   const provWith = { ...provBase, customUrl: String(trCfg.customUrl || '') };
-  const batchSize = workflow === 'numbered' ? 30 : 40;
+  // Task 427: the secondary (fallback) provider — the repo's multi-provider
+  // feature. Each batch tries the primary's honest 3 attempts first; only a
+  // fully failed batch falls over, and both verdicts ride the final error.
+  const secBase = effectiveSecondaryProvider(trCfg, provWith);
+  const secWith = secBase ? { ...secBase, customUrl: String(trCfg.customUrl || '') } : null;
+  // json/timestamps payloads are more verbose — the smaller floor keeps the
+  // token budget honest (the repo caps JSON batches the same way).
+  const batchSize = workflow === 'numbered' || workflow === 'json' || workflow === 'timestamps' ? 30 : 40;
   const charCap = 4500;
 
   // Split cue multi-lines? No — entries are cues verbatim; newlines inside a
@@ -510,29 +616,30 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
     if (cur.length && (cur.length >= batchSize || curChars + text.length > charCap)) {
       batches.push(cur); cur = []; curChars = 0;
     }
-    cur.push({ id: i, text }); curChars += text.length;
+    cur.push({ id: i, text, t: `${fmtTs(c.startMs)} --> ${fmtTs(c.endMs)}` }); curChars += text.length;
   });
   if (cur.length) batches.push(cur);
   if (!batches.length) return { cues };
 
   const results = new Map(); // cue index → translated text
-  const runBatch = async (batch) => {
+  const runBatch = async (batch, prov) => {
     let lastErr = null;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        if (provWith.id === 'deepl' || provWith.id === 'googletranslate') {
+        if (prov.id === 'deepl' || prov.id === 'googletranslate') {
           // Aligned-API providers: ids ride through the adapter and the
           // response is a JSON [{id,text}] payload — no LLM parsing.
           const payload = JSON.parse(await callProvider(fetcher, ctx, {
-            ...provWith, texts: batch.map((e) => e.text), ids: batch.map((e) => e.id),
+            ...prov, texts: batch.map((e) => e.text), ids: batch.map((e) => e.id),
             entries: batch, targetLang,
           }));
           for (const { id, text } of payload) if (batch.some((e) => e.id === id) && String(text || '').trim()) results.set(id, String(text).trim());
           return;
         }
         const system = systemPrompt(targetName, workflow);
-        const user = `${buildBatchPayload(batch, workflow)}\n\n=== OUTPUT ===\nTranslate every entry to ${targetName}. Reply with ${workflow === 'numbered' ? 'the same numbered lines' : 'the same <e id="N">…</e> entries'} only.`;
-        const text = await callProvider(fetcher, ctx, provWith, system, user, workflow);
+        const replyShape = workflow === 'numbered' ? 'the same numbered lines' : 'the same <e id="N">…</e> entries';
+        const user = `${buildBatchPayload(batch, workflow)}\n\n=== OUTPUT ===\nTranslate every entry to ${targetName}. Reply with ${replyShape} only.`;
+        const text = await callProvider(fetcher, ctx, prov, system, user, workflow);
         const parsed = parseBatchResponse(text, workflow, batch);
         if (!parsed) throw new Error('entry count/id mismatch');
         for (const [id, body] of parsed) results.set(id, body);
@@ -550,7 +657,19 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
   const workers = Array.from({ length: Math.min(2, queue.length) }, async () => {
     while (queue.length) {
       const b = queue.shift();
-      if (b) await runBatch(b);
+      if (!b) continue;
+      try {
+        await runBatch(b, provWith);
+      } catch (primaryErr) {
+        // Task 427: the fallback provider takes the failed batch (the repo's
+        // buildCombinedError wording carries BOTH verdicts honestly).
+        if (!secWith) throw primaryErr;
+        try {
+          await runBatch(b, secWith);
+        } catch (secondaryErr) {
+          throw new Error(`Primary (${provWith.id}) failed: ${String(primaryErr?.message || primaryErr).replace(/^batch failed: /, '')}\nSecondary (${secWith.id}) failed: ${String(secondaryErr?.message || secondaryErr).replace(/^batch failed: /, '')}`);
+        }
+      }
     }
   });
   await Promise.all(workers);
@@ -560,7 +679,11 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
 }
 
 // ─── Job store — loading-then-reselect lifecycle ─────────────────────────
-// key = sha256(provider|model|target|workflow|source ref JSON). States:
+// key = sha256(source identity | target | workflow | learn). Task 427 (the
+// repo's Smart Caching — "translate once, benefit everyone"): the capability
+// token is stripped from the hashed identity, so two installs translating
+// the SAME source file share one job — the first spend serves everyone on
+// this server. States:
 //   pending → done(vtt) | error(message). Error cooldown 60s before a retry
 //   is allowed (a broken provider must not loop on player refetches).
 const trJobs = new Map();
@@ -571,8 +694,9 @@ const MAX_GLOBAL_INFLIGHT = 6;
 const MAX_SID_INFLIGHT = 2;
 
 export function trJobKey(ref) {
+  const src = (ref.src && typeof ref.src === 'object') ? { ...ref.src, k: '' } : ref.src;
   return crypto.createHash('sha256').update(JSON.stringify({
-    p: ref.src, to: ref.to, w: ref.w || 'x',
+    p: src, to: ref.to, w: ref.w || 'x', ln: ref.ln ? 1 : 0,
   })).digest('hex');
 }
 
@@ -594,6 +718,21 @@ export function trJobPending(ref) {
 export function trJobState(ref) {
   const j = trJobs.get(trJobKey(ref));
   return j ? j.status : null;
+}
+
+// Task 427: Learn Mode cue merge (the repo's learnMode — "create dual-language
+// WebVTT entries"). Translation bold on top, original beneath in the dual
+// merge's visual format ('›' italic font line). An untranslated/identical
+// entry never ships a duplicated line.
+export function mergeLearnCues(originalCues, translatedCues) {
+  return originalCues.map((c, i) => {
+    const base = translatedCues[i] || c;
+    const tr = String(base.text ?? '').replace(/\s+/g, ' ').trim();
+    const orig = String(c.text ?? '').replace(/\s+/g, ' ').trim();
+    if (!orig) return base;
+    if (!tr || tr === orig) return { ...c, text: c.text }; // passthrough — no dup line
+    return { ...c, text: `<b>${tr}</b> › <i><font>${orig}</font></i>` };
+  });
 }
 
 function loadingVtt(targetName) {
@@ -630,14 +769,24 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
   const prov = effectiveProviderAuto(trCfg);
   if (!prov) return { vtt: null, pending: false, error: 'translation provider not configured' };
 
+  // Task 427: Learn Mode output for this target (minted refs carry ln=1;
+  // env-armed installs derive it from the resolved config).
+  const learn = Boolean(ref.ln) || (Array.isArray(trCfg.learnLangs) && trCfg.learnLangs.includes(to));
+  const workflow = ref.w === 'n' ? 'numbered' : ref.w === 'j' ? 'json' : ref.w === 't' ? 'timestamps' : 'xml';
+
   trJobSweep();
-  const key = trJobKey({ src, to, w: ref.w });
+  const key = trJobKey({ src, to, w: ref.w, ln: learn ? 1 : 0 });
   const existing = trJobs.get(key);
   if (existing) {
-    if (existing.status === 'done') return { vtt: existing.vtt, pending: false };
+    // Task 427 bypass cache (the repo's "Bypass Cache" setting): a done
+    // payload is ignored and a fresh job starts — the pending state and the
+    // error cooldown still bound the spend (a refetch storm can't loop the
+    // job; the cooldown must lapse like always).
+    if (existing.status === 'done' && !trCfg.bypassCache) return { vtt: existing.vtt, pending: false };
     if (existing.status === 'pending') return { vtt: loadingVtt(langName(to) || to), pending: true };
-    if (Date.now() - existing.ts < TR_ERROR_COOLDOWN_MS) return { vtt: errorVtt(existing.error), pending: false, error: existing.error };
-    trJobs.delete(key); // cooldown lapsed — allow a fresh attempt below
+    if (existing.status === 'done' && trCfg.bypassCache) trJobs.delete(key);
+    else if (Date.now() - existing.ts < TR_ERROR_COOLDOWN_MS) return { vtt: errorVtt(existing.error), pending: false, error: existing.error };
+    else trJobs.delete(key); // cooldown lapsed — allow a fresh attempt below
   }
 
   // Inflight bounds: a burst of crafted refs must not run away with AI spend.
@@ -668,9 +817,12 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
       if (!cues.length) throw new Error('source subtitle has no cues');
       const r = await translateCues(fetcher, ctx, cues, {
         provider: prov.id, targetLang: to, targetName: langName(to) || to,
-        workflow: ref.w === 'n' ? 'numbered' : 'xml', trCfg,
+        workflow, trCfg,
       });
-      job.vtt = cuesToVtt(r.cues);
+      // Task 427: Learn Mode merges the original line beneath the
+      // translation; the plain flow ships the translation as-is.
+      const finalCues = learn ? mergeLearnCues(cues, r.cues) : r.cues;
+      job.vtt = cuesToVtt(finalCues);
       job.status = 'done';
       job.ts = Date.now();
     } catch (e) {

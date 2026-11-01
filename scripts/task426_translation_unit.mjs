@@ -21,6 +21,7 @@ const {
   TR_PROVIDERS, translateCues, materializeTranslatedTrack, trJobKey, trJobPending,
   rememberTrConfig, getTrConfigFor, resolveTrConfigFor, envTrConfig,
   effectiveProvider, effectiveProviderAuto, validateCustomBaseUrl, testTrProvider,
+  effectiveSecondaryProvider, mergeLearnCues,
 } = trmod;
 
 // ── mock fetcher: route table → canned responses ─────────────────────────
@@ -236,6 +237,123 @@ const ui = readFileSync(join(ROOT, 'public/configure.js'), 'utf8');
 ok(ui.includes('subsro: ""') && ui.includes('"AI Translation"') && ui.includes('test-translation'), 'UI: Subs.ro box + AI Translation section + test route');
 ok((ui.match(/"aria-label": "Dual subtitles on\/off"/g) || []).length === 1, 'UI: dual switch label intact (pin contract)');
 ok(ui.includes('>Experimental</span>') || ui.includes('"Experimental"'), 'UI: dual Experimental chip present');
+
+// ── 9. Task 427: extended languages merge ────────────────────────────────
+const trl = await import('../src/utils/trLanguages.js');
+ok(trl.TR_EXT_LANGUAGES.length === 283, `extended table carries the repo's 283 entries (got ${trl.TR_EXT_LANGUAGES.length})`);
+ok(trl.TR_EXT_BY_CODE['zh-cn']?.name === 'Chinese (Simplified)', 'regional variant lowercased (zh-cn)');
+const spMod = await import('../src/utils/subtitleProviders.js');
+ok(spMod.SUB_LANGUAGES.length === 285, `SUB_LANGUAGES = 81 base + 204 repo extras (got ${spMod.SUB_LANGUAGES.length})`);
+ok(spMod.SUB_LANG_BY_CODE['ace']?.name === 'Acehnese', 'extended code known to the engine (minting/langOk gate)');
+ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their native names');
+{
+  const codes = spMod.SUB_LANGUAGES.map((l) => l.code);
+  ok(new Set(codes).size === codes.length, 'no duplicate codes after the merge');
+}
+
+// ── 10. Task 427: all four workflows (json + timestamps round-trips) ─────
+{
+  // json: structured reply parses by id
+  const f = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '[{"id":0,"text":"Hallo"},{"id":1,"text":"Welt"}]' } }] }) } }]);
+  const r = await translateCues(f, ctx, CUES.slice(0, 2), { provider: 'openai', targetLang: 'de', targetName: 'German', workflow: 'json', trCfg: { provider: 'openai', keys: { openai: 'k' } } });
+  eq(r.cues.map((c) => c.text), ['Hallo', 'Welt'], 'json workflow translates aligned');
+  ok(f.calls[0].data.includes('\\"id\\":0'), 'json payload carries structured entries');
+}
+{
+  // json → XML fallback (the repo's json→xml parse fallback)
+  const f = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '```json\nnot json at all\n```' } }] }) } }]);
+  let n = 0;
+  const f2 = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: () => { n++; return n === 1 ? { status: 200, body: JSON.stringify({ choices: [{ message: { content: 'garbage' } }] }) } : { status: 200, body: JSON.stringify({ choices: [{ message: { content: '<e id="0">Hola</e>' } }] }) }; } }]);
+  const r = await translateCues(f2, ctx, CUES.slice(0, 1), { provider: 'mistral', targetLang: 'es', targetName: 'Spanish', workflow: 'json', trCfg: { provider: 'mistral', keys: { mistral: 'k' } } });
+  eq(r.cues[0].text, 'Hola', 'json workflow falls back to the XML scan on malformed replies');
+}
+{
+  // timestamps: timecodes ride the PROMPT, reply is id-tagged, ORIGINAL
+  // timings are re-attached (AI timecodes are never trusted).
+  const f = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '<e id="0">Bonjour</e><e id="1">Monde</e>' } }] }) } }]);
+  const r = await translateCues(f, ctx, CUES.slice(0, 2), { provider: 'openai', targetLang: 'fr', targetName: 'French', workflow: 'timestamps', trCfg: { provider: 'openai', keys: { openai: 'k' } } });
+  eq(r.cues.map((c) => c.text), ['Bonjour', 'Monde'], 'timestamps workflow translates aligned');
+  ok(f.calls[0].data.includes('00:00:00.000 --> 00:00:01.000'), 'timestamps payload carries the cue timecode');
+  ok(f.calls[0].data.includes('Bonjour') === false, 'timestamps payload does not pre-translate (context only)');
+  eq([r.cues[0].startMs, r.cues[1].endMs], [0, 2000], 'original timings re-attached verbatim');
+}
+{
+  // unknown workflow → xml default; batch size floors at 30 for json/timestamps
+  const f = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '<e id="0">Hi</e>' } }] }) } }]);
+  const r = await translateCues(f, ctx, CUES.slice(0, 1), { provider: 'openai', targetLang: 'de', targetName: 'German', workflow: 'bogus', trCfg: { provider: 'openai', keys: { openai: 'k' } } });
+  eq(r.cues[0].text, 'Hi', 'unknown workflow rides the xml default');
+}
+
+// ── 11. Task 427: multi-provider fallback ────────────────────────────────
+{
+  ok(effectiveSecondaryProvider({ secondaryEnabled: true, secondaryProvider: 'deepl', keys: { deepl: 'k:fx' } }, { id: 'gemini' })?.id === 'deepl', 'secondary usable when enabled+configured+different');
+  ok(effectiveSecondaryProvider({ secondaryEnabled: true, secondaryProvider: 'gemini', keys: { gemini: 'g' } }, { id: 'gemini' }) === null, 'secondary disabled when it matches the primary (the repo rule)');
+  ok(effectiveSecondaryProvider({ secondaryEnabled: false, secondaryProvider: 'deepl', keys: { deepl: 'k:fx' } }, { id: 'gemini' }) === null, 'secondary disabled when not enabled');
+  ok(effectiveSecondaryProvider({ secondaryEnabled: true, secondaryProvider: 'deepl' }, { id: 'gemini' }) === null, 'secondary disabled without a usable key');
+  // Failover: primary 500s forever → the SAME batch is retried on the secondary and succeeds.
+  const f = mkFetcher([
+    { match: (u) => u.includes('api.openai.com'), reply: { status: 500, body: 'boom' } },
+    { match: (u) => u.includes('api.deepseek.com'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '<e id="0">Hallo</e>' } }] }) } },
+  ]);
+  const r = await translateCues(f, ctx, CUES.slice(0, 1), {
+    provider: 'openai', targetLang: 'de', targetName: 'German', workflow: 'xml',
+    trCfg: { provider: 'openai', keys: { openai: 'o', deepseek: 'd' }, secondaryEnabled: true, secondaryProvider: 'deepseek' },
+  });
+  eq(r.cues[0].text, 'Hallo', 'failed batch falls over to the secondary provider');
+  ok(f.calls.some((c) => c.url.includes('api.openai.com')) && f.calls.some((c) => c.url.includes('api.deepseek.com')), 'both providers were dialed in order');
+}
+{
+  // Both providers fail → the combined error names BOTH (the repo's wording).
+  const f = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: { status: 500, body: 'boom' } }]);
+  let err = null;
+  try {
+    await translateCues(f, ctx, CUES.slice(0, 1), {
+      provider: 'openai', targetLang: 'de', targetName: 'German', workflow: 'xml',
+      trCfg: { provider: 'openai', keys: { openai: 'o', deepseek: 'd' }, secondaryEnabled: true, secondaryProvider: 'deepseek' },
+    });
+  } catch (e) { err = e; }
+  ok(err && /Primary \(openai\) failed/.test(err.message) && /Secondary \(deepseek\) failed/.test(err.message), 'combined error carries both verdicts');
+}
+
+// ── 12. Task 427: shared cache key + Learn Mode + bypass ─────────────────
+{
+  const a = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-A' }, to: 'de', w: 'x' });
+  const b = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-B' }, to: 'de', w: 'x' });
+  eq(a, b, 'job key strips the capability token — installs SHARE translations (Smart Caching)');
+  const c = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-A' }, to: 'de', w: 'j' });
+  ok(a !== c, 'workflow still splits the cache');
+  const d = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-A' }, to: 'de', w: 'x', ln: 1 });
+  ok(a !== d, 'learn output splits the cache (dual-language payload differs)');
+}
+{
+  eq(mergeLearnCues(
+    [{ startMs: 0, endMs: 1000, text: 'Hello.' }, { startMs: 1000, endMs: 2000, text: 'Ok.' }],
+    [{ startMs: 0, endMs: 1000, text: 'Hallo.' }, { startMs: 1000, endMs: 2000, text: 'Ok.' }],
+  ).map((c) => c.text),
+  ['<b>Hallo.</b> › <i><font>Hello.</font></i>', 'Ok.'],
+  'learn merge: translation bold + original beneath; identical lines never duplicated');
+  eq(mergeLearnCues([{ startMs: 0, endMs: 500, text: '  ' }], [{ startMs: 0, endMs: 500, text: '  ' }])[0].text, '  ', 'blank cues ride through the learn merge untouched');
+}
+
+// ── 13. Task 427: admission of the new keys ─────────────────────────────
+{
+  const cfg = normalizeConfig({
+    tr_enabled: 'on', tr_provider: 'gemini', tr_target_langs: 'ko',
+    tr_gemini_api_key: 'g', tr_secondary_enabled: 'on', tr_secondary_provider: 'deepseek',
+    tr_deepseek_api_key: 'd', tr_source_langs: 'en,ja,ko,fr', tr_learn_enabled: 'on',
+    tr_learn_langs: 'hi,ar,th,pl', tr_bypass_cache: 'on', tr_workflow: 'timestamps',
+  }, { allSourceIds: new Set() });
+  const s = cfg.subTranslation;
+  ok(s.secondaryEnabled === true && s.secondaryProvider === 'deepseek', 'fallback provider admitted');
+  eq(s.sourceLangs, ['en', 'ja', 'ko'], 'source langs capped at 3 (the repo maxSourceLanguages)');
+  ok(s.learnLangs.join(',') === 'hi,ar,th,pl', `learn langs trim to the COMBINED cap of 6 (1 target + 4 learn = 5 ≤ 6; got ${s.learnLangs.join(',')})`);
+  const full = normalizeConfig({ tr_enabled: 'on', tr_provider: 'gemini', tr_target_langs: 'ko,hi,ar,th,pl,ja', tr_gemini_api_key: 'g', tr_learn_langs: 'xx,yy' }, { allSourceIds: new Set() });
+  eq(full.subTranslation.learnLangs, [], '6 targets leave zero room for learn langs (the repo combined cap)');
+  ok(s.bypassCache === true, 'bypass cache admitted');
+  eq(s.workflow, 'timestamps', 'timestamps workflow admitted');
+  const same = normalizeConfig({ tr_enabled: 'on', tr_provider: 'gemini', tr_target_langs: 'ko', tr_gemini_api_key: 'g', tr_secondary_enabled: 'on', tr_secondary_provider: 'gemini' }, { allSourceIds: new Set() });
+  ok(same.subTranslation.secondaryEnabled === false, 'secondary matching the main is disabled at admission (the repo rule)');
+}
 
 console.log(JSON.stringify({ suite: 'task426_translation_unit', pass, fail }));
 process.exit(fail ? 1 : 0);
