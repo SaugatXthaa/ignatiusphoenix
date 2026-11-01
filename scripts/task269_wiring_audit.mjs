@@ -157,68 +157,51 @@ chain('tr_provider', {
   parse: ['trProviderRaw'],
   consume: ['sanitizeProvider(raw.tr_provider)'],
 });
-chain('tr_target_langs', {
-  emit: ['config.tr_target_langs = trTargets.join(",");'],
-  manifest: "key: 'tr_target_langs'",
-  parse: ['cfg.subTranslation = {'],
+// Task 428 (owner: "Remove these details completely … merge this source
+// language and target language to our already primary and secondary
+// languages"): the standalone AI-language/model/workflow/fallback/learn/
+// bypass keys are GONE at every layer; the audit asserts their functional
+// ABSENCE and pins the DERIVATION chain instead — the primary/secondary
+// language selections feed the AI directions (secondary = targets, primary
+// = the translate-from gate while a secondary exists).
+absent('task428 removed AI keys out of manifest', ["key: 'tr_target_langs'", "key: 'tr_model'", "key: 'tr_workflow'", "key: 'tr_secondary_enabled'", "key: 'tr_secondary_provider'", "key: 'tr_source_langs'", "key: 'tr_learn_enabled'", "key: 'tr_learn_langs'", "key: 'tr_bypass_cache'"], idx);
+absent('task428 removed AI keys out of parse', ['tr_target_langs', 'tr_secondary_enabled', 'tr_secondary_provider', 'tr_learn_langs', 'tr_bypass_cache', 'tr_source_langs'], ac);
+absent('task428 removed AI detail groups out of UI', ['Model override (default:', '"Fallback provider"', '"Translation workflow"', '"Learn Mode"', '"Bypass cache"', 'Source languages (translate from)', '"Target languages"'], ui);
+chain('sub_langs_secondary → AI targets (the Task 428 merge)', {
+  emit: ['config.sub_langs_secondary = subSecondaryLangs.join(",")'],
+  manifest: "key: 'sub_langs_secondary'",
+  parse: ['const trTargets = secLangs.length ? secLangs : (primLangs.length ? primLangs'],
   consume: ['Array.isArray(tr.targets) && tr.targets.length'],
+});
+chain('sub_langs_primary → AI source gate (the Task 428 merge)', {
+  emit: ['config.sub_langs_primary = subPrimaryLangs.join(",")'],
+  manifest: "key: 'sub_langs_primary'",
+  parse: ['const trSourceLangs = secLangs.length ? primLangs : []'],
+  consume: ['Array.isArray(tr.sourceLangs) && tr.sourceLangs.length'],
+});
+chain('tr_multi', {
+  emit: ['if (trMulti) config.tr_multi = "on";'],
+  manifest: "key: 'tr_multi'",
+  parse: ['on2(raw.tr_multi)'],
+  consume: ['trCfg?.multi'],
+});
+chain('tr_providers', {
+  emit: ['config.tr_providers = trProviders.join(",");'],
+  manifest: "key: 'tr_providers'",
+  parse: ['raw.tr_providers'],
+  consume: ['effectiveProviderChain'],
 });
 chain('tr_gemini_api_key', {
   emit: ['config[p.configKey] = trKeys[p.id];'],
   manifest: "key: 'tr_gemini_api_key'",
   parse: ["'tr_gemini_api_key'", 'cfg.subTranslation'],
-  consume: ['effectiveProviderAuto'],
-});
-chain('tr_workflow', {
-  emit: ['if (trWorkflow && trWorkflow !== "xml") config.tr_workflow = trWorkflow;'],
-  manifest: "key: 'tr_workflow'",
-  // Task 427 re-pin (stale): all FOUR SubMaker workflows admit now.
-  parse: ["['numbered', 'json', 'timestamps'].includes(raw.tr_workflow)"],
-  consume: ['sanitizeWorkflow', "ref.w === 'j' ? 'json' : ref.w === 't' ? 'timestamps'"],
+  consume: ['effectiveProviderChain'],
 });
 chain('tr_custom_url', {
   emit: ['config.tr_custom_url = String(trCustomUrl).trim();'],
   manifest: "key: 'tr_custom_url'",
   parse: ['trCustomUrl'],
   consume: ['validateCustomBaseUrl'],
-});
-// Task 427 (owner: "add multiple providers for ai translation … add all
-// other remaining features"): the six new translation keys, full-chain.
-chain('tr_secondary_enabled', {
-  emit: ['if (trSecondaryEnabled) config.tr_secondary_enabled = "on";'],
-  manifest: "key: 'tr_secondary_enabled'",
-  parse: ['on2(raw.tr_secondary_enabled)'],
-  consume: ['trCfg?.secondaryEnabled'],
-});
-chain('tr_secondary_provider', {
-  emit: ['config.tr_secondary_provider = trSecondaryProvider;'],
-  manifest: "key: 'tr_secondary_provider'",
-  parse: ['trSecondaryRaw'],
-  consume: ['effectiveSecondaryProvider'],
-});
-chain('tr_source_langs', {
-  emit: ['config.tr_source_langs = trSourceLangs.join(",");'],
-  manifest: "key: 'tr_source_langs'",
-  parse: ['trSourceLangs'],
-  consume: ['tr.sourceLangs'],
-});
-chain('tr_learn_enabled', {
-  emit: ['if (trLearnEnabled) config.tr_learn_enabled = "on";'],
-  manifest: "key: 'tr_learn_enabled'",
-  parse: ['on2(raw.tr_learn_enabled)'],
-  consume: ['Learn Mode targets join the minting set'],
-});
-chain('tr_learn_langs', {
-  emit: ['config.tr_learn_langs = trLearnLangs.join(",");'],
-  manifest: "key: 'tr_learn_langs'",
-  parse: ['trLearnLangs'],
-  consume: ['mergeLearnCues'],
-});
-chain('tr_bypass_cache', {
-  emit: ['if (trBypassCache) config.tr_bypass_cache = "on";'],
-  manifest: "key: 'tr_bypass_cache'",
-  parse: ['on2(raw.tr_bypass_cache)'],
-  consume: ['trCfg.bypassCache'],
 });
 // Task 270 (user): the OpenSubtitles chain was REMOVED — the audit now
 // asserts its functional absence at every layer instead of its presence.

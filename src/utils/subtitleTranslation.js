@@ -11,20 +11,23 @@
 // Task 427 additions (owner: "use extended languages list from the repo …
 // add multiple providers for ai translation … add all other remaining
 // features that we don't have from that repo for subtitles"):
-//   • FOUR workflows (config.js:1281's set): xml (default) · numbered ·
-//     json (structured I/O) · timestamps (timecodes ride the PROMPT for
-//     context; reconstruction stays id-based — this engine NEVER trusts
-//     AI-penned timecodes, so sync cannot drift).
-//   • Multi-provider fallback (the repo's primary/secondary provider
-//     feature): a configured SECONDARY provider takes each failed batch
-//     after the primary exhausts its retries; both verdicts ride the error.
 //   • Smart caching (the repo's shared translation database, server-local):
 //     the job key hashes the SOURCE IDENTITY with the capability token
 //     stripped — two installs translating the same file share one job.
-//   • Learn Mode (the repo's learnTargetLanguages): learn targets produce
-//     dual-language cues — translation bold on top, original beneath.
-//   • Source languages (translate-from) gate Make-entry minting; bypass
-//     cache forces a fresh job past the done-cache.
+//
+// Task 428 simplification (owner: "Remove these details completely … add a
+// option for tick box with multiple providers … merge this source language
+// and target language to our already primary and secondary languages"):
+//   • The four-workflow selector, the model override, Learn Mode and bypass
+//     cache are REMOVED — every job runs the xml default (best sync), the
+//     registry model defaults, plain translated output, cached results.
+//   • The fallback provider PAIR generalizes into an ordered provider CHAIN
+//     (tr_multi tick + tr_providers): a failed batch walks the chain and
+//     every provider's verdict rides the final error.
+//   • The translation directions DERIVE from the install's own language
+//     selections: targets = the secondary languages (or the primary when
+//     none), the source gate = the primary languages while a secondary
+//     exists. No standalone tr_target_langs / tr_source_langs keys.
 //
 // Design contract (mirrors the engine's laws):
 //   • The picker gains "Make {Language} (AI)" entries ONLY on the /subtitles
@@ -57,7 +60,8 @@ const UA_PHOENIX = 'PhoeniX Stremio Addon (github.com/SaugatXthaa/ignatiusphoeni
 // = the user's own OpenAI-compatible server, may be keyless too).
 // defaultModel values: 'gemini-flash-latest'-style aliases are the upstream
 // stable aliases (they auto-track the current generation, per SubMaker's
-// config default); every model is user-overridable via tr_model.
+// config default). Task 428: the tr_model override is REMOVED — the
+// registry default (or the custom provider's model) always rides.
 export const TR_PROVIDERS = Object.freeze([
   { id: 'gemini', label: 'Google Gemini', configKey: 'tr_gemini_api_key', keyRequired: true, defaultModel: 'gemini-flash-latest', keyHint: 'aistudio.google.com — free tier available' },
   { id: 'openai', label: 'OpenAI', configKey: 'tr_openai_api_key', keyRequired: true, defaultModel: 'gpt-4o-mini', keyHint: 'platform.openai.com' },
@@ -96,22 +100,11 @@ const TR_ENV_FIELDS = Object.freeze({
 });
 
 const isLangCodeShape = (s) => /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(String(s || '').trim().toLowerCase());
-const sanitizeTargets = (raw, max = 6) => {
-  const arr = Array.isArray(raw) ? raw : String(raw ?? '').split(',');
-  const out = [];
-  for (const c of arr) {
-    const code = String(c || '').trim().toLowerCase();
-    if (isLangCodeShape(code) && !out.includes(code)) out.push(code);
-    if (out.length >= max) break;
-  }
-  return out;
-};
 const sanitizeProvider = (raw) => (TR_BY_ID.has(String(raw || '').trim().toLowerCase()) ? String(raw).trim().toLowerCase() : null);
-// Task 427: all FOUR SubMaker workflows (the repo's config.js:1281 — its
-// 'original' is our 'numbered', its 'ai' is our 'timestamps').
-const TR_WORKFLOWS = Object.freeze(['xml', 'numbered', 'json', 'timestamps']);
-const sanitizeWorkflow = (raw) => (TR_WORKFLOWS.includes(String(raw || '').trim().toLowerCase()) ? String(raw).trim().toLowerCase() : 'xml');
-
+// Task 428: the four-workflow selector is REMOVED — every job runs the xml
+// default. The sanitizer keeps tolerating any input (old refs/envs) and
+// lands everything on the xml path.
+const sanitizeWorkflow = () => 'xml';
 // ─── Install translation-config vault (parallel to the sub-keys vault) ───
 // rememberTrConfig rides rememberSubKeys' call sites (same syncId cadence);
 // getTrConfigFor is the FIRST resolution rung, the config-store row (read
@@ -125,27 +118,47 @@ export function rememberTrConfig(syncId, rawConfig) {
   if (!sid || !rawConfig || typeof rawConfig !== 'object') return;
   const enabled = rawConfig.tr_enabled === 'on' || rawConfig.tr_enabled === '1' || rawConfig.tr_enabled === 'true' || rawConfig.tr_enabled === true;
   const provider = sanitizeProvider(rawConfig.tr_provider);
-  const targets = sanitizeTargets(rawConfig.tr_target_langs);
+  // Task 428 (owner: "merge this source language and target language to our
+  // already primary and secondary languages"): the translation directions
+  // derive from the SAME raw config's language selections — targets = the
+  // secondary languages (or the primary when none), the source gate = the
+  // primary languages while a secondary exists. The standalone
+  // tr_target_langs / tr_source_langs keys are gone.
+  const langCodesOf = (v, max = 320) => {
+    const arr = Array.isArray(v) ? v : String(v ?? '').split(',');
+    const out = [];
+    for (const c of arr) {
+      const code = String(c || '').trim().toLowerCase();
+      if (isLangCodeShape(code) && !out.includes(code)) out.push(code);
+      if (out.length >= max) break;
+    }
+    return out;
+  };
+  const primLangs = langCodesOf(rawConfig.sub_langs_primary);
+  const secLangs = langCodesOf(rawConfig.sub_langs_secondary);
+  const targets = secLangs.length ? secLangs : (primLangs.length ? primLangs : []);
   const keys = {};
   for (const p of TR_PROVIDERS) {
     if (!p.configKey) continue;
     const v = rawConfig[p.configKey];
     if (typeof v === 'string' && v.trim()) keys[p.id] = v.trim().slice(0, 400);
   }
+  // Task 428: the multi-provider tick (tr_multi) + extra providers csv
+  // (tr_providers) replace the Task-427 fallback pair — shape-sanitized here
+  // (registry-valid ids only, dedup, primary dropped); the chain is
+  // re-validated for usability at job time.
+  const multi = rawConfig.tr_multi === 'on' || rawConfig.tr_multi === '1' || rawConfig.tr_multi === 'true' || rawConfig.tr_multi === true;
+  const providersRaw = Array.isArray(rawConfig.tr_providers) ? rawConfig.tr_providers : String(rawConfig.tr_providers ?? '').split(',');
+  const providers = [...new Set(providersRaw.map((s) => sanitizeProvider(s)).filter((id) => id && id !== provider))];
   const cfg = {
     enabled: Boolean(enabled && provider && targets.length),
     provider, targets,
+    multi,
+    providers: multi ? providers : [],
+    sourceLangs: secLangs.length ? primLangs : [],
     keys,
-    model: typeof rawConfig.tr_model === 'string' ? rawConfig.tr_model.trim().slice(0, 120) : '',
-    workflow: sanitizeWorkflow(rawConfig.tr_workflow),
     customUrl: typeof rawConfig.tr_custom_url === 'string' ? rawConfig.tr_custom_url.trim().slice(0, 300) : '',
     customModel: typeof rawConfig.tr_custom_model === 'string' ? rawConfig.tr_custom_model.trim().slice(0, 120) : '',
-    // Task 427: multi-provider fallback + the remaining SubMaker settings.
-    secondaryEnabled: rawConfig.tr_secondary_enabled === 'on' || rawConfig.tr_secondary_enabled === '1' || rawConfig.tr_secondary_enabled === 'true' || rawConfig.tr_secondary_enabled === true,
-    secondaryProvider: sanitizeProvider(rawConfig.tr_secondary_provider),
-    sourceLangs: sanitizeTargets(rawConfig.tr_source_langs, 3),
-    learnLangs: sanitizeTargets(rawConfig.tr_learn_langs, 6),
-    bypassCache: rawConfig.tr_bypass_cache === 'on' || rawConfig.tr_bypass_cache === '1' || rawConfig.tr_bypass_cache === 'true' || rawConfig.tr_bypass_cache === true,
   };
   if (!cfg.enabled && !Object.keys(keys).length && !cfg.customUrl) return; // nothing to remember
   if (trVault.size >= TR_VAULT_MAX) trVault.delete(trVault.keys().next().value);
@@ -159,26 +172,29 @@ export function getTrConfigFor(syncId) {
 
 // Env rung → the same normalized shape (enabled computed by the caller —
 // env keys arm materialization, not the picker gate, which is install-config
-// driven).
+// driven). Task 428: TR_MODEL / TR_WORKFLOW / TR_SECONDARY_* / TR_SOURCE_LANGS /
+// TR_LEARN_LANGS / TR_BYPASS_CACHE are GONE with their settings; the
+// multi-provider tick rides TR_MULTI / TR_PROVIDERS; the language directions
+// derive from the install config (no env targets — the store/owner fallback
+// row carries the languages for config-less installs).
 export function envTrConfig() {
   const keys = {};
   for (const [pid, env] of Object.entries(TR_ENV_FIELDS)) {
     const v = process.env[env];
     if (typeof v === 'string' && v.trim()) keys[pid] = v.trim().slice(0, 400);
   }
+  const multi = ['1', 'true', 'on'].includes(String(process.env.TR_MULTI || '').trim().toLowerCase());
+  const providersRaw = String(process.env.TR_PROVIDERS || '').split(',');
+  const providers = [...new Set(providersRaw.map((s) => sanitizeProvider(s)).filter((id) => id && id !== sanitizeProvider(process.env.TR_PROVIDER)))];
   return {
     provider: sanitizeProvider(process.env.TR_PROVIDER),
-    targets: sanitizeTargets(process.env.TR_TARGET_LANGS),
+    targets: [],
+    multi,
+    providers: multi ? providers : [],
+    sourceLangs: [],
     keys,
-    model: String(process.env.TR_MODEL || '').trim().slice(0, 120),
-    workflow: sanitizeWorkflow(process.env.TR_WORKFLOW),
     customUrl: String(process.env.TR_CUSTOM_URL || '').trim().slice(0, 300),
     customModel: String(process.env.TR_CUSTOM_MODEL || '').trim().slice(0, 120),
-    secondaryEnabled: ['1', 'true', 'on'].includes(String(process.env.TR_SECONDARY_ENABLED || '').trim().toLowerCase()),
-    secondaryProvider: sanitizeProvider(process.env.TR_SECONDARY_PROVIDER),
-    sourceLangs: sanitizeTargets(process.env.TR_SOURCE_LANGS, 3),
-    learnLangs: sanitizeTargets(process.env.TR_LEARN_LANGS, 6),
-    bypassCache: ['1', 'true', 'on'].includes(String(process.env.TR_BYPASS_CACHE || '').trim().toLowerCase()),
   };
 }
 
@@ -196,7 +212,7 @@ export function resolveTrConfigFor(sid, storeLookup) {
     }
     return out;
   };
-  let cfg = merge({ provider: null, targets: [], keys: {}, model: '', workflow: 'xml', customUrl: '', customModel: '', secondaryEnabled: false, secondaryProvider: null, sourceLangs: [], learnLangs: [], bypassCache: false }, envTrConfig());
+  let cfg = merge({ provider: null, targets: [], multi: false, providers: [], sourceLangs: [], keys: {}, customUrl: '', customModel: '' }, envTrConfig());
   cfg = merge(cfg, getTrConfigFor(sid));
   if (typeof storeLookup === 'function' && sid) {
     try {
@@ -209,31 +225,48 @@ export function resolveTrConfigFor(sid, storeLookup) {
 
 function rememberTrConfigShape(raw) {
   // Same shape as rememberTrConfig but non-mutating (store rows are live).
+  // Task 428: the language directions derive from the row's own
+  // sub_langs_* selections; the removed settings' keys are ignored.
   const enabled = raw.tr_enabled === 'on' || raw.tr_enabled === '1' || raw.tr_enabled === 'true' || raw.tr_enabled === true;
+  const provider = sanitizeProvider(raw.tr_provider);
+  const langCodesOf = (v, max = 320) => {
+    const arr = Array.isArray(v) ? v : String(v ?? '').split(',');
+    const out = [];
+    for (const c of arr) {
+      const code = String(c || '').trim().toLowerCase();
+      if (isLangCodeShape(code) && !out.includes(code)) out.push(code);
+      if (out.length >= max) break;
+    }
+    return out;
+  };
+  const primLangs = langCodesOf(raw.sub_langs_primary);
+  const secLangs = langCodesOf(raw.sub_langs_secondary);
+  const targets = secLangs.length ? secLangs : (primLangs.length ? primLangs : []);
   const keys = {};
   for (const p of TR_PROVIDERS) {
     if (!p.configKey) continue;
     const v = raw[p.configKey];
     if (typeof v === 'string' && v.trim()) keys[p.id] = v.trim().slice(0, 400);
   }
+  const multi = raw.tr_multi === 'on' || raw.tr_multi === '1' || raw.tr_multi === 'true' || raw.tr_multi === true;
+  const providersRaw = Array.isArray(raw.tr_providers) ? raw.tr_providers : String(raw.tr_providers ?? '').split(',');
+  const providers = [...new Set(providersRaw.map((s) => sanitizeProvider(s)).filter((id) => id && id !== provider))];
   return {
-    enabled: Boolean(enabled && sanitizeProvider(raw.tr_provider) && sanitizeTargets(raw.tr_target_langs).length),
-    provider: sanitizeProvider(raw.tr_provider),
-    targets: sanitizeTargets(raw.tr_target_langs),
+    enabled: Boolean(enabled && provider && targets.length),
+    provider,
+    multi,
+    providers: multi ? providers : [],
+    targets,
+    sourceLangs: secLangs.length ? primLangs : [],
     keys,
-    model: typeof raw.tr_model === 'string' ? raw.tr_model.trim().slice(0, 120) : '',
-    workflow: sanitizeWorkflow(raw.tr_workflow),
     customUrl: typeof raw.tr_custom_url === 'string' ? raw.tr_custom_url.trim().slice(0, 300) : '',
     customModel: typeof raw.tr_custom_model === 'string' ? raw.tr_custom_model.trim().slice(0, 120) : '',
-    secondaryEnabled: raw.tr_secondary_enabled === 'on' || raw.tr_secondary_enabled === '1' || raw.tr_secondary_enabled === 'true' || raw.tr_secondary_enabled === true,
-    secondaryProvider: sanitizeProvider(raw.tr_secondary_provider),
-    sourceLangs: sanitizeTargets(raw.tr_source_langs, 3),
-    learnLangs: sanitizeTargets(raw.tr_learn_langs, 6),
-    bypassCache: raw.tr_bypass_cache === 'on' || raw.tr_bypass_cache === '1' || raw.tr_bypass_cache === 'true' || raw.tr_bypass_cache === true,
   };
 }
 
-// Effective provider settings for one job (model defaults applied here).
+// Effective provider settings for one job (per-provider model defaults; the
+// Task-428 config surface has NO model override — the removed tr_model key
+// is gone, so the registry default or the custom provider's model wins).
 export function effectiveProvider(trCfg, providerId) {
   const p = TR_BY_ID.get(String(providerId || trCfg.provider || '').toLowerCase());
   if (!p) return null;
@@ -241,37 +274,37 @@ export function effectiveProvider(trCfg, providerId) {
   if (p.id === 'googletranslate') key = '';
   if (p.keyRequired && !key) return null;
   if (p.needsUrl && !String(trCfg.customUrl || '').trim()) return null;
-  const model = String(trCfg.model || '').trim() || p.defaultModel
+  const model = p.defaultModel
     || (p.id === 'custom' ? String(trCfg.customModel || '').trim() : '');
   if (p.id === 'custom' && !model) return null;
   return { ...p, key, model };
 }
 
-// Auto-resolve: the configured provider first; when the install never picked
-// one but exactly one provider is keyed, that provider rides (the UI default
-// is gemini, so this covers key-pasted-only configs honestly instead of
-// failing them with "provider not configured").
-export function effectiveProviderAuto(trCfg) {
-  const direct = effectiveProvider(trCfg, trCfg.provider);
-  if (direct) return direct;
-  const keyed = TR_PROVIDERS.filter((p) => p.keyRequired && (trCfg.keys?.[p.id] || '').trim());
-  if (keyed.length === 1) return effectiveProvider(trCfg, keyed[0].id);
-  return null;
-}
+// Task 428: the auto rule ("the install never picked a provider but exactly
+// one is keyed → that provider rides") lives INSIDE effectiveProviderChain
+// (the no-ids branch) — the old effectiveProviderAuto export is gone.
 
-// Task 427: the repo's multi-provider feature (config.js: secondaryProvider —
-// "Enables multiple AI providers. You can set primary/secondary providers").
-// The secondary is usable only when enabled, VALID, and different from the
-// primary (the repo's exact rule: matches-main → disable; not configured →
-// disable). Returns the effective provider or null.
-export function effectiveSecondaryProvider(trCfg, primaryProv) {
-  if (!trCfg?.secondaryEnabled) return null;
-  const secId = sanitizeProvider(trCfg.secondaryProvider);
-  if (!secId) return null;
-  const primaryId = String(primaryProv?.id || trCfg.provider || '').toLowerCase();
-  if (secId === primaryId) return null; // the repo: matches main → disable
-  const sec = effectiveProvider(trCfg, secId);
-  return sec || null;
+// Task 428: the repo's multi-provider feature, generalized (owner: "add a
+// option for tick box with multiple providers … when multiple providers is
+// tick make it choose able multiple providers"). The failover CHAIN is the
+// primary provider followed by the ticked extras in their picked order; the
+// auto rule (exactly one keyed provider rides alone) covers installs that
+// never picked one. Every candidate must be USABLE (valid id, key/URL
+// present, deduped — the repo's disable rules generalized to N); unusable
+// entries are dropped rather than sinking the chain. Returns the effective
+// provider list; a single-provider install returns a one-element chain.
+export function effectiveProviderChain(trCfg) {
+  const ids = [];
+  const push = (id) => { const s = String(id || '').trim().toLowerCase(); if (s && !ids.includes(s)) ids.push(s); };
+  push(trCfg?.provider);
+  // The multi TICK gates the extras at the chain too (defense in depth — the
+  // shape layers already zero them when unticked): multi falsy → primary only.
+  for (const id of (trCfg?.multi && Array.isArray(trCfg.providers)) ? trCfg.providers : []) push(id);
+  if (!ids.length) {
+    const keyed = TR_PROVIDERS.filter((p) => p.keyRequired && (trCfg?.keys?.[p.id] || '').trim());
+    if (keyed.length === 1) push(keyed[0].id);
+  }
+  return ids.map((id) => effectiveProvider(trCfg, id)).filter(Boolean);
 }
 
 // ─── SSRF guard for the Custom provider's base URL ────────────────────────
@@ -589,17 +622,14 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
   const targetName = String(opts.targetName || targetLang);
   const workflow = sanitizeWorkflow(opts.workflow);
   const trCfg = opts.trCfg || {};
-  const provBase = effectiveProvider(trCfg, opts.provider);
   if (!targetLang || !isLangCodeShape(targetLang)) throw new Error('bad target language');
-  if (!provBase) throw new Error('translation provider not configured');
-  // The custom provider's base URL rides trCfg, not the registry entry —
-  // carry it on the effective provider so callProvider sees it.
-  const provWith = { ...provBase, customUrl: String(trCfg.customUrl || '') };
-  // Task 427: the secondary (fallback) provider — the repo's multi-provider
-  // feature. Each batch tries the primary's honest 3 attempts first; only a
-  // fully failed batch falls over, and both verdicts ride the final error.
-  const secBase = effectiveSecondaryProvider(trCfg, provWith);
-  const secWith = secBase ? { ...secBase, customUrl: String(trCfg.customUrl || '') } : null;
+  // Task 428: the WHOLE provider chain rides (primary + the multi-provider
+  // tick's extras, in picked order). opts.provider scopes the chain to ONE
+  // provider (the Test button's one-provider round-trip); without it the
+  // full configured chain — usable entries only — is the failover lane.
+  const scoped = opts.provider ? { ...trCfg, provider: opts.provider, providers: [] } : trCfg;
+  const chain = effectiveProviderChain(scoped).map((p) => ({ ...p, customUrl: String(trCfg.customUrl || '') }));
+  if (!chain.length) throw new Error('translation provider not configured');
   // json/timestamps payloads are more verbose — the smaller floor keeps the
   // token budget honest (the repo caps JSON batches the same way).
   const batchSize = workflow === 'numbered' || workflow === 'json' || workflow === 'timestamps' ? 30 : 40;
@@ -658,17 +688,20 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
     while (queue.length) {
       const b = queue.shift();
       if (!b) continue;
-      try {
-        await runBatch(b, provWith);
-      } catch (primaryErr) {
-        // Task 427: the fallback provider takes the failed batch (the repo's
-        // buildCombinedError wording carries BOTH verdicts honestly).
-        if (!secWith) throw primaryErr;
-        try {
-          await runBatch(b, secWith);
-        } catch (secondaryErr) {
-          throw new Error(`Primary (${provWith.id}) failed: ${String(primaryErr?.message || primaryErr).replace(/^batch failed: /, '')}\nSecondary (${secWith.id}) failed: ${String(secondaryErr?.message || secondaryErr).replace(/^batch failed: /, '')}`);
+      // Task 428: the failed batch walks the chain — the primary's honest 3
+      // attempts first, then each ticked extra provider in order; every
+      // provider's verdict rides the final error (the repo's
+      // buildCombinedError wording, generalized to N entries).
+      let lastErrs = null;
+      for (const prov of chain) {
+        try { await runBatch(b, prov); lastErrs = null; break; }
+        catch (e) {
+          lastErrs = lastErrs || [];
+          lastErrs.push({ id: prov.id, message: String(e?.message || e).replace(/^batch failed: /, '') });
         }
+      }
+      if (lastErrs) {
+        throw new Error(lastErrs.map((f) => `Provider (${f.id}) failed: ${f.message}`).join('\n'));
       }
     }
   });
@@ -679,11 +712,13 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
 }
 
 // ─── Job store — loading-then-reselect lifecycle ─────────────────────────
-// key = sha256(source identity | target | workflow | learn). Task 427 (the
-// repo's Smart Caching — "translate once, benefit everyone"): the capability
+// key = sha256(source identity | target | workflow). Task 427 (the repo's
+// Smart Caching — "translate once, benefit everyone"): the capability
 // token is stripped from the hashed identity, so two installs translating
 // the SAME source file share one job — the first spend serves everyone on
-// this server. States:
+// this server. Task 428: workflow is always the xml default (the four-
+// workflow selector is removed); old refs may still carry w — kept in the
+// key so pre-existing cached jobs stay stable. States:
 //   pending → done(vtt) | error(message). Error cooldown 60s before a retry
 //   is allowed (a broken provider must not loop on player refetches).
 const trJobs = new Map();
@@ -696,7 +731,7 @@ const MAX_SID_INFLIGHT = 2;
 export function trJobKey(ref) {
   const src = (ref.src && typeof ref.src === 'object') ? { ...ref.src, k: '' } : ref.src;
   return crypto.createHash('sha256').update(JSON.stringify({
-    p: src, to: ref.to, w: ref.w || 'x', ln: ref.ln ? 1 : 0,
+    p: src, to: ref.to, w: ref.w || 'x',
   })).digest('hex');
 }
 
@@ -720,20 +755,9 @@ export function trJobState(ref) {
   return j ? j.status : null;
 }
 
-// Task 427: Learn Mode cue merge (the repo's learnMode — "create dual-language
-// WebVTT entries"). Translation bold on top, original beneath in the dual
-// merge's visual format ('›' italic font line). An untranslated/identical
-// entry never ships a duplicated line.
-export function mergeLearnCues(originalCues, translatedCues) {
-  return originalCues.map((c, i) => {
-    const base = translatedCues[i] || c;
-    const tr = String(base.text ?? '').replace(/\s+/g, ' ').trim();
-    const orig = String(c.text ?? '').replace(/\s+/g, ' ').trim();
-    if (!orig) return base;
-    if (!tr || tr === orig) return { ...c, text: c.text }; // passthrough — no dup line
-    return { ...c, text: `<b>${tr}</b> › <i><font>${orig}</font></i>` };
-  });
-}
+// Task 428: Learn Mode is REMOVED (the repo's learnMode rode the removed
+// settings block) — mergeLearnCues and the ln=1 ref minting are gone; old
+// refs carrying ln=1 translate plainly now.
 
 function loadingVtt(targetName) {
   return cuesToVtt([{
@@ -766,26 +790,24 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
   let sid = '';
   try { sid = String(sidForToken?.(ref.k) || sidForToken?.(src.k) || ''); } catch { sid = ''; }
   const trCfg = resolveTrConfigFor(sid, storeLookup);
-  const prov = effectiveProviderAuto(trCfg);
-  if (!prov) return { vtt: null, pending: false, error: 'translation provider not configured' };
+  // Task 428: the FULL provider chain gates the job (primary + the
+  // multi-provider extras) — configured-but-unusable primaries no longer
+  // sink a job when a ticked extra is usable.
+  const chain = effectiveProviderChain(trCfg);
+  if (!chain.length) return { vtt: null, pending: false, error: 'translation provider not configured' };
+  const prov = chain[0];
 
-  // Task 427: Learn Mode output for this target (minted refs carry ln=1;
-  // env-armed installs derive it from the resolved config).
-  const learn = Boolean(ref.ln) || (Array.isArray(trCfg.learnLangs) && trCfg.learnLangs.includes(to));
-  const workflow = ref.w === 'n' ? 'numbered' : ref.w === 'j' ? 'json' : ref.w === 't' ? 'timestamps' : 'xml';
+  // Task 428: the workflow selector is REMOVED — every job runs the xml
+  // default (the best-sync workflow; old refs carrying w keep their job-key
+  // stability but translate through the same xml path). Learn Mode is gone.
 
   trJobSweep();
-  const key = trJobKey({ src, to, w: ref.w, ln: learn ? 1 : 0 });
+  const key = trJobKey({ src, to, w: ref.w });
   const existing = trJobs.get(key);
   if (existing) {
-    // Task 427 bypass cache (the repo's "Bypass Cache" setting): a done
-    // payload is ignored and a fresh job starts — the pending state and the
-    // error cooldown still bound the spend (a refetch storm can't loop the
-    // job; the cooldown must lapse like always).
-    if (existing.status === 'done' && !trCfg.bypassCache) return { vtt: existing.vtt, pending: false };
+    if (existing.status === 'done') return { vtt: existing.vtt, pending: false };
     if (existing.status === 'pending') return { vtt: loadingVtt(langName(to) || to), pending: true };
-    if (existing.status === 'done' && trCfg.bypassCache) trJobs.delete(key);
-    else if (Date.now() - existing.ts < TR_ERROR_COOLDOWN_MS) return { vtt: errorVtt(existing.error), pending: false, error: existing.error };
+    if (Date.now() - existing.ts < TR_ERROR_COOLDOWN_MS) return { vtt: errorVtt(existing.error), pending: false, error: existing.error };
     else trJobs.delete(key); // cooldown lapsed — allow a fresh attempt below
   }
 
@@ -816,13 +838,13 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
       const cues = parseCues(srcVtt).filter((c) => c && typeof c.text === 'string');
       if (!cues.length) throw new Error('source subtitle has no cues');
       const r = await translateCues(fetcher, ctx, cues, {
-        provider: prov.id, targetLang: to, targetName: langName(to) || to,
-        workflow, trCfg,
+        // No opts.provider — the FULL configured chain (primary + extras)
+        // is the failover lane for a real job (the Test button is the only
+        // single-provider scope).
+        targetLang: to, targetName: langName(to) || to,
+        workflow: 'xml', trCfg,
       });
-      // Task 427: Learn Mode merges the original line beneath the
-      // translation; the plain flow ships the translation as-is.
-      const finalCues = learn ? mergeLearnCues(cues, r.cues) : r.cues;
-      job.vtt = cuesToVtt(finalCues);
+      job.vtt = cuesToVtt(r.cues);
       job.status = 'done';
       job.ts = Date.now();
     } catch (e) {

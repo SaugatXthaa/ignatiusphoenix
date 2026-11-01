@@ -404,65 +404,64 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     else if (pl === 'on' || pl === '1' || pl === 'true') { cfg.subPlatform = 'webapp'; cfg.hasAny = true; }
   }
 
-  // ── Task 426: AI translation config (StremioSubMaker port, experimental) ──
+  // ── Task 426: AI translation config (StremioSubMaker port) ──────────────
   // Admission-only here (shapes + caps); the engine's TR_PROVIDERS table is
-  // the single source of truth for ids/models. Segments stay small: keys
-  // trim to 300 like every other secret, targets cap at 6, model at 120.
+  // the single source of truth for ids/models. Keys trim to 300 like every
+  // other secret. Task 428: the language directions derive from the install's
+  // primary/secondary selections and the multi-provider tick replaces the
+  // fallback pair — see the blocks below.
   const on2 = on; // alias for readability below
   const trProviderRaw = typeof raw.tr_provider === 'string' ? raw.tr_provider.trim().toLowerCase() : '';
-  const langCodes = (v, max) => {
-    const arr = Array.isArray(v) ? v : String(v ?? '').split(',');
-    const outp = [];
-    for (const c of arr) {
-      // Cap check FIRST — max=0 (the combined targets+learn room being used
-      // up) must admit nothing, not leak one entry past the gate.
-      if (outp.length >= max) break;
-      const code = String(c || '').trim().toLowerCase();
-      if (/^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(code) && !outp.includes(code)) outp.push(code);
-    }
-    return outp;
-  };
-  const trTargets = langCodes(raw.tr_target_langs, 6);
-  // Task 427: the repo's Learn Mode (learnTargetLanguages) — learn langs are
-  // additional targets whose output carries the original line; the repo caps
-  // the COMBINED target set at 6 ("Maximum of {limit} total target languages
-  // allowed (including Learn Mode)") — learn langs trim to fit after targets.
-  const trLearnLangs = langCodes(raw.tr_learn_langs, Math.max(0, 6 - trTargets.length));
-  // Task 427: source languages (translate from) — the repo's maxSourceLanguages=3.
-  const trSourceLangs = langCodes(raw.tr_source_langs, 3);
+  // Task 428 (owner: "Also merge this source language and target language to
+  // our already primary and secondary languages, make sure connect and wire
+  // it with also ai translation and every options and settings"): the AI
+  // translation directions now DERIVE from the install's own language
+  // selections — targets = the secondary languages (translate INTO your
+  // second languages; with no secondary selected, into your primary), and
+  // the source gate = the primary languages (only while a secondary exists;
+  // empty = every found source language, the old blank-list semantics). The
+  // standalone target/source language keys are GONE (removed with the
+  // Task-428 UI details), and the langList cap (320) already bounds both
+  // lists while the picker minting caps entries at 24.
+  const primLangs = langList(raw.sub_langs_primary);
+  const secLangs = langList(raw.sub_langs_secondary);
+  const trTargets = secLangs.length ? secLangs : (primLangs.length ? primLangs : ['en']);
+  const trSourceLangs = secLangs.length ? primLangs : [];
   const trKeys = {};
   for (const k of ['tr_gemini_api_key', 'tr_openai_api_key', 'tr_anthropic_api_key', 'tr_deepl_api_key', 'tr_deepseek_api_key', 'tr_xai_api_key', 'tr_mistral_api_key', 'tr_openrouter_api_key', 'tr_cloudflare_api_key', 'tr_custom_api_key']) {
     const v = raw[k];
     if (typeof v === 'string' && v.trim()) trKeys[k] = v.trim().slice(0, 300);
   }
   const trCustomUrl = typeof raw.tr_custom_url === 'string' ? raw.tr_custom_url.trim().slice(0, 300) : '';
-  const trSecondaryRaw = typeof raw.tr_secondary_provider === 'string' ? raw.tr_secondary_provider.trim().toLowerCase() : '';
-  if (raw.tr_enabled != null || trProviderRaw || trTargets.length || Object.keys(trKeys).length || trCustomUrl
-    || (typeof raw.tr_model === 'string' && raw.tr_model.trim()) || raw.tr_workflow != null
-    || trSecondaryRaw || raw.tr_secondary_enabled != null || trSourceLangs.length || trLearnLangs.length
-    || raw.tr_learn_enabled != null || raw.tr_bypass_cache != null) {
+  // Task 428 (owner: "for ai language translation, add a option for tick box
+  // with multiple providers … when multiple providers is tick make it choose
+  // able multiple providers"): tr_multi + tr_providers REPLACE the Task-427
+  // fallback-provider pair (removed completely). The ordered failover chain
+  // is [provider, ...providers];
+  // shape-sanitized here (lowercase csv, dedup, primary dropped), and the
+  // engine re-validates every id against its registry at job time (single
+  // source of truth, same doctrine as before).
+  const trMulti = on2(raw.tr_multi) === true;
+  const trProvidersIn = Array.isArray(raw.tr_providers) ? raw.tr_providers : String(raw.tr_providers ?? '').split(',');
+  const trProviders = [...new Set(trProvidersIn.map((s) => String(s).trim().toLowerCase()).filter((s) => s && s !== trProviderRaw))];
+  if (raw.tr_enabled != null || trProviderRaw || trProviders.length || Object.keys(trKeys).length || trCustomUrl || raw.tr_multi != null) {
     cfg.subTranslation = {
       // enabled is ONLY true when something actionable rides along — a stray
       // tr_enabled=on without provider/targets/keys must never mint Make
       // entries that would 404 at materialization.
       enabled: on2(raw.tr_enabled) === true && !!(trProviderRaw || Object.keys(trKeys).length) && trTargets.length > 0,
       provider: trProviderRaw,
+      // Task 428: the multi-provider tick + the extra providers csv (chain
+      // tail after `provider`). multi off → providers ride empty.
+      multi: trMulti,
+      providers: trMulti ? trProviders : [],
+      // Task 428: language directions derived from the install's own
+      // primary/secondary selections (see above) — no standalone key anymore.
       targets: trTargets,
+      sourceLangs: trSourceLangs,
       keys: trKeys,
-      model: typeof raw.tr_model === 'string' ? raw.tr_model.trim().slice(0, 120) : '',
-      // Task 427: all four SubMaker workflows ride (xml|numbered|json|timestamps).
-      workflow: ['numbered', 'json', 'timestamps'].includes(raw.tr_workflow) ? raw.tr_workflow : 'xml',
       customUrl: trCustomUrl,
       customModel: typeof raw.tr_custom_model === 'string' ? raw.tr_custom_model.trim().slice(0, 120) : '',
-      // Task 427: multi-provider fallback + the remaining SubMaker settings.
-      // The repo's rules: secondary must differ from main and be configured;
-      // the engine re-validates at job time (single source of truth).
-      secondaryEnabled: on2(raw.tr_secondary_enabled) === true && !!trSecondaryRaw && trSecondaryRaw !== trProviderRaw,
-      secondaryProvider: trSecondaryRaw || '',
-      sourceLangs: trSourceLangs,
-      learnEnabled: on2(raw.tr_learn_enabled) === true,
-      learnLangs: trLearnLangs,
-      bypassCache: on2(raw.tr_bypass_cache) === true,
     };
     cfg.hasAny = true;
   }

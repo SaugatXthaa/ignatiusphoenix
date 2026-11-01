@@ -1,8 +1,11 @@
-// Task 426 — unit battery for the StremioSubMaker feature port:
-// AI translation engine (all 11 providers, XML/numbered workflows, job
-// lifecycle), the Subs.ro/tsdb/scs/osv3 adapters' pure mapping helpers, and
-// the config admission layer. All upstream calls ride a mock fetcher —
-// zero network in CI; live probes live in scripts/task426_live_probe.mjs.
+// Task 426/428 — unit battery for the StremioSubMaker feature port:
+// AI translation engine (all 11 providers, the XML workflow, the provider
+// CHAIN, job lifecycle), the Subs.ro/tsdb/scs/osv3 adapters' pure mapping
+// helpers, and the config admission layer (Task 428: the language directions
+// DERIVE from the install's primary/secondary selections; the multi-provider
+// tick replaces the fallback pair; model/workflow/learn/bypass are gone).
+// All upstream calls ride a mock fetcher — zero network in CI; live probes
+// live in scripts/task426_live_probe.mjs.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -20,8 +23,8 @@ const trmod = await import('../src/utils/subtitleTranslation.js');
 const {
   TR_PROVIDERS, translateCues, materializeTranslatedTrack, trJobKey, trJobPending,
   rememberTrConfig, getTrConfigFor, resolveTrConfigFor, envTrConfig,
-  effectiveProvider, effectiveProviderAuto, validateCustomBaseUrl, testTrProvider,
-  effectiveSecondaryProvider, mergeLearnCues,
+  effectiveProvider, effectiveProviderChain,
+  validateCustomBaseUrl, testTrProvider,
 } = trmod;
 
 // ── mock fetcher: route table → canned responses ─────────────────────────
@@ -59,16 +62,16 @@ const CUES = [
 // openai-compatible (openai family shape)
 {
   const f = mkFetcher([{ match: (u) => u.startsWith('https://api.openai.com/v1/chat/completions'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '<e id="0">Hallo Welt.</e>\n<e id="1">Zweite Zeile.</e>' } }] }) } }]);
-  const r = await translateCues(f, ctx, CUES, { provider: 'openai', targetLang: 'de', targetName: 'German', workflow: 'xml', trCfg: { provider: 'openai', keys: { openai: 'sk-test' }, model: 'gpt-4o-mini' } });
+  const r = await translateCues(f, ctx, CUES, { provider: 'openai', targetLang: 'de', targetName: 'German', workflow: 'xml', trCfg: { provider: 'openai', keys: { openai: 'sk-test' } } });
   eq(r.cues.map((c) => c.text), ['Hallo Welt.', 'Zweite Zeile.', '   '], 'openai xml workflow translates aligned');
   ok(f.calls[0].headers.Authorization === 'Bearer sk-test', 'openai rides Bearer auth');
 }
-// numbered workflow with a mismatch retry (2 bad, 3rd good)
+// xml workflow with a mismatch retry (2 garbage replies, 3rd good)
 {
   let n = 0;
-  const f = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: () => { n++; if (n < 3) return { status: 200, body: JSON.stringify({ choices: [{ message: { content: 'garbage no ids' } }] }) }; return { status: 200, body: JSON.stringify({ choices: [{ message: { content: '0. Hallo\n1. Welt' } }] }) }; } }]);
-  const r = await translateCues(f, ctx, CUES.slice(0, 2), { provider: 'deepseek', targetLang: 'de', targetName: 'German', workflow: 'numbered', trCfg: { provider: 'deepseek', keys: { deepseek: 'k' } } });
-  eq(r.cues.map((c) => c.text), ['Hallo', 'Welt'], 'numbered workflow retries to a good round');
+  const f = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: () => { n++; if (n < 3) return { status: 200, body: JSON.stringify({ choices: [{ message: { content: 'garbage no ids' } }] }) }; return { status: 200, body: JSON.stringify({ choices: [{ message: { content: '<e id="0">Hallo</e>\n<e id="1">Welt</e>' } }] }) }; } }]);
+  const r = await translateCues(f, ctx, CUES.slice(0, 2), { provider: 'deepseek', targetLang: 'de', targetName: 'German', workflow: 'xml', trCfg: { provider: 'deepseek', keys: { deepseek: 'k' } } });
+  eq(r.cues.map((c) => c.text), ['Hallo', 'Welt'], 'xml retries past garbage replies to a good round');
 }
 // gemini shape
 {
@@ -131,19 +134,33 @@ eq(validateCustomBaseUrl('https://api.my-server.dev/v1').valid, true, 'custom: p
 }
 
 // ── 4. provider resolution + config vault ────────────────────────────────
-eq(effectiveProviderAuto({ provider: null, keys: {} }), null, 'auto: no keys → null');
-eq(effectiveProviderAuto({ provider: null, keys: { openai: 'k' } })?.id, 'openai', 'auto: single keyed provider rides');
-eq(effectiveProviderAuto({ provider: 'gemini', keys: {} }), null, 'auto: keyed-required without key → null');
+// Task 428: the auto rule (single keyed provider rides when none picked)
+// lives inside the chain — the standalone effectiveProviderAuto is gone.
+eq(effectiveProviderChain({ provider: null, keys: {} }), [], 'auto: no keys → empty chain');
+eq(effectiveProviderChain({ provider: null, keys: { openai: 'k' } }).map((p) => p.id), ['openai'], 'auto: single keyed provider rides');
+eq(effectiveProviderChain({ provider: 'gemini', keys: {} }), [], 'auto: keyed-required without key → empty chain');
 eq(effectiveProvider({ provider: 'googletranslate', keys: {} })?.id, 'googletranslate', 'googletranslate needs no key');
 eq(effectiveProvider({ provider: 'custom', keys: {}, customUrl: 'https://x.dev/v1' })?.id ?? null, null, 'custom without model → null');
 eq(effectiveProvider({ provider: 'custom', keys: {}, customUrl: 'https://x.dev/v1', customModel: 'm' })?.model, 'm', 'custom with model resolves');
 
-rememberTrConfig('sid-x', { tr_enabled: 'on', tr_provider: 'gemini', tr_target_langs: 'ko,hi', tr_gemini_api_key: 'gk', tr_workflow: 'xml' });
+// Task 428: the vault derives the DIRECTIONS from the row's own sub_langs_*
+rememberTrConfig('sid-x', { tr_enabled: 'on', tr_provider: 'gemini', sub_langs_primary: 'en,ja', sub_langs_secondary: 'ko,hi', tr_gemini_api_key: 'gk', tr_multi: 'on', tr_providers: 'deepseek,openai' });
 ok(getTrConfigFor('sid-x')?.enabled === true, 'tr vault remembers an enabled config');
-eq(getTrConfigFor('sid-x').targets, ['ko', 'hi'], 'tr vault carries target order');
+eq(getTrConfigFor('sid-x').targets, ['ko', 'hi'], 'tr vault derives targets = the SECONDARY languages');
+eq(getTrConfigFor('sid-x').sourceLangs, ['en', 'ja'], 'tr vault derives the source gate = the PRIMARY languages');
+eq(getTrConfigFor('sid-x').providers, ['deepseek', 'openai'], 'tr vault carries the ticked extra providers in order');
+ok(getTrConfigFor('sid-x').workflow === undefined && getTrConfigFor('sid-x').model === undefined, 'removed fields (workflow/model) no longer ride the vault shape');
 const resolved = resolveTrConfigFor('sid-x', null);
 eq(resolved.keys.gemini, 'gk', 'resolve rung 1: vault keys');
-eq(resolved.targets.includes('ko'), true, 'resolve keeps targets');
+eq(resolved.targets.includes('ko'), true, 'resolve keeps the derived targets');
+// store-row rung derivation (rememberTrConfigShape)
+const fromRow = resolveTrConfigFor('sid-row', () => ({ tr_enabled: 'on', tr_provider: 'openai', sub_langs_primary: 'en,fr', sub_langs_secondary: 'ko', tr_openai_api_key: 'ok' }));
+eq(fromRow.targets, ['ko'], 'store row: targets = secondary');
+eq(fromRow.sourceLangs, ['en', 'fr'], 'store row: source gate = primary');
+// no secondary → targets = primary, gate wide open
+rememberTrConfig('sid-nosec', { tr_enabled: 'on', tr_provider: 'gemini', sub_langs_primary: 'en', tr_gemini_api_key: 'gk' });
+eq(getTrConfigFor('sid-nosec').targets, ['en'], 'no secondary → targets = the primary languages');
+eq(getTrConfigFor('sid-nosec').sourceLangs, [], 'no secondary → every source language is eligible (empty gate)');
 ok(typeof envTrConfig().keys === 'object', 'env rung is always an object map');
 
 // ── 5. materializeTranslatedTrack lifecycle ──────────────────────────────
@@ -198,24 +215,30 @@ ok(trJobKey({ src: { p: 'a', u: 'u' }, to: 'ko', w: 'x' }) !== trJobKey({ src: {
   ok(r.valid === false, 'testTrProvider: missing key → invalid verdict');
 }
 
-// ── 7. addonConfig admission layer ───────────────────────────────────────
+// ── 7. addonConfig admission layer (Task 428 derivation + multi) ─────────
 {
   const cfg = normalizeConfig({
-    subsro_api_key: ' sro ', tr_enabled: 'on', tr_provider: 'Gemini', tr_target_langs: 'ko,hi,',
-    tr_gemini_api_key: ' gk ', tr_workflow: 'numbered', tr_model: ' my-model ', tr_custom_url: ' https://x.dev/v1 ',
+    subsro_api_key: ' sro ', tr_enabled: 'on', tr_provider: 'Gemini',
+    sub_langs_primary: 'en,ja', sub_langs_secondary: 'ko,hi,',
+    tr_gemini_api_key: ' gk ', tr_multi: 'on', tr_providers: 'DeepSeek, openai, deepseek', tr_custom_url: ' https://x.dev/v1 ',
   }, { allSourceIds: new Set() });
   eq(cfg.subKeys.subsro_api_key, 'sro', 'subsro key admitted + trimmed');
   ok(cfg.subTranslation?.enabled === true, 'tr enabled computed true (provider+keys+targets present)');
   eq(cfg.subTranslation.provider, 'gemini', 'tr provider lowercased');
-  eq(cfg.subTranslation.targets, ['ko', 'hi'], 'tr targets sanitized + capped shape');
+  eq(cfg.subTranslation.targets, ['ko', 'hi'], 'targets DERIVED from the secondary selection');
+  eq(cfg.subTranslation.sourceLangs, ['en', 'ja'], 'source gate DERIVED from the primary selection');
+  eq(cfg.subTranslation.providers, ['deepseek', 'openai'], 'extra providers lowercased, deduped, primary dropped');
   eq(cfg.subTranslation.keys.tr_gemini_api_key, 'gk', 'tr key admitted');
-  eq(cfg.subTranslation.workflow, 'numbered', 'tr workflow admitted');
-  eq(cfg.subTranslation.model, 'my-model', 'tr model admitted');
   eq(cfg.subTranslation.customUrl, 'https://x.dev/v1', 'custom URL admitted');
-  const cfg2 = normalizeConfig({ tr_enabled: 'on' }, { allSourceIds: new Set() });
-  ok(cfg2.subTranslation && cfg2.subTranslation.enabled === false, 'stray tr_enabled without substance → disabled');
+  ok(cfg.subTranslation.workflow === undefined && cfg.subTranslation.model === undefined && cfg.subTranslation.learnLangs === undefined && cfg.subTranslation.bypassCache === undefined && cfg.subTranslation.secondaryEnabled === undefined, 'removed fields absent from the shape entirely');
+  const cfg2 = normalizeConfig({ tr_enabled: 'on', tr_multi: 'on', tr_providers: 'openai', sub_langs_primary: 'en' }, { allSourceIds: new Set() });
+  ok(cfg2.subTranslation && cfg2.subTranslation.enabled === false, 'stray tr_enabled without provider/keys → disabled');
+  eq(cfg2.subTranslation.providers, ['openai'], 'multi tick keeps the extras in shape even while the shape is disabled (no usable primary)');
   const cfg3 = normalizeConfig({}, { allSourceIds: new Set() });
   eq(cfg3.subTranslation, null, 'no tr keys → null shape');
+  const cfg4 = normalizeConfig({ tr_enabled: 'on', tr_provider: 'gemini', tr_gemini_api_key: 'g' }, { allSourceIds: new Set() });
+  eq(cfg4.subTranslation.targets, ['en'], 'no language selections at all → the [en] default direction');
+  eq(cfg4.subTranslation.providers, [], 'multi off → providers ride empty');
 }
 
 // ── 8. engine wiring (static needles) ────────────────────────────────────
@@ -231,10 +254,15 @@ const idx = readFileSync(join(ROOT, 'src/index.js'), 'utf8');
 ok(idx.includes("ref.p !== 'dual' && ref.p !== 'xlat'"), 'route: /subtitle-file validates xlat');
 ok(idx.includes('phoenix-make-'), 'route: Make entries minted');
 ok(idx.includes("key: 'subsro_api_key'") && idx.includes("key: 'tr_enabled'"), 'manifest: new keys registered');
+ok(idx.includes("key: 'tr_multi'") && idx.includes("key: 'tr_providers'"), 'manifest: the Task-428 multi-provider keys registered');
+ok(!idx.includes("key: 'tr_target_langs'") && !idx.includes("key: 'tr_model'") && !idx.includes("key: 'tr_workflow'") && !idx.includes("key: 'tr_secondary_enabled'") && !idx.includes("key: 'tr_secondary_provider'") && !idx.includes("key: 'tr_source_langs'") && !idx.includes("key: 'tr_learn_enabled'") && !idx.includes("key: 'tr_learn_langs'") && !idx.includes("key: 'tr_bypass_cache'"), 'manifest: ALL removed Task-428 keys are GONE');
 ok(idx.includes('Dual subtitles (merge primary + secondary) — Experimental'), 'manifest: dual carries the EXPERIMENTAL mark');
 ok(idx.includes("makeCount ? `make=${makeCount}` : null"), 'route: debug header carries make count');
 const ui = readFileSync(join(ROOT, 'public/configure.js'), 'utf8');
 ok(ui.includes('subsro: ""') && ui.includes('"AI Translation"') && ui.includes('test-translation'), 'UI: Subs.ro box + AI Translation section + test route');
+ok(ui.includes('"Multiple providers"') && ui.includes('"Multiple AI providers"'), 'UI: the Multiple-providers tick box present');
+ok(ui.includes('(failover)'), 'UI: per-provider key boxes below the first one (failover labels)');
+ok(!ui.includes('Model override (default:') && !ui.includes('"Fallback provider"') && !ui.includes('"Translation workflow"') && !ui.includes('"Learn Mode"') && !ui.includes('"Bypass cache"') && !ui.includes('Source languages (translate from)') && !ui.includes('"Target languages"'), 'UI: ALL removed Task-428 detail groups are GONE');
 ok((ui.match(/"aria-label": "Dual subtitles on\/off"/g) || []).length === 1, 'UI: dual switch label intact (pin contract)');
 ok(ui.includes('>Experimental</span>') || ui.includes('"Experimental"'), 'UI: dual Experimental chip present');
 
@@ -251,108 +279,88 @@ ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their 
   ok(new Set(codes).size === codes.length, 'no duplicate codes after the merge');
 }
 
-// ── 10. Task 427: all four workflows (json + timestamps round-trips) ─────
+// ── 10. Task 428: the four-workflow selector is GONE — everything rides xml
 {
-  // json: structured reply parses by id
-  const f = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '[{"id":0,"text":"Hallo"},{"id":1,"text":"Welt"}]' } }] }) } }]);
-  const r = await translateCues(f, ctx, CUES.slice(0, 2), { provider: 'openai', targetLang: 'de', targetName: 'German', workflow: 'json', trCfg: { provider: 'openai', keys: { openai: 'k' } } });
-  eq(r.cues.map((c) => c.text), ['Hallo', 'Welt'], 'json workflow translates aligned');
-  ok(f.calls[0].data.includes('\\"id\\":0'), 'json payload carries structured entries');
-}
-{
-  // json → XML fallback (the repo's json→xml parse fallback)
-  const f = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '```json\nnot json at all\n```' } }] }) } }]);
-  let n = 0;
-  const f2 = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: () => { n++; return n === 1 ? { status: 200, body: JSON.stringify({ choices: [{ message: { content: 'garbage' } }] }) } : { status: 200, body: JSON.stringify({ choices: [{ message: { content: '<e id="0">Hola</e>' } }] }) }; } }]);
-  const r = await translateCues(f2, ctx, CUES.slice(0, 1), { provider: 'mistral', targetLang: 'es', targetName: 'Spanish', workflow: 'json', trCfg: { provider: 'mistral', keys: { mistral: 'k' } } });
-  eq(r.cues[0].text, 'Hola', 'json workflow falls back to the XML scan on malformed replies');
-}
-{
-  // timestamps: timecodes ride the PROMPT, reply is id-tagged, ORIGINAL
-  // timings are re-attached (AI timecodes are never trusted).
-  const f = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '<e id="0">Bonjour</e><e id="1">Monde</e>' } }] }) } }]);
-  const r = await translateCues(f, ctx, CUES.slice(0, 2), { provider: 'openai', targetLang: 'fr', targetName: 'French', workflow: 'timestamps', trCfg: { provider: 'openai', keys: { openai: 'k' } } });
-  eq(r.cues.map((c) => c.text), ['Bonjour', 'Monde'], 'timestamps workflow translates aligned');
-  ok(f.calls[0].data.includes('00:00:00.000 --> 00:00:01.000'), 'timestamps payload carries the cue timecode');
-  ok(f.calls[0].data.includes('Bonjour') === false, 'timestamps payload does not pre-translate (context only)');
-  eq([r.cues[0].startMs, r.cues[1].endMs], [0, 2000], 'original timings re-attached verbatim');
-}
-{
-  // unknown workflow → xml default; batch size floors at 30 for json/timestamps
   const f = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '<e id="0">Hi</e>' } }] }) } }]);
-  const r = await translateCues(f, ctx, CUES.slice(0, 1), { provider: 'openai', targetLang: 'de', targetName: 'German', workflow: 'bogus', trCfg: { provider: 'openai', keys: { openai: 'k' } } });
-  eq(r.cues[0].text, 'Hi', 'unknown workflow rides the xml default');
+  const r = await translateCues(f, ctx, CUES.slice(0, 1), { provider: 'openai', targetLang: 'de', targetName: 'German', workflow: 'json', trCfg: { provider: 'openai', keys: { openai: 'k' } } });
+  ok(f.calls[0].data.includes('<e id=\\"0\\">'), 'a json-workflow request still ships the XML payload (workflow removed, xml always)');
+  eq(r.cues[0].text, 'Hi', 'any workflow request translates through the xml path');
 }
 
-// ── 11. Task 427: multi-provider fallback ────────────────────────────────
+// ── 11. Task 428: the multi-provider CHAIN (tick + extras replace the pair)
 {
-  ok(effectiveSecondaryProvider({ secondaryEnabled: true, secondaryProvider: 'deepl', keys: { deepl: 'k:fx' } }, { id: 'gemini' })?.id === 'deepl', 'secondary usable when enabled+configured+different');
-  ok(effectiveSecondaryProvider({ secondaryEnabled: true, secondaryProvider: 'gemini', keys: { gemini: 'g' } }, { id: 'gemini' }) === null, 'secondary disabled when it matches the primary (the repo rule)');
-  ok(effectiveSecondaryProvider({ secondaryEnabled: false, secondaryProvider: 'deepl', keys: { deepl: 'k:fx' } }, { id: 'gemini' }) === null, 'secondary disabled when not enabled');
-  ok(effectiveSecondaryProvider({ secondaryEnabled: true, secondaryProvider: 'deepl' }, { id: 'gemini' }) === null, 'secondary disabled without a usable key');
-  // Failover: primary 500s forever → the SAME batch is retried on the secondary and succeeds.
+  // Chain resolution: usable entries only, in order, deduped.
+  const chain = effectiveProviderChain({ provider: 'openai', multi: true, providers: ['deepseek', 'openai', 'mistral'], keys: { openai: 'o', deepseek: 'd', mistral: 'm' } });
+  eq(chain.map((p) => p.id), ['openai', 'deepseek', 'mistral'], 'chain = primary + extras in picked order, deduped');
+  ok(effectiveProviderChain({ provider: 'openai', multi: false, providers: ['deepseek'], keys: { openai: 'o', deepseek: 'd' } }).length === 1, 'multi off → the extras do NOT join the chain');
+  ok(effectiveProviderChain({ provider: 'gemini', multi: true, providers: ['deepseek'], keys: {} }).length === 0, 'unusable entries are dropped (no key) — an all-unusable chain is empty');
+  eq(effectiveProviderChain({ provider: 'gemini', multi: true, providers: ['deepseek'], keys: { deepseek: 'd' } }).map((p) => p.id), ['deepseek'], 'a misconfigured primary no longer sinks a usable extra');
+  eq(effectiveProviderChain({ provider: null, providers: [], keys: { openai: 'o' } }).map((p) => p.id), ['openai'], 'auto rule rides the chain (single keyed provider)');
+  // Failover: primary 500s forever → the SAME batch walks to the next chain entry.
   const f = mkFetcher([
     { match: (u) => u.includes('api.openai.com'), reply: { status: 500, body: 'boom' } },
     { match: (u) => u.includes('api.deepseek.com'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '<e id="0">Hallo</e>' } }] }) } },
   ]);
   const r = await translateCues(f, ctx, CUES.slice(0, 1), {
-    provider: 'openai', targetLang: 'de', targetName: 'German', workflow: 'xml',
-    trCfg: { provider: 'openai', keys: { openai: 'o', deepseek: 'd' }, secondaryEnabled: true, secondaryProvider: 'deepseek' },
+    targetLang: 'de', targetName: 'German', workflow: 'xml',
+    trCfg: { provider: 'openai', multi: true, providers: ['deepseek'], keys: { openai: 'o', deepseek: 'd' } },
   });
-  eq(r.cues[0].text, 'Hallo', 'failed batch falls over to the secondary provider');
+  eq(r.cues[0].text, 'Hallo', 'failed batch fails over to the next picked provider');
   ok(f.calls.some((c) => c.url.includes('api.openai.com')) && f.calls.some((c) => c.url.includes('api.deepseek.com')), 'both providers were dialed in order');
 }
 {
-  // Both providers fail → the combined error names BOTH (the repo's wording).
+  // Every chain entry fails → the combined error names ALL of them in order.
   const f = mkFetcher([{ match: (u) => u.includes('chat/completions'), reply: { status: 500, body: 'boom' } }]);
   let err = null;
   try {
     await translateCues(f, ctx, CUES.slice(0, 1), {
-      provider: 'openai', targetLang: 'de', targetName: 'German', workflow: 'xml',
-      trCfg: { provider: 'openai', keys: { openai: 'o', deepseek: 'd' }, secondaryEnabled: true, secondaryProvider: 'deepseek' },
+      targetLang: 'de', targetName: 'German', workflow: 'xml',
+      trCfg: { provider: 'openai', multi: true, providers: ['deepseek'], keys: { openai: 'o', deepseek: 'd' } },
     });
   } catch (e) { err = e; }
-  ok(err && /Primary \(openai\) failed/.test(err.message) && /Secondary \(deepseek\) failed/.test(err.message), 'combined error carries both verdicts');
+  ok(err && /Provider \(openai\) failed/.test(err.message) && /Provider \(deepseek\) failed/.test(err.message), 'combined error carries every chain verdict in order');
+  // The Test button scope: opts.provider pins the chain to ONE provider.
+  const f2 = mkFetcher([
+    { match: (u) => u.includes('api.openai.com'), reply: { status: 500, body: 'boom' } },
+    { match: (u) => u.includes('api.deepseek.com'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '<e id="0">Hallo</e>' } }] }) } },
+  ]);
+  let scopedThrew = false;
+  try {
+    await translateCues(f2, ctx, CUES.slice(0, 1), {
+      provider: 'openai', targetLang: 'de', targetName: 'German', workflow: 'xml',
+      trCfg: { provider: 'openai', multi: true, providers: ['deepseek'], keys: { openai: 'o', deepseek: 'd' } },
+    });
+  } catch { scopedThrew = true; }
+  ok(scopedThrew, 'the Test scope NEVER fails over (one provider, one verdict)');
+  ok(!f2.calls.some((c) => c.url.includes('api.deepseek.com')), 'the scoped chain did not dial the extra provider');
 }
 
-// ── 12. Task 427: shared cache key + Learn Mode + bypass ─────────────────
+// ── 12. Task 427/428: shared cache key (Learn Mode collapsed out) ────────
 {
   const a = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-A' }, to: 'de', w: 'x' });
   const b = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-B' }, to: 'de', w: 'x' });
   eq(a, b, 'job key strips the capability token — installs SHARE translations (Smart Caching)');
   const c = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-A' }, to: 'de', w: 'j' });
-  ok(a !== c, 'workflow still splits the cache');
-  const d = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-A' }, to: 'de', w: 'x', ln: 1 });
-  ok(a !== d, 'learn output splits the cache (dual-language payload differs)');
-}
-{
-  eq(mergeLearnCues(
-    [{ startMs: 0, endMs: 1000, text: 'Hello.' }, { startMs: 1000, endMs: 2000, text: 'Ok.' }],
-    [{ startMs: 0, endMs: 1000, text: 'Hallo.' }, { startMs: 1000, endMs: 2000, text: 'Ok.' }],
-  ).map((c) => c.text),
-  ['<b>Hallo.</b> › <i><font>Hello.</font></i>', 'Ok.'],
-  'learn merge: translation bold + original beneath; identical lines never duplicated');
-  eq(mergeLearnCues([{ startMs: 0, endMs: 500, text: '  ' }], [{ startMs: 0, endMs: 500, text: '  ' }])[0].text, '  ', 'blank cues ride through the learn merge untouched');
+  ok(a !== c, 'old workflow-coded refs keep distinct job keys (cache stability across the removal)');
+  const d = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-A' }, to: 'de' });
+  eq(a, d, 'workflow-less refs collide with the x default (new refs ride the xml key)');
+  const e = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-A' }, to: 'de', w: 'x', ln: 1 });
+  eq(a, e, 'ln no longer splits the key (Learn Mode removed — old learn refs share the plain job)');
 }
 
-// ── 13. Task 427: admission of the new keys ─────────────────────────────
+// ── 13. Task 428: removed keys are IGNORED at admission ─────────────────
 {
   const cfg = normalizeConfig({
-    tr_enabled: 'on', tr_provider: 'gemini', tr_target_langs: 'ko',
+    tr_enabled: 'on', tr_provider: 'gemini', sub_langs_primary: 'en', sub_langs_secondary: 'ko',
     tr_gemini_api_key: 'g', tr_secondary_enabled: 'on', tr_secondary_provider: 'deepseek',
-    tr_deepseek_api_key: 'd', tr_source_langs: 'en,ja,ko,fr', tr_learn_enabled: 'on',
-    tr_learn_langs: 'hi,ar,th,pl', tr_bypass_cache: 'on', tr_workflow: 'timestamps',
+    tr_deepseek_api_key: 'd', tr_source_langs: 'fr,de', tr_learn_enabled: 'on',
+    tr_learn_langs: 'hi,ar', tr_bypass_cache: 'on', tr_workflow: 'timestamps', tr_model: 'm',
   }, { allSourceIds: new Set() });
   const s = cfg.subTranslation;
-  ok(s.secondaryEnabled === true && s.secondaryProvider === 'deepseek', 'fallback provider admitted');
-  eq(s.sourceLangs, ['en', 'ja', 'ko'], 'source langs capped at 3 (the repo maxSourceLanguages)');
-  ok(s.learnLangs.join(',') === 'hi,ar,th,pl', `learn langs trim to the COMBINED cap of 6 (1 target + 4 learn = 5 ≤ 6; got ${s.learnLangs.join(',')})`);
-  const full = normalizeConfig({ tr_enabled: 'on', tr_provider: 'gemini', tr_target_langs: 'ko,hi,ar,th,pl,ja', tr_gemini_api_key: 'g', tr_learn_langs: 'xx,yy' }, { allSourceIds: new Set() });
-  eq(full.subTranslation.learnLangs, [], '6 targets leave zero room for learn langs (the repo combined cap)');
-  ok(s.bypassCache === true, 'bypass cache admitted');
-  eq(s.workflow, 'timestamps', 'timestamps workflow admitted');
-  const same = normalizeConfig({ tr_enabled: 'on', tr_provider: 'gemini', tr_target_langs: 'ko', tr_gemini_api_key: 'g', tr_secondary_enabled: 'on', tr_secondary_provider: 'gemini' }, { allSourceIds: new Set() });
-  ok(same.subTranslation.secondaryEnabled === false, 'secondary matching the main is disabled at admission (the repo rule)');
+  eq(s.targets, ['ko'], 'directions still derive from the languages (legacy tr_target_langs never needed)');
+  eq(s.sourceLangs, ['en'], 'the legacy tr_source_langs value does NOT leak into the derived gate');
+  ok(s.secondaryEnabled === undefined && s.secondaryProvider === undefined && s.learnLangs === undefined && s.bypassCache === undefined && s.workflow === undefined && s.model === undefined, 'every legacy removed field is dropped at admission');
+  ok(s.multi === false && s.providers.length === 0, 'no tr_multi → single-provider shape');
 }
 
 console.log(JSON.stringify({ suite: 'task426_translation_unit', pass, fail }));

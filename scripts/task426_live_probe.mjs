@@ -62,7 +62,7 @@ const refFromTrack = (t) => {
 // per-install config at materialization (the same doctrine as the sub keys,
 // whose query-install rung is the operator env). We speak like Nuvio here.
 {
-  const url = '/subtitles/movie/tt1375666.json?sync_id=probe-sid-426&sub_langs_primary=en&sub_langs_secondary=ko&tr_enabled=on&tr_provider=googletranslate&tr_target_langs=ko&tr_workflow=xml';
+  const url = '/subtitles/movie/tt1375666.json?sync_id=probe-sid-426&sub_langs_primary=en&sub_langs_secondary=ko&tr_enabled=on&tr_provider=googletranslate' // Task 428: the directions ride the primary/secondary selections (removed query keys dropped);
   const r = await get(url);
   const j = JSON.parse(r.body);
   const dbg = r.headers.get('x-phoenix-subs-debug') || '';

@@ -3620,36 +3620,27 @@ function App() {
   const [subTypes, setSubTypes] = useState({ translated: true, retail: true, machine: true, forced: true });
   const [subHi, setSubHi] = useState("include");
   const [subPlatform, setSubPlatform] = useState("app");
-  // ── Task 426: AI translation state (SubMaker port, Experimental) ──
-  // One active provider; its key box + optional model override; target
-  // languages are the picker's "Make {Language} (AI)" entry set.
+  // ── Task 426: AI translation state (SubMaker port) ──
+  // Task 428 (owner: "Remove these details completely … add a option for
+  // tick box with multiple providers … merge this source language and target
+  // language to our already primary and secondary languages"): the AI
+  // settings are a clean stack — enable, provider selection (single, or
+  // MULTI via the tick box), per-provider key boxes with live Tests. The
+  // model override, the fallback-provider pair, the four-workflow selector,
+  // the source/target language fields, Learn Mode and bypass cache are
+  // REMOVED; the translation directions now DERIVE from the Primary /
+  // Secondary language selections at the top of this tab (secondary = the
+  // "Make {Language} (AI)" target, primary = the translate-from source while
+  // a secondary exists).
   const [trEnabled, setTrEnabled] = useState(false);
   const [trProvider, setTrProvider] = useState("gemini");
   const [trKeys, setTrKeys] = useState({});
-  const [trTargets, setTrTargets] = useState([]);
-  const [trModel, setTrModel] = useState("");
-  const [trWorkflow, setTrWorkflow] = useState("xml");
+  const [trMulti, setTrMulti] = useState(false);
+  const [trProviders, setTrProviders] = useState([]);
   const [trCustomUrl, setTrCustomUrl] = useState("");
   const [trCustomModel, setTrCustomModel] = useState("");
-  const [trTest, setTrTest] = useState(null);
-  const [trTesting, setTrTesting] = useState(false);
-  const [trLangQuery, setTrLangQuery] = useState("");
-  const [trDdOpen, setTrDdOpen] = useState(false);
-  // ── Task 427: the remaining SubMaker translation settings — secondary
-  // fallback provider (with its own live Test verdict), source languages
-  // (translate from), Learn Mode (dual-language output) and bypass cache.
-  const [trSecondaryEnabled, setTrSecondaryEnabled] = useState(false);
-  const [trSecondaryProvider, setTrSecondaryProvider] = useState("");
-  const [trSecTest, setTrSecTest] = useState(null);
-  const [trSecTesting, setTrSecTesting] = useState(false);
-  const [trSourceLangs, setTrSourceLangs] = useState([]);
-  const [trSrcDdOpen, setTrSrcDdOpen] = useState(false);
-  const [trSrcQuery, setTrSrcQuery] = useState("");
-  const [trLearnEnabled, setTrLearnEnabled] = useState(false);
-  const [trLearnLangs, setTrLearnLangs] = useState([]);
-  const [trLearnDdOpen, setTrLearnDdOpen] = useState(false);
-  const [trLearnQuery, setTrLearnQuery] = useState("");
-  const [trBypassCache, setTrBypassCache] = useState(false);
+  const [trTest, setTrTest] = useState({});   // per-provider verdict map { [providerId]: {valid,message,latencyMs} }
+  const [trTesting, setTrTesting] = useState(null); // provider id currently testing
   // Save gating (user contract): Subtitles ON requires ≥1 provider key that
   // the live Test API key verdict marks VALID — otherwise Save is refused
   // for signed-in users and the create-password dialog never opens for new
@@ -4360,7 +4351,7 @@ function App() {
   // so a Themes-tab-only edit or a FebBox-cookie-only edit IS a version diff
   // and MUST light "Save this change" in the same commit (the memos used to
   // return the cached false and the edit indicator silently lied).
-  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trTargets, trModel, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]);
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]);
   // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
   // "reload + re-login must reset to the last-saved settings for the main
   // overview AND all config versions, with no save prompt for discarded
@@ -4387,7 +4378,7 @@ function App() {
   // Task 387 (P3 hunt): activeTemplateId joins the deps — buildConfig emits
   // formatter_active_id from it, so an apply/clear that changes the build
   // MUST recompute the dirty verdict in the same commit.
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trTargets, trModel, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]);
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -4485,7 +4476,7 @@ function App() {
       setSavedBaseline(stableConfigJson(buildConfig()));
     } catch { /* keep the interim baseline */ }
   // Task 387: activeTemplateId joins the deps (buildConfig emits the marker).
-  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trTargets, trModel, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -5889,27 +5880,20 @@ function App() {
     if (subTypesCsv) config.sub_types = subTypesCsv;
     if (subHi && subHi !== "include") config.sub_hi = subHi;
     if (subPlatform && subPlatform !== "app") config.sub_platform = subPlatform;
-    // ── Task 426: AI translation (Experimental) rides the saved config with
-    // the same emit rules as the sub keys: keys only when non-empty,
-    // targets as an ordered csv, enabled only when on.
+    // ── Task 426: AI translation rides the saved config with the same emit
+    // rules as the sub keys: keys only when non-empty, enabled only when on.
+    // Task 428: the multi-provider tick + extra-providers csv replace the
+    // removed fallback pair; the translation DIRECTIONS ride the primary/
+    // secondary language keys themselves (no target/source fields anymore).
     if (trEnabled) config.tr_enabled = "on";
     if (trProvider) config.tr_provider = trProvider;
-    if (Array.isArray(trTargets) && trTargets.length) config.tr_target_langs = trTargets.join(",");
+    if (trMulti) config.tr_multi = "on";
+    if (trMulti && Array.isArray(trProviders) && trProviders.length) config.tr_providers = trProviders.join(",");
     for (const p of TR_PROVIDERS_UI) {
       if (p.configKey && trKeys?.[p.id]) config[p.configKey] = trKeys[p.id];
     }
     if (String(trCustomUrl || "").trim()) config.tr_custom_url = String(trCustomUrl).trim();
     if (String(trCustomModel || "").trim()) config.tr_custom_model = String(trCustomModel).trim();
-    if (String(trModel || "").trim()) config.tr_model = String(trModel).trim();
-    if (trWorkflow && trWorkflow !== "xml") config.tr_workflow = trWorkflow;
-    // ── Task 427: the remaining SubMaker translation settings ride the saved
-    // config with the same emit rules (booleans only when on, lists as csv).
-    if (trSecondaryEnabled) config.tr_secondary_enabled = "on";
-    if (trSecondaryEnabled && trSecondaryProvider) config.tr_secondary_provider = trSecondaryProvider;
-    if (Array.isArray(trSourceLangs) && trSourceLangs.length) config.tr_source_langs = trSourceLangs.join(",");
-    if (trLearnEnabled) config.tr_learn_enabled = "on";
-    if (Array.isArray(trLearnLangs) && trLearnLangs.length) config.tr_learn_langs = trLearnLangs.join(",");
-    if (trBypassCache) config.tr_bypass_cache = "on";
     if (disableDirect) config.disable_direct = "on";
     if (minSizeGb !== "" && Number(minSizeGb) > 0) config.min_size_gb = Number(minSizeGb);
     if (maxSizeGb !== "" && Number(maxSizeGb) > 0) config.max_size_gb = Number(maxSizeGb);
@@ -6258,31 +6242,16 @@ function App() {
     setSubTypes({ translated: true, retail: true, machine: true, forced: true });
     setSubHi("include");
     setSubPlatform("app");
-    // Task 426: translation state resets with the rest of the draft.
+    // Task 426/428: translation state resets with the rest of the draft.
     setTrEnabled(false);
     setTrProvider("gemini");
     setTrKeys({});
-    setTrTargets([]);
-    setTrModel("");
-    setTrWorkflow("xml");
+    setTrMulti(false);
+    setTrProviders([]);
     setTrCustomUrl("");
     setTrCustomModel("");
-    setTrTest(null);
-    setTrLangQuery("");
-    setTrDdOpen(false);
-    // Task 427: the extended translation settings reset with the draft.
-    setTrSecondaryEnabled(false);
-    setTrSecondaryProvider("");
-    setTrSecTest(null);
-    setTrSecTesting(false);
-    setTrSourceLangs([]);
-    setTrSrcDdOpen(false);
-    setTrSrcQuery("");
-    setTrLearnEnabled(false);
-    setTrLearnLangs([]);
-    setTrLearnDdOpen(false);
-    setTrLearnQuery("");
-    setTrBypassCache(false);
+    setTrTest({});
+    setTrTesting(null);
     setSubLangQueryP("");
     setSubLangQueryS("");
     setSaveGateMsg(null);
@@ -7236,7 +7205,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trTargets, trModel, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme]);
+  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme]);
   // Task 226 (img 5086/5087): the copied overview URL and the Install
   // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
   // before the effect re-ran (or on a restored tab) handed out the giant
@@ -8590,11 +8559,14 @@ function App() {
     // absent fields are the defaults, mirroring the sub-keys restore).
     setTrEnabled(config.tr_enabled === "on" || config.tr_enabled === true);
     setTrProvider(TR_PROVIDER_IDS_UI.includes(String(config.tr_provider || "")) ? String(config.tr_provider) : "gemini");
-    setTrTargets(
-      (Array.isArray(config.tr_target_langs) ? config.tr_target_langs : String(config.tr_target_langs || "").split(","))
-        .map((c) => String(c || "").trim().toLowerCase())
-        .filter((c) => /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(c))
-        .slice(0, 6)
+    // Task 428: the multi-provider tick + extras csv restore; the removed
+    // settings (targets/model/workflow/secondary/source/learn/bypass) no
+    // longer restore — their keys are gone from the surface entirely.
+    setTrMulti(config.tr_multi === "on" || config.tr_multi === true);
+    setTrProviders(
+      (Array.isArray(config.tr_providers) ? config.tr_providers : String(config.tr_providers || "").split(","))
+        .map((s) => String(s || "").trim().toLowerCase())
+        .filter((s) => TR_PROVIDER_IDS_UI.includes(s) && s !== String(config.tr_provider || "").trim().toLowerCase())
     );
     setTrKeys((() => {
       const next = {};
@@ -8605,28 +8577,8 @@ function App() {
     })());
     setTrCustomUrl(typeof config.tr_custom_url === "string" ? config.tr_custom_url : "");
     setTrCustomModel(typeof config.tr_custom_model === "string" ? config.tr_custom_model : "");
-    setTrModel(typeof config.tr_model === "string" ? config.tr_model : "");
-    setTrWorkflow(["numbered", "json", "timestamps"].includes(String(config.tr_workflow || "")) ? String(config.tr_workflow) : "xml");
-    // ── Task 427: restore the extended translation settings (defaults when
-    // absent, mirroring the sub-keys restore).
-    setTrSecondaryEnabled(config.tr_secondary_enabled === "on" || config.tr_secondary_enabled === true);
-    setTrSecondaryProvider(TR_PROVIDER_IDS_UI.includes(String(config.tr_secondary_provider || "")) ? String(config.tr_secondary_provider) : "");
-    setTrSourceLangs(
-      (Array.isArray(config.tr_source_langs) ? config.tr_source_langs : String(config.tr_source_langs || "").split(","))
-        .map((c) => String(c || "").trim().toLowerCase())
-        .filter((c) => /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(c))
-        .slice(0, 3)
-    );
-    setTrLearnEnabled(config.tr_learn_enabled === "on" || config.tr_learn_enabled === true);
-    setTrLearnLangs(
-      (Array.isArray(config.tr_learn_langs) ? config.tr_learn_langs : String(config.tr_learn_langs || "").split(","))
-        .map((c) => String(c || "").trim().toLowerCase())
-        .filter((c) => /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(c))
-        .slice(0, 6)
-    );
-    setTrBypassCache(config.tr_bypass_cache === "on" || config.tr_bypass_cache === true);
-    setTrSecTest(null);
-    setTrTest(null);
+    setTrTest({});     // stale verdicts never survive a restore
+    setTrTesting(null);
     setSubTest(null); // stale verdicts never survive a restore
     setSubTestSig("");
     // Task 285 r4: login restores are the one place the SERVER's own bytes
@@ -9897,253 +9849,127 @@ function App() {
                     h("div", { className: "dual-preview-primary" }, DUAL_PREVIEW_TEXTS[subPrimaryLangs[0]] || DUAL_PREVIEW_DEFAULT),
                     subSecondaryLangs.length ? h("div", { className: "dual-preview-secondary" }, DUAL_PREVIEW_TEXTS[subSecondaryLangs[0]] || DUAL_PREVIEW_DEFAULT) : null,
                   ) : null,
-                // ── Task 426/427: AI Translation (StremioSubMaker port) ──
-                // Owner Task 427 orders applied: NO Experimental mark
-                // anywhere ("Remove experimental tag for ai translation"),
-                // the section sits DIRECTLY BELOW the dual-subtitles block
-                // ("Move ai translation to below of dual subtitles"), and the
-                // remaining repo features ride here — a SECONDARY fallback
-                // provider (the repo's multi-provider feature), all FOUR
-                // workflows (xml · numbered · json · timestamps), source
-                // languages (translate from), Learn Mode (dual-language
-                // output) and bypass cache. The Test buttons still verify
-                // each API key against its provider live, completely.
+                ),
+                // ── Task 426/428: AI Translation (StremioSubMaker port) ──
+                // Owner Task 428 orders applied: the detail groups are
+                // REMOVED completely (model override, the fallback-provider
+                // pair, the four-workflow selector, the source/target
+                // language fields, Learn Mode, bypass cache); a "Multiple
+                // providers" TICK BOX turns the provider grid into
+                // multi-select and every picked provider gets its own API
+                // key box BELOW the first one (the same bordered style as
+                // the five provider key boxes above), each with its own
+                // live Test verdict. The translation DIRECTIONS ride the
+                // Languages selections above: translated INTO the Secondary
+                // languages (or the Primary when none is set), FROM the
+                // Primary-language subtitles while a Secondary exists. The
+                // section is a SIBLING card now (the Task-428 box-fitting
+                // complaint — it used to render nested INSIDE the Languages
+                // card). NO Experimental mark (owner Task 427 order).
                 h("section", { className: "section", style: { marginTop: "16px" } },
                   h("div", { className: "section-header" },
                     h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "AI Translation"),
-                    h("span", { className: "section-meta" }, `${trEnabled ? "on" : "off"} · ${trTargets.length + trLearnLangs.length} target${trTargets.length + trLearnLangs.length === 1 ? "" : "s"}`),
+                    h("span", { className: "section-meta" }, `${trEnabled ? "on" : "off"} · ${1 + (trMulti ? trProviders.length : 0)} provider${1 + (trMulti ? trProviders.length : 0) === 1 ? "" : "s"}`),
                   ),
                   h("p", { style: { margin: "0 0 12px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } },
-                    "Adds \u201CMake {Language} (AI)\u201D entries to the subtitle picker: pick one, wait ~1\u20133 minutes while your AI provider translates a source subtitle, then reselect the entry to load it. Translations are cached; a provider key (or the keyless Google Translate) is required."),
+                    "Adds \u201CMake {Language} (AI)\u201D entries to the subtitle picker: pick one, wait ~1\u20133 minutes while your AI provider translates a source subtitle, then reselect the entry to load it. Translation runs INTO your Secondary languages (or your Primary when none is set) FROM your Primary-language subtitles while a Secondary exists. Translations are cached; a provider key (or the keyless Google Translate) is required."),
                   h("div", { className: "option-row", style: { marginBottom: "12px" } },
                     h("span", { className: "option-label" }, "Enable AI translation"),
                     h("button", { type: "button", role: "switch", "aria-checked": trEnabled, "aria-label": "AI translation on/off", className: `switch${trEnabled ? " is-on" : ""}`, onClick: () => setTrEnabled((v) => !v) }),
                   ),
                   trEnabled ? h("div", { style: { display: "grid", gap: "12px" } },
-                    // Provider picker — pill cards, one active.
-                    h("div", null,
-                      h("span", { className: "option-label", style: { display: "block", marginBottom: "8px" } }, "Provider"),
-                      h("div", { className: "sub-type-grid" },
-                        TR_PROVIDERS_UI.map((p) =>
-                          h("button", {
-                            type: "button", key: p.id,
-                            className: `sub-type-card${trProvider === p.id ? " is-active" : ""}`,
-                            "aria-pressed": trProvider === p.id,
-                            title: p.hint || "",
-                            onClick: () => { setTrProvider(p.id); setTrTest(null); if (trSecondaryProvider === p.id) setTrSecondaryProvider(""); },
-                          },
-                            h("span", { className: "sub-type-check" }, trProvider === p.id ? h(Check, { size: 13 }) : null),
-                            h("span", { className: "sub-type-label" }, p.label),
-                          )),
-                      ),
-                      (() => {
-                        const p = TR_PROVIDERS_UI.find((x) => x.id === trProvider);
-                        return p ? h("span", { style: { display: "block", marginTop: "8px", color: "var(--subtle)", fontSize: "0.74rem" } }, p.hint) : null;
-                      })(),
+                    // ── Task 428: the Multiple-providers tick (owner: "add a
+                    // option for tick box with multiple providers … when
+                    // multiple providers is tick make it choose able multiple
+                    // providers"). Unticking clears the extra picks — the
+                    // single-provider state stays honest.
+                    h("div", { className: "option-row" },
+                      h("span", { className: "option-label" }, "Multiple providers", h("span", { className: "help-icon", "data-tooltip": "Tick to pick several AI providers: a failed translation batch fails over to the next picked provider, in picked order. Every picked provider carries its own API key box below." }, "?")),
+                      h("input", { type: "checkbox", "aria-label": "Multiple AI providers", checked: trMulti, onChange: (e) => { const on = e.target.checked; setTrMulti(on); if (!on) setTrProviders([]); }, style: { width: "18px", height: "18px", accentColor: "var(--accent, #60a5fa)", cursor: "pointer", flexShrink: 0 } }),
                     ),
-                    // Active provider key box + live test (googletranslate has none).
-                    (() => {
-                      const p = TR_PROVIDERS_UI.find((x) => x.id === trProvider);
-                      if (!p || !p.configKey) return null;
-                      return h("div", { style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },
+                    // Provider picker — pill cards. Single-select while the
+                    // tick is off; multi-select (the primary stays the anchor,
+                    // extras toggle in picked order) while it is on.
+                    h("div", null,
+                      h("span", { className: "option-label", style: { display: "block", marginBottom: "8px" } }, trMulti ? "Providers — first pick leads, the rest fail over in order" : "Provider"),
+                      h("div", { className: "sub-type-grid" },
+                        TR_PROVIDERS_UI.map((p) => {
+                          const isPrimary = trProvider === p.id;
+                          const isExtra = trMulti && trProviders.includes(p.id);
+                          return h("button", {
+                            type: "button", key: p.id,
+                            className: `sub-type-card${isPrimary || isExtra ? " is-active" : ""}`,
+                            "aria-pressed": isPrimary || isExtra,
+                            title: p.hint || "",
+                            onClick: () => {
+                              if (isPrimary) return; // the anchor — pick another pill to change it
+                              if (!trMulti) { setTrProvider(p.id); return; }
+                              setTrProviders((prev) => prev.includes(p.id) ? prev.filter((x) => x !== p.id) : [...prev, p.id]);
+                            },
+                          },
+                            h("span", { className: "sub-type-check" }, isPrimary || isExtra ? h(Check, { size: 13 }) : null),
+                            h("span", { className: "sub-type-label" }, p.label),
+                          );
+                        }),
+                      ),
+                    ),
+                    // ── Key boxes: the PRIMARY provider's box FIRST, then
+                    // one box per ticked extra BELOW it (owner: "show api key
+                    // adding box below the first one like the our 5 api key
+                    // boxes") — the same bordered card style as those five,
+                    // each with its own live Test verdict (Task 427: every
+                    // key is verified against its provider live, completely).
+                    // googletranslate rides keyless (honest hint + a live
+                    // Test anyway); custom carries URL + model in-box.
+                    ...[trProvider, ...(trMulti ? trProviders : [])]
+                      .map((id) => TR_PROVIDERS_UI.find((x) => x.id === id))
+                      .filter(Boolean)
+                      .map((p) => h("div", { key: p.id, style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },
                         h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
-                          h("span", { style: { fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } }, `${p.label} API key`),
-                          h("span", { className: `subkey-chip${trTest ? (trTest.valid ? " is-ok" : " is-bad") : ""}`, title: trTest?.message || "" },
-                            trTesting ? "Testing\u2026" : trTest ? (trTest.valid ? "Valid" : "Invalid") : (String(trKeys?.[p.id] || "").trim() ? "Untested" : "Optional")),
+                          h("span", { style: { fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } },
+                            `${p.label} API key${trMulti && p.id !== trProvider ? " (failover)" : ""}`),
+                          h("span", { className: `subkey-chip${trTest?.[p.id] ? (trTest[p.id].valid ? " is-ok" : " is-bad") : ""}`, title: trTest?.[p.id]?.message || "" },
+                            trTesting === p.id ? "Testing\u2026" : trTest?.[p.id] ? (trTest[p.id].valid ? "Valid" : "Invalid") : (p.configKey ? (String(trKeys?.[p.id] || "").trim() ? "Untested" : "Optional") : "Keyless")),
                         ),
-                        h("input", {
+                        p.configKey ? h("input", {
                           type: "text",
                           value: trKeys?.[p.id] || "",
                           placeholder: `${p.label} API key${p.id === "cfworkers" ? " (ACCOUNT_ID|API_TOKEN)" : ""}`,
                           "aria-label": `${p.label} API key`,
                           onChange: (e) => setTrKeys((prev) => ({ ...(prev || {}), [p.id]: e.target.value })),
-                        }),
+                        }) : h("span", { style: { color: "var(--subtle)", fontSize: "0.78rem" } }, "No API key needed — this provider rides keyless."),
+                        p.id === "custom" ? h("div", { style: { display: "grid", gap: "8px" } },
+                          h("input", { type: "text", value: trCustomUrl, placeholder: "Base URL — https://your-server/v1 (OpenAI-compatible)", "aria-label": "Custom provider base URL", onChange: (e) => setTrCustomUrl(e.target.value) }),
+                          h("input", { type: "text", value: trCustomModel, placeholder: "Model name (e.g. qwen2.5:7b)", "aria-label": "Custom provider model", onChange: (e) => setTrCustomModel(e.target.value) }),
+                          h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, "Private/loopback addresses are refused; https required."),
+                        ) : null,
                         h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, p.hint),
                         h("div", { style: { display: "flex", gap: "10px", flexWrap: "wrap", marginTop: "4px" } },
                           h("button", {
-                            className: "button", type: "button", disabled: trTesting,
+                            className: "button", type: "button", disabled: trTesting === p.id,
                             onClick: async () => {
                               if (trTesting) return;
-                              setTrTesting(true);
+                              setTrTesting(p.id);
                               try {
                                 const r = await fetchResilient("/api/subtitles/test-translation", {
                                   method: "POST",
                                   headers: { "Content-Type": "application/json" },
-                                  body: JSON.stringify({ provider: p.id, key: trKeys?.[p.id] || "", model: trModel || "", customUrl: trCustomUrl || "", customModel: trCustomModel || "" }),
+                                  body: JSON.stringify({ provider: p.id, key: trKeys?.[p.id] || "", customUrl: trCustomUrl || "", customModel: trCustomModel || "" }),
                                 });
                                 const data = await r.json();
-                                setTrTest(data?.result || { valid: false, message: "Test request failed" });
+                                setTrTest((prev) => ({ ...(prev || {}), [p.id]: data?.result || { valid: false, message: "Test request failed" } }));
                               } catch {
-                                setTrTest({ valid: false, message: "Test request failed" });
+                                setTrTest((prev) => ({ ...(prev || {}), [p.id]: { valid: false, message: "Test request failed" } }));
                               } finally {
-                                setTrTesting(false);
+                                setTrTesting(null);
                               }
                             },
-                          }, trTesting ? "Testing\u2026" : "Test provider"),
+                          }, trTesting === p.id ? "Testing\u2026" : "Test provider"),
                         ),
-                      );
-                    })(),
-                    // Custom provider needs URL + model.
-                    trProvider === "custom" ? h("div", { style: { display: "grid", gap: "8px" } },
-                      h("input", { type: "text", value: trCustomUrl, placeholder: "Base URL — https://your-server/v1 (OpenAI-compatible)", "aria-label": "Custom provider base URL", onChange: (e) => setTrCustomUrl(e.target.value) }),
-                      h("input", { type: "text", value: trCustomModel, placeholder: "Model name (e.g. qwen2.5:7b)", "aria-label": "Custom provider model", onChange: (e) => setTrCustomModel(e.target.value) }),
-                      h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, "Private/loopback addresses are refused; https required."),
-                    ) : null,
-                    // Optional model override (skipped for keyless/no-model).
-                    !("" === (TR_PROVIDERS_UI.find((x) => x.id === trProvider) || {}).defaultModel || trProvider === "custom") ? h("input", {
-                      type: "text", value: trModel,
-                      placeholder: `Model override (default: ${(TR_PROVIDERS_UI.find((x) => x.id === trProvider) || {}).defaultModel})`,
-                      "aria-label": "AI model override",
-                      onChange: (e) => setTrModel(e.target.value),
-                    }) : null,
-                    // ── Task 427: Fallback provider (the repo's multi-provider
-                    // feature) — a failed batch retries on this second
-                    // provider after the main one exhausts its attempts; the
-                    // secondary must differ from the main and carry its own
-                    // key (its own live Test verdict below).
-                    h("div", { style: { display: "grid", gap: "8px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px" } },
-                      h("div", { className: "option-row" },
-                        h("span", { className: "option-label" }, "Fallback provider", h("span", { className: "help-icon", "data-tooltip": "If a translation batch fails on the main provider, the same batch retries on this second provider. Must differ from the main provider and have its own key." }, "?")),
-                        h("button", { type: "button", role: "switch", "aria-checked": trSecondaryEnabled, "aria-label": "Fallback provider on/off", className: `switch${trSecondaryEnabled ? " is-on" : ""}`, onClick: () => { setTrSecondaryEnabled((v) => !v); setTrSecTest(null); } }),
-                      ),
-                      trSecondaryEnabled ? h("div", { style: { display: "grid", gap: "8px" } },
-                        h("div", { className: "sub-type-grid" },
-                          TR_PROVIDERS_UI.filter((p) => p.id !== trProvider).map((p) =>
-                            h("button", {
-                              type: "button", key: p.id,
-                              className: `sub-type-card${trSecondaryProvider === p.id ? " is-active" : ""}`,
-                              "aria-pressed": trSecondaryProvider === p.id,
-                              title: p.hint || "",
-                              onClick: () => { setTrSecondaryProvider(p.id); setTrSecTest(null); },
-                            },
-                              h("span", { className: "sub-type-check" }, trSecondaryProvider === p.id ? h(Check, { size: 13 }) : null),
-                              h("span", { className: "sub-type-label" }, p.label),
-                            )),
-                        ),
-                        (() => {
-                          const p = TR_PROVIDERS_UI.find((x) => x.id === trSecondaryProvider);
-                          if (!p) return h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, "Pick a second provider — it only fires when the main one fails.");
-                          if (!p.configKey) return h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, `${p.label} — ${p.hint}`);
-                          return h("div", { style: { display: "grid", gap: "6px" } },
-                            h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
-                              h("span", { style: { fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } }, `${p.label} API key (fallback)`),
-                              h("span", { className: `subkey-chip${trSecTest ? (trSecTest.valid ? " is-ok" : " is-bad") : ""}`, title: trSecTest?.message || "" },
-                                trSecTesting ? "Testing\u2026" : trSecTest ? (trSecTest.valid ? "Valid" : "Invalid") : (String(trKeys?.[p.id] || "").trim() ? "Untested" : "Optional")),
-                            ),
-                            h("input", {
-                              type: "text",
-                              value: trKeys?.[p.id] || "",
-                              placeholder: `${p.label} API key${p.id === "cfworkers" ? " (ACCOUNT_ID|API_TOKEN)" : ""}`,
-                              "aria-label": `${p.label} API key (fallback)`,
-                              onChange: (e) => setTrKeys((prev) => ({ ...(prev || {}), [p.id]: e.target.value })),
-                            }),
-                            h("div", { style: { display: "flex", gap: "10px", flexWrap: "wrap" } },
-                              h("button", {
-                                className: "button", type: "button", disabled: trSecTesting,
-                                onClick: async () => {
-                                  if (trSecTesting) return;
-                                  setTrSecTesting(true);
-                                  try {
-                                    const r = await fetchResilient("/api/subtitles/test-translation", {
-                                      method: "POST",
-                                      headers: { "Content-Type": "application/json" },
-                                      body: JSON.stringify({ provider: p.id, key: trKeys?.[p.id] || "", model: trModel || "", customUrl: trCustomUrl || "", customModel: trCustomModel || "" }),
-                                    });
-                                    const data = await r.json();
-                                    setTrSecTest(data?.result || { valid: false, message: "Test request failed" });
-                                  } catch {
-                                    setTrSecTest({ valid: false, message: "Test request failed" });
-                                  } finally {
-                                    setTrSecTesting(false);
-                                  }
-                                },
-                              }, trSecTesting ? "Testing\u2026" : "Test provider"),
-                            ),
-                          );
-                        })(),
-                      ) : null,
-                    ),
-                    // Workflow segmented — all FOUR SubMaker workflows.
-                    h("div", null,
-                      h("span", { className: "option-label", style: { display: "block", marginBottom: "8px" } }, "Translation workflow"),
-                      h("div", { className: "sub-seg-row" },
-                        [
-                          ["xml", "XML Tags", "Best sync — entries reconstructed by id (default)"],
-                          ["numbered", "Numbered", "Reattaches original timestamps by entry number"],
-                          ["json", "JSON", "Structured JSON in/out — parsed back by id (XML fallback on malformed replies)"],
-                          ["timestamps", "Timestamps", "Timecodes ride the prompt as context; the reply stays id-based, so sync can never drift"],
-                        ].map(([id, label, tip]) =>
-                          h("button", {
-                            type: "button", key: id, title: tip,
-                            className: `sub-seg-card${trWorkflow === id ? " is-active" : ""}`,
-                            "aria-pressed": trWorkflow === id,
-                            onClick: () => setTrWorkflow(id),
-                          },
-                            h("span", null, label),
-                          )),
-                      ),
-                    ),
-                    // Task 427: Source languages (translate from) — the repo's
-                    // sourceLanguages (max 3). Empty = every source language
-                    // found mints Make entries (the Task 426 behavior).
-                    h("div", { className: "option-block" },
-                      h("span", { className: "option-label" }, "Source languages (translate from)", h("span", { className: "help-icon", "data-tooltip": "Optional. When set, \u201CMake (AI)\u201D entries are minted only from source subtitles in these languages (max 3). Empty = every source language found." }, "?")),
-                      subLangDropdown({
-                        selected: trSourceLangs,
-                        onToggle: (code) => setTrSourceLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (prev.length >= 3 ? prev : [...prev, code])),
-                        onClear: () => setTrSourceLangs([]),
-                        open: trSrcDdOpen,
-                        setOpen: setTrSrcDdOpen,
-                        query: trSrcQuery,
-                        setQuery: setTrSrcQuery,
-                        label: "Select source languages (max 3 — empty = all)",
-                      }),
-                    ),
-                    // Target languages — same alphabetical dropdown.
-                    h("div", { className: "option-block" },
-                      h("span", { className: "option-label" }, "Target languages", h("span", { className: "help-icon", "data-tooltip": "Each selected language adds \u201CMake {Language} (AI)\u201D entries to the subtitle picker for every source subtitle language found. Cap: 6 targets (shared with Learn Mode), 24 entries per picker." }, "?")),
-                      subLangDropdown({
-                        selected: trTargets,
-                        onToggle: (code) => setTrTargets((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (prev.length + trLearnLangs.length >= 6 ? prev : [...prev, code])),
-                        onClear: () => setTrTargets([]),
-                        open: trDdOpen,
-                        setOpen: setTrDdOpen,
-                        query: trLangQuery,
-                        setQuery: setTrLangQuery,
-                        label: "Select target languages (max 6)",
-                      }),
-                    ),
-                    // ── Task 427: Learn Mode (the repo's learnMode — dual-
-                    // language WebVTT entries): learn targets mint "Learn
-                    // {Language} (AI)" entries whose cues carry the
-                    // translation bold on top and the ORIGINAL line beneath.
-                    h("div", { style: { display: "grid", gap: "8px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px" } },
-                      h("div", { className: "option-row" },
-                        h("span", { className: "option-label" }, "Learn Mode", h("span", { className: "help-icon", "data-tooltip": "Learn Mode languages get \u201CLearn {Language} (AI)\u201D entries whose subtitles carry the translation on top and the original line beneath — read both, learn the language. Combined with targets: max 6." }, "?")),
-                        h("button", { type: "button", role: "switch", "aria-checked": trLearnEnabled, "aria-label": "Learn Mode on/off", className: `switch${trLearnEnabled ? " is-on" : ""}`, onClick: () => setTrLearnEnabled((v) => !v) }),
-                      ),
-                      trLearnEnabled ? subLangDropdown({
-                        selected: trLearnLangs,
-                        onToggle: (code) => setTrLearnLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (trTargets.length + prev.length >= 6 ? prev : [...prev, code])),
-                        onClear: () => setTrLearnLangs([]),
-                        open: trLearnDdOpen,
-                        setOpen: setTrLearnDdOpen,
-                        query: trLearnQuery,
-                        setQuery: setTrLearnQuery,
-                        label: "Select Learn Mode languages",
-                      }) : null,
-                    ),
-                    // ── Task 427: Bypass cache (the repo's "Bypass Cache"
-                    // setting) — a reselect starts a FRESH translation job
-                    // instead of serving the cached result.
-                    h("div", { className: "option-row" },
-                      h("span", { className: "option-label" }, "Bypass cache", h("span", { className: "help-icon", "data-tooltip": "Force re-translation: a reselect starts a fresh job instead of serving the cached translation. Costs new provider spend." }, "?")),
-                      h("button", { type: "button", role: "switch", "aria-checked": trBypassCache, "aria-label": "Bypass cache on/off", className: `switch${trBypassCache ? " is-on" : ""}`, onClick: () => setTrBypassCache((v) => !v) }),
-                    ),
+                      )),
                     h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.74rem", lineHeight: 1.5 } },
-                      "Keys are sent only to this addon's server and the AI provider you chose — never embedded in subtitle URLs. Translation jobs are rate-limited (2 per install concurrently, 6 per server) and cached for 6 hours."),
+                      "Keys are sent only to this addon's server and the providers you picked — never embedded in subtitle URLs. Translation jobs are rate-limited (2 per install concurrently, 6 per server) and cached for 6 hours."),
                   ) : null,
-                ),
                 ),
                 // ── Subtitle Type (subsource same-to-same: Translated /
                 // Retail / Machine AI / Forced pill checkboxes, all on by
