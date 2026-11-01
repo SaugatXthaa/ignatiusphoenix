@@ -1,4 +1,22 @@
 ---
+Task ID: 432-ai-target-langs-cap3
+Agent: Super Z (main, continuation session)
+Task: User: "Sorry for interrupting, continue and finish the ongoing task after that do this also, Im sorry also for i asked you to remove, also add languages selection options to get translation upto 3 languages for ai translation language. After ai translation language is toggled on then show this option as well same from the repo like before. Only add selection for language that ai translation need to translate for selected languages from that selection."
+
+RESEARCH (verify-first): the ongoing Task-425 re-verify was FINISHED FIRST (battery 25/25 resumed, records shipped as f96f321). The new ask = the Task-427 target-language field BACK (the owner explicitly regrets the Task-428 removal) with a cap of 3, shown only while AI translation is enabled ("same from the repo like before"). The pre-removal shapes were recovered verbatim from c9866f6~1 (manifest cfg.push, addonConfig langCodes parse, the UI emit/load/dropdown). Design decision per the standing don't-break law: explicit picks OVERRIDE the primary/secondary derivation when set; with no picks the Task-428 merge stays the fallback (secondary → primary → en) — no existing install changes behavior; the source gate stays the derivation (picks never touch it).
+
+SHIPPED (v1.9.222 → 1.9.223, commit c9dd777):
+- tr_target_langs re-registered in the manifest ("up to 3, overrides the derivation when set"); addonConfig admission = langList + slice(0,3) + the override-with-fallback derivation; the picks ride ALL THREE tr rungs — vault rememberTrConfig, store-row rememberTrConfigShape, env TR_TARGET_LANGS (picks only, no derivation at the env layer; the store row carries the derived languages for config-less installs). The ENGINE needed ZERO changes (index.js consumes tr.targets; the 24-entry picker cap, self-translation refusal and the 6-lang learn cap apply to the picks unchanged).
+- UI: the "Target languages" option-block (the repo's exact shape — same alphabetical panel, label "Select target languages (max 3)") renders inside the AI Translation card ONLY while the AI toggle is on; a 4th pick is REFUSED in the picker; save emits when picked (persists across AI off/on), load restores array-or-csv table-filtered capped at 3, reset clears, all four dep-arrays carry trTargets; the Task-431 section meta now shows the EFFECTIVE targets (picks first, derivation fallback).
+- TESTS: task426_translation_unit 162/0 (+16 — override/cap/fallback admission, vault+store+env rung parity, UI needles; the Task-428 ignore-suite re-pinned: tr_target_langs is REAL again, the other six stay dropped); task269 215/0 (the tr_target_langs chain at all four layers, the EFFECTIVE-meta regex, the target-absence pin flipped to the old cap-6 label); task426_ui_audit extended (target panel gated on AI on, picks flip the meta to "→ Japanese, Arabic, French", the 4th pick refused, clear restores the derivation) PASS; task427_live_probe +4d (picks mint Make Japanese (AI) + Make Hindi (AI) with NO secondary on the real route; a 5-code csv mints ONLY its first 3 — cap-3 held server-side); battery 25/25 (13+12).
+
+PROD VERIFICATION (2026-11-02, v1.9.223 deployed ~50s after push): task426_ui_audit PASS against prod (targetDropdownPresent/PanelOpens/MetaFollowsPicks/targetCap3/targetClearRestoresDerivation all true; learnInsetVsDual=0, footerLegalOnly ok, zero overflow/clips desktop+mobile). task427_live_probe 27/27 against prod: "432: explicit picks mint Make Japanese (AI) + Make Hindi (AI) with NO secondary (1+1)"; "the picked refs decode xlat{to=ja|hi} with self-translation refused"; "the cap-3 holds server-side — only the first 3 picks mint (got: ko,hi,ar)"; every prior block green (merge, learn, gates); full-track E2E IN-PROBE (1583 cues Hangul); GT provider test LIVE VALID 80ms.
+
+Stage Summary:
+- An owner's regret on a removal is a spec: the field returned with the SAME shape it left in (recovered from git, not reinvented), a new cap, and a semantics that respects everything shipped since.
+- Override-with-fallback is the no-break form of a restored setting: the explicit picks win when present, the derivation keeps driving when not, and the audit pins BOTH faces plus the cap.
+
+---
 Task ID: 425-reverify-after-recycle
 Agent: Super Z (main, continuation session)
 Task: User: "Yes do" (approving the queued "Task 425 (Options 1+3+4)") — after a sandbox recycle had restored a STALE repo snapshot (Task 149 era, v1.3.1, the Task-431 commits absent locally, the clone's embedded old PAT dead).
