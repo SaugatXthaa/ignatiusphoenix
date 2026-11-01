@@ -1,17 +1,19 @@
-// Task 428 — live end-to-end probe against a LOCAL boot (:7331) for the
-// AI-simplification + language-merge round (owner orders verbatim):
-// 1. /manifest: the tr_multi/tr_providers keys registered, ALL removed
-//    Task-428 keys GONE, the AI translation title carries NO Experimental
-//    mark, the DUAL title still does
+// Task 428/429 — live end-to-end probe against a LOCAL boot (:7331) for the
+// AI-simplification + language-merge round + the LEARN MODE re-add (owner
+// orders verbatim):
+// 1. /manifest: the tr_multi/tr_providers keys registered, the removed
+//    Task-428 keys GONE, the Task-429 learn keys REGISTERED, the AI
+//    translation title carries NO Experimental mark, the DUAL title still does
 // 2. the MERGE: secondary=ko + primary=en → "Make Korean (AI) — from
 //    English" entries whose refs carry {p:'xlat', src.l='en', to:'ko'} and
 //    NO workflow/ln codes
 // 3. no secondary → targets = the primary languages; a title carrying only
 //    primary-language sources honestly mints ZERO (self-translation refused)
 // 4. extended languages ride the SECONDARY selection (zh-cn mints)
-// 5. the multi tick rides the same shape (minting gate accepts the chain)
-// 6. real AI translation E2E through the keyless googletranslate provider
-// 7. provider-test route: live VALID verdict through the full pipeline
+// 5. LEARN MODE (Task 429): tr_learn_enabled=on + tr_learn_langs=ja mints
+//    "Learn Japanese (AI)" entries whose refs carry ln=1 BESIDE the plain
+//    "Make Korean (AI)" entries; learn off → zero Learn labels; learn=on
+//    without tr_enabled=on mints NOTHING (the gating rule)
 const BASE = process.argv[2] || 'http://127.0.0.1:7331';
 let pass = 0, fail = 0; const fails = [];
 const ok = (cond, name, extra = '') => { (cond ? pass++ : fail++); if (!cond) { fails.push(name); console.error(`FAIL ${name} ${extra}`); } else console.log(`ok   ${name}`); };
@@ -35,8 +37,9 @@ const mint = async (q) => JSON.parse((await get(`/subtitles/movie/tt1375666.json
   const m = JSON.parse((await get('/manifest.json')).body);
   const keys = (m.config || []).map((c) => c.key);
   ok(['tr_multi', 'tr_providers'].every((k) => keys.includes(k)), 'manifest: the Task-428 multi-provider keys registered');
-  const removed = ['tr_target_langs', 'tr_model', 'tr_workflow', 'tr_secondary_enabled', 'tr_secondary_provider', 'tr_source_langs', 'tr_learn_enabled', 'tr_learn_langs', 'tr_bypass_cache'];
-  ok(removed.every((k) => !keys.includes(k)), 'manifest: ALL nine removed Task-428 keys are GONE');
+  const removed = ['tr_target_langs', 'tr_model', 'tr_workflow', 'tr_secondary_enabled', 'tr_secondary_provider', 'tr_source_langs', 'tr_bypass_cache'];
+  ok(removed.every((k) => !keys.includes(k)), 'manifest: the seven removed Task-428 keys are GONE');
+  ok(['tr_learn_enabled', 'tr_learn_langs'].every((k) => keys.includes(k)), 'manifest: the Task-429 learn keys are REGISTERED');
   const trEn = (m.config || []).find((c) => c.key === 'tr_enabled');
   ok(!/experimental/i.test(trEn?.title || ''), `manifest: AI translation title has NO Experimental (got "${trEn?.title}")`);
   const dual = (m.config || []).find((c) => c.key === 'sub_dual');
@@ -71,6 +74,31 @@ const mint = async (q) => JSON.parse((await get(`/subtitles/movie/tt1375666.json
   const j = await mint('sync_id=p428-zh&sub_langs_primary=en&sub_langs_secondary=zh-cn&tr_enabled=on&tr_provider=googletranslate');
   const mk = makesOf(j);
   ok(mk.length >= 1 && mk.every((s) => s.lang === 'zh-cn'), `extended-code secondary mints zh-cn entries (${mk.length})`);
+}
+
+// 4b. Task 429: LEARN MODE on the real route — learn=on + learnLangs=ja
+//     mints "Learn Japanese (AI)" entries (ln=1 refs) BESIDE the plain
+//     "Make Korean (AI)" entries; every Learn ref's to=ja and the label
+//     says Learn; the Make refs stay ln-free.
+{
+  const j = await mint('sync_id=p429-learn&sub_langs_primary=en&sub_langs_secondary=ko&tr_enabled=on&tr_provider=googletranslate&tr_learn_enabled=on&tr_learn_langs=ja');
+  const learn = makesOf(j, /Learn Japanese \(AI\)/);
+  const make = makesOf(j, /Make Korean \(AI\)/);
+  ok(learn.length >= 1, `learn targets mint "Learn Japanese (AI)" entries (${learn.length})`);
+  ok(learn.every((s) => /from English/.test(s.label || '')), `learn mints FROM the primary-language source (${learn[0]?.label})`);
+  const lrefs = learn.map(refFromTrack).filter(Boolean);
+  ok(lrefs.length && lrefs.every((r) => r.p === 'xlat' && r.to === 'ja' && r.ln === 1 && r.src?.l === 'en'), 'learn refs decode to xlat{src.l=en → to=ja, ln=1}');
+  const mrefs = make.map(refFromTrack).filter(Boolean);
+  ok(mrefs.length && mrefs.every((r) => r.ln === undefined), 'the plain Make refs stay ln-free (separate caches)');
+}
+
+// 4c. Task 429: learn OFF → zero Learn labels; learn=on WITHOUT
+//     tr_enabled=on → NOTHING mints (the gate is tr.enabled, always).
+{
+  const off = await mint('sync_id=p429-learnoff&sub_langs_primary=en&sub_langs_secondary=ko&tr_enabled=on&tr_provider=googletranslate&tr_learn_langs=ja');
+  ok(makesOf(off, /Learn /).length === 0, 'learn_langs without learn_enabled → zero Learn labels');
+  const noai = await mint('sync_id=p429-learngate&sub_langs_primary=en&sub_langs_secondary=ko&tr_learn_enabled=on&tr_learn_langs=ja&tr_provider=googletranslate');
+  ok(makesOf(noai).length === 0, 'learn=on without tr_enabled=on → NOTHING mints (AI gate respected)');
 }
 
 console.log(`\nPROBE428: ${pass} pass, ${fail} fail${fails.length ? ` — ${fails.join(' | ')}` : ''}`);

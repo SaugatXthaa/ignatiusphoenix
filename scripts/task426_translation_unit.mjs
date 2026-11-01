@@ -1,9 +1,11 @@
-// Task 426/428 — unit battery for the StremioSubMaker feature port:
+// Task 426/428/429 — unit battery for the StremioSubMaker feature port:
 // AI translation engine (all 11 providers, the XML workflow, the provider
 // CHAIN, job lifecycle), the Subs.ro/tsdb/scs/osv3 adapters' pure mapping
 // helpers, and the config admission layer (Task 428: the language directions
 // DERIVE from the install's primary/secondary selections; the multi-provider
-// tick replaces the fallback pair; model/workflow/learn/bypass are gone).
+// tick replaces the fallback pair; model/workflow/bypass are gone. Task 429:
+// LEARN MODE returns — tr_learn_enabled/tr_learn_langs admitted again,
+// mergeLearnCues shapes, ln splits the job key).
 // All upstream calls ride a mock fetcher — zero network in CI; live probes
 // live in scripts/task426_live_probe.mjs.
 import { readFileSync } from 'node:fs';
@@ -23,7 +25,7 @@ const trmod = await import('../src/utils/subtitleTranslation.js');
 const {
   TR_PROVIDERS, translateCues, materializeTranslatedTrack, trJobKey, trJobPending,
   rememberTrConfig, getTrConfigFor, resolveTrConfigFor, envTrConfig,
-  effectiveProvider, effectiveProviderChain,
+  effectiveProvider, effectiveProviderChain, mergeLearnCues,
   validateCustomBaseUrl, testTrProvider,
 } = trmod;
 
@@ -230,7 +232,9 @@ ok(trJobKey({ src: { p: 'a', u: 'u' }, to: 'ko', w: 'x' }) !== trJobKey({ src: {
   eq(cfg.subTranslation.providers, ['deepseek', 'openai'], 'extra providers lowercased, deduped, primary dropped');
   eq(cfg.subTranslation.keys.tr_gemini_api_key, 'gk', 'tr key admitted');
   eq(cfg.subTranslation.customUrl, 'https://x.dev/v1', 'custom URL admitted');
-  ok(cfg.subTranslation.workflow === undefined && cfg.subTranslation.model === undefined && cfg.subTranslation.learnLangs === undefined && cfg.subTranslation.bypassCache === undefined && cfg.subTranslation.secondaryEnabled === undefined, 'removed fields absent from the shape entirely');
+  ok(cfg.subTranslation.workflow === undefined && cfg.subTranslation.model === undefined && cfg.subTranslation.bypassCache === undefined && cfg.subTranslation.secondaryEnabled === undefined, 'removed fields absent from the shape entirely');
+  // Task 429: learn rides the shape again (the owner re-added Learn Mode).
+  ok(cfg.subTranslation.learnEnabled === false && Array.isArray(cfg.subTranslation.learnLangs) && cfg.subTranslation.learnLangs.length === 0, 'learn fields ride the shape (off by default)');
   const cfg2 = normalizeConfig({ tr_enabled: 'on', tr_multi: 'on', tr_providers: 'openai', sub_langs_primary: 'en' }, { allSourceIds: new Set() });
   ok(cfg2.subTranslation && cfg2.subTranslation.enabled === false, 'stray tr_enabled without provider/keys → disabled');
   eq(cfg2.subTranslation.providers, ['openai'], 'multi tick keeps the extras in shape even while the shape is disabled (no usable primary)');
@@ -255,14 +259,17 @@ ok(idx.includes("ref.p !== 'dual' && ref.p !== 'xlat'"), 'route: /subtitle-file 
 ok(idx.includes('phoenix-make-'), 'route: Make entries minted');
 ok(idx.includes("key: 'subsro_api_key'") && idx.includes("key: 'tr_enabled'"), 'manifest: new keys registered');
 ok(idx.includes("key: 'tr_multi'") && idx.includes("key: 'tr_providers'"), 'manifest: the Task-428 multi-provider keys registered');
-ok(!idx.includes("key: 'tr_target_langs'") && !idx.includes("key: 'tr_model'") && !idx.includes("key: 'tr_workflow'") && !idx.includes("key: 'tr_secondary_enabled'") && !idx.includes("key: 'tr_secondary_provider'") && !idx.includes("key: 'tr_source_langs'") && !idx.includes("key: 'tr_learn_enabled'") && !idx.includes("key: 'tr_learn_langs'") && !idx.includes("key: 'tr_bypass_cache'"), 'manifest: ALL removed Task-428 keys are GONE');
+ok(!idx.includes("key: 'tr_target_langs'") && !idx.includes("key: 'tr_model'") && !idx.includes("key: 'tr_workflow'") && !idx.includes("key: 'tr_secondary_enabled'") && !idx.includes("key: 'tr_secondary_provider'") && !idx.includes("key: 'tr_source_langs'") && !idx.includes("key: 'tr_bypass_cache'"), 'manifest: ALL removed Task-428 keys stay GONE');
+ok(idx.includes("key: 'tr_learn_enabled'") && idx.includes("key: 'tr_learn_langs'"), 'manifest: the Task-429 learn keys are REGISTERED (Learn Mode returns)');
 ok(idx.includes('Dual subtitles (merge primary + secondary) — Experimental'), 'manifest: dual carries the EXPERIMENTAL mark');
 ok(idx.includes("makeCount ? `make=${makeCount}` : null"), 'route: debug header carries make count');
 const ui = readFileSync(join(ROOT, 'public/configure.js'), 'utf8');
 ok(ui.includes('subsro: ""') && ui.includes('"AI Translation"') && ui.includes('test-translation'), 'UI: Subs.ro box + AI Translation section + test route');
 ok(ui.includes('"Multiple providers"') && ui.includes('"Multiple AI providers"'), 'UI: the Multiple-providers tick box present');
 ok(ui.includes('(failover)'), 'UI: per-provider key boxes below the first one (failover labels)');
-ok(!ui.includes('Model override (default:') && !ui.includes('"Fallback provider"') && !ui.includes('"Translation workflow"') && !ui.includes('"Learn Mode"') && !ui.includes('"Bypass cache"') && !ui.includes('Source languages (translate from)') && !ui.includes('"Target languages"'), 'UI: ALL removed Task-428 detail groups are GONE');
+ok(!ui.includes('Model override (default:') && !ui.includes('"Fallback provider"') && !ui.includes('"Translation workflow"') && !ui.includes('"Bypass cache"') && !ui.includes('Source languages (translate from)') && !ui.includes('"Target languages"'), 'UI: ALL removed Task-428 detail groups stay GONE');
+ok(ui.includes('"Learn mode on/off"') && ui.includes('"Select learn languages"'), 'UI: the Task-429 Learn Mode toggle + chooser present (below the Secondary language)');
+ok(ui.indexOf('"Learn mode on/off"') > ui.indexOf('"Select secondary languages"') && ui.indexOf('"Learn mode on/off"') < ui.indexOf('"Dual subtitles on/off"'), 'UI: learn block sits between the Secondary dropdown and the Dual row');
 ok((ui.match(/"aria-label": "Dual subtitles on\/off"/g) || []).length === 1, 'UI: dual switch label intact (pin contract)');
 ok(ui.includes('>Experimental</span>') || ui.includes('"Experimental"'), 'UI: dual Experimental chip present');
 
@@ -335,7 +342,7 @@ ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their 
   ok(!f2.calls.some((c) => c.url.includes('api.deepseek.com')), 'the scoped chain did not dial the extra provider');
 }
 
-// ── 12. Task 427/428: shared cache key (Learn Mode collapsed out) ────────
+// ── 12. Task 427/428/429: shared cache key (ln splits learn from plain) ──
 {
   const a = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-A' }, to: 'de', w: 'x' });
   const b = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-B' }, to: 'de', w: 'x' });
@@ -344,11 +351,86 @@ ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their 
   ok(a !== c, 'old workflow-coded refs keep distinct job keys (cache stability across the removal)');
   const d = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-A' }, to: 'de' });
   eq(a, d, 'workflow-less refs collide with the x default (new refs ride the xml key)');
+  // Task 429: learn refs split the key AGAIN — the learn track and its plain
+  // sibling are separate caches for the same source.
   const e = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-A' }, to: 'de', w: 'x', ln: 1 });
-  eq(a, e, 'ln no longer splits the key (Learn Mode removed — old learn refs share the plain job)');
+  ok(a !== e, '429 ln=1 splits the key (learn output ≠ plain output — separate caches)');
+  const e2 = trJobKey({ src: { p: 'subdl', u: 'https://x/file', l: 'en', k: 'tok-B' }, to: 'de', w: 'x', ln: 1 });
+  eq(e, e2, '429 learn key still strips the capability token (shared learn cache)');
 }
 
-// ── 13. Task 428: removed keys are IGNORED at admission ─────────────────
+// ── 13. Task 429: mergeLearnCues (the dual-language output) ─────────────
+{
+  const orig = [
+    { startMs: 0, endMs: 1000, text: 'Hello world.' },
+    { startMs: 1000, endMs: 2000, text: '  Same   line ' },
+    { startMs: 2000, endMs: 3000, text: '' },
+    { startMs: 3000, endMs: 4000, text: 'Untouched' },
+  ];
+  const tr = [
+    { startMs: 0, endMs: 1000, text: 'Hallo Welt.' },
+    { startMs: 1000, endMs: 2000, text: 'Same line' },      // identical after collapse → passthrough
+    { startMs: 2000, endMs: 3000, text: 'X' },               // empty original → base rides
+    // missing 4th entry → original rides
+  ];
+  const merged = mergeLearnCues(orig, tr);
+  eq(merged[0].text, '<b>Hallo Welt.</b> › <i><font>Hello world.</font></i>', 'translated bold on top, original beneath (the dual merge format)');
+  eq(merged[1].text, '  Same   line ', 'identical translation → passthrough, no duplicate line');
+  eq(merged[2].text, 'X', 'empty original line → the translated base rides');
+  eq(merged[3].text, 'Untouched', 'missing translation → the original cue rides');
+  eq(merged[3].startMs, 4000 - 1000, 'timings always ride the ORIGINAL cue (sync never drifts)');
+}
+
+// ── 14. Task 429: learn admission (keys return, caps, gating) ───────────
+{
+  const cfg = normalizeConfig({
+    tr_enabled: 'on', tr_provider: 'gemini', sub_langs_primary: 'en', sub_langs_secondary: 'ko',
+    tr_gemini_api_key: 'g', tr_learn_enabled: 'on', tr_learn_langs: 'Ja, ko ,ja,zz,bad-code!!,zh-cn',
+  }, { allSourceIds: new Set() });
+  const s = cfg.subTranslation;
+  ok(s.learnEnabled === true, 'learn admitted when the toggle is on');
+  eq(s.learnLangs, ['ja', 'ko', 'zz', 'zh-cn'], 'learn langs lowercased, deduped, SHAPE-filtered (zz is well-formed — the engine\'s known-language gate is the real filter at minting; bad-code!! never passes)');
+  const cfg2 = normalizeConfig({
+    tr_enabled: 'on', tr_provider: 'gemini', tr_gemini_api_key: 'g',
+    tr_learn_langs: 'ko,hi,ar,fr,de,es,it,pt',
+  }, { allSourceIds: new Set() });
+  ok(cfg2.subTranslation.learnEnabled === false, 'learn toggle absent → learn off');
+  eq(cfg2.subTranslation.learnLangs, [], 'learn langs without the toggle ride empty');
+  const cfg3 = normalizeConfig({
+    tr_enabled: 'on', tr_provider: 'gemini', tr_gemini_api_key: 'g', tr_learn_enabled: 'on',
+    tr_learn_langs: 'ko,hi,ar,fr,de,es,it,pt',
+  }, { allSourceIds: new Set() });
+  ok(cfg3.subTranslation.learnLangs.length === 6, `learn list capped at 6 (got ${cfg3.subTranslation.learnLangs.length})`);
+  const cfg4 = normalizeConfig({ tr_learn_enabled: 'on', tr_learn_langs: 'ko' }, { allSourceIds: new Set() });
+  ok(cfg4.subTranslation != null, 'learn keys alone admit the shape (hasAny)');
+  ok(cfg4.subTranslation.enabled === false, 'learn-only config never flips the minting gate (tr_enabled still decides)');
+  const cfg5 = normalizeConfig({ tr_learn_enabled: 'off', tr_learn_langs: 'ko' }, { allSourceIds: new Set() });
+  ok(cfg5.subTranslation.learnEnabled === false && cfg5.subTranslation.learnLangs.length === 0, 'learn off → langs ride empty (no stale picks mint)');
+  // vault rung parity
+  rememberTrConfig('task429-vault', { tr_enabled: 'on', tr_provider: 'gemini', tr_gemini_api_key: 'g', sub_langs_secondary: 'ko', tr_learn_enabled: 'on', tr_learn_langs: 'JA, ko' });
+  const v = getTrConfigFor('task429-vault');
+  ok(v.learnEnabled === true && v.learnLangs.join(',') === 'ja,ko', 'vault rung carries the learn pair (lowercased, deduped)');
+  // store-row rung parity (rememberTrConfigShape rides resolveTrConfigFor)
+  const r = resolveTrConfigFor('task429-store', () => ({ tr_enabled: 'on', tr_provider: 'gemini', tr_gemini_api_key: 'g', sub_langs_secondary: 'ko', tr_learn_enabled: 'on', tr_learn_langs: 'ja' }));
+  ok(r.learnEnabled === true && r.learnLangs.includes('ja'), 'store-row rung carries the learn pair');
+  // env rung parity
+  const oldEnabled = process.env.TR_LEARN_ENABLED, oldLangs = process.env.TR_LEARN_LANGS;
+  process.env.TR_LEARN_ENABLED = 'on'; process.env.TR_LEARN_LANGS = 'ko,ja';
+  const ev = envTrConfig();
+  ok(ev.learnEnabled === true && ev.learnLangs.join(',') === 'ko,ja', 'env rung carries the learn pair (TR_LEARN_ENABLED/TR_LEARN_LANGS)');
+  if (oldEnabled === undefined) delete process.env.TR_LEARN_ENABLED; else process.env.TR_LEARN_ENABLED = oldEnabled;
+  if (oldLangs === undefined) delete process.env.TR_LEARN_LANGS; else process.env.TR_LEARN_LANGS = oldLangs;
+  // index.js minting: learn labels + ln refs (static needles — the live probe
+  // exercises the real route)
+  ok(idx.includes("const learnLangs = (tr.learnEnabled && Array.isArray(tr.learnLangs)) ? tr.learnLangs : [];"), 'minting: learn targets join the set only when learnEnabled');
+  ok(idx.includes("${isLearn ? 'Learn' : 'Make'} ${tName} (AI) — from ${srcLabel}"), 'minting: Learn {Language} (AI) label rides the learn set');
+  ok(idx.includes("...(isLearn ? { ln: 1 } : {})"), 'minting: the ln=1 code rides the minted refs');
+  const trsrc = readFileSync(join(ROOT, 'src/utils/subtitleTranslation.js'), 'utf8');
+  ok(trsrc.includes('ln: ref.ln ? 1 : 0'), 'materializer: the job key hashes ln (learn ≠ plain caches)');
+  ok(trsrc.includes('mergeLearnCues(cues, r.cues)'), 'materializer: learn jobs merge the original beneath');
+}
+
+// ── 15. Task 428: removed keys are IGNORED at admission ─────────────────
 {
   const cfg = normalizeConfig({
     tr_enabled: 'on', tr_provider: 'gemini', sub_langs_primary: 'en', sub_langs_secondary: 'ko',
@@ -359,7 +441,8 @@ ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their 
   const s = cfg.subTranslation;
   eq(s.targets, ['ko'], 'directions still derive from the languages (legacy tr_target_langs never needed)');
   eq(s.sourceLangs, ['en'], 'the legacy tr_source_langs value does NOT leak into the derived gate');
-  ok(s.secondaryEnabled === undefined && s.secondaryProvider === undefined && s.learnLangs === undefined && s.bypassCache === undefined && s.workflow === undefined && s.model === undefined, 'every legacy removed field is dropped at admission');
+  ok(s.secondaryEnabled === undefined && s.secondaryProvider === undefined && s.bypassCache === undefined && s.workflow === undefined && s.model === undefined, 'every legacy REMOVED field is dropped at admission');
+  ok(s.learnEnabled === true && s.learnLangs.join(',') === 'hi,ar', '429: the learn keys are REAL again — hi,ar admitted (the Task-428 ignore-rule no longer covers them)');
   ok(s.multi === false && s.providers.length === 0, 'no tr_multi → single-provider shape');
 }
 

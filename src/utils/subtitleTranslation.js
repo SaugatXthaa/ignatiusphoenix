@@ -29,6 +29,22 @@
 //     none), the source gate = the primary languages while a secondary
 //     exists. No standalone tr_target_langs / tr_source_langs keys.
 //
+// Task 429 re-add (owner: "Add learn mode below of the secondary language,
+// after they enable ai translation then only show that settings to toggle on
+// for learn mode and show the language choose option. Make sure learn mode
+// works as well."):
+//   • Learn Mode returns (the Task-427 port, same engine shape): learnLangs
+//     mint "Learn {Language} (AI)" picker entries whose refs carry ln=1 and
+//     whose output is dual-language cues — translation bold on top, the
+//     original line beneath (mergeLearnCues, the dual merge's visual
+//     contract; an untranslated/identical line never ships a duplicate).
+//   • The job key hashes ln again — a learn track and its plain sibling are
+//     DIFFERENT caches (the same source can serve both).
+//   • Config: tr_learn_enabled + tr_learn_langs (UI toggle + language
+//     chooser under the Secondary language, gated on AI translation being
+//     enabled) + the TR_LEARN_* env rung. Combined minting stays capped
+//     (targets + learn ≤ the 24-entry picker cap; learnLangs ≤ 6).
+//
 // Design contract (mirrors the engine's laws):
 //   • The picker gains "Make {Language} (AI)" entries ONLY on the /subtitles
 //     route (never on /stream cards) and ONLY when the install configured a
@@ -100,6 +116,19 @@ const TR_ENV_FIELDS = Object.freeze({
 });
 
 const isLangCodeShape = (s) => /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(String(s || '').trim().toLowerCase());
+// Task 429: sanitizeTargets returns with Learn Mode (the Task-427 definition,
+// verbatim — Task 428 removed it with the standalone target field). The
+// learn-language csv rides it (lowercase, shape-checked, dedup, cap).
+const sanitizeTargets = (raw, max = 6) => {
+  const arr = Array.isArray(raw) ? raw : String(raw ?? '').split(',');
+  const out = [];
+  for (const c of arr) {
+    const code = String(c || '').trim().toLowerCase();
+    if (isLangCodeShape(code) && !out.includes(code)) out.push(code);
+    if (out.length >= max) break;
+  }
+  return out;
+};
 const sanitizeProvider = (raw) => (TR_BY_ID.has(String(raw || '').trim().toLowerCase()) ? String(raw).trim().toLowerCase() : null);
 // Task 428: the four-workflow selector is REMOVED — every job runs the xml
 // default. The sanitizer keeps tolerating any input (old refs/envs) and
@@ -150,12 +179,18 @@ export function rememberTrConfig(syncId, rawConfig) {
   const multi = rawConfig.tr_multi === 'on' || rawConfig.tr_multi === '1' || rawConfig.tr_multi === 'true' || rawConfig.tr_multi === true;
   const providersRaw = Array.isArray(rawConfig.tr_providers) ? rawConfig.tr_providers : String(rawConfig.tr_providers ?? '').split(',');
   const providers = [...new Set(providersRaw.map((s) => sanitizeProvider(s)).filter((id) => id && id !== provider))];
+  // Task 429: Learn Mode returns — tr_learn_enabled + tr_learn_langs (the
+  // repo's learnMode/learnTargetLanguages shape; cap 6 like Task 427).
+  const learnEnabled = rawConfig.tr_learn_enabled === 'on' || rawConfig.tr_learn_enabled === '1' || rawConfig.tr_learn_enabled === 'true' || rawConfig.tr_learn_enabled === true;
+  const learnLangs = sanitizeTargets(rawConfig.tr_learn_langs, 6);
   const cfg = {
     enabled: Boolean(enabled && provider && targets.length),
     provider, targets,
     multi,
     providers: multi ? providers : [],
     sourceLangs: secLangs.length ? primLangs : [],
+    learnEnabled,
+    learnLangs: learnEnabled ? learnLangs : [],
     keys,
     customUrl: typeof rawConfig.tr_custom_url === 'string' ? rawConfig.tr_custom_url.trim().slice(0, 300) : '',
     customModel: typeof rawConfig.tr_custom_model === 'string' ? rawConfig.tr_custom_model.trim().slice(0, 120) : '',
@@ -173,10 +208,11 @@ export function getTrConfigFor(syncId) {
 // Env rung → the same normalized shape (enabled computed by the caller —
 // env keys arm materialization, not the picker gate, which is install-config
 // driven). Task 428: TR_MODEL / TR_WORKFLOW / TR_SECONDARY_* / TR_SOURCE_LANGS /
-// TR_LEARN_LANGS / TR_BYPASS_CACHE are GONE with their settings; the
-// multi-provider tick rides TR_MULTI / TR_PROVIDERS; the language directions
-// derive from the install config (no env targets — the store/owner fallback
-// row carries the languages for config-less installs).
+// TR_BYPASS_CACHE are GONE with their settings; the multi-provider tick rides
+// TR_MULTI / TR_PROVIDERS; the language directions derive from the install
+// config (no env targets — the store/owner fallback row carries the languages
+// for config-less installs). Task 429: TR_LEARN_ENABLED / TR_LEARN_LANGS
+// return with Learn Mode.
 export function envTrConfig() {
   const keys = {};
   for (const [pid, env] of Object.entries(TR_ENV_FIELDS)) {
@@ -192,6 +228,10 @@ export function envTrConfig() {
     multi,
     providers: multi ? providers : [],
     sourceLangs: [],
+    // Task 429: the learn rung — env-armed learn targets mint Learn entries
+    // for config-less installs the same way the store/vault rungs do.
+    learnEnabled: ['1', 'true', 'on'].includes(String(process.env.TR_LEARN_ENABLED || '').trim().toLowerCase()),
+    learnLangs: sanitizeTargets(process.env.TR_LEARN_LANGS, 6),
     keys,
     customUrl: String(process.env.TR_CUSTOM_URL || '').trim().slice(0, 300),
     customModel: String(process.env.TR_CUSTOM_MODEL || '').trim().slice(0, 120),
@@ -212,7 +252,7 @@ export function resolveTrConfigFor(sid, storeLookup) {
     }
     return out;
   };
-  let cfg = merge({ provider: null, targets: [], multi: false, providers: [], sourceLangs: [], keys: {}, customUrl: '', customModel: '' }, envTrConfig());
+  let cfg = merge({ provider: null, targets: [], multi: false, providers: [], sourceLangs: [], learnEnabled: false, learnLangs: [], keys: {}, customUrl: '', customModel: '' }, envTrConfig());
   cfg = merge(cfg, getTrConfigFor(sid));
   if (typeof storeLookup === 'function' && sid) {
     try {
@@ -251,6 +291,9 @@ function rememberTrConfigShape(raw) {
   const multi = raw.tr_multi === 'on' || raw.tr_multi === '1' || raw.tr_multi === 'true' || raw.tr_multi === true;
   const providersRaw = Array.isArray(raw.tr_providers) ? raw.tr_providers : String(raw.tr_providers ?? '').split(',');
   const providers = [...new Set(providersRaw.map((s) => sanitizeProvider(s)).filter((id) => id && id !== provider))];
+  // Task 429: the learn rung on the store row (same shape as the vault).
+  const learnEnabled = raw.tr_learn_enabled === 'on' || raw.tr_learn_enabled === '1' || raw.tr_learn_enabled === 'true' || raw.tr_learn_enabled === true;
+  const learnLangs = sanitizeTargets(raw.tr_learn_langs, 6);
   return {
     enabled: Boolean(enabled && provider && targets.length),
     provider,
@@ -258,6 +301,8 @@ function rememberTrConfigShape(raw) {
     providers: multi ? providers : [],
     targets,
     sourceLangs: secLangs.length ? primLangs : [],
+    learnEnabled,
+    learnLangs: learnEnabled ? learnLangs : [],
     keys,
     customUrl: typeof raw.tr_custom_url === 'string' ? raw.tr_custom_url.trim().slice(0, 300) : '',
     customModel: typeof raw.tr_custom_model === 'string' ? raw.tr_custom_model.trim().slice(0, 120) : '',
@@ -730,8 +775,10 @@ const MAX_SID_INFLIGHT = 2;
 
 export function trJobKey(ref) {
   const src = (ref.src && typeof ref.src === 'object') ? { ...ref.src, k: '' } : ref.src;
+  // Task 429: ln rides the hash again — a learn track (dual-language output)
+  // and its plain translated sibling are DIFFERENT caches for the same source.
   return crypto.createHash('sha256').update(JSON.stringify({
-    p: src, to: ref.to, w: ref.w || 'x',
+    p: src, to: ref.to, w: ref.w || 'x', ln: ref.ln ? 1 : 0,
   })).digest('hex');
 }
 
@@ -755,9 +802,22 @@ export function trJobState(ref) {
   return j ? j.status : null;
 }
 
-// Task 428: Learn Mode is REMOVED (the repo's learnMode rode the removed
-// settings block) — mergeLearnCues and the ln=1 ref minting are gone; old
-// refs carrying ln=1 translate plainly now.
+// Task 429 (owner: "Add learn mode below of the secondary language … Make
+// sure learn mode works as well."): Learn Mode is BACK (the Task-427 port,
+// exact same contract). Learn refs carry ln=1 and their output is
+// dual-language cues — translation bold on top, original beneath in the dual
+// merge's visual format ('›' italic font line). An untranslated or identical
+// entry never ships a duplicated line.
+export function mergeLearnCues(originalCues, translatedCues) {
+  return originalCues.map((c, i) => {
+    const base = translatedCues[i] || c;
+    const tr = String(base.text ?? '').replace(/\s+/g, ' ').trim();
+    const orig = String(c.text ?? '').replace(/\s+/g, ' ').trim();
+    if (!orig) return base;
+    if (!tr || tr === orig) return { ...c, text: c.text }; // passthrough — no dup line
+    return { ...c, text: `<b>${tr}</b> › <i><font>${orig}</font></i>` };
+  });
+}
 
 function loadingVtt(targetName) {
   return cuesToVtt([{
@@ -799,10 +859,14 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
 
   // Task 428: the workflow selector is REMOVED — every job runs the xml
   // default (the best-sync workflow; old refs carrying w keep their job-key
-  // stability but translate through the same xml path). Learn Mode is gone.
+  // stability but translate through the same xml path).
+  // Task 429: Learn Mode output for this target (minted refs carry ln=1;
+  // env-armed installs derive it from the resolved config — the Task-427
+  // rule, kept verbatim).
+  const learn = Boolean(ref.ln) || (Array.isArray(trCfg.learnLangs) && trCfg.learnLangs.includes(to));
 
   trJobSweep();
-  const key = trJobKey({ src, to, w: ref.w });
+  const key = trJobKey({ src, to, w: ref.w, ln: learn ? 1 : 0 });
   const existing = trJobs.get(key);
   if (existing) {
     if (existing.status === 'done') return { vtt: existing.vtt, pending: false };
@@ -844,7 +908,10 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
         targetLang: to, targetName: langName(to) || to,
         workflow: 'xml', trCfg,
       });
-      job.vtt = cuesToVtt(r.cues);
+      // Task 429: Learn Mode merges the original line beneath the
+      // translation; the plain flow ships the translation as-is.
+      const finalCues = learn ? mergeLearnCues(cues, r.cues) : r.cues;
+      job.vtt = cuesToVtt(finalCues);
       job.status = 'done';
       job.ts = Date.now();
     } catch (e) {

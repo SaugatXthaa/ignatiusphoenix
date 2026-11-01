@@ -36,10 +36,12 @@ ok(tabHeadBlock.length > 0 && tabHeadBlock.length < 2500, '269 tab-head block pr
 // Task 425 re-pin (stale, not a regression): r18 (owner) renamed the master
 // switch to its real meaning — it gates ONLY the four API-key providers while
 // the keyless layers are ALWAYS on — so the aria-label is now "API-key
-// providers on/off" and the desc paragraph was reworded to say exactly that;
-// Task 417b then changed the desc to wrap (whiteSpace "normal", not "nowrap").
-// The engine contract lives in StreamResolver.js r19 + the switch's title text.
-ok(/h\("h2", null, "Subtitles"\),[\s\S]*?role: "switch"[\s\S]*?"API-key providers on\/off"[\s\S]*?\),[\s\S]*?h\("p", \{ style: \{ whiteSpace: "normal" \} \}, "Built-in keyless layers are ALWAYS on/.test(tabHeadBlock), '269 switch sits between h2 and desc INSIDE tab-head (same row as title) — r18 API-key-providers label, 417b wrap');
+// providers on/off". Task 417b changed the desc to wrap (whiteSpace "normal").
+// Task 429 re-pin (owner: "remove these details explain completely"): the
+// desc paragraph itself is REMOVED — the tab-head is now title + switch ONLY
+// (one row, no explanation line under it).
+ok(/h\("h2", null, "Subtitles"\),[\s\S]*?role: "switch"[\s\S]*?"API-key providers on\/off"[\s\S]*?\),\s*\),\s*\),/.test(tabHeadBlock), '269 switch sits between h2 and the row close INSIDE tab-head (same row as title) — r18 API-key-providers label');
+ok(!tabHeadBlock.includes('Built-in keyless layers are ALWAYS on'), '429 tab-head keyless paragraph REMOVED completely (explain-details sweep)');
 ok(!/justifyContent: "flex-end", alignItems: "center", padding: "0 2px", marginBottom: "10px"[\s\S]{0,200}Subtitles on\/off/.test(ui), '269 standalone switch row below tab-head REMOVED');
 // Task 425 re-pin: the one master switch is the r18 "API-key providers on/off"
 // switch (the old "Subtitles on/off" label no longer exists anywhere).
@@ -93,6 +95,14 @@ for (const [needle] of order) {
   if (at !== -1) cursor = at + needle.length;
 }
 ok(!/HEARING IMPAIRMENT[\s\S]{0,400}?Every provider below is integrated/.test(ui), 'no stray Providers info inside HI section');
+// Task 429 (owner: "remove these details explain completely … not the other
+// needed details files"): the standing EXPLANATION paragraphs are gone —
+// controls, chips, tooltips and the dual Live Preview all stay.
+for (const gone of ['Built-in keyless layers are ALWAYS on', 'Every provider below is integrated directly', 'Built-in keyless layers (always on): ', 'Dual mode is on — every primary', 'Dual mode is off — both of your selected', 'Where to find it: Nuvio renders', 'No API keys set — the built-in keyless layers', 'Adds \u201CMake {Language} (AI)\u201D entries to the subtitle picker', 'rate-limited (2 per install concurrently, 6 per server) and cached for 6 hours']) {
+  ok(!ui.includes(gone), `429 explanation paragraph removed: "${gone.slice(0, 44)}…"`);
+}
+ok(ui.includes('dual-preview-box') && ui.includes('"Live Preview"'), '429 the dual Live Preview STAYS (a styling demo, not an explanation)');
+ok((ui.match(/data-tooltip/g) || []).length >= 6, '429 the help tooltips stay (hidden behind the ? taps, not standing paragraphs)');
 
 // ── 5. Full-chain wiring per setting ───────────────────────────────────
 // helper: all four layers present for a raw config key
@@ -159,14 +169,34 @@ chain('tr_provider', {
 });
 // Task 428 (owner: "Remove these details completely … merge this source
 // language and target language to our already primary and secondary
-// languages"): the standalone AI-language/model/workflow/fallback/learn/
-// bypass keys are GONE at every layer; the audit asserts their functional
-// ABSENCE and pins the DERIVATION chain instead — the primary/secondary
-// language selections feed the AI directions (secondary = targets, primary
-// = the translate-from gate while a secondary exists).
-absent('task428 removed AI keys out of manifest', ["key: 'tr_target_langs'", "key: 'tr_model'", "key: 'tr_workflow'", "key: 'tr_secondary_enabled'", "key: 'tr_secondary_provider'", "key: 'tr_source_langs'", "key: 'tr_learn_enabled'", "key: 'tr_learn_langs'", "key: 'tr_bypass_cache'"], idx);
-absent('task428 removed AI keys out of parse', ['tr_target_langs', 'tr_secondary_enabled', 'tr_secondary_provider', 'tr_learn_langs', 'tr_bypass_cache', 'tr_source_langs'], ac);
-absent('task428 removed AI detail groups out of UI', ['Model override (default:', '"Fallback provider"', '"Translation workflow"', '"Learn Mode"', '"Bypass cache"', 'Source languages (translate from)', '"Target languages"'], ui);
+// languages"): the standalone AI-language/model/workflow/fallback/bypass
+// keys are GONE at every layer; the audit asserts their functional ABSENCE
+// and pins the DERIVATION chain instead — the primary/secondary language
+// selections feed the AI directions (secondary = targets, primary = the
+// translate-from gate while a secondary exists).
+// Task 429 re-pin: Learn Mode RETURNS (tr_learn_enabled/tr_learn_langs are
+// registered again — the owner re-added it below the Secondary language);
+// only the other seven removed keys stay absent.
+absent('task428 removed AI keys out of manifest', ["key: 'tr_target_langs'", "key: 'tr_model'", "key: 'tr_workflow'", "key: 'tr_secondary_enabled'", "key: 'tr_secondary_provider'", "key: 'tr_source_langs'", "key: 'tr_bypass_cache'"], idx);
+absent('task428 removed AI keys out of parse', ['tr_target_langs', 'tr_secondary_enabled', 'tr_secondary_provider', 'tr_bypass_cache', 'tr_source_langs'], ac);
+absent('task428 removed AI detail groups out of UI', ['Model override (default:', '"Fallback provider"', '"Translation workflow"', '"Bypass cache"', 'Source languages (translate from)', '"Target languages"'], ui);
+chain('tr_learn_enabled (Task 429 Learn Mode re-add)', {
+  emit: ['if (trEnabled && trLearnEnabled) config.tr_learn_enabled = "on";'],
+  manifest: "key: 'tr_learn_enabled'",
+  parse: ['on2(raw.tr_learn_enabled)'],
+  consume: ['tr.learnEnabled'],
+});
+chain('tr_learn_langs (Task 429 Learn Mode re-add)', {
+  emit: ['config.tr_learn_langs = trLearnLangs.join(",")'],
+  manifest: "key: 'tr_learn_langs'",
+  parse: ['langList(raw.tr_learn_langs)'],
+  consume: ['mergeLearnCues'],
+});
+// Task 429: the learn UI contract — the toggle lives UNDER the Secondary
+// language block (inside the Languages card), renders ONLY while AI
+// translation is enabled, and the chooser rides the shared dropdown.
+ok(ui.indexOf('"Learn mode on/off"') > ui.indexOf('"Select secondary languages"') && ui.indexOf('"Learn mode on/off"') < ui.indexOf('"Dual subtitles on/off"'), '429 learn toggle renders between the Secondary dropdown and the Dual row');
+ok(/trEnabled \? h\("div", \{ className: "option-block", style: \{ marginTop: "14px" \} \},\s*h\("div", \{ className: "option-row", style: \{ marginBottom: trLearnEnabled \? "10px" : "0" \} \},\s*h\("span", \{ className: "option-label" \}, "Learn mode"/.test(ui), '429 learn block is trEnabled-gated (AI on \u2192 only then visible)');
 chain('sub_langs_secondary → AI targets (the Task 428 merge)', {
   emit: ['config.sub_langs_secondary = subSecondaryLangs.join(",")'],
   manifest: "key: 'sub_langs_secondary'",

@@ -2,14 +2,21 @@
 // Task 428 re-pin (owner orders): the AI Translation section carries the
 // REMOVED detail groups as functionally absent (model override, fallback
 // provider pair, four-workflow selector, source/target language fields,
-// Learn Mode, bypass cache); a "Multiple providers" tick box turns the
-// provider grid into multi-select and every picked provider gets its own
-// API key box BELOW the first one (the 5-box style), each with a live Test
-// verdict; the AI section is a SIBLING card (no longer nested inside the
-// Languages card — the box-fitting complaint); the extended language list
-// rides the Languages primary dropdown; zero console/page errors, zero
-// horizontal overflow, and no section card clips its content, desktop +
-// mobile.
+// bypass cache); a "Multiple providers" tick box turns the provider grid
+// into multi-select and every picked provider gets its own API key box
+// BELOW the first one (the 5-box style), each with a live Test verdict; the
+// AI section is a SIBLING card (no longer nested inside the Languages card
+// — the box-fitting complaint); the extended language list rides the
+// Languages primary dropdown; zero console/page errors, zero horizontal
+// overflow, and no section card clips its content, desktop + mobile.
+// Task 429 re-pin (owner orders): Learn Mode RETURNS under the Secondary
+// language — the toggle is INVISIBLE until AI translation is enabled, then
+// it renders between the Secondary dropdown and the Dual row, and toggling
+// it on reveals the learn-language chooser. The standing explanation
+// paragraphs are REMOVED (tab-head keyless line, Providers intro, Built-in
+// keyless box, dual-mode notes, the Task-424 placement note, the zero-keys
+// blue notice, the AI intro, the AI keys/rate-limit footer) while the dual
+// Live Preview and every control/tooltip stay.
 import { chromium } from '/home/z/.npm-global/lib/node_modules/playwright/index.mjs';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:7331';
@@ -60,16 +67,39 @@ out.checks.aiSiblingNotNested = await page.evaluate(() => {
   return !!ai && !!langs && ai.parentElement === langs.parentElement;
 });
 
-// 3c. Task 427/428 removals: "Delivery & sync", "About track counts" and the
-//     Task-428 detail groups GONE.
+// 3b-429. LEARN GATING (owner: "after they enable ai translation then only
+//     show that settings to toggle on for learn mode and show the language
+//     choose option"): with AI translation still OFF the learn toggle does
+//     not exist anywhere on the tab.
+out.checks.learnGatedOff = (await page.locator('button[aria-label="Learn mode on/off"]').count()) === 0;
+
+// 3c. Task 427/428 removals + the Task-429 explanation sweep: "Delivery &
+//     sync", "About track counts", the Task-428 detail groups and ALL the
+//     standing explanation paragraphs GONE.
 out.checks.deliveryRemoved = (await page.locator('h3', { hasText: 'Delivery & sync' }).count()) === 0;
 out.checks.trackCountsRemoved = (await page.getByText('About track counts').count()) === 0;
+out.checks.explainParagraphsGone = await page.evaluate(() => {
+  const needles = [
+    'Built-in keyless layers are ALWAYS on',
+    'Every provider below is integrated directly',
+    'Built-in keyless layers (always on):',
+    'Dual mode is on —',
+    'Dual mode is off —',
+    'Where to find it: Nuvio renders',
+    'No API keys set — the built-in keyless layers',
+    'entries to the subtitle picker: pick one, wait',
+    'rate-limited (2 per install concurrently, 6 per server)',
+  ];
+  const body = document.body.innerText;
+  return needles.filter((n) => body.includes(n));
+});
 
 // 4. dual Experimental chip
 out.checks.dualChip = (await page.locator('span.subkey-chip', { hasText: 'Experimental' }).count()) >= 1;
 
 // 5. toggle AI translation on → pills + the Multiple-providers tick + the
-//    primary key box render; the removed detail groups stay absent.
+//    primary key box render; the removed detail groups stay absent; the
+//    LEARN MODE toggle now appears under the Secondary language (429).
 await page.locator('button[aria-label="AI translation on/off"]').click();
 await page.waitForTimeout(600);
 const aiSec = page.locator('.section').filter({ has: page.locator('h3', { hasText: 'AI Translation' }) });
@@ -80,8 +110,48 @@ out.checks.fallbackGone = (await page.locator('button[aria-label="Fallback provi
 out.checks.workflowSegGone = (await aiSec.locator('.sub-seg-card').count()) === 0; // HI/Platform seg cards elsewhere are legit
 out.checks.sourceDropdownGone = (await page.locator('button.sub-dd-box', { hasText: 'Select source languages' }).count()) === 0;
 out.checks.targetDropdownGone = (await page.locator('button.sub-dd-box', { hasText: 'Select target languages' }).count()) === 0;
-out.checks.learnGone = (await page.locator('button[aria-label="Learn Mode on/off"]').count()) === 0;
 out.checks.bypassGone = (await page.locator('button[aria-label="Bypass cache on/off"]').count()) === 0;
+
+// 5a-429. the LEARN block: appears once AI is on, sits INSIDE the Languages
+//     card between the Secondary dropdown and the Dual row; toggling it on
+//     reveals the learn-language chooser (same alphabetical panel).
+out.checks.learnToggleAppearsAfterAiOn = (await page.locator('button[aria-label="Learn mode on/off"]').count()) === 1;
+out.checks.learnBetweenSecondaryAndDual = await page.evaluate(() => {
+  // the labels carry the "?" help icon inside, so match by substring
+  const at = (t) => { const el = [...document.querySelectorAll('.option-label')].find((n) => (n.textContent || '').includes(t)); return el ? el.getBoundingClientRect().top + window.scrollY : -1; };
+  const sec = at('Secondary language'); const learn = at('Learn mode'); const dual = at('Dual subtitles');
+  return sec > 0 && learn > sec && dual > learn;
+});
+await page.locator('button[aria-label="Learn mode on/off"]').click();
+await page.waitForTimeout(400);
+out.checks.learnChooserAppears = (await page.locator('button.sub-dd-box', { hasText: 'Select learn languages' }).count()) === 1;
+await page.locator('button.sub-dd-box', { hasText: 'Select learn languages' }).click({ force: true });
+await page.waitForTimeout(400);
+out.checks.learnPanelOpens = (await page.locator('.sub-dd-panel[aria-label="Select learn languages"]').count()) === 1;
+await page.locator('input.sub-dd-filter').last().fill('Korean');
+await page.waitForTimeout(400);
+await page.locator('.sub-dd-panel[aria-label="Select learn languages"] .sub-dd-row', { hasText: 'Korean' }).first().click({ force: true });
+await page.waitForTimeout(300);
+out.checks.learnRowTicks = (await page.locator('.sub-dd-row.is-selected, .sub-dd-row .sub-dd-tick').count()) >= 1;
+// close the learn panel via its backdrop — driven through the DOM (the
+// overlay's own onClick; a raw Playwright force-click misses the React handler).
+await page.evaluate(() => document.querySelector('.sub-dd-backdrop')?.click());
+await page.waitForTimeout(300);
+// 5a-429 cleanup: learn back off for the rest of the run.
+await page.locator('button[aria-label="Learn mode on/off"]').click();
+await page.waitForTimeout(300);
+
+// 5b-429. dual ON: the Live Preview STAYS (a styling demo, not an
+//     explanation) while every state note stays gone — the notes were only
+//     checked while dual was OFF above; these render in the dual-ON state.
+await page.locator('button[aria-label="Dual subtitles on/off"]').click();
+await page.waitForTimeout(400);
+out.checks.dualPreviewStays = (await page.locator('.dual-preview-box').count()) === 1;
+out.checks.dualOnNotesGone = (await page.getByText('Dual mode is on —').count()) === 0
+  && (await page.getByText('Where to find it: Nuvio renders').count()) === 0
+  && (await page.getByText('No API keys set — the built-in keyless layers').count()) === 0;
+await page.locator('button[aria-label="Dual subtitles on/off"]').click(); // back off
+await page.waitForTimeout(300);
 
 // 5b. the primary provider's key box (gemini default) + its live Test button.
 out.checks.geminiKeyBox = (await page.locator('input[aria-label="Google Gemini API key"]').count()) === 1;
@@ -196,9 +266,12 @@ const pass = out.consoleErrors.length === 0 && out.pageErrors.length === 0
   && c.providerKeyBoxes === 5 && c.subsroBox
   && c.aiSection && c.aiExperimentalMarkGone && c.aiIntroExperimentalGone
   && c.aiBelowDual && c.aiSiblingNotNested && c.deliveryRemoved && c.trackCountsRemoved
-  && c.dualChip
+  && c.learnGatedOff && c.explainParagraphsGone.length === 0
+  && c.dualChip && c.dualPreviewStays && c.dualOnNotesGone
   && c.providerPills >= 11 && c.multiTick && c.modelOverrideGone && c.fallbackGone
-  && c.workflowSegGone && c.sourceDropdownGone && c.targetDropdownGone && c.learnGone && c.bypassGone
+  && c.workflowSegGone && c.sourceDropdownGone && c.targetDropdownGone && c.bypassGone
+  && c.learnToggleAppearsAfterAiOn && c.learnBetweenSecondaryAndDual
+  && c.learnChooserAppears && c.learnPanelOpens && c.learnRowTicks
   && c.geminiKeyBox && c.testProviderBtn && c.customFieldsAppear
   && c.multiPillsActive && c.keyBoxesBelowFirst && c.failoverLabels && c.perBoxTestButtons
   && c.metaProviderCount && c.untickClearsExtras

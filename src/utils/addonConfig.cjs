@@ -444,7 +444,16 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   const trMulti = on2(raw.tr_multi) === true;
   const trProvidersIn = Array.isArray(raw.tr_providers) ? raw.tr_providers : String(raw.tr_providers ?? '').split(',');
   const trProviders = [...new Set(trProvidersIn.map((s) => String(s).trim().toLowerCase()).filter((s) => s && s !== trProviderRaw))];
-  if (raw.tr_enabled != null || trProviderRaw || trProviders.length || Object.keys(trKeys).length || trCustomUrl || raw.tr_multi != null) {
+  // Task 429 (owner: "Add learn mode below of the secondary language, after
+  // they enable ai translation then only show that settings to toggle on for
+  // learn mode and show the language choose option"): Learn Mode returns —
+  // tr_learn_enabled + tr_learn_langs, the same langList admission as the
+  // primary/secondary selections, capped at 6 (the repo's combined
+  // targetLimit rule; the picker's own 24-entry cap stays the hard bound).
+  const trLearnEnabled = on2(raw.tr_learn_enabled) === true;
+  const trLearnLangs = trLearnEnabled ? langList(raw.tr_learn_langs).slice(0, 6) : [];
+  if (raw.tr_enabled != null || trProviderRaw || trProviders.length || Object.keys(trKeys).length || trCustomUrl || raw.tr_multi != null
+    || raw.tr_learn_enabled != null || raw.tr_learn_langs != null) {
     cfg.subTranslation = {
       // enabled is ONLY true when something actionable rides along — a stray
       // tr_enabled=on without provider/targets/keys must never mint Make
@@ -459,6 +468,11 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
       // primary/secondary selections (see above) — no standalone key anymore.
       targets: trTargets,
       sourceLangs: trSourceLangs,
+      // Task 429: the learn rung — the toggle rides AI translation being
+      // enabled (the minting gate checks tr.enabled first, so a learn=on
+      // without tr_enabled=on never mints).
+      learnEnabled: trLearnEnabled,
+      learnLangs: trLearnLangs,
       keys: trKeys,
       customUrl: trCustomUrl,
       customModel: typeof raw.tr_custom_model === 'string' ? raw.tr_custom_model.trim().slice(0, 120) : '',

@@ -3639,6 +3639,15 @@ function App() {
   const [trProviders, setTrProviders] = useState([]);
   const [trCustomUrl, setTrCustomUrl] = useState("");
   const [trCustomModel, setTrCustomModel] = useState("");
+  // Task 429 (owner: "Add learn mode below of the secondary language, after
+  // they enable ai translation then only show that settings to toggle on for
+  // learn mode and show the language choose option"): Learn Mode state — the
+  // toggle + its language chooser render in the Languages card directly
+  // below the Secondary language block, and ONLY while AI translation is
+  // enabled (trEnabled gates the row, trLearnEnabled gates the chooser).
+  const [trLearnEnabled, setTrLearnEnabled] = useState(false);
+  const [trLearnLangs, setTrLearnLangs] = useState([]);
+  const [subLangQueryL, setSubLangQueryL] = useState("");
   const [trTest, setTrTest] = useState({});   // per-provider verdict map { [providerId]: {valid,message,latencyMs} }
   const [trTesting, setTrTesting] = useState(null); // provider id currently testing
   // Save gating (user contract): Subtitles ON requires ≥1 provider key that
@@ -3676,7 +3685,7 @@ function App() {
   // unchanged (serverSubStateRef).
   const versionSubBaselineRef = useRef({});
   const [saveGateMsg, setSaveGateMsg] = useState(null);
-  const [subDdOpen, setSubDdOpen] = useState({ p: false, s: false });
+  const [subDdOpen, setSubDdOpen] = useState({ p: false, s: false, l: false });
   const [disableDirect, setDisableDirect] = useState(false);
   const [qualityLimits, setQualityLimits] = useState({});
   const [groupBy, setGroupBy] = useState("none");
@@ -4351,7 +4360,7 @@ function App() {
   // so a Themes-tab-only edit or a FebBox-cookie-only edit IS a version diff
   // and MUST light "Save this change" in the same commit (the memos used to
   // return the cached false and the edit indicator silently lied).
-  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]);
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]);
   // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
   // "reload + re-login must reset to the last-saved settings for the main
   // overview AND all config versions, with no save prompt for discarded
@@ -4378,7 +4387,7 @@ function App() {
   // Task 387 (P3 hunt): activeTemplateId joins the deps — buildConfig emits
   // formatter_active_id from it, so an apply/clear that changes the build
   // MUST recompute the dirty verdict in the same commit.
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]);
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -4476,7 +4485,7 @@ function App() {
       setSavedBaseline(stableConfigJson(buildConfig()));
     } catch { /* keep the interim baseline */ }
   // Task 387: activeTemplateId joins the deps (buildConfig emits the marker).
-  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -5889,6 +5898,10 @@ function App() {
     if (trProvider) config.tr_provider = trProvider;
     if (trMulti) config.tr_multi = "on";
     if (trMulti && Array.isArray(trProviders) && trProviders.length) config.tr_providers = trProviders.join(",");
+    // Task 429: Learn Mode rides the same emit rules — only while AI
+    // translation is enabled (the engine's minting gate re-checks tr_enabled).
+    if (trEnabled && trLearnEnabled) config.tr_learn_enabled = "on";
+    if (trEnabled && trLearnEnabled && Array.isArray(trLearnLangs) && trLearnLangs.length) config.tr_learn_langs = trLearnLangs.join(",");
     for (const p of TR_PROVIDERS_UI) {
       if (p.configKey && trKeys?.[p.id]) config[p.configKey] = trKeys[p.id];
     }
@@ -6250,12 +6263,16 @@ function App() {
     setTrProviders([]);
     setTrCustomUrl("");
     setTrCustomModel("");
+    // Task 429: the learn pair resets with it.
+    setTrLearnEnabled(false);
+    setTrLearnLangs([]);
     setTrTest({});
     setTrTesting(null);
     setSubLangQueryP("");
     setSubLangQueryS("");
+    setSubLangQueryL("");
     setSaveGateMsg(null);
-    setSubDdOpen({ p: false, s: false });
+    setSubDdOpen({ p: false, s: false, l: false });
   }
   // Task 285 r5: PENDING-SAVE RECOVERY. A Save whose PUT died to a cold-start
   // 5xx or a dead network AFTER the payload was built is stashed here and
@@ -7205,7 +7222,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme]);
+  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme]);
   // Task 226 (img 5086/5087): the copied overview URL and the Install
   // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
   // before the effect re-ran (or on a restored tab) handed out the giant
@@ -8577,6 +8594,14 @@ function App() {
     })());
     setTrCustomUrl(typeof config.tr_custom_url === "string" ? config.tr_custom_url : "");
     setTrCustomModel(typeof config.tr_custom_model === "string" ? config.tr_custom_model : "");
+    // Task 429: the learn pair restores with the AI state (same full-shape
+    // rule — absent fields are the defaults; codes filter against the table).
+    setTrLearnEnabled(config.tr_learn_enabled === "on" || config.tr_learn_enabled === true);
+    setTrLearnLangs(
+      (Array.isArray(config.tr_learn_langs) ? config.tr_learn_langs : String(config.tr_learn_langs || "").split(","))
+        .map((c) => String(c || "").trim().toLowerCase())
+        .filter((c) => SUB_LANG_TABLE.some((l) => l.code === c))
+    );
     setTrTest({});     // stale verdicts never survive a restore
     setTrTesting(null);
     setSubTest(null); // stale verdicts never survive a restore
@@ -9618,7 +9643,6 @@ function App() {
                 h("h2", null, "Subtitles"),
                 h("button", { type: "button", role: "switch", "aria-checked": !subtitlesDisabled, "aria-label": "API-key providers on/off", title: "API-key providers on/off — built-in keyless layers are always on", className: `switch${!subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
               ),
-              h("p", { style: { whiteSpace: "normal" } }, "Built-in keyless layers are ALWAYS on — this switch controls only the four API-key providers (SubSource · SubDL · Wyzie · Jimaku). Languages and dual subtitles below apply to both."),
             ),
           ),
           // Task 267 save gate — the exact reason a Save was refused shows
@@ -9683,14 +9707,6 @@ function App() {
                     h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Providers"),
                     h("span", { className: "section-meta" }, `${SUB_KEY_IDS.filter((id) => subKeys?.[id]).length}/${SUB_PROVIDERS_UI.length} keys set`),
                   ),
-                  h("p", { style: { margin: "0 0 12px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Every provider below is integrated directly with its official API. Paste each provider's API key in its box — keys are sent only to this addon's server, never embedded in subtitle URLs. A provider without a key is simply skipped."),
-                  // Task 285 r18 (user): the BUILT-IN keyless layers are always
-                  // on — no key, no box. A free SubDL/Wyzie key (both are free
-                  // to obtain) layers DEEPER language coverage and better dual
-                  // pairing on top of the built-ins.
-                  h("div", { style: { margin: "0 0 12px", padding: "9px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "color-mix(in srgb, var(--accent, #60a5fa) 6%, transparent)", fontSize: "0.8rem", lineHeight: 1.55, color: "var(--text)" } },
-                    h("span", { style: { fontWeight: 700, color: "var(--accent, #60a5fa)" } }, "Built-in keyless layers (always on): "),
-                    "Granite · Natsuki · SubtitleCat · OpenSubtitles serve every language automatically with NO API key. Adding a free SubDL or Wyzie key below layers deeper language coverage and better dual pairing quality on top."),
                   h("div", { style: { display: "grid", gap: "10px" } },
                     SUB_PROVIDERS_UI.map((p) =>
                       h("div", { key: p.id, style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },
@@ -9801,6 +9817,35 @@ function App() {
                       label: "Select secondary languages",
                     }),
                   ),
+                  // ── Task 429: LEARN MODE — directly below the Secondary
+                  // language block (owner order "Add learn mode below of the
+                  // secondary language"), visible ONLY while AI translation is
+                  // enabled ("after they enable ai translation then only show
+                  // that settings to toggle on for learn mode"); toggling it on
+                  // reveals the learn language chooser ("show the language
+                  // choose option" — the same alphabetical country list).
+                  // Learn targets mint "Learn {Language} (AI)" picker entries
+                  // whose output is dual-language cues — translation bold on
+                  // top, the original line beneath.
+                  trEnabled ? h("div", { className: "option-block", style: { marginTop: "14px" } },
+                    h("div", { className: "option-row", style: { marginBottom: trLearnEnabled ? "10px" : "0" } },
+                      h("span", { className: "option-label" }, "Learn mode", h("span", { className: "help-icon", "data-tooltip": "AI Learn Mode — mints Learn {Language} (AI) subtitle entries that show the translation bold on top with the original line beneath, for language learning. Pick the learn languages below; requires AI translation to be enabled." }, "?")),
+                      h("button", { type: "button", role: "switch", "aria-checked": trLearnEnabled, "aria-label": "Learn mode on/off", className: `switch${trLearnEnabled ? " is-on" : ""}`, onClick: () => setTrLearnEnabled((v) => !v) }),
+                    ),
+                    trLearnEnabled ? h("div", null,
+                      h("span", { className: "option-label", style: { display: "block", marginBottom: "8px" } }, "Learn languages"),
+                      subLangDropdown({
+                        selected: trLearnLangs,
+                        onToggle: (code) => setTrLearnLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
+                        onClear: () => setTrLearnLangs([]),
+                        open: subDdOpen.l,
+                        setOpen: (v) => setSubDdOpen((s) => ({ ...s, l: v })),
+                        query: subLangQueryL,
+                        setQuery: setSubLangQueryL,
+                        label: "Select learn languages",
+                      }),
+                    ) : null,
+                  ) : null,
                   h("div", { className: "option-row", style: { marginTop: "14px" } },
                     h("span", { className: "option-label" }, "Dual subtitles", h("span", { className: "help-icon", "data-tooltip": "Merges your primary and secondary languages into one track: primary bold on top, secondary italic beneath ('> line'). The secondary is auto-aligned to the primary's timeline first (constant offsets, fps drift and cut shifts), so both lines follow the same speech. Off = both languages still return as separate tracks you can switch between." }, "?")),
                     // Task 426 (owner: "add experimental mark for dual subtitles"):
@@ -9811,35 +9856,13 @@ function App() {
                       h("button", { type: "button", role: "switch", "aria-checked": subDual, "aria-label": "Dual subtitles on/off", className: `switch${subDual ? " is-on" : ""}`, onClick: () => setSubDual((v) => !v) }),
                     ),
                   ),
-                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — every primary×secondary pair you picked gets its own merged track when subtitles exist for the title, labeled like "Dual (ENG+NEP) - English + Nepali" in the player. Both languages also stay available as single tracks. Experimental: alignment quality varies by title.`) : null,
-                  !subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
-                  // Task 424 (user: "still not yet dual subtitles … verify
-                  // everything"): the verified NuvioMobile(-Enhanced) picker
-                  // renders every addon track as "Language (addon name)" —
-                  // "English (PhoeniX)" — through its own fixed template and
-                  // NEVER displays the label/name fields the addon attaches,
-                  // so no row there can be labeled "Dual" (the lang code is
-                  // the only per-track channel, and a navigable group comes
-                  // from the primary ISO code — the Task-320 law; 'en+ko'
-                  // lands in a non-preferred group the app filters out,
-                  // 'en-ko' renders the fixed fallback "Unknown"). The merged
-                  // track is always the FIRST entry inside the primary
-                  // language's group; this note makes that findable instead
-                  // of guessable. Shown while dual is on.
-                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
-                    `Where to find it: Nuvio renders every addon track as "Language (addon name)" — e.g. "English (PhoeniX)" — and hides the track names this addon attaches, so no row there is labeled "Dual". The merged track is always the FIRST entry inside the primary language's group (the first row under English) — selecting it shows both languages on every line. Stremio shows the full "Dual (ENG+KOR) - English + Korean" name.`) : null,
-                  // r19 (user): the toggle is the API-key-providers switch —
-                  // a zero-key configuration is VALID either way. With no
-                  // keys the built-in keyless layers still serve every
-                  // selected language (including dual), so this is an
-                  // informational note, never a blocker.
-                  (subDual || subSecondaryLangs.length) && !SUB_PROVIDERS_UI.some((p) => (subKeys?.[p.id] || "").trim())
-                    ? h("p", { className: "sub-keys-note", role: "status", style: { margin: "10px 0 0", color: "var(--accent, #60a5fa)", fontSize: "0.8rem", fontWeight: 600, lineHeight: 1.5 } },
-                        `No API keys set — the built-in keyless layers (Granite · Natsuki · SubtitleCat · OpenSubtitles) still serve every selected language, including ${subDual ? "dual tracks" : "secondary-language tracks"}. A free SubDL or Wyzie key deepens coverage and pairing quality.`)
-                    : null,
-                  // Task 427 (owner order): the Task-424 "About track counts"
-                  // paragraph is REMOVED completely ("And also remove dual
-                  // subtitles this words About track counts: … , completely").
+                  // Task 429 (owner: "remove these details explain completely"): the
+                  // dual-mode state notes, the Task-424 placement note, the
+                  // zero-keys blue notice, the Providers intro, the Built-in
+                  // keyless box, the tab-head keyless paragraph, the AI intro
+                  // and the AI keys/rate-limit footer are REMOVED completely —
+                  // the dual Live Preview below stays (it is the styling demo,
+                  // not an explanation).
                   // Task 285 (user): the repo's landing-page live preview,
                   // shown ONLY while dual subtitles is on — the primary
                   // (bold) and secondary ('› ' italic muted) lines update
@@ -9871,8 +9894,6 @@ function App() {
                     h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "AI Translation"),
                     h("span", { className: "section-meta" }, `${trEnabled ? "on" : "off"} · ${1 + (trMulti ? trProviders.length : 0)} provider${1 + (trMulti ? trProviders.length : 0) === 1 ? "" : "s"}`),
                   ),
-                  h("p", { style: { margin: "0 0 12px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } },
-                    "Adds \u201CMake {Language} (AI)\u201D entries to the subtitle picker: pick one, wait ~1\u20133 minutes while your AI provider translates a source subtitle, then reselect the entry to load it. Translation runs INTO your Secondary languages (or your Primary when none is set) FROM your Primary-language subtitles while a Secondary exists. Translations are cached; a provider key (or the keyless Google Translate) is required."),
                   h("div", { className: "option-row", style: { marginBottom: "12px" } },
                     h("span", { className: "option-label" }, "Enable AI translation"),
                     h("button", { type: "button", role: "switch", "aria-checked": trEnabled, "aria-label": "AI translation on/off", className: `switch${trEnabled ? " is-on" : ""}`, onClick: () => setTrEnabled((v) => !v) }),
@@ -9967,8 +9988,6 @@ function App() {
                           }, trTesting === p.id ? "Testing\u2026" : "Test provider"),
                         ),
                       )),
-                    h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.74rem", lineHeight: 1.5 } },
-                      "Keys are sent only to this addon's server and the providers you picked — never embedded in subtitle URLs. Translation jobs are rate-limited (2 per install concurrently, 6 per server) and cached for 6 hours."),
                   ) : null,
                 ),
                 // ── Subtitle Type (subsource same-to-same: Translated /
