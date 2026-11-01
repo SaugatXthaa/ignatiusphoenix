@@ -1,4 +1,19 @@
 ---
+Task ID: 425-reverify-after-recycle
+Agent: Super Z (main, continuation session)
+Task: User: "Yes do" (approving the queued "Task 425 (Options 1+3+4)") — after a sandbox recycle had restored a STALE repo snapshot (Task 149 era, v1.3.1, the Task-431 commits absent locally, the clone's embedded old PAT dead).
+
+SESSION RITUAL + FINDING: the recycle restored /home/z/my-project/phoenix-analysis to a pre-Task-426 snapshot (HEAD 7ac2217 Task 149, VERSION 1.3.1; c2614d1/24e7f10 not valid objects; ls-remote via the embedded credential → auth prompt). Verify-first diagnosis: origin/main itself was intact at c2614d1 (the stored PAT still valid — the user has NOT rotated it yet); the stale clone carried an OLDER dead token. Remedy: stale clone moved to phoenix-analysis-stale-bak, fresh clone from origin/main → HEAD c2614d1, VERSION 1.9.222, clean tree, bun install --frozen-lockfile (171 pkgs).
+
+RE-VERIFICATION (Task 425 was ALREADY SHIPPED — ec6e59b + 5432076, v1.9.215 era; the "queued" note in the session summary was stale, exactly as the Task-426 ritual line documented): all three options re-proven against the CURRENT v1.9.222 codebase —
+- OPTION 1 (task269 re-pin): task269_wiring_audit 210/0 (far past the original 140/0).
+- OPTION 3 (allarknow): all 6 task425_ak_* scripts + the tenies.cjs trail present; allarknow confirmed NOT in SEARCHERS/KEYLESS_SEARCHERS (not shipped per the only-add-if-it-works law).
+- OPTION 4 (config-UI audit): task425_ui_audit initially FAILED its mobile pass — locator('.nav-item').click() timing out. Measured before concluding (task425_reverify_mobile.mjs NEW): the drawer is intentionally OFF-CANVAS while closed (nav-item right=-11 — the audit's own Task-425-era value), the burger opens it, and the Subtitles tab renders fully on mobile (6 sections, AI header, zero overflow, zero errors) → the PRODUCT is fine; the audit's Playwright actionability assumption is the stale side (memory §93). Re-pinned: mobile flow = measure-and-PIN the closed-drawer geometry (right <= 0) + burger-then-DOM-click (the successor task426_ui_audit pattern); the legacy clip-checker excludes fully off-canvas-left elements (r.right <= 0 = the closed drawer, not a clip); + a self-verdict footer (exit-code checkable). RESULT: UI425-AUDIT PASS against the local boot AND against PRODUCTION (9/9 tabs found+clean desktop, mobile drawer pinned + tab renders, zero console/page errors).
+- FULL BATTERY 25/25 on the restored clone (13+12 chunks) before push.
+
+SHIP: test/record-side only (scripts/task425_ui_audit.mjs re-pin + scripts/task425_reverify_mobile.mjs NEW + records) — ZERO runtime behavior bytes → VERSION stays 1.9.222.
+
+---
 Task ID: 431-learn-same-level-ai-langs-display
 Agent: Super Z (main, continuation session)
 Task: User: "Keep the learn mode in same level of the secondary language and dual mode, its too inside check. And also check if the ai languages are showing or not if users choose the primary and secondary Language and also the learn modes works or not, do a production verify. Make sure primary and secondary language choosing options works also for the ai translation languages. Do verify everything end to end."
