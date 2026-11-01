@@ -43,7 +43,8 @@
 //   • Config: tr_learn_enabled + tr_learn_langs (UI toggle + language
 //     chooser under the Secondary language, gated on AI translation being
 //     enabled) + the TR_LEARN_* env rung. Combined minting stays capped
-//     (targets + learn ≤ the 24-entry picker cap; learnLangs ≤ 6).
+//     (targets + learn ≤ the picker cap — 36 since Task 433, the exact
+//     6-targets × 6-source-tracks worst case; learnLangs ≤ 6).
 //
 // Task 430 (owner: "Check why is it showing 429 from render and try with
 // different methods to make it work"):
@@ -182,10 +183,12 @@ export function rememberTrConfig(syncId, rawConfig) {
   };
   const primLangs = langCodesOf(rawConfig.sub_langs_primary);
   const secLangs = langCodesOf(rawConfig.sub_langs_secondary);
-  // Task 432: the explicit tr_target_langs picks (cap 3) override the
+  // Task 432: the explicit tr_target_langs picks override the
   // primary/secondary derivation when set — the Task-427 field back at the
   // owner's order; with no picks the Task-428 merge stays the fallback.
-  const targetPicks = sanitizeTargets(rawConfig.tr_target_langs, 3);
+  // Task 433: the cap is 6 (owner: "Make target language upto 6 languages
+  // for ai language translation") — semantics untouched, ceiling raised.
+  const targetPicks = sanitizeTargets(rawConfig.tr_target_langs, 6);
   const targets = targetPicks.length ? targetPicks : (secLangs.length ? secLangs : (primLangs.length ? primLangs : []));
   const keys = {};
   for (const p of TR_PROVIDERS) {
@@ -246,10 +249,11 @@ export function envTrConfig() {
   const providers = [...new Set(providersRaw.map((s) => sanitizeProvider(s)).filter((id) => id && id !== sanitizeProvider(process.env.TR_PROVIDER)))];
   return {
     provider: sanitizeProvider(process.env.TR_PROVIDER),
-    // Task 432: the env target rung rides again (TR_TARGET_LANGS, cap 3) —
-    // explicit picks only (no derivation at the env layer; the store/owner
-    // fallback row carries the derived languages for config-less installs).
-    targets: sanitizeTargets(process.env.TR_TARGET_LANGS, 3),
+    // Task 432: the env target rung rides again (TR_TARGET_LANGS; cap 6
+    // since Task 433) — explicit picks only (no derivation at the env layer;
+    // the store/owner fallback row carries the derived languages for
+    // config-less installs).
+    targets: sanitizeTargets(process.env.TR_TARGET_LANGS, 6),
     multi,
     providers: multi ? providers : [],
     sourceLangs: [],
@@ -306,9 +310,9 @@ function rememberTrConfigShape(raw) {
   };
   const primLangs = langCodesOf(raw.sub_langs_primary);
   const secLangs = langCodesOf(raw.sub_langs_secondary);
-  // Task 432: explicit tr_target_langs picks (cap 3) override the row's own
-  // derivation — same rule as the vault rung above.
-  const targetPicks = sanitizeTargets(raw.tr_target_langs, 3);
+  // Task 432: explicit tr_target_langs picks (cap 6 since Task 433) override
+  // the row's own derivation — same rule as the vault rung above.
+  const targetPicks = sanitizeTargets(raw.tr_target_langs, 6);
   const targets = targetPicks.length ? targetPicks : (secLangs.length ? secLangs : (primLangs.length ? primLangs : []));
   const keys = {};
   for (const p of TR_PROVIDERS) {

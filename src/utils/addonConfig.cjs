@@ -421,21 +421,20 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   // the source gate = the primary languages (only while a secondary exists;
   // empty = every found source language, the old blank-list semantics). The
   // standalone SOURCE key stays gone; the TARGET field returns in Task 432
-  // (tr_target_langs, cap 3, explicit override — see below), and the langList
-  // cap (320) already bounds both lists while the picker minting caps entries
-  // at 24.
+  // (tr_target_langs, explicit override — see below; the cap is 6 since
+  // Task 433) and the langList cap (320) already bounds both lists while the
+  // picker minting caps entries at 24.
   const primLangs = langList(raw.sub_langs_primary);
   const secLangs = langList(raw.sub_langs_secondary);
   // Task 432 (owner: "also add languages selection options to get translation
-  // upto 3 languages for ai translation language. After ai translation language
-  // is toggled on then show this option as well same from the repo like
-  // before. Only add selection for language that ai translation need to
-  // translate for selected languages from that selection."): the Task-427
-  // target-language field RETURNS with a cap of 3 — explicit picks override
-  // the primary/secondary derivation when set; with no picks the Task-428
-  // merge stays the fallback (targets = the secondary languages, else the
-  // primary, else English), so no existing install changes behavior.
-  const trTargetPicks = langList(raw.tr_target_langs).slice(0, 3);
+  // upto 3 languages for ai translation language. …") — the Task-427
+  // target-language field RETURNED with explicit picks that override the
+  // primary/secondary derivation when set; with no picks the Task-428 merge
+  // stays the fallback (targets = the secondary languages, else the primary,
+  // else English), so no existing install changes behavior. Task 433 (owner:
+  // "Make target language upto 6 languages for ai language translation")
+  // raises the cap 3 → 6 — the semantics are untouched, only the ceiling.
+  const trTargetPicks = langList(raw.tr_target_langs).slice(0, 6);
   const trTargets = trTargetPicks.length ? trTargetPicks : (secLangs.length ? secLangs : (primLangs.length ? primLangs : ['en']));
   const trSourceLangs = secLangs.length ? primLangs : [];
   const trKeys = {};
@@ -460,7 +459,8 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   // learn mode and show the language choose option"): Learn Mode returns —
   // tr_learn_enabled + tr_learn_langs, the same langList admission as the
   // primary/secondary selections, capped at 6 (the repo's combined
-  // targetLimit rule; the picker's own 24-entry cap stays the hard bound).
+  // targetLimit rule; the picker's own cap stays the hard bound — 36 since
+  // Task 433, the exact 6-targets × 6-source-tracks worst case).
   const trLearnEnabled = on2(raw.tr_learn_enabled) === true;
   const trLearnLangs = trLearnEnabled ? langList(raw.tr_learn_langs).slice(0, 6) : [];
   if (raw.tr_enabled != null || trProviderRaw || trProviders.length || Object.keys(trKeys).length || trCustomUrl || raw.tr_multi != null

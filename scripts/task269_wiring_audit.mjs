@@ -109,11 +109,15 @@ ok((ui.match(/data-tooltip/g) || []).length >= 6, '429 the help tooltips stay (h
 
 // ── 5. Full-chain wiring per setting ───────────────────────────────────
 // helper: all four layers present for a raw config key
-function chain(name, { emit, manifest, parse, consume }) {
+// Task 434: a fifth layer joins the audit — the user store (the prune lives
+// in src/utils/userStore.cjs, like every durable-data concern).
+const store = readFileSync(join(ROOT, 'src/utils/userStore.cjs'), 'utf8');
+function chain(name, { emit, manifest, parse, consume, store: storePins }) {
   ok(emit.every((n) => has(ui, n)), `${name}: UI emits → ${emit.length} marker(s)`);
   if (manifest) ok(has(idx, manifest), `${name}: manifest registers`);
   ok(parse.every((n) => (has(ac, n) || has(idx, n))), `${name}: server parses → ${parse.length} marker(s)`);
   ok(consume.every((n) => (has(sr, n) || has(idx, n) || has(ui, n) || has(sp, n) || has(tr, n))), `${name}: consumed → ${consume.length} marker(s)`);
+  if (storePins) ok(storePins.every((n) => has(store, n)), `${name}: store layer → ${storePins.length} marker(s)`);
 }
 chain('subtitles_disabled', {
   emit: ['if (subtitlesDisabled) config.subtitles_disabled = "on";'],
@@ -181,14 +185,26 @@ chain('tr_provider', {
 // registered again — the owner re-added it below the Secondary language);
 // only the other seven removed keys stay absent.
 absent('task428 removed AI keys out of manifest', ["key: 'tr_model'", "key: 'tr_workflow'", "key: 'tr_secondary_enabled'", "key: 'tr_secondary_provider'", "key: 'tr_source_langs'", "key: 'tr_bypass_cache'"], idx);
-ok(idx.includes("key: 'tr_target_langs'"), '432 tr_target_langs is REGISTERED again (the Task-427 field back, cap 3, explicit override)');
+ok(idx.includes("key: 'tr_target_langs'"), '433 tr_target_langs is REGISTERED (the Task-427 field, explicit override, cap 6 since Task 433)');
 absent('task428 removed AI keys out of parse', ['tr_secondary_enabled', 'tr_secondary_provider', 'tr_bypass_cache', 'tr_source_langs'], ac);
-chain('tr_target_langs (Task 432 explicit picks, cap 3)', {
+chain('tr_target_langs (Task 432 explicit picks, cap 6 since Task 433)', {
   emit: ['config.tr_target_langs = trTargets.join(",")'],
   manifest: "key: 'tr_target_langs'",
-  parse: ['langList(raw.tr_target_langs)'],
-  consume: ['const targets = targetPicks.length ? targetPicks : (secLangs.length ? secLangs'],
+  parse: ['langList(raw.tr_target_langs).slice(0, 6)'],
+  consume: ['const targets = targetPicks.length ? targetPicks : (secLangs.length ? secLangs', 'sanitizeTargets(raw.tr_target_langs, 6)', 'sanitizeTargets(rawConfig.tr_target_langs, 6)'],
 });
+// Task 434: the prune chain — a server-only feature (no UI emit, no manifest
+// field): the env knobs + ritual + reclaim all live in the user store; index.js
+// arms the loop at boot (pinned directly below).
+chain('inactivity prune (Task 434, PRUNE_INTERVAL / PRUNE_MAX_DAYS)', {
+  emit: [],
+  manifest: null,
+  parse: [],
+  consume: [],
+  store: ['process.env.PRUNE_INTERVAL', 'process.env.PRUNE_MAX_DAYS', 'function pruneIntervalSeconds()', 'function pruneMaxDays()', 'async function pruneInactiveUsers', 'await deleteUserByUuid(uuid)', "require('./configSync.cjs').deleteConfig(sid)", 'storageMaintenance({ full: true })', 'pruneMaxDays() + 7', 'PRUNE_BATCH_CAP'],
+});
+ok(idx.includes('userStore.startPruneLoop({ log: (...a) => logger.log(...a) })'), '434 the boot chain arms the prune loop');
+ok(store.includes('startPruneLoop') && store.includes('bootDelayMs'), '434 the loop schedules a settled boot pass + the interval');
 absent('task428 removed AI detail groups out of UI', ['Model override (default:', '"Fallback provider"', '"Translation workflow"', '"Bypass cache"', 'Source languages (translate from)'], ui);
 chain('tr_learn_enabled (Task 429 Learn Mode re-add)', {
   emit: ['if (trEnabled && trLearnEnabled) config.tr_learn_enabled = "on";'],

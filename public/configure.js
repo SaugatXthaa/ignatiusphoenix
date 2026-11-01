@@ -5900,8 +5900,9 @@ function App() {
     // Task 428: the multi-provider tick + extra-providers csv replace the
     // removed fallback pair; the translation DIRECTIONS ride the primary/
     // secondary language keys themselves — Task 432: the explicit target
-    // picks (cap 3) ride tr_target_langs and override that derivation when
-    // set (emit whenever picked, so they persist across AI off/on toggles).
+    // picks (cap 6 since Task 433) ride tr_target_langs and override that
+    // derivation when set (emit whenever picked, so they persist across AI
+    // off/on toggles).
     if (trEnabled) config.tr_enabled = "on";
     if (trProvider) config.tr_provider = trProvider;
     if (trMulti) config.tr_multi = "on";
@@ -8614,12 +8615,13 @@ function App() {
         .filter((c) => SUB_LANG_TABLE.some((l) => l.code === c))
     );
     // Task 432: the explicit target picks restore the same full-shape rule
-    // (array-or-csv, table-filtered, capped at 3 — admission re-caps anyway).
+    // (array-or-csv, table-filtered; capped at 6 since Task 433 — admission
+    // re-caps anyway).
     setTrTargets(
       (Array.isArray(config.tr_target_langs) ? config.tr_target_langs : String(config.tr_target_langs || "").split(","))
         .map((c) => String(c || "").trim().toLowerCase())
         .filter((c) => SUB_LANG_TABLE.some((l) => l.code === c))
-        .slice(0, 3)
+        .slice(0, 6)
     );
     setTrTest({});     // stale verdicts never survive a restore
     setTrTesting(null);
@@ -10039,25 +10041,25 @@ function App() {
                     // selection for language that ai translation need to
                     // translate for selected languages from that selection.") —
                     // the Task-427 field back (the repo's targetLanguages
-                    // shape, cap 3 now): these picks OVERRIDE the primary/
-                    // secondary derivation when set; with none picked the
-                    // derivation stays the source of truth (no existing
+                    // shape; cap 6 since Task 433): these picks OVERRIDE the
+                    // primary/secondary derivation when set; with none picked
+                    // the derivation stays the source of truth (no existing
                     // install changes). Same alphabetical panel as every
-                    // other language block; a 4th pick is refused here and
-                    // admission re-caps at 3 server-side. Renders only while
+                    // other language block; a 7th pick is refused here and
+                    // admission re-caps at 6 server-side. Renders only while
                     // AI translation is enabled (it sits inside the
                     // trEnabled-gated grid).
                     h("div", { className: "option-block" },
-                      h("span", { className: "option-label" }, "Target languages", h("span", { className: "help-icon", "data-tooltip": "Each selected language adds “Make {Language} (AI)” entries to the subtitle picker for every source subtitle language found. Cap: 3 targets. When set, these override the secondary/primary derivation; when empty, the AI translates into your secondary languages (or primary if none)." }, "?")),
+                      h("span", { className: "option-label" }, "Target languages", h("span", { className: "help-icon", "data-tooltip": "Each selected language adds “Make {Language} (AI)” entries to the subtitle picker for every source subtitle language found. Cap: 6 targets. When set, these override the secondary/primary derivation; when empty, the AI translates into your secondary languages (or primary if none)." }, "?")),
                       subLangDropdown({
                         selected: trTargets,
-                        onToggle: (code) => setTrTargets((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (prev.length >= 3 ? prev : [...prev, code])),
+                        onToggle: (code) => setTrTargets((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (prev.length >= 6 ? prev : [...prev, code])),
                         onClear: () => setTrTargets([]),
                         open: subDdOpen.t,
                         setOpen: (v) => setSubDdOpen((s) => ({ ...s, t: v })),
                         query: subLangQueryT,
                         setQuery: setSubLangQueryT,
-                        label: "Select target languages (max 3)",
+                        label: "Select target languages (max 6)",
                       }),
                     ),
                   ) : null,

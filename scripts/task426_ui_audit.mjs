@@ -109,10 +109,10 @@ out.checks.modelOverrideGone = (await page.locator('input[aria-label="AI model o
 out.checks.fallbackGone = (await page.locator('button[aria-label="Fallback provider on/off"]').count()) === 0;
 out.checks.workflowSegGone = (await aiSec.locator('.sub-seg-card').count()) === 0; // HI/Platform seg cards elsewhere are legit
 out.checks.sourceDropdownGone = (await page.locator('button.sub-dd-box', { hasText: 'Select source languages' }).count()) === 0;
-// Task 432: the cap-6 target dropdown is GONE; the cap-3 one is back (pinned
-// present in the 5a-432 block below) — match the OLD label exactly so the
-// removal pin cannot substring-collide with the new panel.
-out.checks.targetDropdownGone = (await page.locator('button.sub-dd-box', { hasText: 'Select target languages (max 6)' }).count()) === 0;
+// Task 433: the target dropdown is BACK with its "(max 6)" label (present/
+// open/cap checks live in the 5a block below) — so the OLD Task-432-era
+// "(max 3)" label must be GONE: no stale label may linger.
+out.checks.targetDropdownGone = (await page.locator('button.sub-dd-box', { hasText: 'Select target languages (max 3)' }).count()) === 0;
 out.checks.bypassGone = (await page.locator('button[aria-label="Bypass cache on/off"]').count()) === 0;
 
 // 5a-429. the LEARN block: appears once AI is on, sits INSIDE the Languages
@@ -193,33 +193,34 @@ await page.waitForTimeout(200);
 await page.evaluate(() => document.querySelector('.sub-dd-backdrop')?.click());
 await page.waitForTimeout(300);
 
-// 5a-432. the EXPLICIT target picks (owner: "add languages selection options
-//     to get translation upto 3 languages for ai translation language. After
-//     ai translation language is toggled on then show this option as well …
-//     Only add selection for language that ai translation need to translate
-//     for selected languages from that selection"): the Target languages
-//     block renders ONLY while AI translation is on, picks up to 3, the 4th
-//     pick is REFUSED, and the meta shows the picks (the override face).
-const tBox = page.locator('button.sub-dd-box', { hasText: 'Select target languages (max 3)' });
+// 5a-432/433. the EXPLICIT target picks (owner, Task 433: "Make target
+//     language upto 6 languages for ai language translation"): the Target
+//     languages block renders ONLY while AI translation is on, picks up to
+//     6, the 7th pick is REFUSED, and the meta shows the picks (the
+//     override face — first 4 names + '+N more' at 5+).
+const tBox = page.locator('button.sub-dd-box', { hasText: 'Select target languages (max 6)' });
 out.checks.targetDropdownPresent = (await tBox.count()) === 1;
 await tBox.scrollIntoViewIfNeeded();
 await tBox.click({ force: true });
 await page.waitForTimeout(400);
-out.checks.targetPanelOpens = (await page.locator('.sub-dd-panel[aria-label="Select target languages (max 3)"]').count()) === 1;
+out.checks.targetPanelOpens = (await page.locator('.sub-dd-panel[aria-label="Select target languages (max 6)"]').count()) === 1;
 const pickTarget = async (name) => {
-  await page.locator('.sub-dd-panel[aria-label="Select target languages (max 3)"] input.sub-dd-filter').fill(name);
+  await page.locator('.sub-dd-panel[aria-label="Select target languages (max 6)"] input.sub-dd-filter').fill(name);
   await page.waitForTimeout(350);
-  await page.locator('.sub-dd-panel[aria-label="Select target languages (max 3)"] .sub-dd-row', { hasText: name }).first().click({ force: true });
+  await page.locator('.sub-dd-panel[aria-label="Select target languages (max 6)"] .sub-dd-row', { hasText: name }).first().click({ force: true });
   await page.waitForTimeout(250);
 };
 await pickTarget('Japanese');
 await pickTarget('Arabic');
 await pickTarget('French');
-out.checks.targetMetaFollowsPicks = (await aiSec.locator('.section-meta', { hasText: '→ Japanese, Arabic, French' }).count()) === 1;
-await pickTarget('Korean'); // the 4th pick — must be REFUSED (cap 3)
-out.checks.targetCap3 = (await aiSec.locator('.section-meta', { hasText: '→ Japanese, Arabic, French' }).count()) === 1
+await pickTarget('German');
+await pickTarget('Hindi');
+await pickTarget('Spanish');
+out.checks.targetMetaFollowsPicks = (await aiSec.locator('.section-meta', { hasText: '→ Japanese, Arabic, French, German +2 more' }).count()) === 1;
+await pickTarget('Korean'); // the 7th pick — must be REFUSED (cap 6)
+out.checks.targetCap6 = (await aiSec.locator('.section-meta', { hasText: '→ Japanese, Arabic, French, German +2 more' }).count()) === 1
   && (await aiSec.locator('.section-meta', { hasText: 'Korean' }).count()) === 0;
-await page.locator('.sub-dd-panel[aria-label="Select target languages (max 3)"] button.sub-dd-clear').click({ force: true }).catch(() => {});
+await page.locator('.sub-dd-panel[aria-label="Select target languages (max 6)"] button.sub-dd-clear').click({ force: true }).catch(() => {});
 await page.waitForTimeout(250);
 out.checks.targetClearRestoresDerivation = (await aiSec.locator('.section-meta', { hasText: '→ English' }).count()) === 1;
 await page.evaluate(() => document.querySelector('.sub-dd-backdrop')?.click());
@@ -370,7 +371,7 @@ const pass = out.consoleErrors.length === 0 && out.pageErrors.length === 0
   && c.learnChooserAppears && c.learnPanelOpens && c.learnRowTicks
   && c.learnInsetVsDual === 0 && c.learnLevelVsSecondary === 0 && c.learnRowAndBlockPattern
   && c.aiMetaFallbackEn && c.secondaryPanel && c.aiMetaFollowsSecondary
-  && c.targetDropdownPresent && c.targetPanelOpens && c.targetMetaFollowsPicks && c.targetCap3 && c.targetClearRestoresDerivation
+  && c.targetDropdownPresent && c.targetPanelOpens && c.targetMetaFollowsPicks && c.targetCap6 && c.targetClearRestoresDerivation
   && c.footerLegalOnly === 'ok'
   && c.geminiKeyBox && c.testProviderBtn && c.customFieldsAppear
   && c.multiPillsActive && c.keyBoxesBelowFirst && c.failoverLabels && c.perBoxTestButtons

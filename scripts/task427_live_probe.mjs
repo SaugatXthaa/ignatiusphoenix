@@ -71,7 +71,7 @@ const mintClean = async (q) => {
   ok(['tr_multi', 'tr_providers'].every((k) => keys.includes(k)), 'manifest: the Task-428 multi-provider keys registered');
   const removed = ['tr_model', 'tr_workflow', 'tr_secondary_enabled', 'tr_secondary_provider', 'tr_source_langs', 'tr_bypass_cache'];
   ok(removed.every((k) => !keys.includes(k)), 'manifest: the six removed Task-428 keys are GONE (432: tr_target_langs is back)');
-  ok(keys.includes('tr_target_langs'), '432 manifest: tr_target_langs is REGISTERED (cap-3 explicit target picks)');
+  ok(keys.includes('tr_target_langs'), '433 manifest: tr_target_langs is REGISTERED (explicit target picks, cap 6)');
   ok(['tr_learn_enabled', 'tr_learn_langs'].every((k) => keys.includes(k)), 'manifest: the Task-429 learn keys are REGISTERED');
   const trEn = (m.config || []).find((c) => c.key === 'tr_enabled');
   ok(!/experimental/i.test(trEn?.title || ''), `manifest: AI translation title has NO Experimental (got "${trEn?.title}")`);
@@ -150,13 +150,11 @@ const mintClean = async (q) => {
   ok(makesOf(noai).length === 0, 'learn=on without tr_enabled=on → NOTHING mints (AI gate respected)');
 }
 
-// 4d. Task 432: the EXPLICIT target picks on the real route (owner: "add
-//     languages selection options to get translation upto 3 languages … Only
-//     add selection for language that ai translation need to translate for
-//     selected languages from that selection") — picks OVERRIDE the
-//     derivation (no secondary needed), mint Make entries for EXACTLY the
-//     picked languages, and the cap-3 holds server-side (a 5-code csv mints
-//     only its first 3).
+// 4d. Task 432/433: the EXPLICIT target picks on the real route (owner,
+//     Task 433: "Make target language upto 6 languages for ai language
+//     translation") — picks OVERRIDE the derivation (no secondary needed),
+//     mint Make entries for EXACTLY the picked languages, and the cap-6
+//     holds server-side (a 9-code csv mints only its first 6).
 {
   const { j } = await mintClean(`sync_id=p432-picks-${TS}&sub_langs_primary=en&tr_enabled=on&tr_provider=googletranslate&tr_target_langs=ja,hi`);
   const mkJa = makesOf(j, /Make Japanese \(AI\)/);
@@ -164,9 +162,15 @@ const mintClean = async (q) => {
   const refs = [...mkJa, ...mkHi].map(refFromTrack).filter(Boolean);
   ok(mkJa.length >= 1 && mkHi.length >= 1, `432: explicit picks mint Make Japanese (AI) + Make Hindi (AI) with NO secondary (${mkJa.length}+${mkHi.length})`);
   ok(refs.length && refs.every((rr) => rr.p === 'xlat' && (rr.to === 'ja' || rr.to === 'hi') && rr.src?.l !== rr.to), '432: the picked refs decode xlat{to=ja|hi} with self-translation refused');
-  const { j: j2 } = await mintClean(`sync_id=p432-cap-${TS}&sub_langs_primary=en&tr_enabled=on&tr_provider=googletranslate&tr_target_langs=ko,hi,ar,fr,de`);
+  // Task 433: six picks mint IN FULL (the Task-432-era 3-cap is gone)…
+  const { j: j6 } = await mintClean(`sync_id=p433-six-${TS}&sub_langs_primary=en&tr_enabled=on&tr_provider=googletranslate&tr_target_langs=ko,hi,ar,fr,de,es`);
+  const sixMinted = [...new Set(makesOf(j6).map((s) => refFromTrack(s)?.to).filter(Boolean))];
+  ok(sixMinted.length > 0 && sixMinted.every((t) => ['ko', 'hi', 'ar', 'fr', 'de', 'es'].includes(t)), `433: six picks mint IN FULL (cap 6; got: ${sixMinted.join(',') || 'none'})`);
+  ok(['ko', 'hi', 'ar', 'fr', 'de', 'es'].every((t) => sixMinted.includes(t)), `433: all six directions mint (got: ${sixMinted.join(',')})`);
+  // …and a 9-code csv is server-capped at 6.
+  const { j: j2 } = await mintClean(`sync_id=p433-cap-${TS}&sub_langs_primary=en&tr_enabled=on&tr_provider=googletranslate&tr_target_langs=ko,hi,ar,fr,de,es,pt,it,nl`);
   const capMinted = [...new Set(makesOf(j2).map((s) => refFromTrack(s)?.to).filter(Boolean))];
-  ok(capMinted.length > 0 && capMinted.every((t) => ['ko', 'hi', 'ar'].includes(t)), `432: the cap-3 holds server-side — only the first 3 picks mint (got: ${capMinted.join(',') || 'none'})`);
+  ok(capMinted.length > 0 && capMinted.every((t) => ['ko', 'hi', 'ar', 'fr', 'de', 'es'].includes(t)), `433: the cap-6 holds server-side — only the first 6 picks mint (got: ${capMinted.join(',') || 'none'})`);
 }
 
 console.log(`\nPROBE428: ${pass} pass, ${fail} fail${fails.length ? ` — ${fails.join(' | ')}` : ''}`);

@@ -88,6 +88,8 @@ Secrets and connection strings go in the Render dashboard (or a gitignored
 | `EGRESS_RELAY_URL` / `EGRESS_PROXY_URL` | Generic fallback relay/proxy for gated sources |
 | `STREAM_CACHE_DB` | Set `0` to disable the persistent card cache |
 | `UPLOAD_RETENTION_DAYS` | Durable-upload purge age (`0` disables) |
+| `PRUNE_INTERVAL` | Seconds between inactivity-prune checks (default `86400` = 1 day; `0` disables) |
+| `PRUNE_MAX_DAYS` | Accounts with no activity for this many days are auto-deleted with all their config versions (default `30`) |
 
 ## Deployment
 

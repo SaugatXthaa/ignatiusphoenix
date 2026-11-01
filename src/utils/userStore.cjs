@@ -1072,7 +1072,14 @@ async function cleanupOldUploads(days) {
   // 0 disables). The sid→owner map had NO retention path — every config-version
   // share minted a row forever. Stale sids past 90 days are dead install URLs
   // (Render restarts have long since wiped the /tmp snapshots they point at).
-  const sidDays = parseInt(process.env.VERSION_SID_RETENTION_DAYS ?? 90, 10);
+  const sidDaysRaw = parseInt(process.env.VERSION_SID_RETENTION_DAYS ?? 90, 10);
+  // Task 434: version_sids.updated_at is a prune activity anchor — the
+  // retention must never run SHORTER than the prune horizon (+7 margin), or
+  // an account whose last activity was a version bridge would look older
+  // than it is and the prune could eat a live account.
+  const sidDays = Number.isFinite(sidDaysRaw) && sidDaysRaw > 0
+    ? Math.max(sidDaysRaw, pruneMaxDays() + 7)
+    : sidDaysRaw;
   if (Number.isFinite(sidDays) && sidDays > 0) {
     try {
       const r = await runQuery('DELETE FROM version_sids WHERE updated_at < ?',
@@ -1086,7 +1093,15 @@ async function cleanupOldUploads(days) {
   // history only ever meaningfully reads recent versions (a hint older than a
   // month can no longer drive any update decision), so the oldest rows are
   // pure dead weight. Rows are tiny; this is hygiene, not rescue.
-  const hintDays = parseInt(process.env.INSTALL_HINT_RETENTION_DAYS ?? 30, 10);
+  // Task 434: last_seen is the prune's STRONGEST activity anchor (every
+  // manifest/streams fetch) — the retention never runs SHORTER than the prune
+  // horizon (+7 margin), or an account that streams daily but rarely saves
+  // would look stale and the prune could eat a live account. 0 keeps its
+  // explicit-disable semantics.
+  const hintDaysRaw = parseInt(process.env.INSTALL_HINT_RETENTION_DAYS ?? 30, 10);
+  const hintDays = Number.isFinite(hintDaysRaw) && hintDaysRaw > 0
+    ? Math.max(hintDaysRaw, pruneMaxDays() + 7)
+    : hintDaysRaw;
   if (Number.isFinite(hintDays) && hintDays > 0) {
     try {
       const r = await runQuery('DELETE FROM install_hints WHERE last_seen < ?',
@@ -2085,6 +2100,211 @@ async function freshStartWipe() {
   return { armed: true, alreadyDone: false, wiped };
 }
 
+// ── Task 434: INACTIVITY PRUNE — auto-delete inactive user configurations ──
+// Owner order: "Create a automatically delete inactive user configurations
+// uuid credentials with their config versions and their all configurations
+// files and everything from the database that is saved, but don't delete if
+// users uuid is active but their config version is not active for more than
+// 30 days, only delete config versions together with their main uuid if
+// their main uuid is inactive for more than 30 days."
+//
+// SEMANTICS (exactly the owner's rule):
+//   • Activity is measured at the ACCOUNT (uuid) level, never per version.
+//     An account active within the horizon keeps EVERYTHING — including
+//     config versions untouched far longer than the horizon.
+//   • An account whose freshest durable activity anchor is OLDER than the
+//     horizon is deleted together with its credentials (both account
+//     tables), every config version it ever bridged (version_sids rows +
+//     their sync-store snapshots + the account's own store entry) and every
+//     per-account row (trusted_uuids, install_hints, activity_events) — the
+//     same ritual as the Danger-Zone delete route, then the freed pages are
+//     handed back with a full VACUUM (the "free up the spaces" clause).
+//   • PRUNE_INTERVAL (SECONDS, default 86400 = 1 day) — how often the check
+//     runs. PRUNE_INTERVAL=0 disables the loop entirely (the kill switch).
+//     Values below 60 are floored to 60 so a typo can never make this a hot
+//     loop against the store.
+//   • PRUNE_MAX_DAYS (DAYS, default 30) — the inactivity horizon. Floored at
+//     1; garbage falls back to the 30-day default (0 as "prune everything"
+//     is refused by design).
+//
+// ACTIVITY ANCHORS (durable, per uuid — the FRESHEST of any wins):
+//   install_hints.last_seen   — every manifest/streams fetch an install makes
+//   user_configs.updated_at   — every configure-page save / login mirror
+//   users.created_at          — account birth (a brand-new account can never
+//                               be pruned before it could even go inactive)
+//   version_sids.updated_at   — version bridge/activation writes
+//   activity_events.t         — dashboard "Recent changes" pushes
+//   trusted_uuids.trusted_at  — device-trust gestures
+// A missing anchor NEVER reads as old: an account whose dates cannot be
+// established is kept (delete only what can be PROVEN stale).
+
+const PRUNE_LOG = '[Prune]';
+const PRUNE_BATCH_CAP = 500;   // per-run ceiling — a bug can never nuke the whole table in one pass
+
+function pruneIntervalSeconds() {
+  const raw = String(process.env.PRUNE_INTERVAL ?? '').trim();
+  if (raw === '') return 86400;                    // spec default: check every 1 day
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 0) return 86400;  // garbage → default (never silently disabled)
+  if (n === 0) return 0;                           // the kill switch
+  return Math.max(60, Math.round(n));              // floor: no hot loop
+}
+
+function pruneMaxDays() {
+  const raw = String(process.env.PRUNE_MAX_DAYS ?? '').trim();
+  if (raw === '') return 30;                       // spec default: 30 days
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return 30;    // garbage / 0 → default
+  return Math.max(1, Math.round(n));
+}
+
+// Timestamp cells arrive in two shapes: SQLite STRFTIME text
+// ('YYYY-MM-DD HH:MM:SS', UTC, from the created_at/updated_at/trusted_at
+// defaults and sqlPool.nowStr()) and integer epoch-ms (last_seen / t /
+// version_sids.updated_at). Returns 0 for anything it cannot date — 0 never
+// wins a MAX() and never reads as "stale".
+const PRUNE_UTC_TEXT_RE = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}/;
+function pruneEpochOf(cell) {
+  if (cell == null) return 0;
+  if (typeof cell === 'number' && Number.isFinite(cell)) return cell;
+  if (typeof cell === 'bigint') return Number(cell);
+  if (typeof cell !== 'string') return 0;
+  const s = cell.trim();
+  if (!s) return 0;
+  if (/^\d{12,}$/.test(s)) { const n = Number(s); return Number.isFinite(n) ? n : 0; } // epoch-ms as text
+  if (PRUNE_UTC_TEXT_RE.test(s)) {
+    const t = Date.parse(s.replace(' ', 'T') + (/[zZ]$|[+-]\d{2}:?\d{2}$/.test(s) ? '' : 'Z'));
+    if (Number.isFinite(t)) return t;
+  }
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? t : 0;
+}
+
+let pruneRunning = false;
+async function pruneInactiveUsers({ now = Date.now() } = {}) {
+  if (pruneRunning) return { skipped: 'already-running' };
+  if (!enabled()) return { skipped: 'store-disabled' };
+  if (!(await initialize().catch(() => false))) return { skipped: 'store-unavailable' };
+  pruneRunning = true;
+  const maxDays = pruneMaxDays();
+  const cutoff = now - maxDays * 24 * 60 * 60 * 1000;
+  const out = { candidates: 0, pruned: 0, kept: 0, victims: [] };
+  try {
+    // ONE pass per table (never per-uuid queries): the freshest anchor is
+    // merged in JS. All six reads are best-effort — a missing table predates
+    // a migration and simply contributes no anchors.
+    const reads = await Promise.all([
+      getQueryAll('SELECT user_uuid, updated_at FROM user_configs', []).catch(() => []),
+      getQueryAll('SELECT uuid, created_at FROM users', []).catch(() => []),
+      getQueryAll('SELECT user_uuid, MAX(last_seen) AS m FROM install_hints GROUP BY user_uuid', []).catch(() => []),
+      getQueryAll('SELECT user_uuid, MAX(updated_at) AS m FROM version_sids GROUP BY user_uuid', []).catch(() => []),
+      getQueryAll("SELECT uuid, MAX(t) AS m FROM activity_events WHERE uuid != '' GROUP BY uuid", []).catch(() => []),
+      getQueryAll('SELECT user_uuid, MAX(trusted_at) AS m FROM trusted_uuids GROUP BY user_uuid', []).catch(() => []),
+    ]);
+    const anchors = new Map();
+    const bump = (uuid, cell) => {
+      const k = String(uuid || '');
+      if (!k) return;
+      const t = pruneEpochOf(cell);
+      if (!t) return;                       // un-datable → contributes nothing
+      const cur = anchors.get(k) || 0;
+      if (t > cur) anchors.set(k, t);
+    };
+    for (const r of reads[0]) bump(r.user_uuid, r.updated_at);
+    for (const r of reads[1]) bump(r.uuid, r.created_at);
+    for (const r of reads[2]) bump(r.user_uuid, r.m);
+    for (const r of reads[3]) bump(r.user_uuid, r.m);
+    for (const r of reads[4]) bump(r.uuid, r.m);
+    for (const r of reads[5]) bump(r.user_uuid, r.m);
+    // Candidates: any uuid that EXISTS in either account table.
+    const seen = new Set();
+    const candidates = [];
+    for (const r of reads[0]) { const u = String(r.user_uuid || ''); if (isUuid(u) && !seen.has(u)) { seen.add(u); candidates.push(u); } }
+    for (const r of reads[1]) { const u = String(r.uuid || ''); if (isUuid(u) && !seen.has(u)) { seen.add(u); candidates.push(u); } }
+    out.candidates = candidates.length;
+    for (const uuid of candidates) {
+      if (out.pruned >= PRUNE_BATCH_CAP) { out.batchCapped = true; break; }
+      const last = anchors.get(uuid) || 0;
+      // No anchor at all (or a fresh one): KEEP. Only deletable when the
+      // freshest anchor is PROVEN older than the horizon.
+      if (!last || last >= cutoff) { out.kept++; continue; }
+      // ── victim: the EXACT Danger-Zone deletion ritual ──
+      try {
+        const sidsToPurge = [sidForUuid(uuid)];
+        try {
+          // Enumerate the embedded config versions BEFORE the rows die (the
+          // route's step) — the durable owner map below still covers every
+          // sid this account ever bridged if this read fails.
+          const cfg = await getUserConfig(uuid);
+          if (cfg && Array.isArray(cfg.local_versions)) {
+            for (const v of cfg.local_versions) {
+              const sid = require('./configSync.cjs').normaliseSid(v && v.id);
+              if (sid && !sidsToPurge.includes(sid)) sidsToPurge.push(sid);
+            }
+          }
+        } catch { /* owner-map enumeration still runs */ }
+        try {
+          for (const sid of await listVersionSidsForOwner(uuid)) {
+            if (!sidsToPurge.includes(sid)) sidsToPurge.push(sid);
+          }
+        } catch { /* the embedded enumeration above still covers the final config */ }
+        await deleteUserByUuid(uuid);
+        for (const sid of sidsToPurge) require('./configSync.cjs').deleteConfig(sid);
+        const daysIdle = Math.round((now - last) / 86400000);
+        out.pruned++;
+        out.victims.push({ uuid, daysIdle, sids: sidsToPurge.length });
+        console.log(`${PRUNE_LOG} deleted inactive account ${uuid} (idle ${daysIdle}d > ${maxDays}d; ${sidsToPurge.length} sync-store sid(s) purged)`);
+      } catch (e) {
+        console.log(`${PRUNE_LOG} delete FAILED for ${uuid}: ${String(e && e.message || e).slice(0, 140)}`);
+      }
+    }
+    // Orphan sweep: version_sids rows whose owner no longer exists in either
+    // account table (left by an earlier partial run) and are older than the
+    // horizon — their snapshots died with the account; the map rows are dead
+    // weight. Never touches a live account's rows.
+    try {
+      const orph = await runQuery(
+        `DELETE FROM version_sids WHERE updated_at < ?
+         AND user_uuid NOT IN (SELECT user_uuid FROM user_configs)
+         AND user_uuid NOT IN (SELECT uuid FROM users)`,
+        [cutoff]);
+      const n = Number(orph?.rowCount ?? orph?.changes ?? 0);
+      if (n > 0) { out.orphanSids = n; console.log(`${PRUNE_LOG} orphaned version-sid rows removed: ${n}`); }
+    } catch { /* best-effort */ }
+    // Space reclaim (owner: "free up the spaces that it took automatically
+    // after uuid credentials permanently deleted"): DELETE only moves pages
+    // to the freelist — storageMaintenance's full VACUUM rebuild hands them
+    // back to the file. Only runs on real deletions; a no-op pass must never
+    // rebuild the file hourly.
+    if (out.pruned > 0) {
+      try { const r = await storageMaintenance({ full: true }); if (r && r.ok) out.vacuum = r.steps; } catch { /* hygiene never fatal */ }
+    }
+  } finally {
+    pruneRunning = false;
+  }
+  return out;
+}
+
+// The scheduler: one boot pass (delayed past the fresh-start/retention/vacuum
+// boot chain — fresh-start MUST precede every other store touch) and then
+// every PRUNE_INTERVAL seconds. The interval timer is unref'd so the loop can
+// never hold the process open. Idempotent: calling it twice arms nothing new.
+let pruneLoopStarted = false;
+function startPruneLoop({ log = console.log, bootDelayMs = 90 * 1000 } = {}) {
+  if (pruneLoopStarted) return;
+  pruneLoopStarted = true;
+  const secs = pruneIntervalSeconds();
+  const maxDays = pruneMaxDays();
+  if (secs <= 0) { log(`${PRUNE_LOG} disabled (PRUNE_INTERVAL=0)`); return; }
+  const run = () => pruneInactiveUsers().then((r) => {
+    if (r && r.skipped) log(`${PRUNE_LOG} pass skipped: ${r.skipped}`);
+    else if (r && (r.pruned > 0 || r.orphanSids > 0)) log(`${PRUNE_LOG} pass: ${r.pruned} account(s) deleted, ${r.kept} kept (of ${r.candidates})${r.orphanSids ? `, ${r.orphanSids} orphan sid row(s)` : ''}${r.vacuum ? `; vacuum: ${r.vacuum}` : ''}`);
+  }).catch((e) => log(`${PRUNE_LOG} pass FAILED: ${String(e && e.message || e).slice(0, 140)}`));
+  setTimeout(run, Math.max(0, bootDelayMs)).unref();
+  setInterval(run, secs * 1000).unref();
+  log(`${PRUNE_LOG} armed — checks every ${secs}s, inactivity horizon ${maxDays}d (PRUNE_INTERVAL / PRUNE_MAX_DAYS)`);
+}
+
 module.exports = {
   initialize, enabled, health,
   encodeConfigBlob, decodeConfigBlob, MAX_DURABLE_CONFIG_BYTES,
@@ -2092,6 +2312,8 @@ module.exports = {
   verifyUserGetConfigAndHash, verifyUserAndGetConfig, rehashDowngradeAsync,
   saveUserConfig, getUserConfig, getUser, verifyPassword, verifyPasswordGetHash,
   trustUUID, isUUIDTrusted, untrustUUID, deleteUserByUuid,
+  // Task 434: inactivity prune (PRUNE_INTERVAL / PRUNE_MAX_DAYS)
+  pruneInactiveUsers, startPruneLoop, pruneIntervalSeconds, pruneMaxDays,
   // Task 404: addon auth mode (account protection)
   setAddonProtected, isAddonProtected, loadAddonProtectedUuids,
   sidForUuid, isUuid, rehydrateIntoSyncStore, listAccountUuids,

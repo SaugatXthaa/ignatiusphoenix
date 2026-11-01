@@ -336,7 +336,7 @@ ok(idx.includes('phoenix-make-'), 'route: Make entries minted');
 ok(idx.includes("key: 'subsro_api_key'") && idx.includes("key: 'tr_enabled'"), 'manifest: new keys registered');
 ok(idx.includes("key: 'tr_multi'") && idx.includes("key: 'tr_providers'"), 'manifest: the Task-428 multi-provider keys registered');
 ok(!idx.includes("key: 'tr_model'") && !idx.includes("key: 'tr_workflow'") && !idx.includes("key: 'tr_secondary_enabled'") && !idx.includes("key: 'tr_secondary_provider'") && !idx.includes("key: 'tr_source_langs'") && !idx.includes("key: 'tr_bypass_cache'"), 'manifest: the six REMOVED Task-428 keys stay GONE');
-ok(idx.includes("key: 'tr_target_langs'"), '432: tr_target_langs is REGISTERED again (the Task-427 field back, cap 3, explicit override)');
+ok(idx.includes("key: 'tr_target_langs'"), '433: tr_target_langs is REGISTERED (the Task-427 field, explicit override, cap 6 since Task 433)');
 ok(idx.includes("key: 'tr_learn_enabled'") && idx.includes("key: 'tr_learn_langs'"), 'manifest: the Task-429 learn keys are REGISTERED (Learn Mode returns)');
 ok(idx.includes('Dual subtitles (merge primary + secondary) — Experimental'), 'manifest: dual carries the EXPERIMENTAL mark');
 ok(idx.includes("makeCount ? `make=${makeCount}` : null"), 'route: debug header carries make count');
@@ -523,7 +523,7 @@ ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their 
   ok(s.multi === false && s.providers.length === 0, 'no tr_multi → single-provider shape');
 }
 
-// ── 16. Task 432: explicit target picks (cap 3, override with fallback) ─
+// ── 16. Task 432/433: explicit target picks (cap 6, override with fallback) ─
 {
   // OVERRIDE: picks win over the secondary derivation.
   const cfg = normalizeConfig({
@@ -532,11 +532,16 @@ ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their 
   }, { allSourceIds: new Set() });
   eq(cfg.subTranslation.targets, ['ja', 'hi', 'zz'], '432: explicit picks OVERRIDE the secondary derivation (lowercased, deduped, shape-filtered)');
   eq(cfg.subTranslation.sourceLangs, ['en'], '432: the source gate stays the primary/secondary derivation (picks never touch it)');
-  // CAP: a 4th+ pick never rides.
+  // CAP: a 7th+ pick never rides — and the cap is 6 since Task 433 (a
+  // 6-pick csv rides IN FULL, the Task-432-era 3-pick ceiling is gone).
   const cfg2 = normalizeConfig({
     tr_enabled: 'on', tr_provider: 'gemini', tr_gemini_api_key: 'g', tr_target_langs: 'ko,hi,ar,fr,de,es',
   }, { allSourceIds: new Set() });
-  eq(cfg2.subTranslation.targets, ['ko', 'hi', 'ar'], `432: picks capped at 3 (got ${cfg2.subTranslation.targets.join(',')})`);
+  eq(cfg2.subTranslation.targets, ['ko', 'hi', 'ar', 'fr', 'de', 'es'], `433: six picks ride IN FULL (cap 6; got ${cfg2.subTranslation.targets.join(',')})`);
+  const cfg2b = normalizeConfig({
+    tr_enabled: 'on', tr_provider: 'gemini', tr_gemini_api_key: 'g', tr_target_langs: 'ko,hi,ar,fr,de,es,pt,it',
+  }, { allSourceIds: new Set() });
+  eq(cfg2b.subTranslation.targets, ['ko', 'hi', 'ar', 'fr', 'de', 'es'], `433: picks capped at 6 (got ${cfg2b.subTranslation.targets.join(',')})`);
   // FALLBACK: no picks → the Task-428 merge stays the source of truth.
   const cfg3 = normalizeConfig({ tr_enabled: 'on', tr_provider: 'gemini', sub_langs_primary: 'en', sub_langs_secondary: 'ko', tr_gemini_api_key: 'g' }, { allSourceIds: new Set() });
   eq(cfg3.subTranslation.targets, ['ko'], '432: no picks → the secondary derivation rides (no install changes behavior)');
@@ -558,12 +563,15 @@ ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their 
   const oldT = process.env.TR_TARGET_LANGS;
   process.env.TR_TARGET_LANGS = 'JA, ko, fr, de';
   const ev = envTrConfig();
-  eq(ev.targets, ['ja', 'ko', 'fr'], '432: env rung TR_TARGET_LANGS carries the picks, capped at 3');
+  eq(ev.targets, ['ja', 'ko', 'fr', 'de'], '433: env rung TR_TARGET_LANGS carries the picks — 4 now ride (cap 6)');
+  process.env.TR_TARGET_LANGS = 'ko,hi,ar,fr,de,es,pt';
+  const ev2 = envTrConfig();
+  eq(ev2.targets, ['ko', 'hi', 'ar', 'fr', 'de', 'es'], '433: env rung picks capped at 6');
   if (oldT === undefined) delete process.env.TR_TARGET_LANGS; else process.env.TR_TARGET_LANGS = oldT;
   // UI needles: the selector, its cap label, the picker panel, the meta override
   ok(ui.includes('"Target languages"'), '432 UI: the Target languages option-block renders in the AI section');
-  ok(ui.includes('Select target languages (max 3)'), '432 UI: the picker panel carries the max-3 label');
-  ok(ui.includes("prev.length >= 3 ? prev : [...prev, code]"), '432 UI: a 4th pick is refused in the picker');
+  ok(ui.includes('Select target languages (max 6)'), '433 UI: the picker panel carries the max-6 label');
+  ok(ui.includes("prev.length >= 6 ? prev : [...prev, code]"), '433 UI: a 7th pick is refused in the picker');
   ok(ui.includes('(Array.isArray(trTargets) && trTargets.length) ? trTargets : (subSecondaryLangs.length ? subSecondaryLangs'), '432 UI: the meta shows the EFFECTIVE targets (picks first, derivation fallback)');
   ok(ui.includes('config.tr_target_langs = trTargets.join(",")'), '432 UI: the save path emits the picks csv');
 }
