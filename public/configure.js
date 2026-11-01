@@ -1632,7 +1632,7 @@ const TR_PROVIDERS_UI = [
   { id: "mistral", label: "Mistral", configKey: "tr_mistral_api_key", keyRequired: true, defaultModel: "mistral-small-latest", hint: "console.mistral.ai" },
   { id: "openrouter", label: "OpenRouter", configKey: "tr_openrouter_api_key", keyRequired: true, defaultModel: "openai/gpt-4o-mini", hint: "openrouter.ai — one key, many models" },
   { id: "cfworkers", label: "Cloudflare AI", configKey: "tr_cloudflare_api_key", keyRequired: true, defaultModel: "@cf/meta/llama-3.1-8b-instruct", hint: "key format: ACCOUNT_ID|API_TOKEN" },
-  { id: "googletranslate", label: "Google Translate", configKey: "", keyRequired: false, defaultModel: "", hint: "no key needed — unofficial free endpoint" },
+  { id: "googletranslate", label: "Google Translate", configKey: "", keyRequired: false, defaultModel: "", hint: "no key needed — unofficial free endpoint (Google IP-throttles some datacenter hosts; a keyed provider is the reliable path there)" },
   { id: "custom", label: "Custom (OpenAI-compatible)", configKey: "tr_custom_api_key", keyRequired: false, defaultModel: "", hint: "Ollama / LM Studio / LocalAI — needs base URL + model" },
 ];
 const TR_PROVIDER_IDS_UI = TR_PROVIDERS_UI.map((p) => p.id);
@@ -10023,7 +10023,7 @@ function App() {
                         (() => {
                           const p = TR_PROVIDERS_UI.find((x) => x.id === trSecondaryProvider);
                           if (!p) return h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, "Pick a second provider — it only fires when the main one fails.");
-                          if (!p.configKey) return h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, `${p.label} needs no key — ${p.hint}`);
+                          if (!p.configKey) return h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, `${p.label} — ${p.hint}`);
                           return h("div", { style: { display: "grid", gap: "6px" } },
                             h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
                               h("span", { style: { fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } }, `${p.label} API key (fallback)`),

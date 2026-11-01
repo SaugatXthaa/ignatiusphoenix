@@ -68,7 +68,7 @@ export const TR_PROVIDERS = Object.freeze([
   { id: 'mistral', label: 'Mistral', configKey: 'tr_mistral_api_key', keyRequired: true, defaultModel: 'mistral-small-latest', keyHint: 'console.mistral.ai' },
   { id: 'openrouter', label: 'OpenRouter', configKey: 'tr_openrouter_api_key', keyRequired: true, defaultModel: 'openai/gpt-4o-mini', keyHint: 'openrouter.ai — one key, many models' },
   { id: 'cfworkers', label: 'Cloudflare Workers AI', configKey: 'tr_cloudflare_api_key', keyRequired: true, defaultModel: '@cf/meta/llama-3.1-8b-instruct', keyHint: 'format: ACCOUNT_ID|API_TOKEN' },
-  { id: 'googletranslate', label: 'Google Translate', configKey: '', keyRequired: false, defaultModel: '', keyHint: 'no key needed — unofficial free endpoint' },
+  { id: 'googletranslate', label: 'Google Translate', configKey: '', keyRequired: false, defaultModel: '', keyHint: 'no key needed — unofficial free endpoint (Google IP-throttles some datacenter hosts; a keyed provider is the reliable path there)' },
   { id: 'custom', label: 'Custom (OpenAI-compatible)', configKey: 'tr_custom_api_key', keyRequired: false, needsUrl: true, defaultModel: '', keyHint: 'Ollama / LM Studio / LocalAI — needs base URL + model' },
 ]);
 
