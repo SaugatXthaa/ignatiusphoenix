@@ -9827,15 +9827,14 @@ function App() {
                   // Learn targets mint "Learn {Language} (AI)" picker entries
                   // whose output is dual-language cues — translation bold on
                   // top, the original line beneath.
-                  // Task 430 (owner: "fix this learn mode its little off, make
-                  // it show options little inside, make it to show exactly
-                  // like other options"): the double-surface wrapper block is
-                  // gone — the toggle row is the SAME option-row pattern as
-                  // the Dual subtitles row below, the chooser is the SAME
-                  // option-block pattern as the Primary/Secondary language
-                  // blocks, and the whole group sits a modest 18px inset so
-                  // it reads as the dependent setting it is.
-                  trEnabled ? h("div", { style: { marginTop: "14px", marginLeft: "18px" } },
+                  // Task 431 (owner: "Keep the learn mode in same level of
+                  // the secondary language and dual mode, its too inside"):
+                  // the 18px inset is GONE — the toggle row and the chooser
+                  // render at the SAME left edge as the Secondary language
+                  // block above and the Dual subtitles row below (the exact
+                  // same option-row / option-block patterns, no wrapper
+                  // margin).
+                  trEnabled ? h("div", { style: { marginTop: "14px" } },
                     h("div", { className: "option-row", style: { marginBottom: trLearnEnabled ? "10px" : "0" } },
                       h("span", { className: "option-label" }, "Learn mode", h("span", { className: "help-icon", "data-tooltip": "AI Learn Mode — mints Learn {Language} (AI) subtitle entries that show the translation bold on top with the original line beneath, for language learning. Pick the learn languages below; requires AI translation to be enabled." }, "?")),
                       h("button", { type: "button", role: "switch", "aria-checked": trLearnEnabled, "aria-label": "Learn mode on/off", className: `switch${trLearnEnabled ? " is-on" : ""}`, onClick: () => setTrLearnEnabled((v) => !v) }),
@@ -9900,7 +9899,21 @@ function App() {
                 h("section", { className: "section", style: { marginTop: "16px" } },
                   h("div", { className: "section-header" },
                     h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "AI Translation"),
-                    h("span", { className: "section-meta" }, `${trEnabled ? "on" : "off"} · ${1 + (trMulti ? trProviders.length : 0)} provider${1 + (trMulti ? trProviders.length : 0) === 1 ? "" : "s"}`),
+                    // Task 431 (owner: "check if the ai languages are showing
+                    // or not if users choose the primary and secondary
+                    // Language … Make sure primary and secondary language
+                    // choosing options works also for the ai translation
+                    // languages"): the meta shows the DERIVED AI languages
+                    // live — the exact addonConfig derivation (secondary,
+                    // else primary, else English) — so the Languages picks
+                    // visibly drive the AI directions as they change.
+                    h("span", { className: "section-meta" }, (() => {
+                      const n = 1 + (trMulti ? trProviders.length : 0);
+                      if (!trEnabled) return `off · ${n} provider${n === 1 ? "" : "s"}`;
+                      const targets = subSecondaryLangs.length ? subSecondaryLangs : (subPrimaryLangs.length ? subPrimaryLangs : ["en"]);
+                      const shown = targets.slice(0, 4).map((c) => subLangLabel(c)).join(", ");
+                      return `on · ${n} provider${n === 1 ? "" : "s"} · → ${shown}${targets.length > 4 ? ` +${targets.length - 4} more` : ""}`;
+                    })()),
                   ),
                   h("div", { className: "option-row", style: { marginBottom: "12px" } },
                     h("span", { className: "option-label" }, "Enable AI translation"),

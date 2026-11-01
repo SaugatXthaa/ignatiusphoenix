@@ -125,16 +125,24 @@ out.checks.learnBetweenSecondaryAndDual = await page.evaluate(() => {
 await page.locator('button[aria-label="Learn mode on/off"]').click();
 await page.waitForTimeout(400);
 out.checks.learnChooserAppears = (await page.locator('button.sub-dd-box', { hasText: 'Select learn languages' }).count()) === 1;
-// 5a-430 (owner: "make it show options little inside, make it to show exactly
-// like other options"): the learn group is INSET — its option-row sits 18px
-// right of the Dual subtitles row (the same row pattern, so the delta is the
-// wrapper's margin) — and the chooser is the SAME option-block pattern as the
-// Primary/Secondary language blocks (label + sub-dd-box inside one block).
+// 5a-431 (owner: "Keep the learn mode in same level of the secondary language
+// and dual mode, its too inside"): the inset is GONE — the learn option-row
+// sits at the SAME left edge as the Dual subtitles row (delta 0) and the
+// chooser is the SAME option-block pattern as the Primary/Secondary language
+// blocks (label + sub-dd-box inside one block).
 out.checks.learnInsetVsDual = await page.evaluate(() => {
   const rowOf = (t) => [...document.querySelectorAll('.option-row')].find((n) => (n.textContent || '').includes(t));
   const learn = rowOf('Learn mode'); const dual = rowOf('Dual subtitles');
   if (!learn || !dual) return -1;
   return Math.round(learn.getBoundingClientRect().left - dual.getBoundingClientRect().left);
+});
+// 5a-431b: the learn row also sits at the SAME left edge as the Secondary
+// language block's label (the owner's "same level of the secondary language").
+out.checks.learnLevelVsSecondary = await page.evaluate(() => {
+  const lbl = (t) => [...document.querySelectorAll('.option-label')].find((n) => (n.textContent || '').includes(t));
+  const sec = lbl('Secondary language'); const learn = lbl('Learn mode');
+  if (!sec || !learn) return -1;
+  return Math.round(learn.getBoundingClientRect().left - sec.getBoundingClientRect().left);
 });
 out.checks.learnRowAndBlockPattern = await page.evaluate(() => {
   const learnRow = [...document.querySelectorAll('.option-row')].find((n) => (n.textContent || '').includes('Learn mode'));
@@ -156,6 +164,30 @@ await page.evaluate(() => document.querySelector('.sub-dd-backdrop')?.click());
 await page.waitForTimeout(300);
 // 5a-429 cleanup: learn back off for the rest of the run.
 await page.locator('button[aria-label="Learn mode on/off"]').click();
+await page.waitForTimeout(300);
+
+// 5a-431. the AI languages DISPLAY (owner: "check if the ai languages are
+//     showing or not if users choose the primary and secondary Language …
+//     Make sure primary and secondary language choosing options works also
+//     for the ai translation languages"): the AI section meta shows the
+//     derived targets live — the ['en'] fallback with nothing picked, then
+//     flipping to the picked secondary language (the merge contract: the
+//     Languages picks drive the AI directions).
+out.checks.aiMetaFallbackEn = (await aiSec.locator('.section-meta', { hasText: '→ English' }).count()) === 1;
+const sBox = page.locator('button.sub-dd-box').nth(1); // primary → secondary order
+await sBox.scrollIntoViewIfNeeded();
+await sBox.click({ force: true });
+await page.waitForTimeout(400);
+out.checks.secondaryPanel = (await page.locator('.sub-dd-panel[aria-label="Select secondary languages"]').count()) === 1;
+await page.locator('.sub-dd-panel[aria-label="Select secondary languages"] input.sub-dd-filter').fill('Korean');
+await page.waitForTimeout(400);
+await page.locator('.sub-dd-panel[aria-label="Select secondary languages"] .sub-dd-row', { hasText: 'Korean' }).first().click({ force: true });
+await page.waitForTimeout(300);
+out.checks.aiMetaFollowsSecondary = (await aiSec.locator('.section-meta', { hasText: '→ Korean' }).count()) === 1;
+// restore: untick Korean, close the panel — clean state for 5b.
+await page.locator('.sub-dd-panel[aria-label="Select secondary languages"] .sub-dd-row', { hasText: 'Korean' }).first().click({ force: true });
+await page.waitForTimeout(200);
+await page.evaluate(() => document.querySelector('.sub-dd-backdrop')?.click());
 await page.waitForTimeout(300);
 
 // 5b-429. dual ON: the Live Preview STAYS (a styling demo, not an
@@ -301,7 +333,8 @@ const pass = out.consoleErrors.length === 0 && out.pageErrors.length === 0
   && c.workflowSegGone && c.sourceDropdownGone && c.targetDropdownGone && c.bypassGone
   && c.learnToggleAppearsAfterAiOn && c.learnBetweenSecondaryAndDual
   && c.learnChooserAppears && c.learnPanelOpens && c.learnRowTicks
-  && c.learnInsetVsDual >= 14 && c.learnInsetVsDual <= 22 && c.learnRowAndBlockPattern
+  && c.learnInsetVsDual === 0 && c.learnLevelVsSecondary === 0 && c.learnRowAndBlockPattern
+  && c.aiMetaFallbackEn && c.secondaryPanel && c.aiMetaFollowsSecondary
   && c.footerLegalOnly === 'ok'
   && c.geminiKeyBox && c.testProviderBtn && c.customFieldsAppear
   && c.multiPillsActive && c.keyBoxesBelowFirst && c.failoverLabels && c.perBoxTestButtons

@@ -198,14 +198,18 @@ chain('tr_learn_langs (Task 429 Learn Mode re-add)', {
 // Task 429: the learn UI contract — the toggle lives UNDER the Secondary
 // language block (inside the Languages card), renders ONLY while AI
 // translation is enabled, and the chooser rides the shared dropdown.
-// Task 430 re-pin (owner: "make it show options little inside, make it to
-// show exactly like other options"): the double-surface wrapper block is
-// gone — the group is a plain inset wrapper (18px) whose toggle row is the
-// SAME option-row pattern as the Dual row and whose chooser is the SAME
-// option-block pattern as the Primary/Secondary language blocks.
+// Task 431 re-pin (owner: "Keep the learn mode in same level of the secondary
+// language and dual mode, its too inside"): the 18px inset is GONE — the
+// group renders at the SAME left edge as the Secondary block and the Dual
+// row; the toggle row is still the SAME option-row pattern and the chooser
+// still the SAME option-block pattern as the language blocks.
 ok(ui.indexOf('"Learn mode on/off"') > ui.indexOf('"Select secondary languages"') && ui.indexOf('"Learn mode on/off"') < ui.indexOf('"Dual subtitles on/off"'), '429 learn toggle renders between the Secondary dropdown and the Dual row');
-ok(/trEnabled \? h\("div", \{ style: \{ marginTop: "14px", marginLeft: "18px" \} \},\s*h\("div", \{ className: "option-row", style: \{ marginBottom: trLearnEnabled \? "10px" : "0" \} \},\s*h\("span", \{ className: "option-label" \}, "Learn mode"/.test(ui), '430 learn group is the 18px-inset wrapper + SAME option-row pattern (trEnabled-gated)');
+ok(/trEnabled \? h\("div", \{ style: \{ marginTop: "14px" \} \},\s*h\("div", \{ className: "option-row", style: \{ marginBottom: trLearnEnabled \? "10px" : "0" \} \},\s*h\("span", \{ className: "option-label" \}, "Learn mode"/.test(ui), '431 learn group is the SAME-level wrapper (no inset) + SAME option-row pattern (trEnabled-gated)');
 ok(/trLearnEnabled \? h\("div", \{ className: "option-block" \},\s*h\("span", \{ className: "option-label", style: \{ marginBottom: "8px" \} \}, "Learn languages"/.test(ui), '430 learn chooser is the SAME option-block pattern as the language blocks');
+// Task 431: the AI languages DISPLAY — the section meta derives the targets
+// with the EXACT addonConfig rule (secondary → primary → ['en']) so the
+// Languages picks visibly drive the AI directions.
+ok(/const targets = subSecondaryLangs\.length \? subSecondaryLangs : \(subPrimaryLangs\.length \? subPrimaryLangs : \["en"\]\)/.test(ui), '431 AI meta shows the derived AI languages live (secondary → primary → en)');
 chain('sub_langs_secondary → AI targets (the Task 428 merge)', {
   emit: ['config.sub_langs_secondary = subSecondaryLangs.join(",")'],
   manifest: "key: 'sub_langs_secondary'",
