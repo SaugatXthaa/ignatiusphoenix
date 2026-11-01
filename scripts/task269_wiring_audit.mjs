@@ -30,18 +30,39 @@ const absent = (name, needles, hayVar) => ok(!needles.some((n) => has(hayVar, n)
 ok(has(ui, 'activeTab === "subtitles" ? h("div", null,'), 'subtitles tab branch exists');
 const tabHeadBlock = ui.slice(ui.indexOf('Task 269 (user: "Keep this subtitle'), ui.indexOf('saveGateMsg ? h("div", { className: "auth-error"'));
 ok(tabHeadBlock.length > 0 && tabHeadBlock.length < 2500, '269 tab-head block present and compact');
-ok(/h\("h2", null, "Subtitles"\),[\s\S]*?role: "switch"[\s\S]*?"Subtitles on\/off"[\s\S]*?\),[\s\S]*?h\("p", \{ style: \{ whiteSpace: "nowrap" \} \}, "Official subtitle providers/.test(tabHeadBlock), '269 switch sits between h2 and desc INSIDE tab-head (same row as title)');
+// Task 425 re-pin (stale, not a regression): r18 (owner) renamed the master
+// switch to its real meaning — it gates ONLY the four API-key providers while
+// the keyless layers are ALWAYS on — so the aria-label is now "API-key
+// providers on/off" and the desc paragraph was reworded to say exactly that;
+// Task 417b then changed the desc to wrap (whiteSpace "normal", not "nowrap").
+// The engine contract lives in StreamResolver.js r19 + the switch's title text.
+ok(/h\("h2", null, "Subtitles"\),[\s\S]*?role: "switch"[\s\S]*?"API-key providers on\/off"[\s\S]*?\),[\s\S]*?h\("p", \{ style: \{ whiteSpace: "normal" \} \}, "Built-in keyless layers are ALWAYS on/.test(tabHeadBlock), '269 switch sits between h2 and desc INSIDE tab-head (same row as title) — r18 API-key-providers label, 417b wrap');
 ok(!/justifyContent: "flex-end", alignItems: "center", padding: "0 2px", marginBottom: "10px"[\s\S]{0,200}Subtitles on\/off/.test(ui), '269 standalone switch row below tab-head REMOVED');
-ok((ui.match(/"aria-label": "Subtitles on\/off"/g) || []).length === 1, 'exactly ONE master Subtitles switch (no Sources-tab duplicate)');
+// Task 425 re-pin: the one master switch is the r18 "API-key providers on/off"
+// switch (the old "Subtitles on/off" label no longer exists anywhere).
+ok((ui.match(/"aria-label": "API-key providers on\/off"/g) || []).length === 1, 'exactly ONE master API-key-providers switch (no Sources-tab duplicate)');
 ok(!ui.includes('Sources-tab master switch'), 'no Sources-tab switch remnant comment');
 // Grey-out contract: wrapper classes exist and the switch is OUTSIDE it.
 ok(has(css, '.subtitles-disabled') && has(css, '.subtitles-enabled'), 'grey-out wrapper classes in CSS');
-ok(ui.indexOf('"aria-label": "Subtitles on/off"') < ui.indexOf('subtitles-enabled" : "subtitles-disabled"'), 'switch rendered OUTSIDE grey wrapper (pressable when OFF)');
+// Task 425 re-pin: the grey wrapper is the Task-268 wrapper div (the inner
+// section ternary order flipped at some parity pass, so the old needle matched
+// nothing); semantics unchanged — the switch must still render BEFORE (outside)
+// the grey-out wrapper so it stays pressable when OFF.
+ok(ui.indexOf('"aria-label": "API-key providers on/off"') < ui.indexOf('h("div", { className: "subtitles-enabled" }'), 'switch rendered OUTSIDE grey wrapper (pressable when OFF)');
 
-// ── 2. Save gate — exact user text, both branches ──────────────────────
-const GATE = "Couldn't save the configuration. The configured API key was rejected, either API key may be invalid or incorrect. Please add at least one valid API key in the Subtitles tab, or disable subtitles in the Subtitles section.";
-ok(has(ui, `const SUB_SAVE_GATE_MSG = ${JSON.stringify(GATE)};`), 'gate constant is the EXACT user text');
-ok((ui.match(/return SUB_SAVE_GATE_MSG;/g) || []).length >= 2, 'gate text returned by BOTH ensureSubtitleSaveReady branches');
+// ── 2. Save gate — the CURRENT contract (Task 425 re-pin) ──────────────
+// Stale, not a regression: Task 285 r18 (owner) REMOVED the old hard blocker
+// "Couldn't save the configuration … disable subtitles" because the keyless
+// layer serves subtitles with zero keys (configure.js:1621 comment carries the
+// order). Task 423 replaced the gate with the WIPE GUARD: a save that would
+// ERASE saved subtitle state blocks ONCE with an armed one-press confirm pair
+// ("Save anyway — erase the saved subtitle settings" / "Keep saved settings");
+// the divergence signature (wipe: sig) is consumed on confirm; a zero-key,
+// subtitles-ON save returns null (valid); a subtitles-OFF save short-circuits.
+ok(has(ui, 'import { subWipeKind } from "./subWipeGuard.js";'), 'wipe-guard predicate imported from public/subWipeGuard.js');
+ok(has(ui, 'This save would erase the saved subtitle settings') && has(ui, 'wipe: sig };'), 'wipe gate blocks with the honest loss message + divergence signature');
+ok(has(ui, '"Save anyway — erase the saved subtitle settings"') && has(ui, '"Keep saved settings"'), 'armed one-press confirm pair wired in the Subtitles tab');
+ok(has(ui, 'if (subtitlesDisabled) return null;'), 'subtitles-OFF save short-circuits the gate');
 
 // ── 3. Per-key verdict chips beside Get key, nothing below the field ───
 ok(has(ui, '"subkey-chip"'), 'verdict chip class present (beside Get key)');
@@ -78,7 +99,11 @@ chain('subtitles_disabled', {
   emit: ['if (subtitlesDisabled) config.subtitles_disabled = "on";'],
   manifest: "key: 'subtitles_disabled'",
   parse: ['cfg.subtitlesDisabled = on(raw.subtitles_disabled)'],
-  consume: ['ctx.addonConfig?.subtitlesDisabled', 'if (ctx.addonConfig?.subtitlesDisabled) return {};'],
+  // Task 425 re-pin (stale): r19 (owner) made subtitlesDisabled the
+  // API-key-providers switch — the keyless layers ignore it — and it rides to
+  // the engine as keysDisabled on BOTH faces (/stream via StreamResolver,
+  // /subtitles via the route head). The old direct-consume needles are gone.
+  consume: ['keysDisabled: Boolean(ac?.subtitlesDisabled)', 'keysDisabled: Boolean(ac.subtitlesDisabled)'],
 });
 chain('subsource_api_key', {
   emit: ['subsource: ""', 'config[p.configKey] = subKeys[p.id]'],
@@ -201,7 +226,11 @@ chain('source_<id>', {
   emit: ['config[provider.key] = selectedSources?.[provider.key] ? "on" : "off";'],
   manifest: 'key: `source_${s.id}`',
   parse: ["if (k.startsWith('source_')) {"],
-  consume: ['universalSubsWanted'],
+  // Task 425 re-pin (stale): universalSubsWanted never existed in the engine;
+  // the source_<id> toggles parse into cfg.sourceIds (addonConfig.cjs) and are
+  // consumed as the activeSources whitelist on BOTH faces (/stream and
+  // /debug/source) in src/index.js.
+  consume: ['Array.isArray(normalizedAddonConfig.sourceIds)', 'Array.isArray(ctx.addonConfig.sourceIds)'],
 });
 chain('formatter_name/description', {
   emit: ['config.formatter_name = committedFormatter.name', 'config.formatter_description = committedFormatter.description'],
@@ -212,7 +241,9 @@ chain('formatter_name/description', {
 chain('formatter_templates (libraries)', {
   emit: ['config.formatter_templates = savedTemplates.slice(-LIB_TEMPLATE_CAP)'],
   // Server: whole-config persistence on save + LIB_KEYS strip on version snapshots.
-  parse: ['const configWithTimestamp = { ...config, lastModified: Date.now() };', "const LIB_KEYS = ['formatter_templates', 'local_versions', 'activated_version_id'];"],
+  // Task 425 re-pin (stale): LIB_KEYS grew 'formatter_active_id' when activated
+  // version tracking shipped — the snapshot-strip list is now 4 keys.
+  parse: ['const configWithTimestamp = { ...config, lastModified: Date.now() };', "const LIB_KEYS = ['formatter_templates', 'local_versions', 'activated_version_id', 'formatter_active_id'];"],
   consume: ['formatter_templates'],
 });
 chain('local_versions (libraries)', {

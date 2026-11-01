@@ -24,23 +24,35 @@
 //                        measured EMPTY on every title checked — none are
 //                        claimed here.
 //   server3  avitaminosis-as.allarknow.online — measured BROWSER-ATTESTATION
-//                        TERMINAL (full trail in worklog Task 419): /sarn →
-//                        {challenge,nonce,uap}; uap == sha256(UA) (verified);
-//                        /vorf proof == sha256(`${nonce}|${MZ}|${uap}||`)
-//                        (verified, returns {ok,token}); the stream step
-//                        POST /bnsi/{movies|serials}/<fileId> requires a
-//                        'Borth' signature header — a rolling chain
-//                        Borth_next = `${fpHash}|${Ms(MM(MJ(prev),false),false)}`
-//                        over three string-shuffle permutations decoded from
-//                        the bundle (Ms = next-prime Josephus walk, MM =
-//                        trailing-zero bucket perm, MJ = bit-length bucket
-//                        perm; all decoded byte-exact), where fpHash comes
-//                        from a canvas/WebGL/timezone fingerprint harvester
-//                        (TZ) and the chain seed is a per-render meta value.
-//                        Garbage-Borth A/B measured: every variant → HTTP 404.
-//                        Server-side replication would mean emulating a
-//                        browser fingerprint against an adversarial verifier —
-//                        guess-adjacent, exactly what the user forbade.
+//                        TERMINAL (full trail in worklog Task 419 + Task 425):
+//                        /sarn → {challenge,nonce,uap}; uap == sha256(UA)
+//                        (verified); POST /vorf {challenge,
+//                        proof: sha256(`${nonce}|${fpHash}|${uap}|${origin}|${origin}`),
+//                        parentOrigin: origin, referrer: tenies} + header
+//                        'accepts-block': fpHash → {ok,token} (Task 425:
+//                        VERIFIED LIVE from pure Node — the proof formula
+//                        GREW the origin twice since Task 419's `||` trail;
+//                        acceptis = `${fpHash}.${fileId}`). The stream step
+//                        POST /bnsi/{movies|serials}/<fileId> requires the
+//                        'Borth' header = `${fpHash}|${Ms(MM(MJ(seed),false),false)}`
+//                        where seed = the per-render `viewporti` meta value and
+//                        fpHash = sha256(components.join('||')) over TQ(UA)
+//                        (version runs stripped), timezone, screen WxH,
+//                        language, deviceMemory, hardwareConcurrency, canvas
+//                        dataURL, WebGL vendor|renderer, audio-buffer length.
+//                        Task 425 REPLICATED THE FULL PROTOCOL in pure Node
+//                        (scripts/ak_*): the MJ/MM/Ms chain decoded from the
+//                        bundle and proven BYTE-EXACT against the real browser
+//                        (same seed → identical Borth chain part), sarn+vorf
+//                        answering 200 {ok:true}. RESULT: /bnsi still 404s
+//                        ("content not found / region") FOR THE REAL BROWSER
+//                        TOO from this datacenter egress — movies, serials,
+//                        every title tried, and the browser's OWN request
+//                        bytes replayed with Chrome TLS — a REGION/LICENSE
+//                        gate at the content step, not an attestation gap.
+//                        Same operator-flip class as vidy: a permitted-region
+//                        egress (residential/ISP proxy) is the only path.
+//                        NOT shipped as a source per "only add if it works".
 //
 // THIS ENGINE (server2 only):
 //   1. GET videodb.cloud/embed/player.php?type=movie&id=<tmdb>&lang=ka
