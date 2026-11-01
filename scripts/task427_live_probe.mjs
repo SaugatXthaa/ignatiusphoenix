@@ -69,8 +69,9 @@ const mintClean = async (q) => {
   const m = JSON.parse((await get('/manifest.json')).body);
   const keys = (m.config || []).map((c) => c.key);
   ok(['tr_multi', 'tr_providers'].every((k) => keys.includes(k)), 'manifest: the Task-428 multi-provider keys registered');
-  const removed = ['tr_target_langs', 'tr_model', 'tr_workflow', 'tr_secondary_enabled', 'tr_secondary_provider', 'tr_source_langs', 'tr_bypass_cache'];
-  ok(removed.every((k) => !keys.includes(k)), 'manifest: the seven removed Task-428 keys are GONE');
+  const removed = ['tr_model', 'tr_workflow', 'tr_secondary_enabled', 'tr_secondary_provider', 'tr_source_langs', 'tr_bypass_cache'];
+  ok(removed.every((k) => !keys.includes(k)), 'manifest: the six removed Task-428 keys are GONE (432: tr_target_langs is back)');
+  ok(keys.includes('tr_target_langs'), '432 manifest: tr_target_langs is REGISTERED (cap-3 explicit target picks)');
   ok(['tr_learn_enabled', 'tr_learn_langs'].every((k) => keys.includes(k)), 'manifest: the Task-429 learn keys are REGISTERED');
   const trEn = (m.config || []).find((c) => c.key === 'tr_enabled');
   ok(!/experimental/i.test(trEn?.title || ''), `manifest: AI translation title has NO Experimental (got "${trEn?.title}")`);
@@ -147,6 +148,25 @@ const mintClean = async (q) => {
   ok(makesOf(off, /Learn /).length === 0, 'learn_langs without learn_enabled → zero Learn labels');
   const noai = (await mintClean(`sync_id=p429-learngate-${TS}&sub_langs_primary=en&sub_langs_secondary=ko&tr_learn_enabled=on&tr_learn_langs=ja&tr_provider=googletranslate`)).j;
   ok(makesOf(noai).length === 0, 'learn=on without tr_enabled=on → NOTHING mints (AI gate respected)');
+}
+
+// 4d. Task 432: the EXPLICIT target picks on the real route (owner: "add
+//     languages selection options to get translation upto 3 languages … Only
+//     add selection for language that ai translation need to translate for
+//     selected languages from that selection") — picks OVERRIDE the
+//     derivation (no secondary needed), mint Make entries for EXACTLY the
+//     picked languages, and the cap-3 holds server-side (a 5-code csv mints
+//     only its first 3).
+{
+  const { j } = await mintClean(`sync_id=p432-picks-${TS}&sub_langs_primary=en&tr_enabled=on&tr_provider=googletranslate&tr_target_langs=ja,hi`);
+  const mkJa = makesOf(j, /Make Japanese \(AI\)/);
+  const mkHi = makesOf(j, /Make Hindi \(AI\)/);
+  const refs = [...mkJa, ...mkHi].map(refFromTrack).filter(Boolean);
+  ok(mkJa.length >= 1 && mkHi.length >= 1, `432: explicit picks mint Make Japanese (AI) + Make Hindi (AI) with NO secondary (${mkJa.length}+${mkHi.length})`);
+  ok(refs.length && refs.every((rr) => rr.p === 'xlat' && (rr.to === 'ja' || rr.to === 'hi') && rr.src?.l !== rr.to), '432: the picked refs decode xlat{to=ja|hi} with self-translation refused');
+  const { j: j2 } = await mintClean(`sync_id=p432-cap-${TS}&sub_langs_primary=en&tr_enabled=on&tr_provider=googletranslate&tr_target_langs=ko,hi,ar,fr,de`);
+  const capMinted = [...new Set(makesOf(j2).map((s) => refFromTrack(s)?.to).filter(Boolean))];
+  ok(capMinted.length > 0 && capMinted.every((t) => ['ko', 'hi', 'ar'].includes(t)), `432: the cap-3 holds server-side — only the first 3 picks mint (got: ${capMinted.join(',') || 'none'})`);
 }
 
 console.log(`\nPROBE428: ${pass} pass, ${fail} fail${fails.length ? ` — ${fails.join(' | ')}` : ''}`);

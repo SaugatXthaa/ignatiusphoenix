@@ -182,7 +182,11 @@ export function rememberTrConfig(syncId, rawConfig) {
   };
   const primLangs = langCodesOf(rawConfig.sub_langs_primary);
   const secLangs = langCodesOf(rawConfig.sub_langs_secondary);
-  const targets = secLangs.length ? secLangs : (primLangs.length ? primLangs : []);
+  // Task 432: the explicit tr_target_langs picks (cap 3) override the
+  // primary/secondary derivation when set — the Task-427 field back at the
+  // owner's order; with no picks the Task-428 merge stays the fallback.
+  const targetPicks = sanitizeTargets(rawConfig.tr_target_langs, 3);
+  const targets = targetPicks.length ? targetPicks : (secLangs.length ? secLangs : (primLangs.length ? primLangs : []));
   const keys = {};
   for (const p of TR_PROVIDERS) {
     if (!p.configKey) continue;
@@ -227,9 +231,10 @@ export function getTrConfigFor(syncId) {
 // driven). Task 428: TR_MODEL / TR_WORKFLOW / TR_SECONDARY_* / TR_SOURCE_LANGS /
 // TR_BYPASS_CACHE are GONE with their settings; the multi-provider tick rides
 // TR_MULTI / TR_PROVIDERS; the language directions derive from the install
-// config (no env targets — the store/owner fallback row carries the languages
-// for config-less installs). Task 429: TR_LEARN_ENABLED / TR_LEARN_LANGS
-// return with Learn Mode.
+// config (the store/owner fallback row carries the languages for config-less
+// installs) — Task 432: TR_TARGET_LANGS rides again as the EXPLICIT override
+// rung (cap 3, picks only — no derivation at the env layer). Task 429:
+// TR_LEARN_ENABLED / TR_LEARN_LANGS return with Learn Mode.
 export function envTrConfig() {
   const keys = {};
   for (const [pid, env] of Object.entries(TR_ENV_FIELDS)) {
@@ -241,7 +246,10 @@ export function envTrConfig() {
   const providers = [...new Set(providersRaw.map((s) => sanitizeProvider(s)).filter((id) => id && id !== sanitizeProvider(process.env.TR_PROVIDER)))];
   return {
     provider: sanitizeProvider(process.env.TR_PROVIDER),
-    targets: [],
+    // Task 432: the env target rung rides again (TR_TARGET_LANGS, cap 3) —
+    // explicit picks only (no derivation at the env layer; the store/owner
+    // fallback row carries the derived languages for config-less installs).
+    targets: sanitizeTargets(process.env.TR_TARGET_LANGS, 3),
     multi,
     providers: multi ? providers : [],
     sourceLangs: [],
@@ -298,7 +306,10 @@ function rememberTrConfigShape(raw) {
   };
   const primLangs = langCodesOf(raw.sub_langs_primary);
   const secLangs = langCodesOf(raw.sub_langs_secondary);
-  const targets = secLangs.length ? secLangs : (primLangs.length ? primLangs : []);
+  // Task 432: explicit tr_target_langs picks (cap 3) override the row's own
+  // derivation — same rule as the vault rung above.
+  const targetPicks = sanitizeTargets(raw.tr_target_langs, 3);
+  const targets = targetPicks.length ? targetPicks : (secLangs.length ? secLangs : (primLangs.length ? primLangs : []));
   const keys = {};
   for (const p of TR_PROVIDERS) {
     if (!p.configKey) continue;

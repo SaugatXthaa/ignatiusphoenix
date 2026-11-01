@@ -335,7 +335,8 @@ ok(idx.includes("ref.p !== 'dual' && ref.p !== 'xlat'"), 'route: /subtitle-file 
 ok(idx.includes('phoenix-make-'), 'route: Make entries minted');
 ok(idx.includes("key: 'subsro_api_key'") && idx.includes("key: 'tr_enabled'"), 'manifest: new keys registered');
 ok(idx.includes("key: 'tr_multi'") && idx.includes("key: 'tr_providers'"), 'manifest: the Task-428 multi-provider keys registered');
-ok(!idx.includes("key: 'tr_target_langs'") && !idx.includes("key: 'tr_model'") && !idx.includes("key: 'tr_workflow'") && !idx.includes("key: 'tr_secondary_enabled'") && !idx.includes("key: 'tr_secondary_provider'") && !idx.includes("key: 'tr_source_langs'") && !idx.includes("key: 'tr_bypass_cache'"), 'manifest: ALL removed Task-428 keys stay GONE');
+ok(!idx.includes("key: 'tr_model'") && !idx.includes("key: 'tr_workflow'") && !idx.includes("key: 'tr_secondary_enabled'") && !idx.includes("key: 'tr_secondary_provider'") && !idx.includes("key: 'tr_source_langs'") && !idx.includes("key: 'tr_bypass_cache'"), 'manifest: the six REMOVED Task-428 keys stay GONE');
+ok(idx.includes("key: 'tr_target_langs'"), '432: tr_target_langs is REGISTERED again (the Task-427 field back, cap 3, explicit override)');
 ok(idx.includes("key: 'tr_learn_enabled'") && idx.includes("key: 'tr_learn_langs'"), 'manifest: the Task-429 learn keys are REGISTERED (Learn Mode returns)');
 ok(idx.includes('Dual subtitles (merge primary + secondary) — Experimental'), 'manifest: dual carries the EXPERIMENTAL mark');
 ok(idx.includes("makeCount ? `make=${makeCount}` : null"), 'route: debug header carries make count');
@@ -343,7 +344,7 @@ const ui = readFileSync(join(ROOT, 'public/configure.js'), 'utf8');
 ok(ui.includes('subsro: ""') && ui.includes('"AI Translation"') && ui.includes('test-translation'), 'UI: Subs.ro box + AI Translation section + test route');
 ok(ui.includes('"Multiple providers"') && ui.includes('"Multiple AI providers"'), 'UI: the Multiple-providers tick box present');
 ok(ui.includes('(failover)'), 'UI: per-provider key boxes below the first one (failover labels)');
-ok(!ui.includes('Model override (default:') && !ui.includes('"Fallback provider"') && !ui.includes('"Translation workflow"') && !ui.includes('"Bypass cache"') && !ui.includes('Source languages (translate from)') && !ui.includes('"Target languages"'), 'UI: ALL removed Task-428 detail groups stay GONE');
+ok(!ui.includes('Model override (default:') && !ui.includes('"Fallback provider"') && !ui.includes('"Translation workflow"') && !ui.includes('"Bypass cache"') && !ui.includes('Source languages (translate from)'), 'UI: the five REMOVED Task-428 detail groups stay GONE (432: Target languages is back — pinned present in section 16)');
 ok(ui.includes('"Learn mode on/off"') && ui.includes('"Select learn languages"'), 'UI: the Task-429 Learn Mode toggle + chooser present (below the Secondary language)');
 ok(ui.indexOf('"Learn mode on/off"') > ui.indexOf('"Select secondary languages"') && ui.indexOf('"Learn mode on/off"') < ui.indexOf('"Dual subtitles on/off"'), 'UI: learn block sits between the Secondary dropdown and the Dual row');
 ok((ui.match(/"aria-label": "Dual subtitles on\/off"/g) || []).length === 1, 'UI: dual switch label intact (pin contract)');
@@ -520,6 +521,51 @@ ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their 
   ok(s.secondaryEnabled === undefined && s.secondaryProvider === undefined && s.bypassCache === undefined && s.workflow === undefined && s.model === undefined, 'every legacy REMOVED field is dropped at admission');
   ok(s.learnEnabled === true && s.learnLangs.join(',') === 'hi,ar', '429: the learn keys are REAL again — hi,ar admitted (the Task-428 ignore-rule no longer covers them)');
   ok(s.multi === false && s.providers.length === 0, 'no tr_multi → single-provider shape');
+}
+
+// ── 16. Task 432: explicit target picks (cap 3, override with fallback) ─
+{
+  // OVERRIDE: picks win over the secondary derivation.
+  const cfg = normalizeConfig({
+    tr_enabled: 'on', tr_provider: 'gemini', sub_langs_primary: 'en', sub_langs_secondary: 'ko',
+    tr_gemini_api_key: 'g', tr_target_langs: 'JA, hi ,ja,zz',
+  }, { allSourceIds: new Set() });
+  eq(cfg.subTranslation.targets, ['ja', 'hi', 'zz'], '432: explicit picks OVERRIDE the secondary derivation (lowercased, deduped, shape-filtered)');
+  eq(cfg.subTranslation.sourceLangs, ['en'], '432: the source gate stays the primary/secondary derivation (picks never touch it)');
+  // CAP: a 4th+ pick never rides.
+  const cfg2 = normalizeConfig({
+    tr_enabled: 'on', tr_provider: 'gemini', tr_gemini_api_key: 'g', tr_target_langs: 'ko,hi,ar,fr,de,es',
+  }, { allSourceIds: new Set() });
+  eq(cfg2.subTranslation.targets, ['ko', 'hi', 'ar'], `432: picks capped at 3 (got ${cfg2.subTranslation.targets.join(',')})`);
+  // FALLBACK: no picks → the Task-428 merge stays the source of truth.
+  const cfg3 = normalizeConfig({ tr_enabled: 'on', tr_provider: 'gemini', sub_langs_primary: 'en', sub_langs_secondary: 'ko', tr_gemini_api_key: 'g' }, { allSourceIds: new Set() });
+  eq(cfg3.subTranslation.targets, ['ko'], '432: no picks → the secondary derivation rides (no install changes behavior)');
+  const cfg4 = normalizeConfig({ tr_enabled: 'on', tr_provider: 'gemini', sub_langs_primary: 'en', tr_gemini_api_key: 'g', tr_target_langs: '' }, { allSourceIds: new Set() });
+  eq(cfg4.subTranslation.targets, ['en'], '432: empty picks + no secondary → the primary derivation rides');
+  // the picks alone admit the shape (hasAny) but never flip the minting gate
+  const cfg5 = normalizeConfig({ tr_target_langs: 'ko' }, { allSourceIds: new Set() });
+  ok(cfg5.subTranslation != null && cfg5.subTranslation.enabled === false, '432: picks alone admit the shape; tr_enabled still decides the gate');
+  // vault rung parity
+  rememberTrConfig('task432-vault', { tr_enabled: 'on', tr_provider: 'gemini', tr_gemini_api_key: 'g', sub_langs_secondary: 'ko', tr_target_langs: 'JA, hi' });
+  const v = getTrConfigFor('task432-vault');
+  eq(v.targets, ['ja', 'hi'], '432: vault rung carries the explicit picks (override, lowercased, deduped)');
+  // store-row rung parity
+  const r = resolveTrConfigFor('task432-store', () => ({ tr_enabled: 'on', tr_provider: 'gemini', tr_gemini_api_key: 'g', sub_langs_secondary: 'ko', tr_target_langs: 'ja' }));
+  ok(r.targets.includes('ja') && r.targets.length === 1, '432: store-row rung carries the explicit picks (override)');
+  const r2 = resolveTrConfigFor('task432-store2', () => ({ tr_enabled: 'on', tr_provider: 'gemini', tr_gemini_api_key: 'g', sub_langs_secondary: 'ko' }));
+  eq(r2.targets, ['ko'], '432: store row without picks still derives from its own languages');
+  // env rung parity (picks only — no derivation at the env layer)
+  const oldT = process.env.TR_TARGET_LANGS;
+  process.env.TR_TARGET_LANGS = 'JA, ko, fr, de';
+  const ev = envTrConfig();
+  eq(ev.targets, ['ja', 'ko', 'fr'], '432: env rung TR_TARGET_LANGS carries the picks, capped at 3');
+  if (oldT === undefined) delete process.env.TR_TARGET_LANGS; else process.env.TR_TARGET_LANGS = oldT;
+  // UI needles: the selector, its cap label, the picker panel, the meta override
+  ok(ui.includes('"Target languages"'), '432 UI: the Target languages option-block renders in the AI section');
+  ok(ui.includes('Select target languages (max 3)'), '432 UI: the picker panel carries the max-3 label');
+  ok(ui.includes("prev.length >= 3 ? prev : [...prev, code]"), '432 UI: a 4th pick is refused in the picker');
+  ok(ui.includes('(Array.isArray(trTargets) && trTargets.length) ? trTargets : (subSecondaryLangs.length ? subSecondaryLangs'), '432 UI: the meta shows the EFFECTIVE targets (picks first, derivation fallback)');
+  ok(ui.includes('config.tr_target_langs = trTargets.join(",")'), '432 UI: the save path emits the picks csv');
 }
 
 console.log(JSON.stringify({ suite: 'task426_translation_unit', pass, fail }));

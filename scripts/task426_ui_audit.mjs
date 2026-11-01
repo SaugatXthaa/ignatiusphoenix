@@ -109,7 +109,10 @@ out.checks.modelOverrideGone = (await page.locator('input[aria-label="AI model o
 out.checks.fallbackGone = (await page.locator('button[aria-label="Fallback provider on/off"]').count()) === 0;
 out.checks.workflowSegGone = (await aiSec.locator('.sub-seg-card').count()) === 0; // HI/Platform seg cards elsewhere are legit
 out.checks.sourceDropdownGone = (await page.locator('button.sub-dd-box', { hasText: 'Select source languages' }).count()) === 0;
-out.checks.targetDropdownGone = (await page.locator('button.sub-dd-box', { hasText: 'Select target languages' }).count()) === 0;
+// Task 432: the cap-6 target dropdown is GONE; the cap-3 one is back (pinned
+// present in the 5a-432 block below) — match the OLD label exactly so the
+// removal pin cannot substring-collide with the new panel.
+out.checks.targetDropdownGone = (await page.locator('button.sub-dd-box', { hasText: 'Select target languages (max 6)' }).count()) === 0;
 out.checks.bypassGone = (await page.locator('button[aria-label="Bypass cache on/off"]').count()) === 0;
 
 // 5a-429. the LEARN block: appears once AI is on, sits INSIDE the Languages
@@ -187,6 +190,38 @@ out.checks.aiMetaFollowsSecondary = (await aiSec.locator('.section-meta', { hasT
 // restore: untick Korean, close the panel — clean state for 5b.
 await page.locator('.sub-dd-panel[aria-label="Select secondary languages"] .sub-dd-row', { hasText: 'Korean' }).first().click({ force: true });
 await page.waitForTimeout(200);
+await page.evaluate(() => document.querySelector('.sub-dd-backdrop')?.click());
+await page.waitForTimeout(300);
+
+// 5a-432. the EXPLICIT target picks (owner: "add languages selection options
+//     to get translation upto 3 languages for ai translation language. After
+//     ai translation language is toggled on then show this option as well …
+//     Only add selection for language that ai translation need to translate
+//     for selected languages from that selection"): the Target languages
+//     block renders ONLY while AI translation is on, picks up to 3, the 4th
+//     pick is REFUSED, and the meta shows the picks (the override face).
+const tBox = page.locator('button.sub-dd-box', { hasText: 'Select target languages (max 3)' });
+out.checks.targetDropdownPresent = (await tBox.count()) === 1;
+await tBox.scrollIntoViewIfNeeded();
+await tBox.click({ force: true });
+await page.waitForTimeout(400);
+out.checks.targetPanelOpens = (await page.locator('.sub-dd-panel[aria-label="Select target languages (max 3)"]').count()) === 1;
+const pickTarget = async (name) => {
+  await page.locator('.sub-dd-panel[aria-label="Select target languages (max 3)"] input.sub-dd-filter').fill(name);
+  await page.waitForTimeout(350);
+  await page.locator('.sub-dd-panel[aria-label="Select target languages (max 3)"] .sub-dd-row', { hasText: name }).first().click({ force: true });
+  await page.waitForTimeout(250);
+};
+await pickTarget('Japanese');
+await pickTarget('Arabic');
+await pickTarget('French');
+out.checks.targetMetaFollowsPicks = (await aiSec.locator('.section-meta', { hasText: '→ Japanese, Arabic, French' }).count()) === 1;
+await pickTarget('Korean'); // the 4th pick — must be REFUSED (cap 3)
+out.checks.targetCap3 = (await aiSec.locator('.section-meta', { hasText: '→ Japanese, Arabic, French' }).count()) === 1
+  && (await aiSec.locator('.section-meta', { hasText: 'Korean' }).count()) === 0;
+await page.locator('.sub-dd-panel[aria-label="Select target languages (max 3)"] button.sub-dd-clear').click({ force: true }).catch(() => {});
+await page.waitForTimeout(250);
+out.checks.targetClearRestoresDerivation = (await aiSec.locator('.section-meta', { hasText: '→ English' }).count()) === 1;
 await page.evaluate(() => document.querySelector('.sub-dd-backdrop')?.click());
 await page.waitForTimeout(300);
 
@@ -335,6 +370,7 @@ const pass = out.consoleErrors.length === 0 && out.pageErrors.length === 0
   && c.learnChooserAppears && c.learnPanelOpens && c.learnRowTicks
   && c.learnInsetVsDual === 0 && c.learnLevelVsSecondary === 0 && c.learnRowAndBlockPattern
   && c.aiMetaFallbackEn && c.secondaryPanel && c.aiMetaFollowsSecondary
+  && c.targetDropdownPresent && c.targetPanelOpens && c.targetMetaFollowsPicks && c.targetCap3 && c.targetClearRestoresDerivation
   && c.footerLegalOnly === 'ok'
   && c.geminiKeyBox && c.testProviderBtn && c.customFieldsAppear
   && c.multiPillsActive && c.keyBoxesBelowFirst && c.failoverLabels && c.perBoxTestButtons

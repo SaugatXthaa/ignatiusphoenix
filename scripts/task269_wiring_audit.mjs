@@ -180,9 +180,16 @@ chain('tr_provider', {
 // Task 429 re-pin: Learn Mode RETURNS (tr_learn_enabled/tr_learn_langs are
 // registered again — the owner re-added it below the Secondary language);
 // only the other seven removed keys stay absent.
-absent('task428 removed AI keys out of manifest', ["key: 'tr_target_langs'", "key: 'tr_model'", "key: 'tr_workflow'", "key: 'tr_secondary_enabled'", "key: 'tr_secondary_provider'", "key: 'tr_source_langs'", "key: 'tr_bypass_cache'"], idx);
-absent('task428 removed AI keys out of parse', ['tr_target_langs', 'tr_secondary_enabled', 'tr_secondary_provider', 'tr_bypass_cache', 'tr_source_langs'], ac);
-absent('task428 removed AI detail groups out of UI', ['Model override (default:', '"Fallback provider"', '"Translation workflow"', '"Bypass cache"', 'Source languages (translate from)', '"Target languages"'], ui);
+absent('task428 removed AI keys out of manifest', ["key: 'tr_model'", "key: 'tr_workflow'", "key: 'tr_secondary_enabled'", "key: 'tr_secondary_provider'", "key: 'tr_source_langs'", "key: 'tr_bypass_cache'"], idx);
+ok(idx.includes("key: 'tr_target_langs'"), '432 tr_target_langs is REGISTERED again (the Task-427 field back, cap 3, explicit override)');
+absent('task428 removed AI keys out of parse', ['tr_secondary_enabled', 'tr_secondary_provider', 'tr_bypass_cache', 'tr_source_langs'], ac);
+chain('tr_target_langs (Task 432 explicit picks, cap 3)', {
+  emit: ['config.tr_target_langs = trTargets.join(",")'],
+  manifest: "key: 'tr_target_langs'",
+  parse: ['langList(raw.tr_target_langs)'],
+  consume: ['const targets = targetPicks.length ? targetPicks : (secLangs.length ? secLangs'],
+});
+absent('task428 removed AI detail groups out of UI', ['Model override (default:', '"Fallback provider"', '"Translation workflow"', '"Bypass cache"', 'Source languages (translate from)'], ui);
 chain('tr_learn_enabled (Task 429 Learn Mode re-add)', {
   emit: ['if (trEnabled && trLearnEnabled) config.tr_learn_enabled = "on";'],
   manifest: "key: 'tr_learn_enabled'",
@@ -208,12 +215,13 @@ ok(/trEnabled \? h\("div", \{ style: \{ marginTop: "14px" \} \},\s*h\("div", \{ 
 ok(/trLearnEnabled \? h\("div", \{ className: "option-block" \},\s*h\("span", \{ className: "option-label", style: \{ marginBottom: "8px" \} \}, "Learn languages"/.test(ui), '430 learn chooser is the SAME option-block pattern as the language blocks');
 // Task 431: the AI languages DISPLAY — the section meta derives the targets
 // with the EXACT addonConfig rule (secondary → primary → ['en']) so the
-// Languages picks visibly drive the AI directions.
-ok(/const targets = subSecondaryLangs\.length \? subSecondaryLangs : \(subPrimaryLangs\.length \? subPrimaryLangs : \["en"\]\)/.test(ui), '431 AI meta shows the derived AI languages live (secondary → primary → en)');
+// Languages picks visibly drive the AI directions. Task 432: the EXPLICIT
+// picks (trTargets) ride FIRST — the meta shows the EFFECTIVE targets.
+ok(/const targets = \(Array\.isArray\(trTargets\) && trTargets\.length\) \? trTargets : \(subSecondaryLangs.length \? subSecondaryLangs : \(subPrimaryLangs.length \? subPrimaryLangs : \["en"\]\)\)/.test(ui), '431+432 AI meta shows the EFFECTIVE AI languages live (picks → secondary → primary → en)');
 chain('sub_langs_secondary → AI targets (the Task 428 merge)', {
   emit: ['config.sub_langs_secondary = subSecondaryLangs.join(",")'],
   manifest: "key: 'sub_langs_secondary'",
-  parse: ['const trTargets = secLangs.length ? secLangs : (primLangs.length ? primLangs'],
+  parse: ['const trTargets = trTargetPicks.length ? trTargetPicks : (secLangs.length ? secLangs : (primLangs.length ? primLangs'],
   consume: ['Array.isArray(tr.targets) && tr.targets.length'],
 });
 chain('sub_langs_primary → AI source gate (the Task 428 merge)', {

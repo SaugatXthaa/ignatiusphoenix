@@ -3647,7 +3647,13 @@ function App() {
   // enabled (trEnabled gates the row, trLearnEnabled gates the chooser).
   const [trLearnEnabled, setTrLearnEnabled] = useState(false);
   const [trLearnLangs, setTrLearnLangs] = useState([]);
+  // Task 432: the explicit AI target-language picks (cap 3) — the Task-427
+  // field back at the owner's order; shown only while AI translation is
+  // enabled; overrides the primary/secondary derivation when non-empty.
+  const [trTargets, setTrTargets] = useState([]);
   const [subLangQueryL, setSubLangQueryL] = useState("");
+  // Task 432: the AI target picker's own filter query (the 't' panel).
+  const [subLangQueryT, setSubLangQueryT] = useState("");
   const [trTest, setTrTest] = useState({});   // per-provider verdict map { [providerId]: {valid,message,latencyMs} }
   const [trTesting, setTrTesting] = useState(null); // provider id currently testing
   // Save gating (user contract): Subtitles ON requires ≥1 provider key that
@@ -3685,7 +3691,7 @@ function App() {
   // unchanged (serverSubStateRef).
   const versionSubBaselineRef = useRef({});
   const [saveGateMsg, setSaveGateMsg] = useState(null);
-  const [subDdOpen, setSubDdOpen] = useState({ p: false, s: false, l: false });
+  const [subDdOpen, setSubDdOpen] = useState({ p: false, s: false, l: false, t: false });
   const [disableDirect, setDisableDirect] = useState(false);
   const [qualityLimits, setQualityLimits] = useState({});
   const [groupBy, setGroupBy] = useState("none");
@@ -4360,7 +4366,7 @@ function App() {
   // so a Themes-tab-only edit or a FebBox-cookie-only edit IS a version diff
   // and MUST light "Save this change" in the same commit (the memos used to
   // return the cached false and the edit indicator silently lied).
-  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]);
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]);
   // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
   // "reload + re-login must reset to the last-saved settings for the main
   // overview AND all config versions, with no save prompt for discarded
@@ -4387,7 +4393,7 @@ function App() {
   // Task 387 (P3 hunt): activeTemplateId joins the deps — buildConfig emits
   // formatter_active_id from it, so an apply/clear that changes the build
   // MUST recompute the dirty verdict in the same commit.
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]);
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -4485,7 +4491,7 @@ function App() {
       setSavedBaseline(stableConfigJson(buildConfig()));
     } catch { /* keep the interim baseline */ }
   // Task 387: activeTemplateId joins the deps (buildConfig emits the marker).
-  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -5893,11 +5899,14 @@ function App() {
     // rules as the sub keys: keys only when non-empty, enabled only when on.
     // Task 428: the multi-provider tick + extra-providers csv replace the
     // removed fallback pair; the translation DIRECTIONS ride the primary/
-    // secondary language keys themselves (no target/source fields anymore).
+    // secondary language keys themselves — Task 432: the explicit target
+    // picks (cap 3) ride tr_target_langs and override that derivation when
+    // set (emit whenever picked, so they persist across AI off/on toggles).
     if (trEnabled) config.tr_enabled = "on";
     if (trProvider) config.tr_provider = trProvider;
     if (trMulti) config.tr_multi = "on";
     if (trMulti && Array.isArray(trProviders) && trProviders.length) config.tr_providers = trProviders.join(",");
+    if (Array.isArray(trTargets) && trTargets.length) config.tr_target_langs = trTargets.join(",");
     // Task 429: Learn Mode rides the same emit rules — only while AI
     // translation is enabled (the engine's minting gate re-checks tr_enabled).
     if (trEnabled && trLearnEnabled) config.tr_learn_enabled = "on";
@@ -6266,6 +6275,8 @@ function App() {
     // Task 429: the learn pair resets with it.
     setTrLearnEnabled(false);
     setTrLearnLangs([]);
+    // Task 432: the explicit target picks reset with it.
+    setTrTargets([]);
     setTrTest({});
     setTrTesting(null);
     setSubLangQueryP("");
@@ -7222,7 +7233,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme]);
+  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme]);
   // Task 226 (img 5086/5087): the copied overview URL and the Install
   // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
   // before the effect re-ran (or on a restored tab) handed out the giant
@@ -8602,6 +8613,14 @@ function App() {
         .map((c) => String(c || "").trim().toLowerCase())
         .filter((c) => SUB_LANG_TABLE.some((l) => l.code === c))
     );
+    // Task 432: the explicit target picks restore the same full-shape rule
+    // (array-or-csv, table-filtered, capped at 3 — admission re-caps anyway).
+    setTrTargets(
+      (Array.isArray(config.tr_target_langs) ? config.tr_target_langs : String(config.tr_target_langs || "").split(","))
+        .map((c) => String(c || "").trim().toLowerCase())
+        .filter((c) => SUB_LANG_TABLE.some((l) => l.code === c))
+        .slice(0, 3)
+    );
     setTrTest({});     // stale verdicts never survive a restore
     setTrTesting(null);
     setSubTest(null); // stale verdicts never survive a restore
@@ -9910,7 +9929,10 @@ function App() {
                     h("span", { className: "section-meta" }, (() => {
                       const n = 1 + (trMulti ? trProviders.length : 0);
                       if (!trEnabled) return `off · ${n} provider${n === 1 ? "" : "s"}`;
-                      const targets = subSecondaryLangs.length ? subSecondaryLangs : (subPrimaryLangs.length ? subPrimaryLangs : ["en"]);
+                      // Task 432: the EFFECTIVE targets — explicit picks first,
+                      // then the exact addonConfig derivation (secondary →
+                      // primary → en).
+                      const targets = (Array.isArray(trTargets) && trTargets.length) ? trTargets : (subSecondaryLangs.length ? subSecondaryLangs : (subPrimaryLangs.length ? subPrimaryLangs : ["en"]));
                       const shown = targets.slice(0, 4).map((c) => subLangLabel(c)).join(", ");
                       return `on · ${n} provider${n === 1 ? "" : "s"} · → ${shown}${targets.length > 4 ? ` +${targets.length - 4} more` : ""}`;
                     })()),
@@ -10009,6 +10031,35 @@ function App() {
                           }, trTesting === p.id ? "Testing\u2026" : "Test provider"),
                         ),
                       )),
+                    // ── Task 432: EXPLICIT TARGET LANGUAGES (owner: "also add
+                    // languages selection options to get translation upto 3
+                    // languages for ai translation language. After ai
+                    // translation language is toggled on then show this option
+                    // as well same from the repo like before. Only add
+                    // selection for language that ai translation need to
+                    // translate for selected languages from that selection.") —
+                    // the Task-427 field back (the repo's targetLanguages
+                    // shape, cap 3 now): these picks OVERRIDE the primary/
+                    // secondary derivation when set; with none picked the
+                    // derivation stays the source of truth (no existing
+                    // install changes). Same alphabetical panel as every
+                    // other language block; a 4th pick is refused here and
+                    // admission re-caps at 3 server-side. Renders only while
+                    // AI translation is enabled (it sits inside the
+                    // trEnabled-gated grid).
+                    h("div", { className: "option-block" },
+                      h("span", { className: "option-label" }, "Target languages", h("span", { className: "help-icon", "data-tooltip": "Each selected language adds “Make {Language} (AI)” entries to the subtitle picker for every source subtitle language found. Cap: 3 targets. When set, these override the secondary/primary derivation; when empty, the AI translates into your secondary languages (or primary if none)." }, "?")),
+                      subLangDropdown({
+                        selected: trTargets,
+                        onToggle: (code) => setTrTargets((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (prev.length >= 3 ? prev : [...prev, code])),
+                        onClear: () => setTrTargets([]),
+                        open: subDdOpen.t,
+                        setOpen: (v) => setSubDdOpen((s) => ({ ...s, t: v })),
+                        query: subLangQueryT,
+                        setQuery: setSubLangQueryT,
+                        label: "Select target languages (max 3)",
+                      }),
+                    ),
                   ) : null,
                 ),
                 // ── Subtitle Type (subsource same-to-same: Translated /

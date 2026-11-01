@@ -420,12 +420,23 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   // second languages; with no secondary selected, into your primary), and
   // the source gate = the primary languages (only while a secondary exists;
   // empty = every found source language, the old blank-list semantics). The
-  // standalone target/source language keys are GONE (removed with the
-  // Task-428 UI details), and the langList cap (320) already bounds both
-  // lists while the picker minting caps entries at 24.
+  // standalone SOURCE key stays gone; the TARGET field returns in Task 432
+  // (tr_target_langs, cap 3, explicit override — see below), and the langList
+  // cap (320) already bounds both lists while the picker minting caps entries
+  // at 24.
   const primLangs = langList(raw.sub_langs_primary);
   const secLangs = langList(raw.sub_langs_secondary);
-  const trTargets = secLangs.length ? secLangs : (primLangs.length ? primLangs : ['en']);
+  // Task 432 (owner: "also add languages selection options to get translation
+  // upto 3 languages for ai translation language. After ai translation language
+  // is toggled on then show this option as well same from the repo like
+  // before. Only add selection for language that ai translation need to
+  // translate for selected languages from that selection."): the Task-427
+  // target-language field RETURNS with a cap of 3 — explicit picks override
+  // the primary/secondary derivation when set; with no picks the Task-428
+  // merge stays the fallback (targets = the secondary languages, else the
+  // primary, else English), so no existing install changes behavior.
+  const trTargetPicks = langList(raw.tr_target_langs).slice(0, 3);
+  const trTargets = trTargetPicks.length ? trTargetPicks : (secLangs.length ? secLangs : (primLangs.length ? primLangs : ['en']));
   const trSourceLangs = secLangs.length ? primLangs : [];
   const trKeys = {};
   for (const k of ['tr_gemini_api_key', 'tr_openai_api_key', 'tr_anthropic_api_key', 'tr_deepl_api_key', 'tr_deepseek_api_key', 'tr_xai_api_key', 'tr_mistral_api_key', 'tr_openrouter_api_key', 'tr_cloudflare_api_key', 'tr_custom_api_key']) {
@@ -453,7 +464,7 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   const trLearnEnabled = on2(raw.tr_learn_enabled) === true;
   const trLearnLangs = trLearnEnabled ? langList(raw.tr_learn_langs).slice(0, 6) : [];
   if (raw.tr_enabled != null || trProviderRaw || trProviders.length || Object.keys(trKeys).length || trCustomUrl || raw.tr_multi != null
-    || raw.tr_learn_enabled != null || raw.tr_learn_langs != null) {
+    || raw.tr_learn_enabled != null || raw.tr_learn_langs != null || raw.tr_target_langs != null) {
     cfg.subTranslation = {
       // enabled is ONLY true when something actionable rides along — a stray
       // tr_enabled=on without provider/targets/keys must never mint Make
@@ -465,7 +476,8 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
       multi: trMulti,
       providers: trMulti ? trProviders : [],
       // Task 428: language directions derived from the install's own
-      // primary/secondary selections (see above) — no standalone key anymore.
+      // primary/secondary selections (see above) — Task 432: the explicit
+      // tr_target_langs picks (cap 3) override the derivation when set.
       targets: trTargets,
       sourceLangs: trSourceLangs,
       // Task 429: the learn rung — the toggle rides AI translation being
