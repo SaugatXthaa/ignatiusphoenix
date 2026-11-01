@@ -514,6 +514,130 @@ async function callOpenAiCompatible(fetcher, ctx, { base, key, model, system, us
   return text;
 }
 
+// ─── Task 430: the keyless Google Translate METHOD WALK (module-wide) ────
+// Four methods span two hosts × two paths × two verbs. A 429 (or a response-
+// shape miss) walks to the next method; the last method that ANSWERED rides
+// first — PROCESS-WIDE (the egress is shared by every job on this server, so
+// the working door is remembered across batches and jobs), and a door that
+// just 429'd is skipped for a cooldown window unless every door is cooling
+// (measured prod stall: per-batch sticky resets re-walked dead doors, and a
+// tarpitted 429 costs its full 20s abort, 15+ min per track).
+const GT_HOSTS = new Set(['translate.googleapis.com', 'clients5.google.com']);
+// t-shape parse: translate_a/t answers [["trans", srcLang], …] (the second
+// slot is the DETECTED SOURCE LANG, not the original line) or a bare
+// ["trans", srcLang] for single-sentence input — both normalize to segment
+// pairs with an empty original slot. STRICT: string elements under j[0] are
+// the t-shape itself (the single parser would otherwise map CHARACTERS) — a
+// shape miss walks to the next method instead.
+const gtParseT = (j) => {
+  if (!Array.isArray(j)) return null;
+  if (Array.isArray(j[0])) return j.map((s) => [String(s?.[0] ?? ''), String(s?.[1] ?? '')]);
+  if (typeof j[0] === 'string') return [[String(j[0] ?? ''), '']];
+  return null;
+};
+// single-shape STRICT: j[0] must be an array of segment ARRAYS ([trans, orig,
+// …]) — a t-shape body (strings under j[0]) must NOT parse here as character
+// pairs; it walks to the next method.
+const gtParseSingle = (j) => {
+  if (!Array.isArray(j?.[0]) || !j[0].every((s) => Array.isArray(s))) return null;
+  return j[0].map((s) => [String(s?.[0] ?? ''), String(s?.[1] ?? '')]);
+};
+const GT_METHODS = [
+  {
+    id: 'single', verb: 'GET',
+    path: (q, tl) => `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(q)}`,
+    parse: gtParseSingle,
+  },
+  {
+    id: 'single-post', verb: 'POST',
+    path: (_q, tl) => `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t`,
+    form: (q) => `q=${encodeURIComponent(q)}`,
+    parse: gtParseSingle,
+  },
+  {
+    id: 't', verb: 'GET',
+    path: (q, tl) => `https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(q)}`,
+    parse: gtParseT,
+  },
+  {
+    id: 'chrome', verb: 'GET',
+    path: (q, tl) => `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`,
+    parse: gtParseT,
+  },
+];
+let gtSticky = 0; // GT_METHODS index of the last method that ANSWERED
+const GT_429_COOLDOWN_MS = 60_000;
+const gt429At = new Map(); // method id → last 429 epoch ms
+// Test seam: the walk state is process-wide, so the unit battery resets it
+// between GT blocks to pin each scenario from a cold start.
+export function _gtResetWalkStateForTests() { gtSticky = 0; gt429At.clear(); }
+const gtCandidateOrder = () => {
+  const ids = GT_METHODS.map((m) => m.id);
+  const order = [ids[gtSticky], ...ids.filter((id) => id !== ids[gtSticky])];
+  const now = Date.now();
+  const fresh = order.filter((id) => now - (gt429At.get(id) || 0) >= GT_429_COOLDOWN_MS);
+  return fresh.length ? fresh : order; // every door cooling → walk anyway
+};
+const gtRaw = async (m, q, tl) => {
+  const dialUrl = new URL(m.path(q, tl));
+  // egress-guard (pinned origins, stronger than the generic public-URL
+  // policy): every method's dial site is a compile-time constant — any drift
+  // is a bug, not a target. isPublicHttpUrl keeps the same entry policy every
+  // other addon transport hop has.
+  if (dialUrl.protocol !== 'https:' || !GT_HOSTS.has(dialUrl.hostname)) {
+    throw new Error('egress-guard: pinned translate origin drift');
+  }
+  if (!isPublicHttpUrl(dialUrl)) throw new Error('egress-guard: non-public target');
+  // Native undici fetch, NOT the addon transport: Google 429s the addon's
+  // https+header fingerprint on this endpoint (measured live 2026-11-01:
+  // undici 200 / addon transport 429 in 522ms even with a browser UA) while
+  // the browser-UA undici shape sails through. The hosts are pinned constants
+  // (no ref-controlled SSRF surface) and the endpoint is unofficial/keyless —
+  // browser-shaped like its real clients. 20s abort keeps the batch budget
+  // honest.
+  const headers = { 'User-Agent': UA_BROWSER, 'Accept': '*/*', 'Accept-Language': 'en' };
+  const init = { headers, signal: AbortSignal.timeout(20_000) };
+  if (m.verb === 'POST') {
+    init.method = 'POST';
+    init.body = m.form(q);
+    headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  }
+  const gt = await fetch(dialUrl, init);
+  if (gt.status === 429) {
+    const e = new Error('HTTP 429 (rate limited — retry later)');
+    e.walkOn = true; // the throttle class — walk to the next method
+    e.gtMethod = m.id;
+    throw e;
+  }
+  if (gt.status !== 200) throw new Error(`HTTP ${gt.status}`);
+  const segs = m.parse(JSON.parse(await gt.text()));
+  if (!segs) {
+    // 200 with an unexpected body — try the next method's shape before
+    // failing honestly (the walk reports the last verdict).
+    const e = new Error('unexpected translation response shape');
+    e.walkOn = true;
+    throw e;
+  }
+  return segs;
+};
+const gtCall = async (q, tl) => {
+  let lastErr = null;
+  const order = gtCandidateOrder();
+  for (const id of order) {
+    const mi = GT_METHODS.findIndex((m) => m.id === id);
+    try {
+      const segs = await gtRaw(GT_METHODS[mi], q, tl);
+      gtSticky = mi;
+      return segs;
+    } catch (e) {
+      if (!e?.walkOn) throw e; // non-walkable verdicts are honest failures
+      if (e.gtMethod) gt429At.set(e.gtMethod, Date.now());
+      lastErr = e; // 429 / shape miss → walk to the next method
+    }
+  }
+  throw lastErr || new Error('HTTP 429 (rate limited — retry later)');
+};
+
 async function callProvider(fetcher, ctx, prov, system, user, workflow) {
   const t = 90_000;
   switch (prov.id) {
@@ -606,106 +730,6 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow) {
         cur.push(e); curLen += e.text.length;
       }
       if (cur.length) groups.push(cur);
-      const GT_HOSTS = new Set(['translate.googleapis.com', 'clients5.google.com']);
-      // t-shape parse: translate_a/t answers [["trans", srcLang], …] (the
-      // second slot is the DETECTED SOURCE LANG, not the original line) or a
-      // bare ["trans", srcLang] for single-sentence input — both normalize to
-      // segment pairs with an empty original slot. STRICT: string elements
-      // under j[0] are the t-shape itself (the single parser would otherwise
-      // map CHARACTERS) — a shape miss walks to the next method instead.
-      const gtParseT = (j) => {
-        if (!Array.isArray(j)) return null;
-        if (Array.isArray(j[0])) return j.map((s) => [String(s?.[0] ?? ''), String(s?.[1] ?? '')]);
-        if (typeof j[0] === 'string') return [[String(j[0] ?? ''), '']];
-        return null;
-      };
-      const gtParseSingle = (j) => {
-        // single-shape STRICT: j[0] must be an array of segment ARRAYS
-        // ([trans, orig, …]) — a t-shape body (strings under j[0]) must NOT
-        // parse here as character pairs; it walks to the next method.
-        if (!Array.isArray(j?.[0]) || !j[0].every((s) => Array.isArray(s))) return null;
-        return j[0].map((s) => [String(s?.[0] ?? ''), String(s?.[1] ?? '')]);
-      };
-      const GT_METHODS = [
-        {
-          id: 'single', verb: 'GET',
-          path: (q, tl) => `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(q)}`,
-          parse: gtParseSingle,
-        },
-        {
-          id: 'single-post', verb: 'POST',
-          path: (_q, tl) => `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t`,
-          form: (q) => `q=${encodeURIComponent(q)}`,
-          parse: gtParseSingle,
-        },
-        {
-          id: 't', verb: 'GET',
-          path: (q, tl) => `https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(q)}`,
-          parse: gtParseT,
-        },
-        {
-          id: 'chrome', verb: 'GET',
-          path: (q, tl) => `https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=${encodeURIComponent(tl)}&q=${encodeURIComponent(q)}`,
-          parse: gtParseT,
-        },
-      ];
-      let gtSticky = 0; // last method that answered — rides first until it 429s
-      const gtRaw = async (m, q, tl) => {
-        const dialUrl = new URL(m.path(q, tl));
-        // egress-guard (pinned origins, stronger than the generic public-URL
-        // policy): every method's dial site is a compile-time constant — any
-        // drift is a bug, not a target. isPublicHttpUrl keeps the same entry
-        // policy every other addon transport hop has.
-        if (dialUrl.protocol !== 'https:' || !GT_HOSTS.has(dialUrl.hostname)) {
-          throw new Error('egress-guard: pinned translate origin drift');
-        }
-        if (!isPublicHttpUrl(dialUrl)) throw new Error('egress-guard: non-public target');
-        // Native undici fetch, NOT the addon transport: Google 429s the
-        // addon's https+header fingerprint on this endpoint (measured live
-        // 2026-11-01: undici 200 / addon transport 429 in 522ms even with a
-        // browser UA) while the browser-UA undici shape sails through. The
-        // hosts are pinned constants (no ref-controlled SSRF surface) and the
-        // endpoint is unofficial/keyless — browser-shaped like its real
-        // clients. 20s abort keeps the batch budget honest.
-        const headers = { 'User-Agent': UA_BROWSER, 'Accept': '*/*', 'Accept-Language': 'en' };
-        const init = { headers, signal: AbortSignal.timeout(20_000) };
-        if (m.verb === 'POST') {
-          init.method = 'POST';
-          init.body = m.form(q);
-          headers['Content-Type'] = 'application/x-www-form-urlencoded';
-        }
-        const gt = await fetch(dialUrl, init);
-        if (gt.status === 429) {
-          const e = new Error('HTTP 429 (rate limited — retry later)');
-          e.walkOn = true; // the throttle class — walk to the next method
-          throw e;
-        }
-        if (gt.status !== 200) throw new Error(`HTTP ${gt.status}`);
-        const segs = m.parse(JSON.parse(await gt.text()));
-        if (!segs) {
-          // 200 with an unexpected body — try the next method's shape before
-          // failing honestly (the walk reports the last verdict).
-          const e = new Error('unexpected translation response shape');
-          e.walkOn = true;
-          throw e;
-        }
-        return segs;
-      };
-      const gtCall = async (q) => {
-        let lastErr = null;
-        for (let n = 0; n < GT_METHODS.length; n++) {
-          const mi = (gtSticky + n) % GT_METHODS.length;
-          try {
-            const segs = await gtRaw(GT_METHODS[mi], q, prov.targetLang);
-            gtSticky = mi;
-            return segs;
-          } catch (e) {
-            if (!e?.walkOn) throw e; // non-walkable verdicts are honest failures
-            lastErr = e; // 429 / shape miss → walk to the next method
-          }
-        }
-        throw lastErr || new Error('HTTP 429 (rate limited — retry later)');
-      };
       const isDelim = (s) => /^\s*\|\|\|[\s.]*$/.test(String(s || ''));
       // ONE splitter for every method shape: the segment walk cuts at
       // delimiter SEGMENTS (single-family: the ||| rides as its own segment
@@ -737,7 +761,7 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow) {
         let aligned = null;
         let groupErr = null;
         try {
-          aligned = splitSegs(await gtCall(joined), g.length);
+          aligned = splitSegs(await gtCall(joined, prov.targetLang), g.length);
         } catch (e) { groupErr = e; }
         if (aligned) {
           g.forEach((e, i) => out.set(e.id, aligned[i]));
@@ -751,7 +775,7 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow) {
           // Honest fallback: the group cut desynced (Google merged or
           // mangled a boundary) — translate the group entry-by-entry so the
           // cue alignment NEVER lies.
-          for (const e of g) out.set(e.id, (splitSegs(await gtCall(e.text), 1) || ['']).join('').trim());
+          for (const e of g) out.set(e.id, (splitSegs(await gtCall(e.text, prov.targetLang), 1) || ['']).join('').trim());
         }
         // Task 430 pacing: a 1389-cue track is ~28 group calls — small gaps
         // keep the job from bursting into Google's IP throttle window.
@@ -875,6 +899,12 @@ const trJobs = new Map();
 const TR_JOBS_MAX = 300;
 const TR_JOB_TTL_MS = 6 * 60 * 60 * 1000;
 const TR_ERROR_COOLDOWN_MS = 60_000;
+// Task 430 hardening: a pending job is bounded per call, but a tarpitted
+// egress can stack many slow calls — a pending entry that outlives this
+// window releases the key so the next reselect starts a FRESH attempt
+// instead of loading forever (the old async fn, if still alive, writes to
+// its own captured object and can no longer touch the map).
+const TR_PENDING_STALE_MS = 10 * 60_000;
 const MAX_GLOBAL_INFLIGHT = 6;
 const MAX_SID_INFLIGHT = 2;
 
@@ -975,9 +1005,17 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
   const existing = trJobs.get(key);
   if (existing) {
     if (existing.status === 'done') return { vtt: existing.vtt, pending: false };
-    if (existing.status === 'pending') return { vtt: loadingVtt(langName(to) || to), pending: true };
-    if (Date.now() - existing.ts < TR_ERROR_COOLDOWN_MS) return { vtt: errorVtt(existing.error), pending: false, error: existing.error };
-    else trJobs.delete(key); // cooldown lapsed — allow a fresh attempt below
+    if (existing.status === 'pending') {
+      // Task 430: a pending entry past the stale window releases the key —
+      // the next fetch below starts a fresh attempt instead of loading
+      // forever (a hung grind on a tarpitted egress self-heals here).
+      if (Date.now() - existing.ts > TR_PENDING_STALE_MS) trJobs.delete(key);
+      else return { vtt: loadingVtt(langName(to) || to), pending: true };
+    }
+    if (existing.status === 'error') {
+      if (Date.now() - existing.ts < TR_ERROR_COOLDOWN_MS) return { vtt: errorVtt(existing.error), pending: false, error: existing.error };
+      trJobs.delete(key); // cooldown lapsed — allow a fresh attempt below
+    }
   }
 
   // Inflight bounds: a burst of crafted refs must not run away with AI spend.

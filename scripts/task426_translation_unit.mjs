@@ -97,6 +97,7 @@ const CUES = [
 }
 // googletranslate keyless split (native undici fetch — stub globalThis.fetch)
 {
+  trmod._gtResetWalkStateForTests();
   const origFetch = globalThis.fetch;
   globalThis.fetch = async () => ({ status: 200, text: async () => JSON.stringify([
     [['Ciao', 'Hello world.'], ['||| ', '||| '], ['Riga', 'Second line.']],
@@ -111,6 +112,7 @@ const CUES = [
 // covers two hosts × two paths × two verbs, and the sticky method rides
 // first on later calls.
 {
+  trmod._gtResetWalkStateForTests();
   const origFetch = globalThis.fetch;
   const methodsSeen = [];
   globalThis.fetch = async (url, init = {}) => {
@@ -128,11 +130,32 @@ const CUES = [
     ok(methodsSeen.some((m) => m.startsWith('POST ')), `the walk covered a second verb (${methodsSeen.join(' | ')})`);
   } finally { globalThis.fetch = origFetch; }
 }
+// Task 430: the sticky method is PROCESS-WIDE — the NEXT translateCues call
+// walks STRAIGHT to the method that answered (no re-walk of dead doors per
+// batch; the prod stall class this kills).
+{
+  trmod._gtResetWalkStateForTests();
+  const origFetch = globalThis.fetch;
+  const seq = [];
+  globalThis.fetch = async (url, init = {}) => {
+    seq.push(`${init.method || 'GET'} ${String(url).slice(8, 60)}`);
+    if (seq.length === 1) return { status: 429, text: async () => 'Sorry...' };
+    return { status: 200, text: async () => JSON.stringify([[['Ciao', 'Hello world.']]]) };
+  };
+  try {
+    await translateCues(mkFetcher([]), ctx, CUES.slice(0, 1), { provider: 'googletranslate', targetLang: 'it', targetName: 'Italian', workflow: 'xml', trCfg: { provider: 'googletranslate', keys: {} } });
+    const afterFirst = seq.length;
+    ok(afterFirst >= 2, `first job walked to a working method (${afterFirst} dials)`);
+    await translateCues(mkFetcher([]), ctx, CUES.slice(0, 1), { provider: 'googletranslate', targetLang: 'it', targetName: 'Italian', workflow: 'xml', trCfg: { provider: 'googletranslate', keys: {} } });
+    eq(seq.length, afterFirst + 1, `the second job walks straight to the working method (${afterFirst} → ${seq.length})`);
+  } finally { globalThis.fetch = origFetch; }
+}
 // Task 430: the t-shape (translate_a/t) rides the same contract — the walk
 // lands on a method whose parser matches (the strict single parsers refuse a
 // t-shape body instead of mapping characters), and the flat ||| split aligns
 // the group.
 {
+  trmod._gtResetWalkStateForTests();
   const origFetch = globalThis.fetch;
   const shapesSeen = [];
   globalThis.fetch = async (url) => {
@@ -148,6 +171,7 @@ const CUES = [
 // Task 430: every method 429 → the honest throttle verdict (the batch retry
 // and the provider chain take over from here).
 {
+  trmod._gtResetWalkStateForTests();
   const origFetch = globalThis.fetch;
   let calls = 0;
   globalThis.fetch = async () => { calls++; return { status: 429, text: async () => 'Sorry...' }; };
