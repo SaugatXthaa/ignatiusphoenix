@@ -2779,3 +2779,12 @@ VERSION 1.9.229 → 1.9.230.
 - PINS: task439_timeout_unit 30/0 (+7 ship-release shapes: post-race release block, unbind-then-release ordering, double-release guard, all-settled flag path, wrapped-checker return, sweepUnbind no-release, acquisition shape intact). task390_unit 34/0 (Task 391 reserve contract untouched).
 - REGRESSION: battery 25/25, task434 53/0, task393 93/0, UI audit PASS.
 - VERSION 1.9.230 → 1.9.231.
+
+### Task 439c addendum (contended-round lateness, 1.9.231 → 1.9.232)
+- POST-DEPLOY VERIFY on prod v1.9.231 (the user flow, 45s config): R1 cold Spider-Man 200, 20 cards, wall 44.4s (INSIDE the budget — was 76.8s + client timeout pre-fix); R2 IMMEDIATE refresh 200 (NOT 429 — the 439b ship-release works), 81 cards, 47.3s; R3 warm 109 cards, 46.1s. /configure 200 in 1.65s with modulepreload hints live.
+- RESIDUAL DEFECT MEASURED: R2/R3 landed 1-2s OVER the configured 45s — the race + the previous round's draining tail still fired the ship gates 4-7s past their line on the shared 0.1-CPU loop (fresh-boot first round additionally pays one-time extractor module compile).
+- FIX ① — deep reserve: HARD_SHIP_RESERVE_MS = env || max(budgetAwareReserveMs, min(8000, budget/4)). 45s → hard-ship line 37s; 40s → 32s; ≤15s budgets keep the exact Task 391/390 math (5s→3333, 10s→6666, 15s→10000). The reserve now covers the MEASURED lateness envelope.
+- FIX ② — tail back-off: while ANY race holds a sweep slot (sweepActive>0), background tails run at 3 chains (TAIL_CAP_WHILE_RACING, env hatch); idle tails keep 8. The tail grinding beside a race was the dominant stall source; playback gate untouched.
+- LOCAL CONTENDED PROOF (sandbox, real upstreams, one boot): R1 tt22084616 39.7s + R2 tt0111161 concurrent 38.8s + R3 tt1375666 while BOTH tails drained 37.7s with 97 streams — all inside 45s with margin, zero 429s.
+- PINS: task439_timeout_unit 35/0 (+5), task390_unit 36/0 (+2 math: 45s→cut 37000, 40s→cut 32000; short-budget pins byte-unchanged). Battery 25/25, task434 53/0, task393 93/0.
+- VERSION 1.9.231 → 1.9.232.

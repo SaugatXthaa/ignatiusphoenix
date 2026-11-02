@@ -18,14 +18,19 @@ const read = (p) => fs.readFile(new URL(p, import.meta.url), 'utf8');
 {
   const src = await read('../src/utils/StreamResolver.js');
   ok('reserve scales with the budget (budgetAwareReserveMs)', src.includes('const budgetAwareReserveMs = Math.min(5000, Math.max(1200, Math.ceil(CLIENT_BUDGET_MS / 3)));'));
-  ok('explicit env reserve still wins as absolute', /parseInt\(process\.env\.STREAM_HARD_SHIP_RESERVE_MS, 10\) \|\| budgetAwareReserveMs/.test(src));
+  ok('explicit env reserve still wins as absolute', /parseInt\(process\.env\.STREAM_HARD_SHIP_RESERVE_MS, 10\) \|\| Math\.max\(budgetAwareReserveMs, task439ReserveFloor\)/.test(src));
+  ok('Task 439c deep reserve floor present (large budgets, measured 4-7s gate lateness)', src.includes('const task439ReserveFloor = Math.min(8000, Math.ceil(CLIENT_BUDGET_MS / 4));'));
   ok('hard-ship line always armed (floor 1200ms)', src.includes('const HARD_SHIP_MS = Math.max(1200, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);'));
-  // math: 5s→3333, 10s→6667, 15s→10000 (unchanged), 40s→35000 (unchanged)
-  const reserve = (b) => Math.min(5000, Math.max(1200, Math.ceil(b / 3)));
+  // math: 5s→3333, 10s→6667, 15s→10000 (unchanged); 40s/45s deepened Task 439c
+  // (reserve = max(budgetAware, min(8000, budget/4))): 45s→8000 → cut 37000,
+  // 40s→8000 → cut 32000 — the measured response now lands inside the budget
+  // even with the 4-7s starved gate-fire lateness.
+  const reserve = (b) => Math.max(Math.min(5000, Math.max(1200, Math.ceil(b / 3))), Math.min(8000, Math.ceil(b / 4)));
   ok('math 5s → cut 3333ms', 5000 - reserve(5000) === 3333, 5000 - reserve(5000));
   ok('math 10s → cut 6666ms', 10000 - reserve(10000) === 6666, 10000 - reserve(10000));
   ok('math 15s → cut 10000ms (Task-171b contract unchanged)', 15000 - reserve(15000) === 10000, 15000 - reserve(15000));
-  ok('math 45s → cut 40000ms (unchanged)', 45000 - reserve(45000) === 40000, 45000 - reserve(45000));
+  ok('math 45s → cut 37000ms (Task 439c deep reserve)', 45000 - reserve(45000) === 37000, 45000 - reserve(45000));
+  ok('math 40s → cut 32000ms (Task 439c deep reserve)', 40000 - reserve(40000) === 32000, 40000 - reserve(40000));
 }
 
 // ── 2. HiAnime guard-defeat killed ──

@@ -2173,7 +2173,19 @@ export class StreamResolver {
     // explicit ops override.)
     const BACKGROUND_MAX_CONCURRENT = Math.max(1, parseInt(process.env.STREAM_BACKGROUND_MAX_CONCURRENT, 10) || 8);
     const BACKGROUND_PLAYBACK_MAX_WAIT_MS = Math.max(10000, parseInt(process.env.STREAM_BACKGROUND_PLAYBACK_MAX_WAIT_MS, 10) || 45000);
-    const effectiveCap = () => (budgetExpired ? Math.min(BACKGROUND_MAX_CONCURRENT, MAX_CONCURRENT_SOURCES) : MAX_CONCURRENT_SOURCES);
+    // Task 439c (MEASURED on prod v1.9.231): contended rounds — a race + a
+    // draining tail from the PREVIOUS round on the same 0.1-CPU loop — fired
+    // the ship gates 4-7s past their line (Spider-Man: R2 47.3s, R3 46.1s
+    // against the user's 45s config; fresh-boot R1 44.4s). The dominant
+    // contention is the TAIL grinding beside the race. While ANY race holds a
+    // sweep slot, tails drop to 3 chains (env hatch
+    // STREAM_TAIL_CAP_WHILE_RACING); idle tails keep the full convergence cap.
+    // The playback gate is untouched — this only spaces upstream work on the
+    // same loop the ship-gate timers live on.
+    const TAIL_CAP_WHILE_RACING = Math.max(1, parseInt(process.env.STREAM_TAIL_CAP_WHILE_RACING, 10) || 3);
+    const effectiveCap = () => (budgetExpired
+      ? Math.min(sweepActive > 0 ? TAIL_CAP_WHILE_RACING : BACKGROUND_MAX_CONCURRENT, MAX_CONCURRENT_SOURCES)
+      : MAX_CONCURRENT_SOURCES);
 
     const withTimeout = (promise, ms, sourceId) => {
       let timer;
@@ -2425,7 +2437,18 @@ export class StreamResolver {
     // An explicitly set STREAM_HARD_SHIP_RESERVE_MS still wins as an
     // absolute (ops escape hatch unchanged).
     const budgetAwareReserveMs = Math.min(5000, Math.max(1200, Math.ceil(CLIENT_BUDGET_MS / 3)));
-    const HARD_SHIP_RESERVE_MS = Math.max(0, parseInt(process.env.STREAM_HARD_SHIP_RESERVE_MS, 10) || budgetAwareReserveMs);
+    // Task 439c: MEASURED gate-fire lateness on prod — the hard-ship check runs
+    // on a loop shared with 6 racing chains (plus a tail): settle events and
+    // the 250ms poll fire 1-4s late on a fresh boot (one-time extractor module
+    // compile), 4-7s late under race+tail contention — so the old 5s reserve
+    // left the response landing 44-47s against 40-45s budgets (R2 47.3s, R3
+    // 46.1s vs the user's 45s). Large budgets get a deeper reserve (min(8000,
+    // budget/4)): 45s → line 37s, 40s → line 32s; every budget ≤15s keeps the
+    // exact Task 391/390 contract (max() picks budgetAwareReserveMs there —
+    // math: 5s→3333, 10s→6666, 15s→10000 unchanged). An explicit
+    // STREAM_HARD_SHIP_RESERVE_MS still wins as the absolute ops hatch.
+    const task439ReserveFloor = Math.min(8000, Math.ceil(CLIENT_BUDGET_MS / 4));
+    const HARD_SHIP_RESERVE_MS = Math.max(0, parseInt(process.env.STREAM_HARD_SHIP_RESERVE_MS, 10) || Math.max(budgetAwareReserveMs, task439ReserveFloor));
     const HARD_SHIP_MS = Math.max(1200, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);
     const wave0Ids = new Set(scheduledSources.filter(s => WAVE1_SOURCE_ORDER.includes(s.id)).map(s => s.id));
     let wave0Settled = 0;
