@@ -645,7 +645,19 @@ const gtRaw = async (m, q, tl) => {
     init.body = m.form(q);
     headers['Content-Type'] = 'application/x-www-form-urlencoded';
   }
-  const gt = await fetch(dialUrl, init);
+  let gt;
+  try {
+    gt = await fetch(dialUrl, init);
+  } catch (e) {
+    // Task 437: a NETWORK-level door failure (connect reset, DNS blip, TLS
+    // handshake refusal — measured live on a fresh Render boot: 3× 'fetch
+    // failed', then 72ms healthy rounds on the SAME instance) is a DOOR
+    // verdict too: walk to the next method instead of killing the whole
+    // call. No gtMethod → the 429 pacing map is not poisoned.
+    const err = new Error(`door unreachable (${e?.message || 'fetch failed'})`);
+    err.walkOn = true;
+    throw err;
+  }
   if (gt.status === 429) {
     const e = new Error('HTTP 429 (rate limited — retry later)');
     e.walkOn = true; // the throttle class — walk to the next method

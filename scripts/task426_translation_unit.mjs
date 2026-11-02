@@ -222,6 +222,25 @@ const CUES = [
     ok(took >= 3500, `the 429-aware backoff waited the throttle window (${took}ms)`);
   } finally { globalThis.fetch = origFetch; }
 }
+// Task 437: a NETWORK-level door failure ('fetch failed' — connect reset,
+// DNS blip; measured live on a fresh Render boot) is a DOOR verdict too —
+// the walk moves to the next method instead of killing the call, and the
+// 429 pacing map stays clean.
+{
+  trmod._gtResetWalkStateForTests();
+  const origFetch = globalThis.fetch;
+  let dials = 0;
+  globalThis.fetch = async () => {
+    dials++;
+    if (dials === 1) throw new TypeError('fetch failed');
+    return { status: 200, text: async () => JSON.stringify([[['Ciao', 'Hello world.']]]) };
+  };
+  try {
+    const r = await translateCues(mkFetcher([]), ctx, CUES.slice(0, 1), { provider: 'googletranslate', targetLang: 'it', targetName: 'Italian', workflow: 'xml', trCfg: { provider: 'googletranslate', keys: {} } });
+    eq(r.cues.map((c) => c.text), ['Ciao'], 'network-level door failure walks to the next door and lands');
+    eq(dials, 2, `exactly one extra dial after the fetch failure (${dials})`);
+  } finally { globalThis.fetch = origFetch; }
+}
 // cfworkers key parsing → account id lands in the URL
 {
   let seen = '';
