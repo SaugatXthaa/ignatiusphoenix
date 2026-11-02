@@ -1918,10 +1918,26 @@ export class StreamResolver {
     // past the hard-ship line. The starved-first-round class is fixed by the
     // persistent card cache (loadBundle pre-resolve) + the learned wave-0,
     // NOT by wider concurrency. The env hatch stays for host-specific tuning.
-    const budgetSec = ctx.addonConfig?.maxTimeoutSec;
-    const shortConfigBudget = budgetSec != null && budgetSec <= 10;
+    //
+    // Task 439 (user: "Make always follow the configured timeouts" — MEASURED
+    // on prod v1.9.229, 2026-11-02): 15 in-budget chains DO starve the 0.1-CPU
+    // loop even at the 40-45s budgets. Prod evidence, Spider-Man tt22084616
+    // cold round: /debug/stream telemetry showed only 34/76 sources settled by
+    // the cut, 8 of them queued >10s just to START (cap saturated by long
+    // chains), 11 of the 34 returned ZERO cards, 42 sources were still
+    // outstanding at ship — and the HTTP wall landed at 50.6-76.8s against
+    // 40-45s budgets. This mirrors Task 134's own sandbox finding ("fifteen
+    // concurrent chains starved the timer for ~24s") which until now only
+    // applied to ≤10s budgets. The default drops to 6 for EVERY budget: the
+    // loop stays responsive (ship gates + request dispatch + response
+    // serialization all fire on time), wave-0 deliverers are scheduled FIRST
+    // and complete inside their per-source timeouts, and the remainder drains
+    // into the background tail whose results PERSIST cross-instance via the
+    // Task 225 Turso card cache (the original Task 56 multi-instance rationale
+    // for 15 predates that tier). STREAM_MAX_CONCURRENT_SOURCES still wins as
+    // the ops escape hatch.
     const MAX_CONCURRENT_SOURCES = Math.max(1,
-      parseInt(process.env.STREAM_MAX_CONCURRENT_SOURCES, 10) || (shortConfigBudget ? 6 : 15));
+      parseInt(process.env.STREAM_MAX_CONCURRENT_SOURCES, 10) || 6);
 
     // ─── THREE-WAVE SCHEDULING (Task 43 — data-driven, production-measured) ───
     // Task 74: the wave tables + ordering logic live at MODULE scope as the
@@ -2416,7 +2432,25 @@ export class StreamResolver {
       if (raceSettled || !raceFinish) return;
       if (settledCount >= scheduledSources.length) return raceFinish(true);
       const elapsed = Date.now() - raceT0;
-      if (elapsed >= CLIENT_BUDGET_MS) return raceFinish(false);
+      // Task 439 (user: "I have configured 45 seconds of timeout. Make always
+      // follow the configured timeouts" — MEASURED on prod v1.9.229, Spider-Man
+      // tt22084616 cold round: HTTP wall 76.8s against the DEFAULT 40s budget;
+      // tt0338013 with ?max_timeout=45: wall 50.6s; /debug/stream telemetry:
+      // resolve internal 38.5s but HTTP wall 58.6s). The budget and hard-ship
+      // gates below used to measure from raceT0 — the moment the race promise
+      // is created — but the response deadline the USER configured covers the
+      // WHOLE resolve: the pre-race segment (hydration bound ≤2.5s, sweep-slot
+      // queue ≤10s, TMDB /find, the anime-movie verdict call) ran BEFORE raceT0
+      // and shifted the entire ship ladder later by exactly that amount. Under
+      // contention (semaphore queue 10s + hydration 2.5s) a "45s" install
+      // physically could not answer before ~57s. The budget + hard-ship gates
+      // now measure from resolveT0 — pre-race time SHORTENS the race instead of
+      // extending the response, so the configured Load timeout bounds the whole
+      // HTTP response like the UI promises. The early-ship gates keep their
+      // race-relative windows (convergence optimizations, wave-0 protected) and
+      // can never fire past the anchored hard-ship line.
+      const elapsedTotal = Date.now() - resolveT0;
+      if (elapsedTotal >= CLIENT_BUDGET_MS) return raceFinish(false);
       if (EARLY_SHIP_AFTER_MS > 0 && elapsed >= EARLY_SHIP_AFTER_MS &&
           (scheduledSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING &&
           wave0Settled >= wave0Ids.size) {
@@ -2447,9 +2481,11 @@ export class StreamResolver {
         }
       }
       // Task 171b: hard ship — the budget promise beats completeness.
-      if (HARD_SHIP_MS > 0 && elapsed >= HARD_SHIP_MS) {
+      // Task 439: anchored to resolveT0 (the whole-response deadline), not
+      // raceT0 — see the elapsedTotal comment above.
+      if (HARD_SHIP_MS > 0 && elapsedTotal >= HARD_SHIP_MS) {
         earlyShipLate = true;
-        this.logger.info(`StreamResolver: hard ship at ${elapsed}ms — ${scheduledSources.length - settledCount} sources still outstanding, shipping partial to protect the player budget (${CLIENT_BUDGET_MS}ms)`);
+        this.logger.info(`StreamResolver: hard ship at ${elapsedTotal}ms total (race ${elapsed}ms) — ${scheduledSources.length - settledCount} sources still outstanding, shipping partial to protect the player budget (${CLIENT_BUDGET_MS}ms)`);
         return raceFinish(false);
       }
     };

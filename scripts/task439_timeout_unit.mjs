@@ -1,0 +1,96 @@
+#!/usr/bin/env node
+// Task 439 — the configured-timeout obedience pins.
+//
+// User report (2026-11-02): "I have configured 45 seconds of timeout. Make
+// always follow the configured timeouts and every settings and options."
+// MEASURED on prod v1.9.229 before the fix:
+//   • tt22084616 (Spider-Man) cold round, default 40s budget → HTTP wall 76.8s
+//   • tt0338013 with ?max_timeout=45 → HTTP wall 50.6s
+//   • /debug/stream telemetry: resolve internal 38.5s, HTTP wall 58.6s,
+//     34/76 sources settled at the cut, 8 queued >10s, 11 zero-card, and
+//     every post-race phase window already 0 (deadline dead on arrival).
+// Two root causes fixed:
+//   1. budget + hard-ship gates measured from raceT0 — pre-race work
+//      (hydration ≤2.5s, sweep-slot queue ≤10s, TMDB /find) shifted the whole
+//      ship ladder later by exactly that amount. Now anchored to resolveT0.
+//   2. 15 in-budget chains starved the 0.1-CPU loop (Task 134's own sandbox
+//      finding, until now only applied to ≤10s budgets). Default now 6 for
+//      every budget; env hatch STREAM_MAX_CONCURRENT_SOURCES still wins.
+// Plus the config-UI boot: modulepreload hints so the 730KB bundle and its
+// react graph fetch in parallel instead of 3-4 serial discovery round trips.
+
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const resolverSrc = readFileSync(join(root, 'src/utils/StreamResolver.js'), 'utf8');
+const indexSrc = readFileSync(join(root, 'src/index.js'), 'utf8');
+const htmlSrc = readFileSync(join(root, 'public/configure.html'), 'utf8');
+
+let passed = 0, failed = 0;
+const ok = (name, cond) => {
+  if (cond) { passed++; console.log(`  PASS ${name}`); }
+  else { failed++; console.error(`  FAIL ${name}`); }
+};
+
+// ─── 1. budget gate anchored to resolveT0 (the whole-response deadline) ───
+ok('budget gate measures from resolveT0 (elapsedTotal)',
+  resolverSrc.includes('const elapsedTotal = Date.now() - resolveT0;'));
+ok('raw-budget gate uses elapsedTotal, not race-elapsed',
+  resolverSrc.includes('if (elapsedTotal >= CLIENT_BUDGET_MS) return raceFinish(false);'));
+ok('hard-ship gate uses elapsedTotal (resolveT0-anchored)',
+  resolverSrc.includes('if (HARD_SHIP_MS > 0 && elapsedTotal >= HARD_SHIP_MS) {'));
+ok('hard-ship log names the total and race segments',
+  resolverSrc.includes('hard ship at ${elapsedTotal}ms total (race ${elapsed}ms)'));
+
+// ─── 2. early-ship gates keep their race-relative convergence windows ───
+ok('early-ship gate still race-relative (elapsed)',
+  /EARLY_SHIP_AFTER_MS > 0 && elapsed >= EARLY_SHIP_AFTER_MS/.test(resolverSrc));
+ok('late early-ship gate still race-relative (elapsed)',
+  /EARLY_SHIP_LATE_MS > 0 && elapsed >= EARLY_SHIP_LATE_MS/.test(resolverSrc));
+ok('wave-0 protection untouched on the early-ship gate',
+  resolverSrc.includes('wave0Settled >= wave0Ids.size'));
+
+// ─── 3. concurrency: 6 everywhere by default, env hatch intact ───
+ok('in-budget concurrency default is 6 (was 15)',
+  resolverSrc.includes("parseInt(process.env.STREAM_MAX_CONCURRENT_SOURCES, 10) || 6)"));
+ok('old short-budget ternary removed (no 15 fallback)',
+  !resolverSrc.includes('shortConfigBudget ? 6 : 15'));
+ok('stale shortConfigBudget variable gone',
+  !resolverSrc.includes('const shortConfigBudget'));
+ok('env escape hatch still parsed with Math.max floor',
+  /const MAX_CONCURRENT_SOURCES = Math\.max\(1,\s*\n\s*parseInt\(process\.env\.STREAM_MAX_CONCURRENT_SOURCES, 10\) \|\| 6\)/.test(resolverSrc));
+
+// ─── 4. Task 390 pins must keep holding (reserve scaling, armed floor) ───
+ok('reserve still scales with the budget (Task 391 contract)',
+  resolverSrc.includes('const budgetAwareReserveMs = Math.min(5000, Math.max(1200, Math.ceil(CLIENT_BUDGET_MS / 3)));'));
+ok('hard-ship line still always armed (floor 1200ms)',
+  resolverSrc.includes('const HARD_SHIP_MS = Math.max(1200, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);'));
+
+// ─── 5. config UI: modulepreload graph for instant boot ───
+ok('sendConfigureHtml injects modulepreload hints',
+  indexSrc.includes('rel="modulepreload"'));
+ok('preload URL reuses the SAME jsV buster as the script rewrite (dedupe)',
+  indexSrc.includes('const jsUrl = `/public/configure.js?v=${jsV || Date.now().toString(36)}`'));
+ok('preload list covers the full react graph (react-dom + scheduler)',
+  indexSrc.includes("'/public/vendor/react-dom.mjs'") && indexSrc.includes("'/public/vendor/scheduler.mjs'"));
+ok('preload list covers subWipeGuard.js',
+  indexSrc.includes("'/public/subWipeGuard.js'"));
+ok('preloads injected before </head> in the served HTML',
+  indexSrc.includes(".replace('</head>', `${preloads}</head>`)"));
+ok('configure.html still has exactly one </head> (replace target unique)',
+  (htmlSrc.match(/<\/head>/g) || []).length === 1);
+ok('configure.html still boots the same script tag (buster rewritten at serve time)',
+  /configure\.js\?v=[0-9a-f]*/.test(htmlSrc));
+
+// ─── 6. the configured timeout still rides the request (wiring unchanged) ───
+ok('stream route still normalizes addon config into ctx',
+  indexSrc.includes('ctx.addonConfig = normalizedAddonConfig;'));
+ok('resolver still reads maxTimeoutSec into the client budget',
+  resolverSrc.includes('const configSec = ctx.addonConfig?.maxTimeoutSec;'));
+ok('5s floor / 45s UI ceiling contract intact',
+  resolverSrc.includes('Math.max(5000, Math.min(45_000, Math.round(configSec * 1000)))'));
+
+console.log(`\ntask439_timeout_unit: ${passed} passed, ${failed} failed`);
+process.exit(failed ? 1 : 0);

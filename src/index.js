@@ -218,7 +218,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.229';  // Task 438 STREAM-SOURCE LOCKOUT FIX + PROVIDER MODEL REFRESH + SWITCH RESIZE (user: 'Check why again 429 error for GT … make sure AI TRANSLATE WORKS perfectly for all ai providers and their api keys, check your self in production as well, don't guess only.' + 'fix this toggle … make the width little more … make little smaller its too big … same to same'). ① PROD MEASURED: GT test-translation 3/3 VALID live (first call walked ~10s through 429'd doors before the sticky door answered — the egress IP is partially throttled RIGHT NOW; under sustained track volume all doors hit Google's /sorry wall and the job surfaced 'HTTP 429'). ROOT CAUSE: runBatch's flat 1.2s/2.4s retries burned all 3 attempts inside one throttle window. FIXES (all measured, no invented doors — translate.google.com PROBED 429 in the same second as googleapis = same throttle bucket, NOT added): 429-aware batch backoff 4s/8s; adaptive group pacing 1200ms after any door 429 within 90s; 200-with-HTML /sorry body is now a walkable door verdict (was an unparseable SyntaxError crash). ⑤ 1.9.228 FOLLOW-UP (measured on the fresh 1.9.227 boot): network-level door failures ('fetch failed' — connect/DNS/TLS blips, 3× on the new instance then healthy 72ms rounds) are now WALKABLE door verdicts too instead of killing the call; +2 unit pins, translation unit 171/0. ② ALL 11 PROVIDER ADAPTERS PROBED ON PROD with format-valid bogus keys — every one reached its real API and returned an honest auth verdict (openai/anthropic/deepseek/mistral/openrouter 401, deepl 403 free-host routing ok, gemini 400 = API_KEY_INVALID confirmed against Google's error shape, cfworkers 401 with ACCOUNT_ID|TOKEN URL parsing, custom validator + DNS honesty, googletranslate VALID 3/3). ③ DEFAULT-MODEL REFRESH (each verified against the provider's own docs/catalog 2026-11-02): openai gpt-4o-mini→gpt-6-luna (retires 2027-01-14), anthropic claude-3-5-haiku-latest→claude-haiku-5-5, deepseek deepseek-chat→deepseek-flash, xai grok-2-latest→grok-4.7 (grok-2 retired), openrouter→openai/gpt-6-luna (live catalog), cfworkers→@cf/meta/llama-3.1-8b-instruct-fp8 (non-fp8 REMOVED from Workers AI catalog); gemini-flash-latest (documented auto-tracking alias) + mistral-small-latest (API live) stay. ④ SWITCH RESIZE: .toggle-switch 34×20→36×18, .switch 38×22→40×19 — the reference's true 2:1 pill geometry (a little wider, a little smaller), same raised-thumb look/theme colors/markup (user: same to same). TESTS: task426_translation_unit 171/0 (+7: non-JSON door walk, 429-window survival with timing pin, network-failure door walk), UI audit PASS, toggle same-check dark/light off/on vs the uiverse reference PASS.
+const VERSION = '1.9.230';  // Task 439 CONFIGURED-TIMEOUT OBEDIENCE + CONFIG-UI INSTANT BOOT (user: 'I have configured 45 seconds of timeout. Make always follow the configured timeouts and every settings and options … fix our configuration ui keeps loading and takes ages to open the configuration, remove the loading and make it instantly open'). ① MEASURED on prod v1.9.229: Spider-Man tt22084616 cold round answered at 76.8s against the DEFAULT 40s budget (user's 45s install → client timeout, zero cards rendered), tt0338013 ?max_timeout=45 wall 50.6s, /debug/stream echo resolve 38.5s vs HTTP wall 58.6s — the gap is pre-race (hydration ≤2.5s + sweep-slot queue ≤10s + TMDB /find) shifting the ship ladder plus event-loop starvation. ROOT CAUSE 1: budget + hard-ship gates measured from raceT0 (race-promise creation), so ALL pre-race time extended the response past the configured Load timeout. FIX: both gates anchored to resolveT0 — pre-race now SHORTENS the race, the configured timeout bounds the whole HTTP response; early-ship gates keep their race-relative windows + wave-0 protection (convergence untouched). ROOT CAUSE 2: 15 in-budget chains starve the 0.1-CPU loop (Task 134's own sandbox finding, until now only applied to ≤10s budgets): prod telemetry 34/76 settled at the cut, 8 queued >10s to START, 11 zero-card, 42 outstanding at ship. FIX: default concurrency 15 → 6 for EVERY budget (wave-0 first, tail + Task 225 Turso persistent cache converge the rest cross-instance; STREAM_MAX_CONCURRENT_SOURCES env hatch intact). ② CONFIG-UI BOOT: the 730KB configure.js module graph was discovered SEQUENTIALLY (bundle → react → dom-client → react-dom 132KB → scheduler), 3-4 serial round trips before React could mount. sendConfigureHtml now injects modulepreload hints for the whole graph (byte-identical ?v= buster → browser dedupes, no double download); the splash itself already paints instantly (r18 inline styles). ③ INDEX.JS SIZE QUESTION answered with git evidence: src/index.js at origin/main = 7749 lines and NEVER shrank — the ~2850-line copy existed only in a stale local sandbox checkout (Task-149-era branch, never pushed, never deployed); the Oct-30 merge reconciled it upstream-is-survivor (6a69551), production lineage intact. NEW PINS task439_timeout_unit 23/0 (resolveT0 anchoring, concurrency 6, preload graph, Task 391 reserve contract intact). REGRESSION: battery 25/25, task434 53/0, task390 34/0, task393 93/0, task426 UI audit PASS, task105 all-options scenario PASS.
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -714,9 +714,29 @@ function sendConfigureHtml(res) {
   try {
     const jsV = configureAssetBuster('configure.js');
     const cssV = configureAssetBuster('configure.css');
+    // Task 439 (user: "configuration ui keeps loading and takes ages to open
+    // … remove the loading"): the module graph was discovered SEQUENTIALLY —
+    // the browser fetched configure.js (730KB) first and only THEN learned
+    // about react.mjs → react-dom-client.mjs → react-dom.mjs (132KB) +
+    // scheduler.mjs + subWipeGuard.js, adding 3-4 serial round trips AFTER
+    // the bundle before React could mount. modulepreload hints start EVERY
+    // graph fetch in parallel with the HTML parse. The configure.js hint
+    // reuses the SAME jsV buster as the script rewrite below (byte-identical
+    // URL → the browser dedupes, never double-downloads); the vendor imports
+    // are query-less by the R14-23 policy so their hrefs are static.
+    const jsUrl = `/public/configure.js?v=${jsV || Date.now().toString(36)}`;
+    const preloads = [
+      jsUrl,
+      '/public/vendor/react.mjs',
+      '/public/vendor/react-dom-client.mjs',
+      '/public/vendor/react-dom.mjs',
+      '/public/vendor/scheduler.mjs',
+      '/public/subWipeGuard.js',
+    ].map(h => `<link rel="modulepreload" href="${h}">`).join('');
     const html = readFileSync(CONFIGURE_HTML_PATH, 'utf8')
       .replace(/configure\.css\?v=[0-9a-f]*/i, `configure.css?v=${cssV || Date.now().toString(36)}`)
-      .replace(/configure\.js\?v=[0-9a-f]*/i, `configure.js?v=${jsV || Date.now().toString(36)}`);
+      .replace(/configure\.js\?v=[0-9a-f]*/i, `configure.js?v=${jsV || Date.now().toString(36)}`)
+      .replace('</head>', `${preloads}</head>`);
     return res.send(html);
   } catch {
     // Unreadable html/assets — legacy sendFile path (no-store already set).
