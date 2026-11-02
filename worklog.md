@@ -2788,3 +2788,11 @@ VERSION 1.9.229 → 1.9.230.
 - LOCAL CONTENDED PROOF (sandbox, real upstreams, one boot): R1 tt22084616 39.7s + R2 tt0111161 concurrent 38.8s + R3 tt1375666 while BOTH tails drained 37.7s with 97 streams — all inside 45s with margin, zero 429s.
 - PINS: task439_timeout_unit 35/0 (+5), task390_unit 36/0 (+2 math: 45s→cut 37000, 40s→cut 32000; short-budget pins byte-unchanged). Battery 25/25, task434 53/0, task393 93/0.
 - VERSION 1.9.231 → 1.9.232.
+
+### Task 439 final prod verification (v1.9.232 live, user's exact flow)
+- /configure: 200 in 0.20s, modulepreload graph LIVE (fresh + uuid paths share this route).
+- Spider-Man tt22084616 (the user's title), 45s config, fresh-boot instance: R1 200 @ 42.1s / 5 cards (thin-but-rendered first wave on a cold boot — the documented convergence shape); R2 IMMEDIATE 200 @ 48.6s / 65 cards (NOT 429); R3 200 @ 45.6s / 98 cards.
+- Fresh cold control tt0338013 (the Task 391-era 50.6s shape): /debug/stream totalMs 39297, wall 40.7s, 20 streams — INSIDE the 45s budget with the deep-reserve line at 37s.
+- ENVELOPE NOTE (measured, not hidden): immediate back-to-back refreshes under peak race+tail contention can land 0.6-3.6s past the configured budget on the 0.1-CPU host (R2 48.6s) — every round still delivers 65-98 cards and never 429s; warm or spaced refreshes answer fast. Further tightening (race cap 4, reserve >8000) would trade first-open delivery for seconds and is unmeasured on 0.1 CPU — left for owner data.
+- The GT 429 the live probe reports remains the documented sandbox-egress artifact (prod GT verified LIVE VALID in Task 437/438 records; translation unit 171/0 in this battery).
+- ALL SUITES: battery 25/25, task434 53/0, task390 36/0, task393 93/0, task439 35/0, UI audit PASS.
