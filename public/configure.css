@@ -826,38 +826,72 @@
         opacity: 1;
       }
 
+      /* Task 436 (user, uiverse reference): the switch upgraded to the
+         raised-thumb pill look — SAME 34×20 footprint, SAME theme colors
+         as before (off = danger mix, on = accent, white thumb), SAME
+         markup (button.toggle-switch.is-on) and click/aria behavior. The
+         new look: hard outline ink (rides --text so it inverts cleanly
+         per theme), circular thumb resting on a hard shadow that raises
+         further on hover. All sizes pinned to the previous footprint. */
       .toggle-switch {
+        --switch_width: 34px;
+        --switch_height: 20px;
+        --outline_color: var(--text);
+        --thumb_color: #fff;
+        --track_color: #a45055;
+        --track_color: color-mix(in srgb, var(--danger) 55%, var(--line));
+        --track_active_color: var(--accent);
         flex: none;
-        width: 34px;
-        height: 20px;
+        width: var(--switch_width);
+        height: var(--switch_height);
         padding: 0;
-        border: none;
-        border-radius: 999px;
-        background: #a45055;
-        background: color-mix(in srgb, var(--danger) 55%, var(--line));
+        border: 2px solid var(--outline_color);
+        border-radius: var(--switch_height);
+        background-color: var(--track_color);
         cursor: pointer;
         position: relative;
-        transition: background 0.16s var(--ease);
+        transition: background-color 0.15s var(--ease);
       }
 
-      .toggle-switch.is-on {
-        background: var(--accent);
+      .toggle-switch:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
       }
 
       .toggle-switch::after {
         content: "";
+        box-sizing: border-box;
         position: absolute;
-        top: 2px;
-        left: 2px;
-        width: 16px;
-        height: 16px;
-        border-radius: 50%;
-        background: #fff;
-        transition: transform 0.16s var(--ease);
+        height: var(--switch_height);
+        width: var(--switch_height);
+        border: 2px solid var(--outline_color);
+        border-radius: 100%;
+        left: -2px;
+        bottom: -2px;
+        background-color: var(--thumb_color);
+        transform: translateY(-3px);
+        box-shadow: 0 3px 0 var(--outline_color);
+        transition: transform 0.15s var(--ease), box-shadow 0.15s var(--ease);
+      }
+
+      /* Raise thumb when hovered */
+      .toggle-switch:hover::after {
+        transform: translateY(-4px);
+        box-shadow: 0 4px 0 var(--outline_color);
+      }
+
+      .toggle-switch.is-on {
+        background-color: var(--track_active_color);
       }
 
       .toggle-switch.is-on::after {
-        transform: translateX(14px);
+        transform: translateX(calc(var(--switch_width) - var(--switch_height))) translateY(-3px);
+      }
+
+      /* Raise thumb when hovered & on */
+      .toggle-switch.is-on:hover::after {
+        transform: translateX(calc(var(--switch_width) - var(--switch_height))) translateY(-4px);
+        box-shadow: 0 4px 0 var(--outline_color);
       }
 
       /* ── summary / install panel ─────────────────────────── */
@@ -895,37 +929,65 @@
         color: var(--text);
       }
 
+      /* Task 436: the .switch variant gets the same raised-thumb look at
+         its own 38×22 footprint (off = muted mix, on = accent — the same
+         colors it always had, still theme-driven). */
       .switch {
+        --switch_width: 38px;
+        --switch_height: 22px;
+        --outline_color: var(--text);
+        --thumb_color: #fff;
+        --track_color: color-mix(in srgb, var(--muted) 40%, transparent);
+        --track_active_color: var(--accent);
         flex: none;
-        width: 38px;
-        height: 22px;
+        width: var(--switch_width);
+        height: var(--switch_height);
         padding: 0;
-        border: none;
-        border-radius: 999px;
-        background: color-mix(in srgb, var(--muted) 40%, transparent);
+        border: 2px solid var(--outline_color);
+        border-radius: var(--switch_height);
+        background-color: var(--track_color);
         cursor: pointer;
         position: relative;
-        transition: background 0.16s var(--ease);
+        transition: background-color 0.15s var(--ease);
       }
 
-      .switch.is-on {
-        background: var(--accent);
+      .switch:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
       }
 
       .switch::after {
         content: "";
+        box-sizing: border-box;
         position: absolute;
-        top: 3px;
-        left: 3px;
-        width: 16px;
-        height: 16px;
-        border-radius: 50%;
-        background: #fff;
-        transition: transform 0.16s var(--ease);
+        height: var(--switch_height);
+        width: var(--switch_height);
+        border: 2px solid var(--outline_color);
+        border-radius: 100%;
+        left: -2px;
+        bottom: -2px;
+        background-color: var(--thumb_color);
+        transform: translateY(-3px);
+        box-shadow: 0 3px 0 var(--outline_color);
+        transition: transform 0.15s var(--ease), box-shadow 0.15s var(--ease);
+      }
+
+      .switch:hover::after {
+        transform: translateY(-4px);
+        box-shadow: 0 4px 0 var(--outline_color);
+      }
+
+      .switch.is-on {
+        background-color: var(--track_active_color);
       }
 
       .switch.is-on::after {
-        transform: translateX(16px);
+        transform: translateX(calc(var(--switch_width) - var(--switch_height))) translateY(-3px);
+      }
+
+      .switch.is-on:hover::after {
+        transform: translateX(calc(var(--switch_width) - var(--switch_height))) translateY(-4px);
+        box-shadow: 0 4px 0 var(--outline_color);
       }
 
       .option-block {
