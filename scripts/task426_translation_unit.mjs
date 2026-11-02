@@ -182,6 +182,46 @@ const CUES = [
     ok(calls >= 4, `the walk covered every method before throwing (${calls} dials)`);
   } finally { globalThis.fetch = origFetch; }
 }
+// Task 437: a 200 with an HTML body (the /sorry consent wall after its 302,
+// measured live on a dirty egress) is a DOOR verdict — the walk moves to the
+// next method instead of crashing the group on an unparseable SyntaxError.
+{
+  trmod._gtResetWalkStateForTests();
+  const origFetch = globalThis.fetch;
+  const bodies = [];
+  globalThis.fetch = async (url) => {
+    bodies.push(String(url));
+    if (bodies.length === 1) return { status: 200, text: async () => '<!DOCTYPE html><html><head><title>Sorry...</title></head></html>' };
+    return { status: 200, text: async () => JSON.stringify([[['Ciao', 'Hello world.']]]) };
+  };
+  try {
+    const r = await translateCues(mkFetcher([]), ctx, CUES.slice(0, 1), { provider: 'googletranslate', targetLang: 'it', targetName: 'Italian', workflow: 'xml', trCfg: { provider: 'googletranslate', keys: {} } });
+    eq(r.cues.map((c) => c.text), ['Ciao'], 'non-JSON 200 body walks to the next door instead of crashing');
+    ok(bodies.length >= 2, `the HTML body walked across doors (${bodies.length} dials)`);
+  } finally { globalThis.fetch = origFetch; }
+}
+// Task 437: a 429 batch survives its own rate window — the first attempt
+// exhausts the walk into 429s, the 4s throttle-aware backoff clears the
+// window, and the second attempt lands (the flat 1.2s retry burned all
+// three attempts inside one window and failed batches that would serve).
+{
+  trmod._gtResetWalkStateForTests();
+  const origFetch = globalThis.fetch;
+  let windows = 0;
+  globalThis.fetch = async () => {
+    windows++;
+    if (windows <= 4) return { status: 429, text: async () => 'Sorry...' }; // first walk: every door 429
+    return { status: 200, text: async () => JSON.stringify([[['Ciao', 'Hello world.']]]) };
+  };
+  try {
+    const t0 = Date.now();
+    const r = await translateCues(mkFetcher([]), ctx, CUES.slice(0, 1), { provider: 'googletranslate', targetLang: 'it', targetName: 'Italian', workflow: 'xml', trCfg: { provider: 'googletranslate', keys: {} } });
+    const took = Date.now() - t0;
+    eq(r.cues.map((c) => c.text), ['Ciao'], 'a 429 batch waits out the throttle window and lands on retry');
+    ok(windows >= 5, `the retry dialed again after the walk (${windows} dials)`);
+    ok(took >= 3500, `the 429-aware backoff waited the throttle window (${took}ms)`);
+  } finally { globalThis.fetch = origFetch; }
+}
 // cfworkers key parsing → account id lands in the URL
 {
   let seen = '';

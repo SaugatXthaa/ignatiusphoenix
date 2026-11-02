@@ -96,16 +96,33 @@ const UA_PHOENIX = 'PhoeniX Stremio Addon (github.com/SaugatXthaa/ignatiusphoeni
 // stable aliases (they auto-track the current generation, per SubMaker's
 // config default). Task 428: the tr_model override is REMOVED — the
 // registry default (or the custom provider's model) always rides.
+// Task 437 default-model refresh (owner: "make sure AI TRANSLATE WORKS
+// perfectly for all ai providers and their api keys") — every default was
+// re-verified against the provider's OWN docs/catalog on 2026-11-02:
+//   openai      gpt-4o-mini          → gpt-6-luna       (retires 2027-01-14;
+//       OpenAI docs: "GPT-6 Luna ... cost-sensitive, high-volume workloads")
+//   anthropic   claude-3-5-haiku-latest → claude-haiku-5-5 (current Haiku,
+//       $0.10/$0.50 per MTok — the 3.5 generation is two behind)
+//   deepseek    deepseek-chat        → deepseek-flash   (current pricing-page
+//       id = DeepSeek-V4.1-Flash-1017; "deepseek-chat" no longer listed)
+//   xai         grok-2-latest        → grok-4.7         (grok-2 family retired;
+//       docs.x.ai quickstart: "call grok-4.7")
+//   openrouter  openai/gpt-4o-mini   → openai/gpt-6-luna (live /api/v1/models)
+//   cfworkers   @cf/meta/llama-3.1-8b-instruct → @cf/meta/llama-3.1-8b-instruct-fp8
+//       (the non-fp8 id is REMOVED from the Workers AI catalog — the page
+//       answers "Model not available" for it; fp8 is the live replacement)
+//   gemini/mistral stay: gemini-flash-latest is a documented auto-tracking
+//   alias; mistral-small-latest still serves (API verified live).
 export const TR_PROVIDERS = Object.freeze([
   { id: 'gemini', label: 'Google Gemini', configKey: 'tr_gemini_api_key', keyRequired: true, defaultModel: 'gemini-flash-latest', keyHint: 'aistudio.google.com — free tier available' },
-  { id: 'openai', label: 'OpenAI', configKey: 'tr_openai_api_key', keyRequired: true, defaultModel: 'gpt-4o-mini', keyHint: 'platform.openai.com' },
-  { id: 'anthropic', label: 'Anthropic Claude', configKey: 'tr_anthropic_api_key', keyRequired: true, defaultModel: 'claude-3-5-haiku-latest', keyHint: 'console.anthropic.com' },
+  { id: 'openai', label: 'OpenAI', configKey: 'tr_openai_api_key', keyRequired: true, defaultModel: 'gpt-6-luna', keyHint: 'platform.openai.com' },
+  { id: 'anthropic', label: 'Anthropic Claude', configKey: 'tr_anthropic_api_key', keyRequired: true, defaultModel: 'claude-haiku-5-5', keyHint: 'console.anthropic.com' },
   { id: 'deepl', label: 'DeepL', configKey: 'tr_deepl_api_key', keyRequired: true, defaultModel: '', keyHint: 'free keys end with :fx' },
-  { id: 'deepseek', label: 'DeepSeek', configKey: 'tr_deepseek_api_key', keyRequired: true, defaultModel: 'deepseek-chat', keyHint: 'platform.deepseek.com' },
-  { id: 'xai', label: 'xAI (Grok)', configKey: 'tr_xai_api_key', keyRequired: true, defaultModel: 'grok-2-latest', keyHint: 'console.x.ai' },
+  { id: 'deepseek', label: 'DeepSeek', configKey: 'tr_deepseek_api_key', keyRequired: true, defaultModel: 'deepseek-flash', keyHint: 'platform.deepseek.com' },
+  { id: 'xai', label: 'xAI (Grok)', configKey: 'tr_xai_api_key', keyRequired: true, defaultModel: 'grok-4.7', keyHint: 'console.x.ai' },
   { id: 'mistral', label: 'Mistral', configKey: 'tr_mistral_api_key', keyRequired: true, defaultModel: 'mistral-small-latest', keyHint: 'console.mistral.ai' },
-  { id: 'openrouter', label: 'OpenRouter', configKey: 'tr_openrouter_api_key', keyRequired: true, defaultModel: 'openai/gpt-4o-mini', keyHint: 'openrouter.ai — one key, many models' },
-  { id: 'cfworkers', label: 'Cloudflare Workers AI', configKey: 'tr_cloudflare_api_key', keyRequired: true, defaultModel: '@cf/meta/llama-3.1-8b-instruct', keyHint: 'format: ACCOUNT_ID|API_TOKEN' },
+  { id: 'openrouter', label: 'OpenRouter', configKey: 'tr_openrouter_api_key', keyRequired: true, defaultModel: 'openai/gpt-6-luna', keyHint: 'openrouter.ai — one key, many models' },
+  { id: 'cfworkers', label: 'Cloudflare Workers AI', configKey: 'tr_cloudflare_api_key', keyRequired: true, defaultModel: '@cf/meta/llama-3.1-8b-instruct-fp8', keyHint: 'format: ACCOUNT_ID|API_TOKEN' },
   { id: 'googletranslate', label: 'Google Translate', configKey: '', keyRequired: false, defaultModel: '', keyHint: 'no key needed — unofficial free endpoint (walks 4 request methods; Google still IP-throttles some datacenter hosts — a keyed provider is the most reliable path)' },
   { id: 'custom', label: 'Custom (OpenAI-compatible)', configKey: 'tr_custom_api_key', keyRequired: false, needsUrl: true, defaultModel: '', keyHint: 'Ollama / LM Studio / LocalAI — needs base URL + model' },
 ]);
@@ -586,6 +603,17 @@ const gt429At = new Map(); // method id → last 429 epoch ms
 // Test seam: the walk state is process-wide, so the unit battery resets it
 // between GT blocks to pin each scenario from a cold start.
 export function _gtResetWalkStateForTests() { gtSticky = 0; gt429At.clear(); }
+// Task 437: was ANY door 429'd inside the pacing window? The walk's sticky
+// door hides a struggling egress from the CALL level — a group loop that
+// paces 300ms between calls keeps hammering an IP that just told us it is
+// throttling. The pacing window is wider than the door cooldown so a burst
+// of 429s keeps the whole job gentle for its remainder.
+const GT_PACE_WINDOW_MS = 90_000;
+const gtThrottledRecently = () => {
+  const now = Date.now();
+  for (const at of gt429At.values()) if (now - at < GT_PACE_WINDOW_MS) return true;
+  return false;
+};
 const gtCandidateOrder = () => {
   const ids = GT_METHODS.map((m) => m.id);
   const order = [ids[gtSticky], ...ids.filter((id) => id !== ids[gtSticky])];
@@ -625,7 +653,20 @@ const gtRaw = async (m, q, tl) => {
     throw e;
   }
   if (gt.status !== 200) throw new Error(`HTTP ${gt.status}`);
-  const segs = m.parse(JSON.parse(await gt.text()));
+  let body = null;
+  try {
+    body = JSON.parse(await gt.text());
+  } catch {
+    // Task 437: a throttle wall can answer 200 with an HTML page (the
+    // /sorry consent flow lands there after its 302 — measured live
+    // 2026-11-02 from a dirty egress IP). A non-JSON body is a DOOR
+    // verdict, not a job crash: walk to the next method like any other
+    // shape miss instead of throwing an unparseable SyntaxError.
+    const e = new Error('unexpected translation response shape (non-JSON body)');
+    e.walkOn = true;
+    throw e;
+  }
+  const segs = m.parse(body);
   if (!segs) {
     // 200 with an unexpected body — try the next method's shape before
     // failing honestly (the walk reports the last verdict).
@@ -794,7 +835,10 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow) {
         }
         // Task 430 pacing: a 1389-cue track is ~28 group calls — small gaps
         // keep the job from bursting into Google's IP throttle window.
-        if (groups.length > 1) await new Promise((r) => setTimeout(r, 300));
+        // Task 437: adaptive — after any door 429'd inside the last 90s the
+        // egress IP is already in Google's throttle window, so the rest of
+        // the job paces 1200ms/group instead of re-bursting into the wall.
+        if (groups.length > 1) await new Promise((r) => setTimeout(r, gtThrottledRecently() ? 1200 : 300));
       }
       return JSON.stringify([...out.entries()].map(([id, text]) => ({ id, text })));
     }
@@ -865,7 +909,13 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
         return;
       } catch (e) {
         lastErr = e;
-        if (attempt < 2) await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+        // Task 437: a 429 verdict is a RATE WINDOW, not a dead provider —
+        // the flat 1.2s/2.4s retries burned all three attempts inside the
+        // same throttle window and failed batches the next window would
+        // have served (the owner's "again 429" reports). 4s/8s gives the
+        // window a chance to clear; non-429 verdicts keep the snappy path.
+        const throttled = /429/.test(String(e?.message || e));
+        if (attempt < 2) await new Promise((r) => setTimeout(r, (throttled ? 4000 : 1200) * (attempt + 1)));
       }
     }
     throw new Error(`batch failed: ${lastErr?.message || lastErr}`);

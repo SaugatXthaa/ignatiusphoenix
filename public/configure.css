@@ -827,15 +827,19 @@
       }
 
       /* Task 436 (user, uiverse reference): the switch upgraded to the
-         raised-thumb pill look — SAME 34×20 footprint, SAME theme colors
-         as before (off = danger mix, on = accent, white thumb), SAME
-         markup (button.toggle-switch.is-on) and click/aria behavior. The
-         new look: hard outline ink (rides --text so it inverts cleanly
-         per theme), circular thumb resting on a hard shadow that raises
-         further on hover. All sizes pinned to the previous footprint. */
+         raised-thumb pill look — SAME theme colors as before (off = danger
+         mix, on = accent, white thumb), SAME markup (button.toggle-switch
+         .is-on) and click/aria behavior. The new look: hard outline ink
+         (rides --text so it inverts cleanly per theme), circular thumb
+         resting on a hard shadow that raises further on hover.
+         Task 437 (user, "make the width little more … make little smaller
+         its too big … make it look same to same"): the footprint rescaled
+         to the reference's true 2:1 pill geometry — 34×20 → 36×18 (a
+         little wider, a little shorter), thumb/lift/shadow all ride the
+         vars so the raised-thumb look is untouched. */
       .toggle-switch {
-        --switch_width: 34px;
-        --switch_height: 20px;
+        --switch_width: 36px;
+        --switch_height: 18px;
         --outline_color: var(--text);
         --thumb_color: #fff;
         --track_color: #a45055;
@@ -930,11 +934,13 @@
       }
 
       /* Task 436: the .switch variant gets the same raised-thumb look at
-         its own 38×22 footprint (off = muted mix, on = accent — the same
-         colors it always had, still theme-driven). */
+         its own footprint (off = muted mix, on = accent — the same colors
+         it always had, still theme-driven). Task 437: rescaled to the
+         reference's 2:1 pill geometry — 38×22 → 40×19 (a little wider,
+         clearly smaller), same vars-driven thumb/lift/shadow. */
       .switch {
-        --switch_width: 38px;
-        --switch_height: 22px;
+        --switch_width: 40px;
+        --switch_height: 19px;
         --outline_color: var(--text);
         --thumb_color: #fff;
         --track_color: color-mix(in srgb, var(--muted) 40%, transparent);
