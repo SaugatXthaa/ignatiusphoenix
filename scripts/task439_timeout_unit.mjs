@@ -68,6 +68,27 @@ ok('reserve still scales with the budget (Task 391 contract)',
 ok('hard-ship line still always armed (floor 1200ms)',
   resolverSrc.includes('const HARD_SHIP_MS = Math.max(1200, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);'));
 
+// ─── 4b. Task 439b: ship-time sweep-slot release (refresh-during-tail 429 fix) ───
+// MEASURED on prod v1.9.230: Spider-Man cold round shipped 9 cards at 45.2s,
+// then the IMMEDIATE warm refresh queued 10s and answered HTTP 429 — the
+// slot was held until EVERY tail chain settled (minutes at cap 6 / 45s
+// per-source chains). The slot must free at ship; late tail settles must
+// never double-release (a second concurrent sweep's slot could be stolen).
+ok('slot released at ship time (post-race synchronous block)',
+  resolverSrc.includes('if (sweepChecker && !sweepSlotOpen) {'));
+ok('ship release unbinds the checker then frees the slot',
+  /sweepSlotOpen = true;\s*\n\s*sweepUnbind\(sweepChecker\);\s*\n\s*sweepReleaseSlot\(\);/.test(resolverSrc));
+ok('checker is flag-guarded against double-release',
+  resolverSrc.includes('if (sweepSlotOpen) return false;'));
+ok('checker flags itself on the natural all-settled path too',
+  resolverSrc.includes('if (settledCount >= scheduledSources.length) { sweepSlotOpen = true; return true; }'));
+ok('sweepBindReleaseTo returns the wrapped checker (unbindable)',
+  resolverSrc.includes('sweepChecker = sweepBindReleaseTo(') && /function sweepBindReleaseTo\(checker\) \{[\s\S]*?return wrapped;/.test(resolverSrc));
+ok('sweepUnbind exists and never releases',
+  /function sweepUnbind\(wrapped\) \{\s*\n\s*sweepSettleCheckers\.delete\(wrapped\);\s*\n\}/.test(resolverSrc));
+ok('acquisition still env-bounded (Task 321 queue shape intact)',
+  resolverSrc.includes('const sweepErr = await acquireSweepSlot();') && resolverSrc.includes('if (sweepErr) throw sweepErr;'));
+
 // ─── 5. config UI: modulepreload graph for instant boot ───
 ok('sendConfigureHtml injects modulepreload hints',
   indexSrc.includes('rel="modulepreload"'));

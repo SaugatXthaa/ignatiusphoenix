@@ -113,7 +113,8 @@ function sweepArmSafetyRelease() {
 
 // Each resolve registers a checker; the per-chain settle hook below runs them.
 // The checker that observes its own resolve fully settled releases its slot
-// exactly once and removes itself.
+// exactly once and removes itself. Returns the wrapped checker so the caller
+// can unbind it early (Task 439b ship-time release).
 function sweepBindReleaseTo(checker) {
   const wrapped = () => {
     if (!checker()) return;
@@ -121,6 +122,12 @@ function sweepBindReleaseTo(checker) {
     sweepReleaseSlot();
   };
   sweepSettleCheckers.add(wrapped);
+  return wrapped;
+}
+// Task 439b: remove a still-registered checker WITHOUT releasing (the caller
+// releases explicitly at a moment of its choosing). Never releases by itself.
+function sweepUnbind(wrapped) {
+  sweepSettleCheckers.delete(wrapped);
 }
 function sweepOnChainSettled() {
   for (const checker of [...sweepSettleCheckers]) checker();
@@ -2081,14 +2088,37 @@ export class StreamResolver {
     //     by a hard safety timer so a wedged chain can never leak the slot.
     //   • Single-wake queue shape copied from the proven handleSource semaphore
     //     (Task 177 lesson: never re-wait in a loop alongside quiet() polling).
+    // Task 439b: SHIP-TIME SWEEP-SLOT RELEASE. The slot used to be held until
+    // EVERY scheduled chain settled — i.e. the whole background tail (up to
+    // per-source 45s chains at cap 6 draining ~70 sources for minutes) kept
+    // both slots busy. MEASURED on prod v1.9.230: Spider-Man cold round
+    // shipped 9 cards at 45.2s (the fix working), then the IMMEDIATE warm
+    // refresh queued 10s and answered HTTP 429 — the user's documented
+    // "refresh to converge" pattern was locked out for the entire tail
+    // window. The slot's job is bounding concurrent IN-BUDGET races (Task
+    // 321: stacked full sweeps); the tail is already bounded separately
+    // (BACKGROUND_MAX_CONCURRENT, min(8, MAX_CONCURRENT_SOURCES) after the
+    // Task 439 cap change, playback-gated). Release the slot the moment the
+    // race ships: a refresh during a tail then acquires instantly and answers
+    // from the per-source caches the tail JUST filled — exactly the
+    // convergence UX — while two truly concurrent races still queue.
+    let sweepSlotOpen = false;
+    let sweepChecker = null;
     if (scheduledSources.length > 0) {
       const sweepErr = await acquireSweepSlot();
       if (sweepErr) throw sweepErr;
       // Safety release: the longest legitimate hold is budget (40s) + per-source
       // timeout tail (35s) + queue slack; 3× that can only mean a wedged chain.
       sweepArmSafetyRelease();
-      sweepBindReleaseTo(() => {
-        if (settledCount >= scheduledSources.length) sweepReleaseSlot();
+      sweepChecker = sweepBindReleaseTo(() => {
+        // Task 439b: once the slot is freed at ship (below), later tail settles
+        // must NEVER release again — sweepReleaseSlot() is guarded at 0 but a
+        // second concurrent sweep's slot could be stolen. The flag flips BEFORE
+        // the explicit ship-time release, and the checker returns false from
+        // then on (it just lingers until sweepUnbind or the safety clear).
+        if (sweepSlotOpen) return false;
+        if (settledCount >= scheduledSources.length) { sweepSlotOpen = true; return true; }
+        return false;
       });
     }
     const skippedCount = sources.length - sortedSources.length;
@@ -2495,6 +2525,17 @@ export class StreamResolver {
       raceFinish = finish;
       const poll = setInterval(evaluateShipGates, 250);
     });
+    // Task 439b: the race has shipped (all-settled resolves already released
+    // via the checker's settledCount path — sweepSlotOpen flipped inside it).
+    // Free the slot NOW for any queued waiter; unbind the checker first so no
+    // late tail settle can double-release. Synchronous block — no await
+    // between the flag check and the release, so no settle can interleave.
+    if (sweepChecker && !sweepSlotOpen) {
+      sweepSlotOpen = true;
+      sweepUnbind(sweepChecker);
+      sweepReleaseSlot();
+    }
+    sweepChecker = null;
     this._lastEarlyShip = { fired: earlyShipFired, late: earlyShipLate, afterMs: EARLY_SHIP_AFTER_MS, maxRemaining: EARLY_SHIP_MAX_REMAINING };
 
     // Task 54: flip the background-tail switch the moment the budget expires —
