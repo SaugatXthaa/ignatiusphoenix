@@ -57,19 +57,29 @@ const firstFailureAt = new Map();
 const FAILURE_EVICTION_WINDOW = 5 * 60 * 1000;
 const evictionCallbacks = new Map();
 
-// Task 69: adaptive empty-result TTL. The fixed 15s empty TTL meant every
-// source that honestly has nothing for a title (dead upstreams, wrong-content
-// sources, NotFoundErrors) re-scraped on EVERY refresh — production-measured
-// ~30 zero-yield sources × 10-35s of slot time per round, holding every
-// response at the 40s budget and starving the sources that DO deliver.
-// Ladder per (source,title) consecutive-empty streak: 15s (transient blip —
-// retry fast once) → 60s (capped — Task 70 removed the 5min rung: soft-zeros
-// from CF soft-blocks/upstream flakes must never lock a source out for
-// minutes). Any non-empty result resets the streak, so recovery is immediate
-// the moment a source starts delivering again.
-const emptyStreaks = new Map();
-// Task 70: 5min rung REMOVED — see the caching block below. Cap = 60s.
-const EMPTY_TTL_LADDER_MS = [15_000, 60_000, 60_000];
+// Task 438 (user: "only 4 sources are returning streams, 4khdhub, cinewave,
+// hdhub4u, framex — check properly in production as a user to verify, don't
+// guess"): the Task 69/70 empty-TTL LADDER (15s → 60s on consecutive empties)
+// is the measured lockout behind that report class — production 2026-11-02,
+// live on the hibernate-recovery boot (instance …-hibernate-…, bootAt
+// 16:34:46): the wake-up round physically fits only the fast wave-0 deliverers
+// (4khdhub/cinewave/hdhub4u/framex) inside the 35s hard-ship line; every other
+// chain misses its window and its empty result enters the ladder. Each of the
+// user's back-to-back refreshes then RE-RUNS the source under the background
+// tail's contention, re-zeros it, climbs the streak, and re-arms a 60s skip —
+// measured live: three plain /stream rounds returned 0 cards at 15-18s (all
+// settled = cached-empty replay) while the SAME sources solo-probed 4-21 cards
+// each, and only an 80s-quiet round converged (68 cards / 25 sources, then 96
+// / 26 on the warm refresh). The ladder's upside (fewer zero-yield re-scrapes)
+// is bounded by the hard-ship cut — the response ships at the budget
+// regardless — while its downside (a contended zero skippes the source for
+// 60s of the user's active refresh window, THREE reports of this class: Task
+// 289, Task 391, today) is exactly the product. Flat 15s restored: every
+// refresh within 15s re-runs the source, so the convergence the resolver
+// already builds (background tail → per-source caches) is visible to the user
+// after ONE refresh instead of being locked out for a minute. Failures are
+// still never cached (Task 70 revert stands) and non-empty TTLs are untouched.
+const EMPTY_RESULT_TTL_MS = 15_000;
 
 export class Source {
   constructor() {
@@ -208,24 +218,15 @@ export class Source {
     // ttl >= 15min exactly as before.
     let effectiveTtl;
     if (!isEmpty) {
-      emptyStreaks.delete(cacheKey);
       effectiveTtl = Math.min(this.ttl || 15 * 60 * 1000, 15 * 60 * 1000);
     } else {
-      const streak = (emptyStreaks.get(cacheKey) || 0) + 1;
-      emptyStreaks.set(cacheKey, streak);
-      // Task 70: ladder capped at 60s (was 15s → 60s → 5min). The 5min rung
-      // turned soft-zeros into multi-minute lockouts: a CF soft-block page or
-      // an upstream flake parses as "0 results" (not an exception), climbs
-      // the ladder on the user's back-to-back refreshes, and then the source
-      // is skipped for 5 minutes — exactly the "you broke <source>" reports.
-      // A real honest-zero (source genuinely lacks the title) only costs a
-      // re-scrape once per minute of active refreshing — still 4× less churn
-      // than the fixed-15s pre-Task-69 behavior, and non-empty results reset
-      // the streak instantly.
-      effectiveTtl = EMPTY_TTL_LADDER_MS[Math.min(streak - 1, EMPTY_TTL_LADDER_MS.length - 1)];
-      // Bound the streak map (keys track sourceResultCache keys) — a full
-      // reset just restarts the ladder at 15s, which is always safe.
-      if (emptyStreaks.size > 2000) emptyStreaks.clear();
+      // Task 438: flat 15s — the ladder (15s → 60s → 5min → capped 60s) turned
+      // contended zeros into 60s refresh-window lockouts (measured 0-card
+      // replays; see the block comment above). An honest zero now costs one
+      // re-scrape per 15s of ACTIVE refreshing — the pre-Task-69 behavior —
+      // and a source that starts delivering again is visible on the very next
+      // refresh with no streak memory in between.
+      effectiveTtl = EMPTY_RESULT_TTL_MS;
     }
     sourceResultCache.set(cacheKey, { data: results, ts: Date.now(), ttl: effectiveTtl });
     return results;

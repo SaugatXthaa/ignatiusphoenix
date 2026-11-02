@@ -2717,3 +2717,21 @@ Work Log:
 Stage Summary:
 - Prod-bound: GT 429 root-caused (rate-window exhaustion, not a broken walk) and hardened with measured fixes; 11/11 provider adapters probed honest on prod; 6 stale default models refreshed from provider docs (2 verified-current kept); switch rescaled to the reference's 2:1 at 36×18 / 40×19 with look/colors/semantics untouched. Artifacts: scripts/task437_toggle_same_check.mjs; task426_translation_unit 169/0.
 - 1.9.228 FOLLOW-UP (measured on the fresh 1.9.227 deploy, post-ship): the first GT rounds on the new boot answered "fetch failed" (network-level) 3×, then healthy 72/146/995ms VALID rounds on the SAME instance — cold-boot egress blips are real. Gap exposed: a network-level fetch failure was NOT walkable — one dead door killed the whole call without trying clients5. FIXED: gtRaw wraps the fetch and rethrows network errors as walkable door verdicts ("door unreachable (…)"), no gtMethod → the 429 pacing map stays clean. +2 unit pins (network-failure walk lands with exactly one extra dial; pacing map untouched); task426_translation_unit 171/0, battery 25/25 re-run green. Prod re-verified on 1.9.228 (GT VALID rounds, keyed 401/400 honesty unchanged).
+
+## Task 438 (2026-11-02) — "only 4 sources return streams" root-caused on prod + empty-cache ladder removed (v1.9.229)
+
+User (verbatim): "Also check properly only 4 sources are returning streams, 4khdhub, cinewave, hdhub4u, framex, check properly don't just guess only, check properly in production as a user to verify. Do verify first and fix it without breaking anything, do proper check and fix it."
+
+MEASURED ON PRODUCTION (as a user, https://ignatiusphoenix-7u20.onrender.com):
+- Instance was in hibernate recovery: instanceId srv-…-hibernate-5f6f6786c7-8fmhp, bootAt 16:34:46Z — the user's first open after a Render free-tier hibernate is a FULLY COLD round (cold TLS, cold TMDB, 76 sources × 15 slots on 0.1 CPU). At the 35s hard-ship line only the fast wave-0 deliverers fit — exactly 4khdhub/cinewave/hdhub4u/framex (the user's four). Self-ping (armed since 1.9.53, enabled, 200s) does NOT prevent hibernation on Render anymore.
+- Plain /stream rounds right after: 2 cards (cinewave+vixsrc), then THREE consecutive 0-card rounds at 15.1s/17.7s/18.5s — all-settled cached-empty replays (movix 0 @802ms, anisnatch 0 @597ms) while solo /debug/source probes on the SAME prod delivered: cinewave 31 @123ms, 4khdhubone 5 @1.7s, uhdmovies 4 @6.5s, moviesmod 3 @19.8s, cineby 21 @15.9s, vidlink2 2 @1.1s. bollyflix 0 = real upstream 403s (gdrive-solver pages), unrelated.
+- After an 80s quiet window the ladder expired and the SAME title converged: 68 cards / 25 sources (40.5s round), warm refresh 96 cards / 26 sources (Cineby 11, HDHub4u 10, KatDrama 4, MoviesMod 3, Castle 3…). The resolver's background-tail→cache convergence WORKS; the ladder was hiding it from the user's refresh window.
+- /debug/stream full-resolve timings: 52 streams delivered; queueMs telemetry up to 15.4s (videasy) but the 35s withTimeout race starts AFTER slot grant — the "queue time counts against the source timeout" comment was STALE (doc-fixed; two timing investigations had been misled by it).
+
+ROOT CAUSE: the Task 69/70 empty-TTL LADDER (15s → 60s on consecutive empties). The wake-up round zeros most sources; each back-to-back refresh re-runs them under the tail's contention, re-zeros, climbs the streak, re-arms a 60s skip — the user lives entirely inside that window. Third report of this class (Task 289 img_5201, Task 391 obsession, today).
+
+FIX: Source._handleUncached empty TTL is FLAT 15s again (EMPTY_RESULT_TTL_MS; emptyStreaks/EMPTY_TTL_LADDER_MS deleted). Failures still never cached (Task 70 revert stands), non-empty min(this.ttl,15min) untouched. Honest zero costs one re-scrape per 15s of ACTIVE refreshing; a recovered source is visible on the very next refresh with no streak memory.
+
+NEW PINS: scripts/task438_empty_cache_unit.mjs 6/6 (empty cached+replayed; first empty expires ~15s; SECOND consecutive empty still re-scrapes at ~15s — the exact dead ladder; non-empty replay; error never cached; S1E1≠S1E2).
+
+REGRESSION: task397 battery 13+12 = 25/25, task434 53/0, task426_translation_unit 171/0, task427_live_probe 25/0 (local :7331 boot), task426_ui_audit PASS. VERSION 1.9.228 → 1.9.229.

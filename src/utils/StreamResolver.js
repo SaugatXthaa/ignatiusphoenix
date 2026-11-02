@@ -1884,11 +1884,15 @@ export class StreamResolver {
     // sources (Cinejoy's lumen-gate-v1 crypto, ZinkMovies, etc.) to take 30s+
     // and hit the SOURCE_TIMEOUT.
     //
-    // IMPORTANT: queue time counts against the source timeout. If a source waits
-    // 15s in the queue, it only has 15s left to run before timing out. With a
-    // limit of 15 (down from 20), sources wait less time in the queue, giving
-    // them more actual execution time. Cinejoy needs ~6s of actual execution,
-    // so a 15s limit gives it ~15s of slack for queue + execution.
+    // Task 438 doc-fix (measured, was stale): queue time does NOT count
+    // against the per-source timeout — the withTimeout race below starts AFTER
+    // the slot semaphore releases (queueTime is telemetry only, surfaced in
+    // /debug/stream timings). A source queued 15s still gets its FULL
+    // sourceTimeoutMs budget of execution time once the slot frees. The
+    // original repo's warning ("queue time counts against the source timeout")
+    // described an implementation where the timer wrapped the queued call —
+    // that shape is long gone; leaving it in place misled two later timing
+    // investigations into blaming the queue for in-round zeros.
     // Task 56: restored to 15 — the EXACT original value. The Task 37
     // reduction to 10 was tuned FOR the old 13s client budget (concentrate
     // CPU so more sources land in-window). With the original's 40s global
