@@ -46,6 +46,20 @@ console.log('§1 static pins (server hardening)');
   t('/subfix tests BOTH raw + decoded spellings', /.test\(targetUrl\.pathname\)[\s\S]{0,80}.test\(decodedPathname\)/.test(srvSrc));
   t('/debug middleware stamps no-store', /app\.use\('\/debug', \(req, res, next\) => \{\s*\n  res\.setHeader\('Cache-Control', 'no-store'\);/.test(srvSrc));
   t('/debug middleware mounted BEFORE the debug routes', srvSrc.indexOf("app.use('/debug', (req, res, next) => {") < srvSrc.indexOf("app.get('/debug/env'"));
+  // Task 435 (audit-cf-run2 bug fix): the upload seeder must use the
+  // module-scope envNum — the handler-scoped intEnv is a ReferenceError at
+  // seeded-GET time (silently swallowed → the run-8 budget-gated durable
+  // re-seed path never ran). Pin BOTH the fixed call and that no intEnv
+  // reference exists outside the POST /api/upload handler scope.
+  t('upload seeder uses module-scope envNum (Task 435 intEnv ReferenceError fix)', /const seedCap = envNum\(process\.env\.UPLOAD_DURABLE_GLOBAL_DAY_BYTES, 3 \* 1024 \* 1024\);/.test(srvSrc));
+  {
+    const seederStart = srvSrc.indexOf("app.get('/public/uploads/:name'");
+    const handlerStart = srvSrc.indexOf("app.post('/api/upload'");
+    const seederBlock = srvSrc.slice(seederStart, handlerStart);
+    // Match real CALLS (intEnv() — the handler defines/calls it), not prose
+    // comments that legitimately name the identifier.
+    t('no intEnv() call in the seeder block (Task 435)', !/intEnv\(/.test(seederBlock), seederBlock.includes('intEnv(') ? 'intEnv( still called in seeder block' : 'clean');
+  }
 }
 
 console.log('§2 static pins (streamGate + cf-fetch + gitignore)');
