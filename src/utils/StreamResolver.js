@@ -61,6 +61,11 @@ const SWEEP_SAFETY_MS = Math.max(90_000, parseInt(process.env.STREAM_RESOLVE_SAF
 let sweepActive = 0;
 const sweepWaiters = []; // { resolve, timer } — single-wake on release
 const sweepSettleCheckers = new Set(); // per-resolve "all chains settled" hooks
+// Task 440: number of races currently inside their endgame quiet window (the
+// final TAIL_ENDGAME_QUIET_MS before their hard-ship line). Draining tails
+// consult this through effectiveCap() and drop to TAIL_CAP_ENDGAME chains so
+// the racing loop's ship-gate timers stop being starved by convergence work.
+let racesInEndgame = 0;
 
 async function acquireSweepSlot() {
   if (SWEEP_MAX <= 0) return null; // env hatch: cap disabled
@@ -2182,9 +2187,23 @@ export class StreamResolver {
     // STREAM_TAIL_CAP_WHILE_RACING); idle tails keep the full convergence cap.
     // The playback gate is untouched — this only spaces upstream work on the
     // same loop the ship-gate timers live on.
+    // Task 440 ENDGAME QUIET ZONE (MEASURED on prod v1.9.232): even at 3
+    // chains the draining tail beside a race starved the ship-gate timers by
+    // a measured 7.4s (Spider-Man warm re-probe: totalMs 44392 vs the 37000
+    // line). The last seconds before a race's hard-ship line are where that
+    // lateness is manufactured, so the racing resolve now latches itself into
+    // a module-level endgame counter (racesInEndgame) for its final
+    // TAIL_ENDGAME_QUIET_MS (default 8s) before the line — and every DRAINING
+    // tail drops to TAIL_CAP_ENDGAME chains (default 1) while any race is
+    // latched. In-flight chains are never cancelled (node cannot cancel
+    // promises); only NEW tail starts are held back, and the moment the race
+    // ships (or all-settles) the counter drops and the tail resumes its full
+    // cap. Pre-ship in-budget chains are untouched (cap 6).
     const TAIL_CAP_WHILE_RACING = Math.max(1, parseInt(process.env.STREAM_TAIL_CAP_WHILE_RACING, 10) || 3);
+    const TAIL_CAP_ENDGAME = Math.max(1, parseInt(process.env.STREAM_TAIL_CAP_ENDGAME, 10) || 1);
+    const TAIL_ENDGAME_QUIET_MS = Math.max(0, parseInt(process.env.STREAM_TAIL_ENDGAME_QUIET_MS, 10) || 8000);
     const effectiveCap = () => (budgetExpired
-      ? Math.min(sweepActive > 0 ? TAIL_CAP_WHILE_RACING : BACKGROUND_MAX_CONCURRENT, MAX_CONCURRENT_SOURCES)
+      ? Math.min(racesInEndgame > 0 ? TAIL_CAP_ENDGAME : (sweepActive > 0 ? TAIL_CAP_WHILE_RACING : BACKGROUND_MAX_CONCURRENT), MAX_CONCURRENT_SOURCES)
       : MAX_CONCURRENT_SOURCES);
 
     const withTimeout = (promise, ms, sourceId) => {
@@ -2442,18 +2461,38 @@ export class StreamResolver {
     // the 250ms poll fire 1-4s late on a fresh boot (one-time extractor module
     // compile), 4-7s late under race+tail contention — so the old 5s reserve
     // left the response landing 44-47s against 40-45s budgets (R2 47.3s, R3
-    // 46.1s vs the user's 45s). Large budgets get a deeper reserve (min(8000,
-    // budget/4)): 45s → line 37s, 40s → line 32s; every budget ≤15s keeps the
-    // exact Task 391/390 contract (max() picks budgetAwareReserveMs there —
-    // math: 5s→3333, 10s→6666, 15s→10000 unchanged). An explicit
+    // 46.1s vs the user's 45s). Every budget ≤15s keeps the exact Task
+    // 391/390 contract (max() picks budgetAwareReserveMs there — math:
+    // 5s→3333, 10s→6666, 15s→10000 unchanged). An explicit
     // STREAM_HARD_SHIP_RESERVE_MS still wins as the absolute ops hatch.
-    const task439ReserveFloor = Math.min(8000, Math.ceil(CLIENT_BUDGET_MS / 4));
+    // Task 440 (MEASURED on prod v1.9.232, back-to-back refreshes): the 8s
+    // floor is still 1-2s short under PEAK contention — Spider-Man warm
+    // re-probe: /debug/stream totalMs 44392 against the 37000 line = 7.4s
+    // gate lateness (6 race chains + a draining 3-chain tail on the 0.1-CPU
+    // loop), +1.4s pre/post = wall 45.8s against the user's 45s config; the
+    // fresh cold control fired the line dead-on (37004ms, wall 38.7s) — the
+    // physics is gate-fire lateness, not gate math. The floor deepens to
+    // min(12000, budget/3): measured worst-case line + 7.4s lateness + 1.5s
+    // overhead fits INSIDE the budget with margin at every large budget
+    // (45s → line 33s → worst wall ≈41.9s; 40s → 28s → ≈36.9s; 30s → 20s →
+    // ≈28.9s), and the Task 440 endgame tail quiet zone (below) attacks the
+    // lateness itself.
+    const task439ReserveFloor = Math.min(12000, Math.ceil(CLIENT_BUDGET_MS / 3));
     const HARD_SHIP_RESERVE_MS = Math.max(0, parseInt(process.env.STREAM_HARD_SHIP_RESERVE_MS, 10) || Math.max(budgetAwareReserveMs, task439ReserveFloor));
     const HARD_SHIP_MS = Math.max(1200, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);
+    // Task 440: the endgame window opens this long before the hard-ship line
+    // (0-clamped so a tiny budget latches at the first evaluation).
+    const RACE_ENDGAME_FROM_MS = Math.max(0, HARD_SHIP_MS - TAIL_ENDGAME_QUIET_MS);
     const wave0Ids = new Set(scheduledSources.filter(s => WAVE1_SOURCE_ORDER.includes(s.id)).map(s => s.id));
     let wave0Settled = 0;
     let earlyShipFired = false;
     let earlyShipLate = false;
+    // Task 440: endgame latch — flips once this race enters its final
+    // TAIL_ENDGAME_QUIET_MS before the hard-ship line (RACE_ENDGAME_FROM_MS);
+    // racesInEndgame (module-level) then counts this race so every DRAINING
+    // tail backs off. Released exactly once in the finish wrapper below.
+    let raceEndgameLatched = false;
+    let raceEndgameReleased = false;
     // Task 300 (user: "House of the Dragon S01E1 still timeout, no streams"):
     // UNIFIED SHIP-GATE EVALUATOR — the single owner of every ship decision.
     // The 250ms poll below AND every source's settle event (finally) call
@@ -2503,6 +2542,13 @@ export class StreamResolver {
       // race-relative windows (convergence optimizations, wave-0 protected) and
       // can never fire past the anchored hard-ship line.
       const elapsedTotal = Date.now() - resolveT0;
+      // Task 440: latch the endgame BEFORE any gate return so every exit path
+      // (budget, hard-ship, early ships, all-settled) still releases the
+      // counter exactly once via the finish wrapper.
+      if (!raceEndgameLatched && elapsedTotal >= RACE_ENDGAME_FROM_MS) {
+        raceEndgameLatched = true;
+        racesInEndgame++;
+      }
       if (elapsedTotal >= CLIENT_BUDGET_MS) return raceFinish(false);
       if (EARLY_SHIP_AFTER_MS > 0 && elapsed >= EARLY_SHIP_AFTER_MS &&
           (scheduledSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING &&
@@ -2544,7 +2590,10 @@ export class StreamResolver {
     };
     const allSettled = await new Promise(resolve => {
       let done = false;
-      const finish = (v) => { if (!done) { done = true; raceSettled = true; clearInterval(poll); resolve(v); } };
+      // Task 440: the finish wrapper releases the endgame counter exactly once
+      // (guard mirrors raceSettled/done) so a late settle can never decrement
+      // a second concurrent race's endgame state.
+      const finish = (v) => { if (!done) { done = true; raceSettled = true; clearInterval(poll); if (raceEndgameLatched && !raceEndgameReleased) { raceEndgameReleased = true; racesInEndgame--; } resolve(v); } };
       raceFinish = finish;
       const poll = setInterval(evaluateShipGates, 250);
     });

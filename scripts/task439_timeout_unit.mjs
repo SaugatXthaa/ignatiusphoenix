@@ -114,21 +114,42 @@ ok('5s floor / 45s UI ceiling contract intact',
   resolverSrc.includes('Math.max(5000, Math.min(45_000, Math.round(configSec * 1000)))'));
 
 
-// ─── 7. Task 439c: deep reserve + tail back-off (contended-round lateness) ───
+// ─── 7. Task 439c/440: deep reserve + tail back-off + endgame quiet zone ───
 // MEASURED on prod v1.9.231: race+tail contention fired the ship gates 4-7s
-// past their line (R2 47.3s, R3 46.1s vs the user's 45s config). The hard-
-// ship reserve deepens for large budgets (min(8000, budget/4)) and tails
-// drop to 3 chains while any race holds a sweep slot.
-ok('deep reserve floor: min(8000, budget/4)',
-  resolverSrc.includes('const task439ReserveFloor = Math.min(8000, Math.ceil(CLIENT_BUDGET_MS / 4));'));
+// past their line (R2 47.3s, R3 46.1s vs the user's 45s config) — the hard-
+// ship reserve deepened (439c) and tails dropped to 3 chains while any race
+// holds a sweep slot. MEASURED on prod v1.9.232 (Task 440): the 8s floor was
+// STILL 1-2s short under peak contention (warm re-probe totalMs 44392 vs the
+// 37000 line = 7.4s gate lateness; wall 45.8s) — the floor deepened to
+// min(12000, budget/3) and a race now latches an ENDGAME QUIET ZONE for its
+// final 8s before the line, during which every draining tail drops to 1
+// chain (the lateness source itself throttles; in-flight chains never
+// cancelled).
+ok('deep reserve floor: min(12000, budget/3) (Task 440)',
+  resolverSrc.includes('const task439ReserveFloor = Math.min(12000, Math.ceil(CLIENT_BUDGET_MS / 3));'));
 ok('reserve picks max(budgetAware, task439 floor); env hatch still first',
   /parseInt\(process\.env\.STREAM_HARD_SHIP_RESERVE_MS, 10\) \|\| Math\.max\(budgetAwareReserveMs, task439ReserveFloor\)/.test(resolverSrc));
-ok('tail back-off while a race is active (sweepActive>0 → 3)',
-  resolverSrc.includes('Math.min(sweepActive > 0 ? TAIL_CAP_WHILE_RACING : BACKGROUND_MAX_CONCURRENT, MAX_CONCURRENT_SOURCES)'));
+ok('tail back-off: endgame (1) → racing (3) → idle (8) ladder intact',
+  resolverSrc.includes('Math.min(racesInEndgame > 0 ? TAIL_CAP_ENDGAME : (sweepActive > 0 ? TAIL_CAP_WHILE_RACING : BACKGROUND_MAX_CONCURRENT), MAX_CONCURRENT_SOURCES)'));
 ok('tail back-off env hatch present',
   resolverSrc.includes("parseInt(process.env.STREAM_TAIL_CAP_WHILE_RACING, 10) || 3"));
 ok('idle tail keeps the full convergence cap (8)',
   resolverSrc.includes('const BACKGROUND_MAX_CONCURRENT = Math.max(1, parseInt(process.env.STREAM_BACKGROUND_MAX_CONCURRENT, 10) || 8);'));
+
+// ─── 8. Task 440: the endgame quiet zone itself ───
+ok('endgame tail cap hatch present (default 1)',
+  resolverSrc.includes("parseInt(process.env.STREAM_TAIL_CAP_ENDGAME, 10) || 1"));
+ok('endgame window hatch present (default 8s)',
+  resolverSrc.includes("parseInt(process.env.STREAM_TAIL_ENDGAME_QUIET_MS, 10) || 8000"));
+ok('endgame opens before the hard-ship line (RACE_ENDGAME_FROM_MS)',
+  resolverSrc.includes('const RACE_ENDGAME_FROM_MS = Math.max(0, HARD_SHIP_MS - TAIL_ENDGAME_QUIET_MS);'));
+ok('module-level endgame counter declared beside the sweep state',
+  resolverSrc.includes('let racesInEndgame = 0;'));
+ok('racing resolve latches into the endgame counter before any gate return',
+  resolverSrc.includes('if (!raceEndgameLatched && elapsedTotal >= RACE_ENDGAME_FROM_MS) {') &&
+  resolverSrc.includes('racesInEndgame++;'));
+ok('endgame counter released exactly once at race finish',
+  resolverSrc.includes('if (raceEndgameLatched && !raceEndgameReleased) { raceEndgameReleased = true; racesInEndgame--; }'));
 
 console.log(`\ntask439_timeout_unit: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
