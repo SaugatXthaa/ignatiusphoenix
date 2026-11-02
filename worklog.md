@@ -2735,3 +2735,7 @@ FIX: Source._handleUncached empty TTL is FLAT 15s again (EMPTY_RESULT_TTL_MS; em
 NEW PINS: scripts/task438_empty_cache_unit.mjs 6/6 (empty cached+replayed; first empty expires ~15s; SECOND consecutive empty still re-scrapes at ~15s — the exact dead ladder; non-empty replay; error never cached; S1E1≠S1E2).
 
 REGRESSION: task397 battery 13+12 = 25/25, task434 53/0, task426_translation_unit 171/0, task427_live_probe 25/0 (local :7331 boot), task426_ui_audit PASS. VERSION 1.9.228 → 1.9.229.
+
+POST-DEPLOY VERIFY (v1.9.229 live on Render 30s after push):
+- Cold title The Batman tt1877830, the EXACT pattern that previously locked out: R1 39.2s → 1 card (wake round, only vixsrc settled) → R2 immediate → 19 cards/4 sources (was 0 pre-fix) → R3 immediate → 33 cards/8 sources (4KHDHub 5, FrameX 4, HDHub4u 3 present) → R4 after 45s → 71 cards/21 sources (VerHdLink 6, Cinecat 5, StreamXTV 4, Castle 3, Atlantic 2, Movix 2, Cineby 2…). Convergence now lands IN the user's refresh window instead of behind a 60s ladder rung.
+- Negative control: tt8367834 (no TMDB mapping) → instant 0s with vidlink2 error "Could not get TMDB ID" — the Task 63 notFoundCache fast-fail path, correct behavior, NOT the ladder (my first post-deploy probe used this invalid id; re-verified with a valid id above).
