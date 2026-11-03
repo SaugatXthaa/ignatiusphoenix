@@ -193,6 +193,9 @@ const SOURCE_ADDED_AT = {
   // Task 275 (2026-10-14): toonworld4all.me integration — toon/anime
   // multi-audio dubs via archive redirect decrypt + hubcloud/gdflix pages.
   toonworld4all: '2026-10-14T00:00:00Z',
+  // Task 446 (2026-11-03): animesalt.cx integration — anime/toon via ravok
+  // multi-audio signed HLS + caption SRTs (abyss embeds dead upstream).
+  animesalt: '2026-11-03T00:00:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {

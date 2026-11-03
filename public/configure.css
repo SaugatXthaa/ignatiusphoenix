@@ -1629,6 +1629,24 @@
          panel lists every language alphabetically with an accent tick beside
          the chosen rows. The tick lives in a reserved 24px slot so it never
          covers or squeezes the label ("without covering the spaces"). */
+      /* Task 446 (owner img_5372: the target-languages dropdown went OUTSIDE
+         the box after several country picks). The closed box's nowrap value
+         line owns a large INTRINSIC min-content (661px at 6 Arabic picks —
+         overflow:hidden only zeroes the flex automatic minimum, not the
+         intrinsic contribution), and any grid/flex ancestor with an auto
+         track used that contribution as the track minimum, stretching the
+         whole card past the phone screen (measured 730px track in a 390px
+         viewport). contain:inline-size makes this wrapper's intrinsic inline
+         size content-independent (zero contribution) while normal-flow
+         rendering is unchanged: the wrapper still stretches to its container
+         and the value still ellipsizes inside the box. inline-size does NOT
+         create a containing block, so the absolute panel keeps anchoring to
+         the relative wrapper. */
+      .sub-dd-wrap {
+        position: relative;
+        min-width: 0;
+        contain: inline-size;
+      }
       .sub-dd-box {
         display: flex;
         align-items: center;

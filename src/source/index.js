@@ -62,6 +62,12 @@ import { MoviesDriveV2 } from './MoviesDriveV2.js';
 import { KatDrama } from './KatDrama.js';
 // ToonWorld4All — toonworld4all.me (toon/anime multi-audio dubs; Task 275)
 import { ToonWorld4All } from './ToonWorld4All.js';
+// AnimeSalt — animesalt.cx (Task 446): anime/toon via WP search → torofilm
+// player stack → ravok.buzz signed multi-audio HLS (up to 5 audio languages,
+// 240p–1080p ladder, caption SRTs); abyssplayer embeds measured DEAD upstream
+// (GCS billing) → skipped honestly. Upstream verified live before the code
+// landed; evidence trail in src/nuvio/animesalt.cjs + specs/446.
+import { AnimeSalt } from './AnimeSalt.js';
 import { AnimeCube } from './AnimeCube.js';
 // Task 220 — animelover.site: anime sub+dub via the site's own /api/stream
 // resolvers (tsuki HLS + gigi MP4 + rai megaplay), AniList-keyed with
@@ -463,6 +469,10 @@ export const createSources = (fetcher) => {
     // __PROPS__ → AES-CTR redirect decrypt → hubcloud/gdflix page cards
     // resolved downstream by HubExtractor; multi-audio Hindi dubs, Task 275)
     new ToonWorld4All(fetcher),
+    // AnimeSalt — anime/toon via animesalt.cx (ravok.buzz multi-audio signed
+    // HLS through /proxy — UA-gated master measured; caption SRTs on the
+    // card; Task 446)
+    new AnimeSalt(fetcher),
     // AnimeCube — anime via animecube.live (Dailymotion/Rumble, 4K + goodSub,
     // Task 209) — ANIME_ONLY: skipped on non-anime movie requests
     new AnimeCube(fetcher),

@@ -6294,7 +6294,17 @@ function App() {
   function subLangDropdown({ selected, onToggle, onClear, open, setOpen, query, setQuery, label }) {
     const chosen = selected.map(subLangLabel).join(", ");
     const rows = SUB_LANGS_ALPHA.filter((l) => !query || `${l.name} ${l.native} ${l.code}`.toLowerCase().includes(query.toLowerCase()));
-    return h("div", { style: { position: "relative" } },
+    // Task 446 (owner img_5372: "after selecting country languages its
+    // showing this, going outside of the box"): the closed box's value is
+    // one long nowrap line, and its INTRINSIC min-content (measured 661px at
+    // 6 Arabic picks on a 390px viewport) propagated up through block
+    // ancestors into the AI card's implicit auto grid track — the track's
+    // min = max(item min-content) = 730px, so EVERY row of the card
+    // overflowed the phone screen. The wrapper now carries .sub-dd-wrap:
+    // contain:inline-size zeroes the wrapper's intrinsic width contribution
+    // (the box still renders stretch-width and the value still ellipsizes),
+    // so no future container can inherit the nowrap width again.
+    return h("div", { className: "sub-dd-wrap" },
       h("button", {
         type: "button",
         className: "sub-dd-box",
@@ -10054,7 +10064,7 @@ function App() {
                     h("span", { className: "option-label" }, "Enable AI translation"),
                     h("button", { type: "button", role: "switch", "aria-checked": trEnabled, "aria-label": "AI translation on/off", className: `switch${trEnabled ? " is-on" : ""}`, onClick: () => setTrEnabled((v) => !v) }),
                   ),
-                  trEnabled ? h("div", { style: { display: "grid", gap: "12px" } },
+                  trEnabled ? h("div", { style: { display: "grid", gap: "12px", gridTemplateColumns: "minmax(0, 1fr)" } },
                     // ── Task 428: the Multiple-providers tick (owner: "add a
                     // option for tick box with multiple providers … when
                     // multiple providers is tick make it choose able multiple

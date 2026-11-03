@@ -116,14 +116,19 @@ try {
     // Task 420 re-pin 75→76: Task 419 added 'tenies' as the 76th registered source
     // (task408 was not in the 419 battery, so the pin aged silently; the identical
     // 2-fail set reproduces on pristine origin/main — pre-existing, test-only change).
-    t('health: 76 sources after revival', (health.sources || []).length === 76, (health.sources || []).length);
+    // Task 446 re-pin 76→77: 'animesalt' (animesalt.cx, ravok multi-audio HLS).
+    t('health: 77 sources after revival', (health.sources || []).length === 77, (health.sources || []).length);
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
+    t('health: animesalt in boot roster (Task 446)', (health.sources || []).includes('animesalt'), 'roster');
 
     const sj = await (await fetch(`${BASE}/sources.json`)).json();
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
-    t('/sources.json: 76 rows', arr.length === 76, arr.length);
+    t('/sources.json: 77 rows', arr.length === 77, arr.length);
     t('/sources.json: movieshuntv2 row present', arr.some((s) => s.id === 'movieshuntv2'), 'row');
+    const asx = arr.find((s) => s.id === 'animesalt');
+    t('/sources.json: animesalt row present (Task 446)', !!asx, 'row');
+    t('/sources.json: animesalt carries the Anime tag', asx && (asx.tags || []).includes('Anime'), JSON.stringify(asx?.tags));
     const mhv2 = arr.find((s) => s.id === 'movieshuntv2');
     t('/sources.json: movieshuntv2 carries the 4K tag', mhv2 && (mhv2.tags || []).includes('4K'), JSON.stringify(mhv2?.tags));
     const uhd = arr.find((s) => s.id === 'uhdmovies');
