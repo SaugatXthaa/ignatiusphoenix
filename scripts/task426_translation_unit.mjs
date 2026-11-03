@@ -49,6 +49,12 @@ function mkFetcher(routes) {
 }
 const ctx = {};
 
+// Task 444: production trFetch rides native undici fetch (upstream error
+// bodies must reach the verdict — the addon fetcher's non-2xx path drops
+// them). The suite's transport seam bridges trFetch back onto these mkFetcher
+// route tables so every adapter contract below stays pinned with zero network.
+trmod.__setTrTransportForTests((f, c, url, opts) => f.fetchWithTimeout(c, url, opts));
+
 // ── 1. registry integrity ────────────────────────────────────────────────
 ok(TR_PROVIDERS.length === 11, '11 providers registered');
 eq(TR_PROVIDERS.map((p) => p.id), ['gemini', 'openai', 'anthropic', 'deepl', 'deepseek', 'xai', 'mistral', 'openrouter', 'cfworkers', 'googletranslate', 'custom'], 'provider ids match the SubMaker set');

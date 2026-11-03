@@ -1775,9 +1775,12 @@
 
       /* Task 267: Subtitle Type pill cards (subsource same-to-same — a check
          square + label per type, all four on by default). */
+      /* Task 444: minmax(0, 1fr) — plain 1fr tracks carry an auto minimum, so
+         a long label ("Custom (OpenAI-compatible)") inflated its track and
+         every OTHER pill shrank; now both tracks are exactly equal. */
       .sub-type-grid {
         display: grid;
-        grid-template-columns: 1fr 1fr;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 10px;
       }
 
@@ -1827,7 +1830,20 @@
         font-weight: 600;
         cursor: pointer;
         text-align: left;
+        min-width: 0;
         transition: border-color 120ms var(--ease), background 120ms var(--ease);
+      }
+      /* Task 444 (owner: "provider 3, 4 other box are too big — make it same
+         size like other boxes"): two-line label wrap made the Anthropic
+         Claude / DeepL / Cloudflare / Google Translate pills 58px tall while
+         the rest sat at 46px (measured live on prod at 390px). One-line
+         labels with ellipsis pin every pill to one uniform height; the full
+         label still rides the pill's title tooltip and the key box below. */
+      .sub-type-label {
+        min-width: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
       .sub-type-card:hover {
         border-color: var(--line-strong);

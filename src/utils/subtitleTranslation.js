@@ -513,20 +513,74 @@ function parseBatchResponse(text, workflow, expectedIds) {
 // fetch 200, curl UA 429, the addon's API UA → fetcher HttpError with no
 // message). API providers keep the addon UA.
 const UA_BROWSER = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
-async function trFetch(fetcher, ctx, url, { method = 'GET', headers = {}, body = null, timeoutMs = 90_000, browserUa = false } = {}) {
+// Task 444: the verdict the dashboard chip shows must name the upstream's OWN
+// reason (the owner: "make it show real time verification results not random")
+// — a bare `HTTP 429` hid whether the key was dead, quota-exhausted or
+// geo-blocked (measured on prod: the owner's fresh Gemini key rode 3×429 with
+// the body discarded). Parse the provider's error JSON best-effort, keep the
+// status prefix (runBatch's /429/ throttle regex depends on it), sanitize
+// key-shaped tokens, truncate. Works on every adapter's non-200 body.
+function upstreamReason(status, body) {
+  let detail = '';
+  let retryIn = '';
   try {
-    const r = await fetcher.fetchWithTimeout(ctx, new URL(url), {
-      timeout: timeoutMs, headers: { 'User-Agent': browserUa ? UA_BROWSER : UA_PHOENIX, ...headers }, method, data: body,
-    });
-    return { status: r.status, headers: r.headers, body: r.data };
-  } catch (e) {
-    // Fetcher 4xx answers arrive as HttpError (status on e, empty message) —
-    // surface the status class so the honest error cue names the cause.
-    // TooManyRequestsError carries retryAfter instead of a status code.
-    const st = e?.status ?? e?.statusCode ?? (e?.retryAfter !== undefined ? 429 : undefined);
-    if (st) throw new Error(`HTTP ${st}${st === 429 ? ' (rate limited — retry later)' : ''}`);
-    throw e;
+    const j = typeof body === 'string' ? JSON.parse(body) : body;
+    detail = String(j?.error?.message || j?.error?.status || j?.message || (typeof j?.error === 'string' ? j.error : '')).slice(0, 400);
+    // Gemini packs a generic first line ("You exceeded your current quota…")
+    // with the ACTIONABLE verdict in a later line + a RetryInfo detail —
+    // measured live: "…\n* Quota exceeded for metric: …, description: Generate
+    // content requests per day limit exceeded on Free Tier …\nPlease retry in
+    // 5h21m". The chip needs the specific line and the reset time.
+    if (detail.includes('\n')) {
+      const segs = detail.split('\n').map((s) => s.trim()).filter(Boolean);
+      const specific = segs.slice(1).find((s) => /quota|retry|limit|exceeded|billing/i.test(s));
+      if (specific) {
+        const dm = specific.match(/description:\s*([^.]+)/);
+        detail = dm ? dm[1].trim() : specific;
+      }
+    }
+    const ri = (Array.isArray(j?.error?.details) ? j.error.details : []).find((d) => d?.retryDelay);
+    if (ri?.retryDelay) {
+      const secs = parseFloat(String(ri.retryDelay));
+      if (Number.isFinite(secs) && secs > 0) {
+        const h = Math.floor(secs / 3600), m = Math.round((secs % 3600) / 60);
+        retryIn = h > 0 ? `${h}h${m}m` : `${Math.max(1, m)}m`;
+      }
+    }
+  } catch { detail = String(body || '').replace(/\s+/g, ' ').slice(0, 120); }
+  detail = detail
+    .replace(/\bsk(?:-or-v1)?-[A-Za-z0-9_-]{8,}/g, '***')
+    .replace(/\bAIza[A-Za-z0-9_-]{8,}/g, '***')
+    .slice(0, 120);
+  return `HTTP ${status}${detail ? `: ${detail}` : ''}${retryIn ? ` — retry in ${retryIn}` : ''}`.slice(0, 200);
+}
+
+// Task 444: native undici fetch (the GT walk's documented transport below —
+// the addon fetcher's non-2xx path rejects with a status-only HttpError, so
+// the upstream's own error body never reached the verdict; the owner's fresh
+// Gemini key rode 3×429 on prod with the reason invisible). Native fetch
+// resolves every status, so adapters parse `r.body` for the real reason
+// (upstreamReason). Same return shape {status, headers, body}, same explicit
+// UA selection, AbortSignal.timeout for the per-call cap.
+// Test seam: the unit suite pins adapter contracts (headers/retries/parsing)
+// against its mkFetcher route tables — __setTrTransportForTests bridges trFetch
+// back onto that fetcher contract; production never sets it and rides native
+// fetch (the live surface every prod verification exercises).
+let trTransport = null;
+export function __setTrTransportForTests(fn) { trTransport = typeof fn === 'function' ? fn : null; }
+async function trFetch(fetcher, ctx, url, { method = 'GET', headers = {}, body = null, timeoutMs = 90_000, browserUa = false } = {}) {
+  const uaHeaders = { 'User-Agent': browserUa ? UA_BROWSER : UA_PHOENIX, ...headers };
+  if (trTransport) {
+    const r = await trTransport(fetcher, ctx, url, { timeout: timeoutMs, headers: uaHeaders, method, data: body });
+    return { status: r.status, headers: r.headers || {}, body: r.data };
   }
+  const init = { method, headers: uaHeaders, signal: AbortSignal.timeout(timeoutMs) };
+  if (body !== null && body !== undefined) { init.body = body; }
+  // A network-level failure (timeout/DNS/TLS) rethrows as-is — that verdict
+  // is what it is, no synthetic status.
+  const res = await fetch(url, init);
+  const text = await res.text().catch(() => '');
+  return { status: res.status, headers: Object.fromEntries(res.headers.entries()), body: text };
 }
 
 async function callOpenAiCompatible(fetcher, ctx, { base, key, model, system, user, extraHeaders = {}, timeoutMs }) {
@@ -539,7 +593,7 @@ async function callOpenAiCompatible(fetcher, ctx, { base, key, model, system, us
     },
     body: JSON.stringify({ model, temperature: 0.3, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
   });
-  if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+  if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
   const j = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
   const text = j?.choices?.[0]?.message?.content;
   if (typeof text !== 'string' || !text.trim()) throw new Error('empty completion');
@@ -706,8 +760,11 @@ const gtCall = async (q, tl) => {
   throw lastErr || new Error('HTTP 429 (rate limited — retry later)');
 };
 
-async function callProvider(fetcher, ctx, prov, system, user, workflow) {
-  const t = 90_000;
+async function callProvider(fetcher, ctx, prov, system, user, workflow, timeoutMs = 90_000) {
+  // Task 444: the timeout is threaded (real jobs keep the measured 90s
+  // budget; the dashboard's fast test lane passes 8s so a verdict lands in
+  // seconds instead of riding the batch retry ladder).
+  const t = timeoutMs;
   switch (prov.id) {
     case 'gemini': {
       const r = await trFetch(fetcher, ctx, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(prov.model)}:generateContent`, {
@@ -715,7 +772,7 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow) {
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': prov.key },
         body: JSON.stringify({ contents: [{ parts: [{ text: `${system}\n\n${user}` }] }] }),
       });
-      if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+      if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
       const j = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
       const text = (j?.candidates?.[0]?.content?.parts || []).map((p) => p?.text || '').join('');
       if (!text.trim()) throw new Error('empty completion');
@@ -751,11 +808,11 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow) {
     }
     case 'anthropic': {
       const r = await trFetch(fetcher, ctx, 'https://api.anthropic.com/v1/messages', {
-        method: 'POST', timeoutMs: t,
+        method: 'POST', timeoutMs: Math.min(30_000, t),
         headers: { 'Content-Type': 'application/json', 'x-api-key': prov.key, 'anthropic-version': '2023-06-01' },
         body: JSON.stringify({ model: prov.model, max_tokens: 4096, temperature: 0.3, system, messages: [{ role: 'user', content: user }] }),
       });
-      if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+      if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
       const j = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
       const text = (j?.content || []).map((b) => b?.text || '').join('');
       if (!text.trim()) throw new Error('empty completion');
@@ -766,11 +823,11 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow) {
       // response translations[] map 1:1 back onto the cues (no LLM parsing).
       const host = prov.key.endsWith(':fx') ? 'https://api-free.deepl.com' : 'https://api.deepl.com';
       const r = await trFetch(fetcher, ctx, `${host}/v2/translate`, {
-        method: 'POST', timeoutMs: 30_000,
+        method: 'POST', timeoutMs: Math.min(30_000, t),
         headers: { 'Content-Type': 'application/json', Authorization: `DeepL-Auth-Key ${prov.key}` },
         body: JSON.stringify({ text: prov.texts, target_lang: prov.targetLang.toUpperCase().split('-')[0] }),
       });
-      if (r.status !== 200) throw new Error(`HTTP ${r.status}`);
+      if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
       const j = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
       const list = j?.translations;
       if (!Array.isArray(list) || list.length !== prov.texts.length) throw new Error('DeepL count mismatch');
@@ -897,9 +954,15 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
   if (!batches.length) return { cues };
 
   const results = new Map(); // cue index → translated text
+  // Task 444: the fast test lane threads attempts=1 + a short timeoutMs (a
+  // deterministic key verdict must not ride the 3-attempt/90s batch ladder —
+  // measured on prod: a 429 test verdict took 12–13s of pure backoff). Real
+  // jobs pass neither option and keep the shipped 3-attempt/90s behavior.
+  const laneTimeoutMs = Number(opts.timeoutMs) || 90_000;
+  const laneAttempts = Math.max(1, Math.min(3, Number(opts.attempts) || 3));
   const runBatch = async (batch, prov) => {
     let lastErr = null;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < laneAttempts; attempt++) {
       try {
         if (prov.id === 'deepl' || prov.id === 'googletranslate') {
           // Aligned-API providers: ids ride through the adapter and the
@@ -907,14 +970,14 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
           const payload = JSON.parse(await callProvider(fetcher, ctx, {
             ...prov, texts: batch.map((e) => e.text), ids: batch.map((e) => e.id),
             entries: batch, targetLang,
-          }));
+          }, '', '', workflow, laneTimeoutMs));
           for (const { id, text } of payload) if (batch.some((e) => e.id === id) && String(text || '').trim()) results.set(id, String(text).trim());
           return;
         }
         const system = systemPrompt(targetName, workflow);
         const replyShape = workflow === 'numbered' ? 'the same numbered lines' : 'the same <e id="N">…</e> entries';
         const user = `${buildBatchPayload(batch, workflow)}\n\n=== OUTPUT ===\nTranslate every entry to ${targetName}. Reply with ${replyShape} only.`;
-        const text = await callProvider(fetcher, ctx, prov, system, user, workflow);
+        const text = await callProvider(fetcher, ctx, prov, system, user, workflow, laneTimeoutMs);
         const parsed = parseBatchResponse(text, workflow, batch);
         if (!parsed) throw new Error('entry count/id mismatch');
         for (const [id, body] of parsed) results.set(id, body);
@@ -927,7 +990,7 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
         // have served (the owner's "again 429" reports). 4s/8s gives the
         // window a chance to clear; non-429 verdicts keep the snappy path.
         const throttled = /429/.test(String(e?.message || e));
-        if (attempt < 2) await new Promise((r) => setTimeout(r, (throttled ? 4000 : 1200) * (attempt + 1)));
+        if (attempt < laneAttempts - 1) await new Promise((r) => setTimeout(r, (throttled ? 4000 : 1200) * (attempt + 1)));
       }
     }
     throw new Error(`batch failed: ${lastErr?.message || lastErr}`);
@@ -1146,9 +1209,16 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
 }
 
 // Test a translation provider with a real one-cue round-trip (the configure
-// UI's Test button). Rides the FULL translateCues pipeline — aligned-API
-// providers (deepl/googletranslate) included, so the verdict is exactly what
-// a real job would see. Returns { valid, message, latencyMs }.
+// UI's Test button + the Task-444 debounced auto-verify). Rides the FULL
+// translateCues pipeline — aligned-API providers (deepl/googletranslate)
+// included, so the verdict is exactly what a real job would see. The lane is
+// FAST (owner: "quickly and faster with real time valid and invalid
+// verification"): ONE attempt (a deterministic key verdict — auth/quota/
+// shape — gains nothing from the batch retry ladder; measured on prod, a 429
+// test burned 12–13s of pure backoff) and an 8s per-call timeout (keyed LLM
+// APIs answer in 1–3s; a hang is itself an honest verdict). Real jobs keep
+// the 90s/3-attempt ladder — only this lane is fast.
+const TR_TEST_TIMEOUT_MS = 8_000;
 export async function testTrProvider(fetcher, ctx, providerId, trCfg) {
   const t0 = Date.now();
   const finish = (valid, message) => ({ provider: providerId, valid: Boolean(valid), message: String(message || '').slice(0, 140), latencyMs: Date.now() - t0 });
@@ -1157,6 +1227,7 @@ export async function testTrProvider(fetcher, ctx, providerId, trCfg) {
   try {
     const r = await translateCues(fetcher, ctx, [{ startMs: 0, endMs: 1000, text: 'Hello world.' }], {
       provider: prov.id, targetLang: 'de', targetName: 'German', workflow: 'xml', trCfg,
+      timeoutMs: TR_TEST_TIMEOUT_MS, attempts: 1,
     });
     const out = String(r.cues?.[0]?.text || '').trim();
     if (!out || out === 'Hello world.') return finish(false, 'provider returned no translation');

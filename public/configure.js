@@ -1623,15 +1623,20 @@ const SUB_KEY_IDS = SUB_PROVIDERS_UI.map((p) => p.id);
 // One provider is ACTIVE (trProvider); its key box rides below the picker.
 // googletranslate needs no key; custom needs a base URL + model.
 const TR_PROVIDERS_UI = [
+  // defaultModel mirrors the SERVER registry (src/utils/subtitleTranslation.js
+  // TR_PROVIDERS — Task 437 refresh, memory §2165 model half-life). Display
+  // data only (the Task-428 surface has no model override — the server
+  // default always rides); kept in sync so dashboard and engine tell the
+  // same truth.
   { id: "gemini", label: "Google Gemini", configKey: "tr_gemini_api_key", keyRequired: true, defaultModel: "gemini-flash-latest", hint: "aistudio.google.com — free tier available" },
-  { id: "openai", label: "OpenAI", configKey: "tr_openai_api_key", keyRequired: true, defaultModel: "gpt-4o-mini", hint: "platform.openai.com" },
-  { id: "anthropic", label: "Anthropic Claude", configKey: "tr_anthropic_api_key", keyRequired: true, defaultModel: "claude-3-5-haiku-latest", hint: "console.anthropic.com" },
+  { id: "openai", label: "OpenAI", configKey: "tr_openai_api_key", keyRequired: true, defaultModel: "gpt-6-luna", hint: "platform.openai.com" },
+  { id: "anthropic", label: "Anthropic Claude", configKey: "tr_anthropic_api_key", keyRequired: true, defaultModel: "claude-haiku-5-5", hint: "console.anthropic.com" },
   { id: "deepl", label: "DeepL", configKey: "tr_deepl_api_key", keyRequired: true, defaultModel: "", hint: "free keys end with :fx" },
-  { id: "deepseek", label: "DeepSeek", configKey: "tr_deepseek_api_key", keyRequired: true, defaultModel: "deepseek-chat", hint: "platform.deepseek.com" },
-  { id: "xai", label: "xAI (Grok)", configKey: "tr_xai_api_key", keyRequired: true, defaultModel: "grok-2-latest", hint: "console.x.ai" },
+  { id: "deepseek", label: "DeepSeek", configKey: "tr_deepseek_api_key", keyRequired: true, defaultModel: "deepseek-flash", hint: "platform.deepseek.com" },
+  { id: "xai", label: "xAI (Grok)", configKey: "tr_xai_api_key", keyRequired: true, defaultModel: "grok-4.7", hint: "console.x.ai" },
   { id: "mistral", label: "Mistral", configKey: "tr_mistral_api_key", keyRequired: true, defaultModel: "mistral-small-latest", hint: "console.mistral.ai" },
-  { id: "openrouter", label: "OpenRouter", configKey: "tr_openrouter_api_key", keyRequired: true, defaultModel: "openai/gpt-4o-mini", hint: "openrouter.ai — one key, many models" },
-  { id: "cfworkers", label: "Cloudflare AI", configKey: "tr_cloudflare_api_key", keyRequired: true, defaultModel: "@cf/meta/llama-3.1-8b-instruct", hint: "key format: ACCOUNT_ID|API_TOKEN" },
+  { id: "openrouter", label: "OpenRouter", configKey: "tr_openrouter_api_key", keyRequired: true, defaultModel: "openai/gpt-6-luna", hint: "openrouter.ai — one key, many models" },
+  { id: "cfworkers", label: "Cloudflare AI", configKey: "tr_cloudflare_api_key", keyRequired: true, defaultModel: "@cf/meta/llama-3.1-8b-instruct-fp8", hint: "key format: ACCOUNT_ID|API_TOKEN" },
   { id: "googletranslate", label: "Google Translate", configKey: "", keyRequired: false, defaultModel: "", hint: "no key needed — unofficial free endpoint (Google IP-throttles some datacenter hosts; a keyed provider is the reliable path there)" },
   { id: "custom", label: "Custom (OpenAI-compatible)", configKey: "tr_custom_api_key", keyRequired: false, defaultModel: "", hint: "Ollama / LM Studio / LocalAI — needs base URL + model" },
 ];
@@ -6132,6 +6137,70 @@ function App() {
       }, 900);
     });
   }, [subKeys, subtitlesDisabled]);
+  // ── Task 444: the AI provider twin of the Task-268 per-key auto-test ──
+  // (owner: "make it verify in real website for each of the provider, with
+  // quickly and faster with real time valid and invalid verification").
+  // Key/URL/model edits drive the verdict chip in real time — 800ms after
+  // the last edit the provider verifies against its REAL upstream through
+  // the same /api/subtitles/test-translation surface the Test button uses
+  // (which now rides the fast 1-attempt/8s lane). A stale verdict never
+  // survives a change: the moment a signature differs the old verdict is
+  // dropped (the chip reads Untested until the fresh one lands), and a
+  // per-provider sequence guard means an older in-flight reply never
+  // overwrites a newer one.
+  const trAutoTimersRef = useRef({});
+  const trAutoSeqRef = useRef({});
+  const trTestedSigsRef = useRef({});
+  function trSigOf(id) {
+    if (id === "custom") return `custom:${trCustomUrl || ""}|${trCustomModel || ""}|${String(trKeys?.[id] || "").trim()}`;
+    return `${id}:${String(trKeys?.[id] || "").trim()}`;
+  }
+  async function autoTestTrProvider(id, keyVal, urlVal, modelVal) {
+    const seq = (trAutoSeqRef.current[id] || 0) + 1;
+    trAutoSeqRef.current[id] = seq;
+    setTrTesting(id);
+    try {
+      const r = await fetchResilient("/api/subtitles/test-translation", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: id, key: keyVal || "", customUrl: urlVal || "", customModel: modelVal || "" }),
+      });
+      const data = await r.json();
+      if (trAutoSeqRef.current[id] !== seq) return;
+      setTrTest((prev) => ({ ...(prev || {}), [id]: data?.result || { valid: false, message: "Test request failed" } }));
+    } catch {
+      if (trAutoSeqRef.current[id] !== seq) return;
+      setTrTest((prev) => ({ ...(prev || {}), [id]: { valid: false, message: "Test request failed" } }));
+    } finally {
+      if (trAutoSeqRef.current[id] === seq) setTrTesting((cur) => (cur === id ? null : cur));
+    }
+  }
+  useEffect(() => {
+    if (!trEnabled) return;
+    const ids = new Set([trProvider, ...(trMulti ? trProviders : [])]);
+    ids.forEach((id) => {
+      const p = TR_PROVIDERS_UI.find((x) => x.id === id);
+      if (!p) return;
+      const sig = trSigOf(id);
+      if (trTestedSigsRef.current[id] === sig) return;
+      clearTimeout(trAutoTimersRef.current[id]);
+      // A changed signature invalidates the old verdict immediately.
+      setTrTest((prev) => {
+        if (!prev || !(id in prev)) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      });
+      const keyVal = String(trKeys?.[id] || "").trim();
+      if (p.id === "googletranslate") { trTestedSigsRef.current[id] = sig; return; } // keyless — manual Test only
+      if (p.id === "custom" && !(String(trCustomUrl || "").trim() && String(trCustomModel || "").trim())) return; // incomplete — no fire
+      trAutoTimersRef.current[id] = setTimeout(() => {
+        trTestedSigsRef.current[id] = sig;
+        autoTestTrProvider(id, keyVal, trCustomUrl || "", trCustomModel || "");
+      }, 800);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trKeys, trCustomUrl, trCustomModel, trProvider, trProviders, trMulti, trEnabled]);
   async function ensureSubtitleSaveReady() {
     // Task 423 WIPE GUARD — first save that would ERASE saved subtitle
     // settings asks once (the codebase's press-then-confirm pattern). The
@@ -9954,8 +10023,17 @@ function App() {
                       h("input", { type: "checkbox", "aria-label": "Multiple AI providers", checked: trMulti, onChange: (e) => { const on = e.target.checked; setTrMulti(on); if (!on) setTrProviders([]); }, style: { width: "18px", height: "18px", accentColor: "var(--accent, #60a5fa)", cursor: "pointer", flexShrink: 0 } }),
                     ),
                     // Provider picker — pill cards. Single-select while the
-                    // tick is off; multi-select (the primary stays the anchor,
-                    // extras toggle in picked order) while it is on.
+                    // tick is off. Multi-select is ONE ordered chain (Task 444,
+                    // owner: "try to unselect the first one … its not
+                    // unselecting; if i change the gimini to Google Translate
+                    // make the fall back deepseek to first and Google Translate
+                    // to fallback"): clicking a picked pill removes it — a
+                    // removed LEADER promotes the next pick (the chain keeps
+                    // its order); clicking an unpicked pill appends it as the
+                    // last fallback. The last remaining pick cannot be removed
+                    // (a translation needs ≥1 provider). Active pills show
+                    // their 1-based chain position so the failover order is
+                    // visible at a glance.
                     h("div", null,
                       h("span", { className: "option-label", style: { display: "block", marginBottom: "8px" } }, trMulti ? "Providers — first pick leads, the rest fail over in order" : "Provider"),
                       h("div", { className: "sub-type-grid" },
@@ -9968,12 +10046,18 @@ function App() {
                             "aria-pressed": isPrimary || isExtra,
                             title: p.hint || "",
                             onClick: () => {
-                              if (isPrimary) return; // the anchor — pick another pill to change it
                               if (!trMulti) { setTrProvider(p.id); return; }
+                              if (isPrimary) {
+                                if (!trProviders.length) return; // last remaining pick stays
+                                const [next, ...rest] = trProviders;
+                                setTrProvider(next);
+                                setTrProviders(rest);
+                                return;
+                              }
                               setTrProviders((prev) => prev.includes(p.id) ? prev.filter((x) => x !== p.id) : [...prev, p.id]);
                             },
                           },
-                            h("span", { className: "sub-type-check" }, isPrimary || isExtra ? h(Check, { size: 13 }) : null),
+                            h("span", { className: "sub-type-check" }, isPrimary || isExtra ? (trMulti ? String(isPrimary ? 1 : trProviders.indexOf(p.id) + 2) : h(Check, { size: 13 })) : null),
                             h("span", { className: "sub-type-label" }, p.label),
                           );
                         }),
@@ -10015,20 +10099,9 @@ function App() {
                             className: "button", type: "button", disabled: trTesting === p.id,
                             onClick: async () => {
                               if (trTesting) return;
-                              setTrTesting(p.id);
-                              try {
-                                const r = await fetchResilient("/api/subtitles/test-translation", {
-                                  method: "POST",
-                                  headers: { "Content-Type": "application/json" },
-                                  body: JSON.stringify({ provider: p.id, key: trKeys?.[p.id] || "", customUrl: trCustomUrl || "", customModel: trCustomModel || "" }),
-                                });
-                                const data = await r.json();
-                                setTrTest((prev) => ({ ...(prev || {}), [p.id]: data?.result || { valid: false, message: "Test request failed" } }));
-                              } catch {
-                                setTrTest((prev) => ({ ...(prev || {}), [p.id]: { valid: false, message: "Test request failed" } }));
-                              } finally {
-                                setTrTesting(null);
-                              }
+                              clearTimeout(trAutoTimersRef.current[p.id]); // a pending auto-test would duplicate this
+                              trTestedSigsRef.current[p.id] = trSigOf(p.id);
+                              await autoTestTrProvider(p.id, trKeys?.[p.id] || "", trCustomUrl || "", trCustomModel || "");
                             },
                           }, trTesting === p.id ? "Testing\u2026" : "Test provider"),
                         ),
