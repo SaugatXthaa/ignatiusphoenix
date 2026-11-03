@@ -68,6 +68,9 @@ import { ToonWorld4All } from './ToonWorld4All.js';
 // (GCS billing) → skipped honestly. Upstream verified live before the code
 // landed; evidence trail in src/nuvio/animesalt.cjs + specs/446.
 import { AnimeSalt } from './AnimeSalt.js';
+// Gotaku — gotaku.to (Task 448): anime via the gotakudl.top encrypted player
+// stack — addon-served signed HLS (see src/nuvio/gotaku.cjs header)
+import { Gotaku } from './Gotaku.js';
 import { AnimeCube } from './AnimeCube.js';
 // Task 220 — animelover.site: anime sub+dub via the site's own /api/stream
 // resolvers (tsuki HLS + gigi MP4 + rai megaplay), AniList-keyed with
@@ -473,6 +476,11 @@ export const createSources = (fetcher) => {
     // HLS through /proxy — UA-gated master measured; caption SRTs on the
     // card; Task 446)
     new AnimeSalt(fetcher),
+    // Gotaku — anime via gotaku.to (encrypted gotakudl.top player stack:
+    // AES-GCM/HKDF API + playlists, AES-CTR segment heads; the addon serves
+    // the decrypted tree via signed /gotaku routes; JA/EN servers measured,
+    // Task 448)
+    new Gotaku(fetcher),
     // AnimeCube — anime via animecube.live (Dailymotion/Rumble, 4K + goodSub,
     // Task 209) — ANIME_ONLY: skipped on non-anime movie requests
     new AnimeCube(fetcher),

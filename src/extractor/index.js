@@ -26,6 +26,8 @@ import { EmbedResolver } from './EmbedResolver.js';
 import { AnimeDirect } from './AnimeDirect.js';
 // Megaplay — megaplay.buzz / vidtube.site embed pages (Anikoto, StreamXTV anime)
 import { Megaplay } from './Megaplay.js';
+// Gotaku — gotakudl.top embed pages (Gotaku source, Task 448)
+import { GotakuExtractor } from './GotakuExtractor.js';
 // VidHawk — vidhawk.buzz embed pages (Itachi source) — REST API → HLS + subs
 import { VidHawk } from './VidHawk.js';
 // (ReAnime extractor REMOVED Task 264 with the source — /reanime-proxy URLs no longer exist.)
@@ -105,6 +107,10 @@ export const createExtractors = (fetcher, logger) => {
     new AnimeDirect(fetcher, logger),
     // Megaplay — megaplay.buzz / vidtube.site embed pages (Anikoto, StreamXTV anime)
     new Megaplay(fetcher, logger),
+    // Gotaku — gotakudl.top embed pages (Gotaku source, Task 448): encrypted
+    // player stack resolved at request time; ships /gotaku/hls signed cards
+    // served by the addon's own decrypting routes
+    new GotakuExtractor(fetcher, logger),
     // VidHawk — vidhawk.buzz embed pages (Itachi source) — REST API → HLS + subs
     new VidHawk(fetcher, logger),
     // (ReAnime extractor REMOVED Task 264 with the source.)

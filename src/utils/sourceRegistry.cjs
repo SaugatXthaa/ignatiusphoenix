@@ -196,6 +196,9 @@ const SOURCE_ADDED_AT = {
   // Task 446 (2026-11-03): animesalt.cx integration — anime/toon via ravok
   // multi-audio signed HLS + caption SRTs (abyss embeds dead upstream).
   animesalt: '2026-11-03T00:00:00Z',
+  // Task 448 (2026-11-04): gotaku.to integration — anime via the encrypted
+  // gotakudl.top player stack (addon-served signed /gotaku HLS routes).
+  gotaku: '2026-11-04T00:00:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {

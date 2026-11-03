@@ -117,14 +117,16 @@ try {
     // (task408 was not in the 419 battery, so the pin aged silently; the identical
     // 2-fail set reproduces on pristine origin/main — pre-existing, test-only change).
     // Task 446 re-pin 76→77: 'animesalt' (animesalt.cx, ravok multi-audio HLS).
-    t('health: 77 sources after revival', (health.sources || []).length === 77, (health.sources || []).length);
+    // Task 448 re-pin 77→78: 'gotaku' (gotaku.to, addon-served signed /gotaku HLS).
+    t('health: 78 sources after revival', (health.sources || []).length === 78, (health.sources || []).length);
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
     t('health: animesalt in boot roster (Task 446)', (health.sources || []).includes('animesalt'), 'roster');
+    t('health: gotaku in boot roster (Task 448)', (health.sources || []).includes('gotaku'), 'roster');
 
     const sj = await (await fetch(`${BASE}/sources.json`)).json();
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
-    t('/sources.json: 77 rows', arr.length === 77, arr.length);
+    t('/sources.json: 78 rows', arr.length === 78, arr.length);
     t('/sources.json: movieshuntv2 row present', arr.some((s) => s.id === 'movieshuntv2'), 'row');
     const asx = arr.find((s) => s.id === 'animesalt');
     t('/sources.json: animesalt row present (Task 446)', !!asx, 'row');
