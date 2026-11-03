@@ -1,0 +1,57 @@
+{
+  "run": "audit-cf-run2",
+  "kind": "closeout-ledger",
+  "status": "CLOSED",
+  "closedAt": "2026-11-03",
+  "reconstructed": {
+    "reason": "Original run artifacts (REPORT.md/findings.json/coverage-ledger) destroyed by the 2026-11-03 sandbox recycle; verdicts re-sourced from the authoritative append-only records (worklog Task 435/436, memory §103) and re-verified live at v1.9.234 on 2026-11-03.",
+    "authoritativeRecords": ["worklog.md Task 435", "worklog.md Task 436", "memory.md §103", "rules.md §G"]
+  },
+  "verdict": "zero open security vulnerabilities; 1 confirmed functional bug (fixed + pinned); owner notes resolved or withdrawn",
+  "priorLeads": [
+    { "id": "hianime-guard-defeat", "status": "resolved", "resolution": "Task 390 named fix" },
+    { "id": "anisnatch-mirror-relay", "status": "resolved", "resolution": "Task 390 named fix" },
+    { "id": "hubextractor-curl-peek", "status": "resolved", "resolution": "Task 390 named fix" },
+    { "id": "febbox-cookie-transport", "status": "resolved", "resolution": "febboxCookieAllowedHost suffix allowlist (febboxToken.cjs:74-78)" },
+    { "id": "got-bare-nuvio-bare-residue-egress", "status": "resolved", "resolution": "Task 394 egress census; task394_egress_closure_unit 31/0" },
+    { "id": "turso-history-tokens", "status": "resolved", "resolution": "both tokens measured DEAD (Task 394b); HEAD clean post Task-420e" },
+    { "id": "vendor-react-pin", "status": "resolved", "resolution": "vendorPins.cjs sha384 gate, 500 on mismatch" },
+    { "id": "proxy-rewrite-raw-host", "status": "resolved", "resolution": "mint faces ride hostUrlFromReq" }
+  ],
+  "functionalBugs": [
+    {
+      "id": "uploads-seeder-intenv-referenceerror",
+      "severity": "functional (not security)",
+      "status": "fixed+pinned",
+      "detail": "/public/uploads/:name write-through seeder referenced handler-scoped intEnv → ReferenceError swallowed → durable re-seed never ran; fixed to module-scope envNum; +2 pins task394_cf_hardening_unit 26/0"
+    }
+  ],
+  "ownerNotes": [
+    {
+      "id": "subtitle-keys-in-history",
+      "status": "withdrawn",
+      "withdrawnAt": "Task 436",
+      "reason": "measured false lead — value-shape sweep (4 key-shape regexes + dummy filter) across the whole pre-Task-420e tree found only scripted dummies and field names; no real key ever committed"
+    },
+    {
+      "id": "turso-history-hygiene",
+      "status": "closed",
+      "detail": "both historical tokens DEAD (Task 394b); residuals (task114 TMDB key, task16 nhd, task125 cinefreak) history-only, site-scoped, unused at HEAD — optional hygiene"
+    }
+  ],
+  "freshVerification": {
+    "date": "2026-11-03",
+    "version": "1.9.234",
+    "suites": {
+      "task405_audit_reverify": "31/0",
+      "task394_cf_hardening_unit": "26/0",
+      "task394_egress_closure_unit": "31/0",
+      "battery": "25/25",
+      "task426_ui_audit": "PASS",
+      "task427_live_probe": "27/1 (documented sandbox-egress GT 429 artifact)"
+    },
+    "keys": { "cfgSrc": "owner-default", "keysActive": 4, "delivered": { "subdl": [16, 5], "wyzie": [10], "jimaku": [7] }, "ranClean": ["subsource"] },
+    "aiTranslation": { "gtProdEgress": "valid=true 'Hallo Welt.' 1482ms", "keyedProvidersHonestNoKey": "10/10", "crashes": 0 }
+  },
+  "openFindings": 0
+}
