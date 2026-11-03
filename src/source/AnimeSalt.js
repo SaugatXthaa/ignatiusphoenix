@@ -99,11 +99,13 @@ export class AnimeSalt extends Source {
     }
     if (!Array.isArray(streams) || streams.length === 0) return [];
 
-    // Megaplay fallback rows (pages without a ravok server — measured on
-    // recent One Piece episodes): emitted RAW like the Anikoto source does —
-    // {url, meta} rows the registry resolves through its own Megaplay
-    // extractor (NuvioExtractor bounces embed pages to it by URL shape).
-    // buildStreamResults is for FINAL playable URLs, not embed pages.
+    // Megaplay rows (Task 447, owner: "make it return all servers and
+    // providers"): emitted RAW like the Anikoto source does — {url, meta}
+    // rows the registry resolves through its own Megaplay extractor
+    // (NuvioExtractor bounces embed pages to it by URL shape). Measured on
+    // recent One Piece episodes the page carries megaplay ALONGSIDE ravok,
+    // so the provider now emits both families; buildStreamResults is for
+    // FINAL playable URLs, not embed pages.
     const megaplayRows = streams.filter((s) => typeof s._label === 'string' && s._label.startsWith('Megaplay'));
     const ravokStreams = streams.filter((s) => !(typeof s._label === 'string' && s._label.startsWith('Megaplay')));
 

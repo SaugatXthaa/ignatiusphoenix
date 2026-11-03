@@ -262,6 +262,22 @@ function seasonPostIdIn(html) {
   return anyPost ? anyPost[1] : null;
 }
 
+// Season-list cache: neighbor scans + the completeness rung both hit the
+// same admin-ajax endpoint per season — a binge over one arc (Egghead) must
+// not re-fetch the list for every episode. Same 30min page TTL posture.
+const _seasonListCache = new Map(); // `${postId}:${season}` → Map (SxE → url)
+
+async function seasonList(postId, season, referer) {
+  const ck = `${postId}:${season}`;
+  const hit = cacheGet(_seasonListCache, ck, PAGE_TTL_MS);
+  if (hit) return hit;
+  const ajaxUrl = `${SITE_BASE}/wp-admin/admin-ajax.php?action=action_select_season&season=${encodeURIComponent(String(season))}&post=${encodeURIComponent(postId)}`;
+  const html = await httpGet(ajaxUrl, { headers: { 'User-Agent': UA, 'Referer': referer, 'Accept': 'text/html,*/*' } });
+  const links = episodeLinksIn(html);
+  if (links.size) cacheSet(_seasonListCache, ck, links);
+  return links;
+}
+
 async function resolveEpisodeUrl(seriesUrl, season, episode) {
   const key = `${season}x${episode}`;
   let html;
@@ -279,11 +295,33 @@ async function resolveEpisodeUrl(seriesUrl, season, episode) {
   const postId = seasonPostIdIn(html);
   if (postId) {
     try {
-      const ajaxUrl = `${SITE_BASE}/wp-admin/admin-ajax.php?action=action_select_season&season=${encodeURIComponent(String(season))}&post=${encodeURIComponent(postId)}`;
-      const seasonHtml = await httpGet(ajaxUrl, { headers: { 'User-Agent': UA, 'Referer': seriesUrl, 'Accept': 'text/html,*/*' } });
-      const more = episodeLinksIn(seasonHtml);
+      const more = await seasonList(postId, season, seriesUrl);
       if (more.has(key)) return more.get(key);
-    } catch { /* fall through to the constructed URL */ }
+    } catch { /* fall through to the neighbor rung */ }
+
+    // Absolute-episode neighbor rung (Task 447, measured One Piece drift):
+    // long-running anime where the SITE's season boundaries shifted vs TMDB's
+    // (site S20 = TMDB S21 Wano 892–1088, site S21 = TMDB S22 Egghead
+    // 1089–1155 — the site merged an arc; episode numbers stay ABSOLUTE
+    // inside every arc season on both sides). When the exact SxE slug misses,
+    // scan ADJACENT seasons' ajax lists for a slug carrying the SAME episode
+    // number. Guards: E ≥ 100 (no relative-numbered season reaches 100 —
+    // kills the every-season-has-an-episode-1 false-match class), offsets
+    // bounded to ±2, and exactly ONE neighbor may carry E (0 or ≥2 ⇒ honest
+    // zero — an ambiguous absolute number is never guessed).
+    if (episode >= 100) {
+      const found = [];
+      for (const off of [-1, 1, -2, 2]) {
+        const ns = season + off;
+        if (ns < 1) continue;
+        try {
+          const nl = await seasonList(postId, ns, seriesUrl);
+          const hit = nl.get(`${ns}x${episode}`);
+          if (hit) found.push(hit);
+        } catch { /* neighbor season may not exist — honest */ }
+      }
+      if (found.length === 1) return found[0];
+    }
   }
 
   // Last rung: torofilm episode posts follow /episode/<series-slug>-<S>x<E>/
@@ -464,6 +502,8 @@ const PAGE_TTL_MS = 30 * 60 * 1000;
 const SIGN_TTL_MS = 90 * 1000;
 const _pageCache = new Map(); // page url → { ravok, at }
 const _signCache = new Map(); // ravok hash → { stream, at }
+// _seasonListCache lives above resolveEpisodeUrl (used by both rungs) —
+// exported below alongside the others for the unit suite.
 
 function cacheGet(map, key, ttl) {
   const hit = map.get(key);
@@ -535,11 +575,28 @@ async function getStreams({ mediaType, season, episode, title, year } = {}) {
   void year;
 
   const srv = await pageServers(pageUrl);
+
+  // Megaplay rows (Task 447, owner: "make it return all servers and
+  // providers"): the page's megaplay embeds ship for the registry's own
+  // Megaplay extractor (Anikoto contract) ALONGSIDE ravok — measured One
+  // Piece Egghead pages carry BOTH families, and the fallback-only posture
+  // silently dropped a working server whenever ravok answered. Sub + dub
+  // rows keep their own labels; abyss stays skipped (dead upstream).
+  const megaplayRows = srv.megaplay.slice(0, 2).map((u) => ({
+    url: u,
+    quality: 'Auto',
+    name: 'AnimeSalt',
+    _label: /\/dub$/.test(u) ? 'Megaplay Dub' : 'Megaplay Sub',
+  }));
+
   if (srv.ravok.length) {
     const stream = cacheGet(_signCache, srv.ravok[0], SIGN_TTL_MS);
-    if (stream) return [stream];
+    if (stream) return [stream, ...megaplayRows];
     const resolved = await ravokResolve(srv.ravok[0]);
     if (!resolved) {
+      // ravok flapped/f died — megaplay rows are the honest remaining
+      // servers (previously a hard zero even when the page listed them).
+      if (megaplayRows.length) return megaplayRows;
       console.log(`[animesalt] ravok chain failed for ${srv.ravok[0]} (honest zero)`);
       return [];
     }
@@ -552,21 +609,10 @@ async function getStreams({ mediaType, season, episode, title, year } = {}) {
       _abyssSkipped: srv.abyss.map((a) => a.lang),
     };
     cacheSet(_signCache, srv.ravok[0], result);
-    return [result];
+    return [result, ...megaplayRows];
   }
 
-  // No ravok server → emit the page's megaplay embeds (sub + dub) for the
-  // registry's own Megaplay extractor (measured One Piece recent-episode
-  // shape; the Anikoto source rides the same contract). Abyss embeds stay
-  // skipped — dead upstream, never shipped as dead cards.
-  if (srv.megaplay.length) {
-    return srv.megaplay.slice(0, 2).map((u) => ({
-      url: u,
-      quality: 'Auto',
-      name: 'AnimeSalt',
-      _label: /\/dub$/.test(u) ? 'Megaplay Dub' : 'Megaplay Sub',
-    }));
-  }
+  if (srv.megaplay.length) return megaplayRows;
   console.log(`[animesalt] ${pageUrl}: no playable server (honest zero)`);
   return [];
 }
@@ -585,5 +631,6 @@ module.exports = {
   subLangCode,
   resolveEpisodeUrl,
   ravokResolve,
-  caches: { _pageCache, _signCache },
+  caches: { _pageCache, _signCache, _seasonListCache },
+  seasonList,
 };
