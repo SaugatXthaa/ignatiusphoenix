@@ -1,0 +1,39 @@
+{
+  "startedAt": "2026-11-03T00:38:21.291Z",
+  "firstRecoveryAt": {},
+  "lastRecoveredAt": {},
+  "cycles": [
+    {
+      "at": "2026-11-03T00:38:21.294Z",
+      "sources": {
+        "bollyflix": {
+          "ok": false,
+          "rungs": [
+            "Jawan:zero(28779ms)",
+            "Pushpa2:zero(22486ms)"
+          ]
+        },
+        "anisnatch": {
+          "ok": false,
+          "rungs": [
+            "AoT S1E1:zero(31407ms)",
+            "Naruto S1E1:zero(789ms)"
+          ]
+        },
+        "videasy": {
+          "ok": false,
+          "rungs": [
+            "Endgame:zero(3513ms)",
+            "Shawshank:zero(6757ms)"
+          ]
+        },
+        "persianstremio": {
+          "ok": false,
+          "rungs": [
+            "TheSalesman:zero(1252ms)"
+          ]
+        }
+      }
+    }
+  ]
+}

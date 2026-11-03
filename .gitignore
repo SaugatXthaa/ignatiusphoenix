@@ -32,6 +32,7 @@ public/uploads/
 secrets.env
 secrets*.env
 *.jwt
+.secrets/
 
 # Task 420 (user-ordered cleanup): agent-scratch dirs never belong in the addon repo
 download/
