@@ -17,11 +17,67 @@ const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (
 //     redirect chain are resolved by the scraper's existing nested url= decoder.
 if (!globalThis.__hindmoviezDomainShim) {
   globalThis.__hindmoviezDomainShim = true;
+  const { boundedFetchText: __hmzBounded } = require('../utils/bounded-read.cjs');
+  const __hmzUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+  // Task 441 state: synthetic hshare tokens → the REAL chi-page hcloud links
+  const __hmzTokenLinks = new Map();
+  let __hmzTokenSeq = 0;
+  // Task 441 (2026-11-03) — link-hub migration bridge v2. The upstream moved
+  // AGAIN (measured live): post content now carries links.joshapp.blog/<id>
+  // (mvlink.blog links are GONE from posts), joshapp pages link
+  // boldb.site/?id=<filename>, boldb 302s to chi.php whose page carries the
+  // real hosts (hcloud.shop/redirect.php?url=<b64> chains + share.*.workers.dev
+  // direct files + gdshine.org). The obfuscated scraper still walks
+  // mvlink.blog → hshare → hcloud. Bridged at the fetch layer, obfuscated
+  // logic untouched:
+  //   (4) post responses (hindmovie.icu / *.hindmovie.im): rewrite
+  //       links.joshapp.blog/<id> → mvlink.blog/<id> so the legacy grep matches
+  //   (5) mvlink.blog/<id> fetches: REAL mvlink first (legacy posts); if that
+  //       page is dead or carries no hm-flow links, walk the REAL chain
+  //       (joshapp → boldb → chi.php) and synthesize an mvlink-shaped page
+  //       whose links are hshare.lol/?id=hmz<token> (Map token → real links)
+  //   (6) hshare.(ink|lol)/?id=hmz<token> fetches: serve a synthetic hshare
+  //       page with the REAL hcloud.shop redirect links (already in the .ink
+  //       shape the legacy regex expects); rule (2) outbound-rewrites the
+  //       module's hcloud.ink fetches back to hcloud.shop and its nested
+  //       url= decoder finishes the chain
+  async function __hmzBuildSyntheticMvlink(mvlinkUrl) {
+    try {
+      const m = String(mvlinkUrl).match(/mvlink\.blog\/([A-Za-z0-9_-]+)/i);
+      if (!m) return null;
+      const josh = await __hmOrigFetch('https://links.joshapp.blog/' + m[1], { headers: { 'User-Agent': __hmzUA } });
+      if (!josh || !josh.ok) return null;
+      const joshHtml = await __hmzBounded(josh);
+      const boldbUrls = [...new Set([...joshHtml.matchAll(/https?:\/\/boldb\.site\/\?id=[^"'\s<>]+/gi)].map((x) => x[0].replace(/&amp;/g, '&')))].slice(0, 4);
+      if (!boldbUrls.length) return null;
+      let page = '';
+      for (const bUrl of boldbUrls) {
+        let chiHtml = '';
+        try {
+          const bRes = await __hmOrigFetch(bUrl, { redirect: 'follow', headers: { 'User-Agent': __hmzUA } });
+          if (!bRes || !bRes.ok) continue;
+          chiHtml = await __hmzBounded(bRes);
+        } catch { continue; }
+        const hcloudLinks = [...new Set([...chiHtml.matchAll(/https?:\/\/hcloud\.shop\/(?:redirect\.php\/?)?\?url=[^"'\s<>]+/gi)].map((x) => x[0].replace(/&amp;/g, '&')))];
+        if (!hcloudLinks.length) continue;
+        const token = 'hmz' + (++__hmzTokenSeq);
+        __hmzTokenLinks.set(token, hcloudLinks);
+        if (__hmzTokenLinks.size > 100) __hmzTokenLinks.delete(__hmzTokenLinks.keys().next().value);
+        let label = 'file';
+        try { label = decodeURIComponent(bUrl.split('id=')[1] || 'file').slice(0, 60); } catch { /* keep */ }
+        // the legacy mvlink-page parser expects the hshare.ink shape (rule (3)
+        // would rewrite .lol→.ink for real pages; the synthetic page is already
+        // final — emit .ink directly; rule (6) intercepts the fetch either way)
+        page += `<p><a href="https://hshare.ink/?id=${token}">${label}</a></p>\n`;
+      }
+      return page || null;
+    } catch { return null; }
+  }
   const __hmOrigFetch = globalThis.fetch;
   globalThis.fetch = async function hindmoviezBridgedFetch(input, init) {
     try {
       const url = typeof input === 'string' ? input : (input && input.url) || String(input);
-      const isHmFlow = /mvlink\.blog|hshare\.(?:ink|lol)|hcloud\.(?:ink|shop)/i.test(url);
+      const isHmFlow = /mvlink\.blog|hshare\.(?:ink|lol)|hcloud\.(?:ink|shop)|hindmovie\.(?:icu|im)\//i.test(url);
       if (!isHmFlow) return __hmOrigFetch.call(this, input, init);
 
       // (1) neutralize the dead signing endpoint (only for hindshare_sign)
@@ -46,17 +102,52 @@ if (!globalThis.__hindmoviezDomainShim) {
         .replace(/^https?:\/\/hshare\.ink/i, 'https://hshare.lol')
         .replace(/^http(s)?:\/\/hcloud\.ink/i, (m0, s) => `http${s || ''}://hcloud.shop`);
 
+      // (5) Task 441: mvlink.blog/<id> — real mvlink page first (legacy posts);
+      // if dead or carries no hm-flow links, synthesize from the joshapp chain.
+      if (/^https?:\/\/mvlink\.blog\/[A-Za-z0-9_-]+/i.test(url)) {
+        let realText = '';
+        let realStatus = 0;
+        try {
+          const real = await __hmOrigFetch.call(this, fetchUrl, init);
+          realStatus = real && real.status;
+          if (real && real.ok) realText = await __hmzBounded(real);
+        } catch { realText = ''; }
+        if (realStatus === 200 && /hshare\.(?:ink|lol)|hcloud\.(?:ink|shop)/i.test(realText)) {
+          const headers = new Headers();
+          headers.set('Content-Type', 'text/html; charset=utf-8');
+          return new Response(realText.replace(/hshare\.lol/gi, 'hshare.ink'), { status: 200, headers });
+        }
+        const synth = await __hmzBuildSyntheticMvlink(url);
+        if (synth) return new Response(synth, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+        if (realText) return new Response(realText, { status: realStatus || 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+        return new Response('<html><body></body></html>', { status: 404, headers: { 'Content-Type': 'text/html' } });
+      }
+
+      // (6) Task 441: synthetic hshare tokens — serve the REAL chi-page hcloud
+      // links collected in (5), already in the hcloud.ink shape the legacy
+      // regex expects (the module's outbound fetch hits rule (2) → hcloud.shop).
+      const mTok = url.match(/^https?:\/\/hshare\.(?:ink|lol)\/\?id=(hmz[A-Za-z0-9]+)/i);
+      if (mTok && __hmzTokenLinks.has(mTok[1])) {
+        const links = __hmzTokenLinks.get(mTok[1]);
+        const page = links.map((u, i) => `<p><a href="${u.replace(/hcloud\.shop/gi, 'hcloud.ink')}">Server ${i + 1}</a></p>`).join('\n');
+        return new Response(`<html><body>${page}</body></html>`, { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+      }
+
       const res = await __hmOrigFetch.call(this, fetchUrl, init);
 
       // (3) response rewrites so legacy regexes see the old domains
       // (conditions use fetchUrl — the rewritten target — so responses fetched
       // from hshare.lol via a hshare.ink URL still get bridged)
       const ct = res.headers && res.headers.get ? res.headers.get('content-type') || '' : '';
-      if (/text\/html|text\/plain/i.test(ct)) {
+      if (/text\/html|text\/plain|application\/json/i.test(ct)) {
         const text = await boundedFetchText(res);   // body consumed from here on — always rebuild
         let out = text;
-        if (/mvlink\.blog/i.test(fetchUrl)) out = text.replace(/hshare\.lol/gi, 'hshare.ink');
-        else if (/hshare\.lol/i.test(fetchUrl)) out = text.replace(/hcloud\.shop/gi, 'hcloud.ink');
+        // (4) Task 441: posts now link the NEW hub — present it to the legacy
+        // grep as mvlink.blog links (rule (5) then serves the real chain).
+        // wp-json escapes "/" as "\/" — keep the escape shape intact.
+        if (/hindmovie\.(?:icu|im)\//i.test(fetchUrl)) out = out.replace(/links\.joshapp\.blog(\\?\/)/gi, 'mvlink.blog$1');
+        if (/mvlink\.blog/i.test(fetchUrl)) out = out.replace(/hshare\.lol/gi, 'hshare.ink');
+        else if (/hshare\.lol/i.test(fetchUrl)) out = out.replace(/hcloud\.shop/gi, 'hcloud.ink');
         const headers = new Headers();
         res.headers.forEach((v, k) => { if (!/^content-(length|encoding)$/i.test(k)) headers.set(k, v); });
         return new Response(out, { status: res.status, statusText: res.statusText, headers });

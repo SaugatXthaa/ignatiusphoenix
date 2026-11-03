@@ -3,7 +3,7 @@
 // Returns direct playable download links (MKV/GDrive) up to 4K.
 //
 // FLOW (Task 410 hosts in parens):
-//   1. Search: {ORIGIN}/lookup.php?q={title} (new4.movieshunt.website, JSON)
+//   1. Search: {ORIGIN}/lookup.php?q={title} (movieshunt.hair since Task 441; was new4.movieshunt.website, JSON)
 //   2. Movie page → find abhilinks.site/archives/{id} links with quality labels
 //   3. Resolve abhilinks → hubcloud.ist/drive/{id} + gdflix.vip/file/{id}
 //   4. Resolve hubcloud → gamerxyt.com → R2 presigned direct (206-verified)
@@ -55,7 +55,7 @@ const PROVIDER_NAME = 'MoviesHunt';
 // episode markers, One Piece S1-2, Breaking Bad S1-5. gdflix NOW
 // Turnstile-gated JS "Generate" flow — its static-anchor resolver honestly
 // returns null and the verified hubcloud rung covers every quality.
-const ORIGIN = 'https://new4.movieshunt.website';
+const ORIGIN = 'https://movieshunt.hair'; // Task 441 (2026-11-03): new4.movieshunt.website now 302s EVERY path to a google search for "movieshunt.app" (the Task 408 death class); .app is a promo page pointing at movieshunt.hair — VERIFIED LIVE: root 200, /lookup.php?q=inception → {ok:true, found:1, hits:[Inception (2010)…]} — SAME JSON contract, so only the ORIGIN rotates (searchSite's lookup-first + /?s= fallback untouched).
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // Task 42: pixeldrain hosts ANY file type — a status-only HEAD ships 7GB
