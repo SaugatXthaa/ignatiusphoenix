@@ -20,7 +20,7 @@
 
 ## 3. Ship + production verification
 
-- [ ] 3.1 Commit + push → Render deploy v1.9.237
-- [ ] 3.2 Prod /health (77 sources) + prod /debug/source/animesalt (movie + series)
-- [ ] 3.3 Prod /configure dropdown check (390px, 6 Arabic picks, panel open, zero overflow)
-- [ ] 3.4 worklog.md + rules.md + memory.md records
+- [x] 3.1 Commit + push → Render deploy v1.9.237 (5e7a73f, auto-deploy ~40s)
+- [x] 3.2 Prod /health 77 sources; /debug/source AoT S1E1 1 card/3.0s (6 audio) + JJK-0 1 card/3.1s (5 audio); prod /proxy master 200 + 10 rewritten children; prod /stream R3 106 streams with the animesalt card shipped
+- [x] 3.3 Prod /configure dropdown check: bodyScrollWidth 390 CLEAN at 6 Arabic picks panel-open AND reopened (task446_prod_ui_check.mjs + screenshot)
+- [x] 3.4 worklog.md entry + rules §130/§131 + memory §111

@@ -2,7 +2,7 @@
 
 **Created**: 2026-11-03
 
-**Status**: In progress
+**Status**: Shipped (v1.9.237, commit 5e7a73f — prod verified: UI clean at 6 picks on prod, /debug/source 3.0s/3.1s cards from Render egress, /stream R3 card shipped)
 
 **Input**: User description: "Also fix this, its going out side of the box, fix it properly now, after selecting country languages its showing this, fix it. And add this new source make it work and return direct playable streams upto 4k streams if available with enriched metadata with subtitles and multiple audio languages, it has more than 4 audio languages, make it return all servers and providers and make it work. Only add if it works, do everything to make it work. Do verify in production as well, make it return for users in render as well. Don't guess and don't break anything and any other sources and files. https://animesalt.cx/"
 
@@ -42,7 +42,7 @@ All steps measured from the datacenter sandbox with plain curl AND got-scraping 
 **Acceptance Scenarios**:
 1. Given an animesalt movie (JJK-0), When /stream/movie is hit, Then ≥1 card with a signed ravok master.m3u8, quality label from the ladder max, audioTracks listing every EXT-X-MEDIA language, subtitles from playerjsSubtitle.
 2. Given a series episode (Demon Slayer 1x1), When /stream/series is hit, Then the episode's own ravok hash resolves (not the series page's) and the same card contract holds.
-3. Given a title animesalt does not have (AoT search), When /stream is hit, Then an honest zero (no fabricated cards).
+3. Given a title animesalt does not have ("Zzzz Nonexistent Anime 98765 Qqq"), When /stream is hit, Then an honest zero (no fabricated cards) — measured. (AoT itself IS on the site: /series/attack-on-titan/ resolves S1E1 with 6 audio languages.)
 4. Given the abyss server (dead bucket), When pages list it, Then it is skipped with the reason recorded — no dead URLs shipped.
 
 ### Edge cases
