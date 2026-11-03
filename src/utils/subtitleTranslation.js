@@ -525,7 +525,11 @@ function upstreamReason(status, body) {
   let retryIn = '';
   try {
     const j = typeof body === 'string' ? JSON.parse(body) : body;
-    detail = String(j?.error?.message || j?.error?.status || j?.message || (typeof j?.error === 'string' ? j.error : '')).slice(0, 400);
+    // No pre-slice here: the Gemini quota verdict rides ~400 chars into the
+    // message — an early slice cut the actionable description mid-word
+    // (measured on prod v1.9.235: "…description: Generate c"). The final
+    // .slice(0, 120) below caps the composed detail.
+    detail = String(j?.error?.message || j?.error?.status || j?.message || (typeof j?.error === 'string' ? j.error : ''));
     // Gemini packs a generic first line ("You exceeded your current quota…")
     // with the ACTIONABLE verdict in a later line + a RetryInfo detail —
     // measured live: "…\n* Quota exceeded for metric: …, description: Generate
