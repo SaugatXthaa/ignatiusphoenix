@@ -6193,6 +6193,7 @@ function App() {
       });
       const keyVal = String(trKeys?.[id] || "").trim();
       if (p.id === "googletranslate") { trTestedSigsRef.current[id] = sig; return; } // keyless — manual Test only
+      if (!keyVal) return; // nothing to verify — the chip stays Optional (a firing test would only read "provider not configured")
       if (p.id === "custom" && !(String(trCustomUrl || "").trim() && String(trCustomModel || "").trim())) return; // incomplete — no fire
       trAutoTimersRef.current[id] = setTimeout(() => {
         trTestedSigsRef.current[id] = sig;
