@@ -432,7 +432,10 @@ ok(has(idx, "key: 'sub_dual'"), 'manifest parity for dual');
 //      configuration includes all kinds of api keys also exports, if
 //      excluding api key is toggle on then make sure not to export any
 //      kinds of api keys") ────────────────────────────────────────────────
-ok(/impexExcludeApiKeys, setImpexExcludeApiKeys\] = useState\(false\)/.test(ui), 'export default = INCLUDE API keys (toggle opts out)');
+// Task 445 (owner): the export exclude-APIS switch boots ON — exports are
+// key-free unless the user deliberately flips it (new + existing users alike,
+// per-session state).
+ok(/impexExcludeApiKeys, setImpexExcludeApiKeys\] = useState\(true\)/.test(ui), 'export default = EXCLUDE API keys (Task 445: toggle opts IN to share)');
 ok(has(ui, 'if (impexExcludeApiKeys && isApiKeyField(k)) continue;'), 'export strips key fields only while the toggle is on');
 ok(has(ui, 'apiKeysExcluded: impexExcludeApiKeys'), 'export stamps metadata.apiKeysExcluded honestly');
 // Every provider key the config can emit MUST match isApiKeyField's strips
@@ -451,6 +454,14 @@ ok(has(ui, 'impexExcludeApiKeys\n        ? h("span"') || (ui.includes('API keys 
 // Import: keys excluded in the file are honestly noted; keys present re-enter the draft.
 ok(has(ui, 'API keys were not in the file — re-enter them after import.'), 'import notes missing keys honestly');
 ok(has(ui, 'importedApiKeysRef.current = keysExcluded ? (importedApiKeysRef.current || null) : (Object.keys(stash).length ? stash : null);'), 'import stashes carried keys for re-export');
+// Task 445 (owner): URL-sourced imports (manifest bridge / install segment /
+// configuration URL) NEVER plant credentials — client-side strip walks the
+// top level AND every version snapshot; all three call sites opt in.
+ok(has(ui, 'if (opts.stripCredentials) {'), 'import carries the stripCredentials pass');
+ok(has(ui, 'if (isApiKeyField(k) || k === "febbox_ui_token") delete config[k];'), 'strip deletes key fields + febbox cookie at top level');
+ok(has(ui, 'if (isApiKeyField(k) || k === "febbox_ui_token") delete v.config[k];'), 'strip deletes key fields + febbox cookie inside version snapshots');
+ok((ui.match(/stripCredentials: true/g) || []).length === 3, 'all three URL import paths opt into the strip (addon URL / install URL / configuration URL)');
+ok(has(ui, 'API keys and the FebBox cookie are never imported from a link'), 'stripped import explains the rule in the result message');
 
 console.log(JSON.stringify({ suite: 'task269_wiring_audit', pass, fail }));
 process.exit(fail ? 1 : 0);

@@ -1773,6 +1773,22 @@
         font-size: 0.8rem;
       }
 
+      /* Task 445 (owner: the target-languages list opened BEHIND the settings
+         below — screenshots img_5368/5369/5370). ROOT CAUSE measured live on
+         prod: the glass/liquid surfaces give every .section a
+         backdrop-filter, and backdrop-filter creates a STACKING CONTEXT — so
+         the open .sub-dd-panel (z-index 71, absolute) was trapped INSIDE its
+         section's context and the LATER sibling section cards painted on top
+         of it. Any section holding an open panel is lifted above its static
+         siblings for as long as the panel is rendered (the panel only mounts
+         while open). z-index 5 stays under the topbar (30), the nav drawer
+         backdrop (35) and every modal; the panel itself stays z-71 INSIDE
+         the section so within-card stacking is unchanged. */
+      .section:has(.sub-dd-panel) {
+        position: relative;
+        z-index: 5;
+      }
+
       /* Task 267: Subtitle Type pill cards (subsource same-to-same — a check
          square + label per type, all four on by default). */
       /* Task 444: minmax(0, 1fr) — plain 1fr tracks carry an auto minimum, so
@@ -2019,6 +2035,14 @@
         backdrop-filter: blur(20px) saturate(1.5);
         -webkit-backdrop-filter: blur(20px) saturate(1.5);
         box-shadow: none;
+        /* Task 445 (owner: "options … close and shrinking the size … check
+           all the configuration ui options and settings box and tools box"):
+           on OLED-black backgrounds the 6% tint MELTS into the page — cards
+           lost every visible boundary and the layout read as broken. Every
+           translucent surface now keeps a faint but visible card line, so
+           boxes read as boxes on every background while the glass/liquid
+           identity (translucency + blur) is untouched. */
+        border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
       }
       html[data-look][data-look-surf="outline"] .section,
       html[data-look][data-look-surf="outline"] .summary-panel,
@@ -2035,6 +2059,8 @@
         backdrop-filter: blur(30px) saturate(2);
         -webkit-backdrop-filter: blur(30px) saturate(2);
         box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(255,255,255,.04), 0 18px 50px rgba(0,0,0,.22);
+        /* Task 445: same visible-card-boundary floor as glass (see above). */
+        border: 1px solid color-mix(in srgb, var(--text) 16%, transparent);
       }
 
       /* r33: inner theme-pane cards + chips follow the surface tint

@@ -1628,15 +1628,20 @@ const TR_PROVIDERS_UI = [
   // data only (the Task-428 surface has no model override — the server
   // default always rides); kept in sync so dashboard and engine tell the
   // same truth.
-  { id: "gemini", label: "Google Gemini", configKey: "tr_gemini_api_key", keyRequired: true, defaultModel: "gemini-flash-latest", hint: "aistudio.google.com — free tier available" },
-  { id: "openai", label: "OpenAI", configKey: "tr_openai_api_key", keyRequired: true, defaultModel: "gpt-6-luna", hint: "platform.openai.com" },
-  { id: "anthropic", label: "Anthropic Claude", configKey: "tr_anthropic_api_key", keyRequired: true, defaultModel: "claude-haiku-5-5", hint: "console.anthropic.com" },
-  { id: "deepl", label: "DeepL", configKey: "tr_deepl_api_key", keyRequired: true, defaultModel: "", hint: "free keys end with :fx" },
-  { id: "deepseek", label: "DeepSeek", configKey: "tr_deepseek_api_key", keyRequired: true, defaultModel: "deepseek-flash", hint: "platform.deepseek.com" },
-  { id: "xai", label: "xAI (Grok)", configKey: "tr_xai_api_key", keyRequired: true, defaultModel: "grok-4.7", hint: "console.x.ai" },
-  { id: "mistral", label: "Mistral", configKey: "tr_mistral_api_key", keyRequired: true, defaultModel: "mistral-small-latest", hint: "console.mistral.ai" },
-  { id: "openrouter", label: "OpenRouter", configKey: "tr_openrouter_api_key", keyRequired: true, defaultModel: "openai/gpt-6-luna", hint: "openrouter.ai — one key, many models" },
-  { id: "cfworkers", label: "Cloudflare AI", configKey: "tr_cloudflare_api_key", keyRequired: true, defaultModel: "@cf/meta/llama-3.1-8b-instruct-fp8", hint: "key format: ACCOUNT_ID|API_TOKEN" },
+  // Task 445 (owner: "add get key option like subtitles providers, make it
+  // directly redirect to their real, correct official website for all the
+  // providers"): keyUrl = the provider's OFFICIAL API-key page (the exact
+  // page where a key is issued — not the marketing site). googletranslate
+  // and custom are keyless by design and carry none.
+  { id: "gemini", label: "Google Gemini", configKey: "tr_gemini_api_key", keyRequired: true, defaultModel: "gemini-flash-latest", keyUrl: "https://aistudio.google.com/apikey", hint: "aistudio.google.com — free tier available" },
+  { id: "openai", label: "OpenAI", configKey: "tr_openai_api_key", keyRequired: true, defaultModel: "gpt-6-luna", keyUrl: "https://platform.openai.com/api-keys", hint: "platform.openai.com" },
+  { id: "anthropic", label: "Anthropic Claude", configKey: "tr_anthropic_api_key", keyRequired: true, defaultModel: "claude-haiku-5-5", keyUrl: "https://console.anthropic.com/settings/keys", hint: "console.anthropic.com" },
+  { id: "deepl", label: "DeepL", configKey: "tr_deepl_api_key", keyRequired: true, defaultModel: "", keyUrl: "https://www.deepl.com/your-account/keys", hint: "free keys end with :fx" },
+  { id: "deepseek", label: "DeepSeek", configKey: "tr_deepseek_api_key", keyRequired: true, defaultModel: "deepseek-flash", keyUrl: "https://platform.deepseek.com/api_keys", hint: "platform.deepseek.com" },
+  { id: "xai", label: "xAI (Grok)", configKey: "tr_xai_api_key", keyRequired: true, defaultModel: "grok-4.7", keyUrl: "https://console.x.ai", hint: "console.x.ai" },
+  { id: "mistral", label: "Mistral", configKey: "tr_mistral_api_key", keyRequired: true, defaultModel: "mistral-small-latest", keyUrl: "https://console.mistral.ai/api-keys", hint: "console.mistral.ai" },
+  { id: "openrouter", label: "OpenRouter", configKey: "tr_openrouter_api_key", keyRequired: true, defaultModel: "openai/gpt-6-luna", keyUrl: "https://openrouter.ai/settings/keys", hint: "openrouter.ai — one key, many models" },
+  { id: "cfworkers", label: "Cloudflare AI", configKey: "tr_cloudflare_api_key", keyRequired: true, defaultModel: "@cf/meta/llama-3.1-8b-instruct-fp8", keyUrl: "https://dash.cloudflare.com/profile/api-tokens", hint: "key format: ACCOUNT_ID|API_TOKEN" },
   { id: "googletranslate", label: "Google Translate", configKey: "", keyRequired: false, defaultModel: "", hint: "no key needed — unofficial free endpoint (Google IP-throttles some datacenter hosts; a keyed provider is the reliable path there)" },
   { id: "custom", label: "Custom (OpenAI-compatible)", configKey: "tr_custom_api_key", keyRequired: false, defaultModel: "", hint: "Ollama / LM Studio / LocalAI — needs base URL + model" },
 ];
@@ -3661,6 +3666,9 @@ function App() {
   const [subLangQueryT, setSubLangQueryT] = useState("");
   const [trTest, setTrTest] = useState({});   // per-provider verdict map { [providerId]: {valid,message,latencyMs} }
   const [trTesting, setTrTesting] = useState(null); // provider id currently testing
+  // Task 445 (owner): the ONE unified "Test API key" button — true while it
+  // walks the whole selected chain provider by provider.
+  const [trBatchTesting, setTrBatchTesting] = useState(false);
   // Save gating (user contract): Subtitles ON requires ≥1 provider key that
   // the live Test API key verdict marks VALID — otherwise Save is refused
   // for signed-in users and the create-password dialog never opens for new
@@ -4317,7 +4325,14 @@ function App() {
   // Account (signed-in users only, password + warning double-confirm,
   // removes the account from the server store).
   const [addonVersion, setAddonVersion] = useState("");
-  const [impexExcludeApiKeys, setImpexExcludeApiKeys] = useState(false);
+  // Task 445 (owner: "for account section make it default toggle on for
+  // exclude api key export while exporting the configuration settings and
+  // options, until user turn it back to export the api keys as well for all
+  // new users and existing uuid credentials users as well"): the switch
+  // boots ON for EVERY user — exports are key-free unless the owner
+  // deliberately flips it. It is per-session UI state (never persisted), so
+  // the default governs every load for new and existing users alike.
+  const [impexExcludeApiKeys, setImpexExcludeApiKeys] = useState(true);
   const [impexExporting, setImpexExporting] = useState(false);
   const [impexImporting, setImpexImporting] = useState(false);
   const [impexUrl, setImpexUrl] = useState("");
@@ -7859,7 +7874,7 @@ function App() {
   // (Task 196 contract). A login-restored/activated marker inside the file
   // never arms the version-follow (Task 236 gate — an import is not an
   // activation gesture).
-  function importConfigurationData(data, sourceLabel) {
+  function importConfigurationData(data, sourceLabel, opts = {}) {
     suppressChangeLog(); // r25: the applied import is one "Imported" entry
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Not a PhoeniX configuration file");
     const hasConfigKey = !!(data.config && typeof data.config === "object" && !Array.isArray(data.config));
@@ -7878,6 +7893,30 @@ function App() {
       || typeof config.formatter_name === "string"
       || Object.keys(config).some((k) => k.startsWith("source_"));
     if (!looksLikeConfig) throw new Error("Invalid configuration file format");
+    // Task 445 (owner: "make sure when user import settings and options using
+    // manifest url make sure no Any APIs key and any febbox cookies imports
+    // using the manifest ur in account section, make sure only settngs and
+    // options are imported not APIs key or febbox cookie"): URL-sourced
+    // imports (the /stremio/<uuid>/manifest.json bridge, the /<segment>/
+    // manifest.json install URL, any fetched configuration link) carry
+    // SETTINGS ONLY — every key-shaped field and the febbox cookie is
+    // deleted here before anything reaches the draft, top level AND inside
+    // every local_versions[i].config snapshot. This is defense in depth
+    // beside the server-side strip in /api/manifest-config (Task 321/run-6):
+    // even a URL that DID carry credentials can never plant them. File and
+    // pasted-JSON imports keep their keys (an explicit export's round-trip).
+    if (opts.stripCredentials) {
+      for (const k of Object.keys(config)) {
+        if (isApiKeyField(k) || k === "febbox_ui_token") delete config[k];
+      }
+      for (const v of (Array.isArray(config.local_versions) ? config.local_versions : [])) {
+        if (v && typeof v === "object" && v.config && typeof v.config === "object") {
+          for (const k of Object.keys(v.config)) {
+            if (isApiKeyField(k) || k === "febbox_ui_token") delete v.config[k];
+          }
+        }
+      }
+    }
     // Task 354 rider (measured on the one-shot-import battery): the manifest
     // vocabulary passes this gate (source_ prefix) but reads as NEITHER "on"
     // nor true in applyServerConfig — a Stremio-native manifest-config file
@@ -7908,7 +7947,9 @@ function App() {
     setSavedBaseline(null); // nothing was saved — the Sync card must read "Unsaved changes"
     const versions = Array.isArray(config.local_versions) ? config.local_versions.length : 0;
     const templates = Array.isArray(config.formatter_templates) ? config.formatter_templates.length : 0;
-    const keysNote = keysExcluded ? " API keys were not in the file — re-enter them after import." : "";
+    const keysNote = keysExcluded ? " API keys were not in the file — re-enter them after import."
+      : opts.stripCredentials ? " API keys and the FebBox cookie are never imported from a link — settings only (paste the exported JSON or use Import File to move keys)."
+      : "";
     logChange("Imported configuration"); // r25 Recent changes
     setImpexMsg({ ok: true, text: `Imported from ${sourceLabel}: ${versions} version${versions === 1 ? "" : "s"}, ${templates} format${templates === 1 ? "" : "s"} and every setting.${mismatch ? ` (File was exported from v${fileVersion}; this addon runs v${addonVersion} — check your settings.)` : ""}${keysNote} Press Save Configuration to store it on the server.` });
   }
@@ -7985,7 +8026,7 @@ function App() {
           if (!(error instanceof TypeError)) throw error;
           data = await readJsonTarget(`/api/proxy-config?url=${encodeURIComponent(bridgeUrl)}`);
         }
-        importConfigurationData(data, "the addon URL");
+        importConfigurationData(data, "the addon URL", { stripCredentials: true });
         setImpexUrl("");
       } catch (e) {
         setImpexMsg({ ok: false, text: "Could not import from that link: " + (e?.message || e) });
@@ -8002,7 +8043,7 @@ function App() {
       const decoded = await decodeInstallSegmentJson(decodeURIComponent(segMatch[1]));
       if (decoded) {
         try {
-          importConfigurationData(decoded, "the install URL");
+          importConfigurationData(decoded, "the install URL", { stripCredentials: true });
           setImpexUrl("");
         } catch (e) {
           setImpexMsg({ ok: false, text: e?.message || "That install URL did not carry a usable configuration." });
@@ -8029,7 +8070,7 @@ function App() {
         if (!(error instanceof TypeError)) throw error;
         data = await readJsonTarget(`/api/proxy-config?url=${encodeURIComponent(raw)}`);
       }
-      importConfigurationData(data, "the configuration URL");
+      importConfigurationData(data, "the configuration URL", { stripCredentials: true });
       setImpexUrl("");
     } catch (e) {
       // r32: a plain MANIFEST document pasted as a generic link gets an
@@ -10079,8 +10120,18 @@ function App() {
                         h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
                           h("span", { style: { fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } },
                             `${p.label} API key${trMulti && p.id !== trProvider ? " (failover)" : ""}`),
-                          h("span", { className: `subkey-chip${trTest?.[p.id] ? (trTest[p.id].valid ? " is-ok" : " is-bad") : ""}`, title: trTest?.[p.id]?.message || "" },
-                            trTesting === p.id ? "Testing\u2026" : trTest?.[p.id] ? (trTest[p.id].valid ? "Valid" : "Invalid") : (p.configKey ? (String(trKeys?.[p.id] || "").trim() ? "Untested" : "Optional") : "Keyless")),
+                          // Task 445 (owner: "add get key option like subtitles
+                          // providers"): the verdict chip + the official Get
+                          // key link live in the box header — the SAME
+                          // pattern as the five subtitle provider boxes
+                          // (chip beside Get key INSIDE the box). googletranslate
+                          // and custom are keyless: honest Keyless chip, no
+                          // link (there is no official key page).
+                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0 } },
+                            h("span", { className: `subkey-chip${trTest?.[p.id] ? (trTest[p.id].valid ? " is-ok" : " is-bad") : ""}`, title: trTest?.[p.id]?.message || "" },
+                              trTesting === p.id ? "Testing\u2026" : trTest?.[p.id] ? (trTest[p.id].valid ? "Valid" : "Invalid") : (p.configKey ? (String(trKeys?.[p.id] || "").trim() ? "Untested" : "Optional") : "Keyless")),
+                            p.keyUrl ? h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Get key") : null,
+                          ),
                         ),
                         p.configKey ? h("input", {
                           type: "text",
@@ -10095,18 +10146,52 @@ function App() {
                           h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, "Private/loopback addresses are refused; https required."),
                         ) : null,
                         h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, p.hint),
-                        h("div", { style: { display: "flex", gap: "10px", flexWrap: "wrap", marginTop: "4px" } },
-                          h("button", {
-                            className: "button", type: "button", disabled: trTesting === p.id,
-                            onClick: async () => {
-                              if (trTesting) return;
-                              clearTimeout(trAutoTimersRef.current[p.id]); // a pending auto-test would duplicate this
-                              trTestedSigsRef.current[p.id] = trSigOf(p.id);
-                              await autoTestTrProvider(p.id, trKeys?.[p.id] || "", trCustomUrl || "", trCustomModel || "");
-                            },
-                          }, trTesting === p.id ? "Testing\u2026" : "Test provider"),
-                        ),
                       )),
+                    // ── Task 445 (owner: "add test Api key option for all
+                    // providers that are selected same like for subtitles
+                    // provider to ai translation providers above of the target
+                    // subtitles language. Don't keep separate each test
+                    // provider option remove it completely, and connect all
+                    // test api key option.") — ONE "Test API key" button after
+                    // ALL key boxes, ABOVE the Target languages block: the
+                    // exact Subtitles-tab pattern. It walks every SELECTED
+                    // provider in chain order (leader first, then failovers)
+                    // and verifies each against its REAL upstream through the
+                    // same fast lane the Task-444 auto-verify uses; verdicts
+                    // land in the chips beside Get key (never below the
+                    // button). The per-provider "Test provider" buttons are
+                    // REMOVED completely. Sequential, not parallel — the
+                    // Task-437 records (Gemini 20 RPD free tier) make a
+                    // parallel burst a quota waster.
+                    h("div", { style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "2px" } },
+                      h("button", {
+                        className: "button primary", type: "button",
+                        disabled: trBatchTesting || !!trTesting,
+                        onClick: async () => {
+                          if (trBatchTesting || trTesting) return;
+                          setTrBatchTesting(true);
+                          try {
+                            const ids = [trProvider, ...(trMulti ? trProviders : [])];
+                            for (const id of ids) {
+                              const p = TR_PROVIDERS_UI.find((x) => x.id === id);
+                              if (!p) continue;
+                              // Task 444 r3 guard (owner: an emptied/absent key
+                              // drops the verdict and fires no test — the chip
+                              // reads Optional): the unified button honors the
+                              // SAME rule. Keyless googletranslate always tests;
+                              // custom needs URL + model before it can ride.
+                              const keyVal = String(trKeys?.[id] || "").trim();
+                              if (id !== "googletranslate" && (!keyVal && !(id === "custom" && String(trCustomUrl || "").trim() && String(trCustomModel || "").trim()))) continue;
+                              clearTimeout(trAutoTimersRef.current[id]); // a pending auto-test would duplicate this
+                              trTestedSigsRef.current[id] = trSigOf(id);
+                              await autoTestTrProvider(id, trKeys?.[id] || "", trCustomUrl || "", trCustomModel || "");
+                            }
+                          } finally {
+                            setTrBatchTesting(false);
+                          }
+                        },
+                      }, trBatchTesting ? "Testing keys\u2026" : "Test API key"),
+                    ),
                     // ── Task 432: EXPLICIT TARGET LANGUAGES (owner: "also add
                     // languages selection options to get translation upto 3
                     // languages for ai translation language. After ai

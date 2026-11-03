@@ -238,9 +238,31 @@ out.checks.dualOnNotesGone = (await page.getByText('Dual mode is on —').count(
 await page.locator('button[aria-label="Dual subtitles on/off"]').click(); // back off
 await page.waitForTimeout(300);
 
-// 5b. the primary provider's key box (gemini default) + its live Test button.
+// 5b. the primary provider's key box (gemini default). Task 445: the
+//     per-provider "Test provider" buttons are REMOVED — ONE unified
+//     "Test API key" button (below) owns testing for the whole chain.
 out.checks.geminiKeyBox = (await page.locator('input[aria-label="Google Gemini API key"]').count()) === 1;
-out.checks.testProviderBtn = (await page.locator('button', { hasText: 'Test provider' }).count()) === 1;
+out.checks.perProviderTestButtonsGone = (await page.locator('button', { hasText: 'Test provider' }).count()) === 0;
+out.checks.unifiedTestBtn = (await aiSec.locator('button', { hasText: 'Test API key' }).count()) === 1;
+// Task 445: the unified button sits AFTER every key box and BEFORE the
+// Target languages block — the owner's exact placement order.
+out.checks.testBtnAboveTargets = await page.evaluate(() => {
+  const sec = [...document.querySelectorAll('.section')].find((s) => (s.querySelector('.section-title')?.textContent || '').includes('AI Translation'));
+  if (!sec) return false;
+  const kids = [...sec.querySelectorAll('button, .option-block')].filter((el) => el.matches('button') || el.querySelector('.option-label'));
+  const btn = kids.find((el) => el.matches('button') && el.textContent.includes('Test API key'));
+  const tgt = kids.find((el) => !el.matches('button') && (el.querySelector('.option-label')?.textContent || '').includes('Target languages'));
+  if (!btn || !tgt) return false;
+  return kids.indexOf(btn) < kids.indexOf(tgt);
+});
+// Task 445: every KEYED provider box carries an official Get key link
+// (googletranslate + custom are keyless — no link, honest Keyless chip).
+const getKeyHrefs = await page.evaluate(() => {
+  const sec = [...document.querySelectorAll('.section')].find((s) => (s.querySelector('.section-title')?.textContent || '').includes('AI Translation'));
+  return sec ? [...sec.querySelectorAll('a.subkey-link')].map((a) => a.href) : [];
+});
+out.checks.getKeyLinkCount = getKeyHrefs.length === 1; // gemini (the only selected provider) — the rest land with the multi-tick below
+out.checks.getKeyOfficialUrl = getKeyHrefs[0] === 'https://aistudio.google.com/apikey';
 
 // 5c. custom provider keeps its URL + model fields (in-box).
 await page.locator('.sub-type-card', { hasText: 'Custom (OpenAI-compatible)' }).click();
@@ -265,12 +287,23 @@ const boxOrder = await page.evaluate(() => [...document.querySelectorAll('input[
   .map((el) => el.getAttribute('aria-label')));
 out.checks.keyBoxesBelowFirst = JSON.stringify(boxOrder) === JSON.stringify(['Google Gemini API key', 'DeepSeek API key', 'Mistral API key']);
 out.checks.failoverLabels = (await aiSec.locator('span', { hasText: '(failover)' }).count()) === 2;
-out.checks.perBoxTestButtons = (await aiSec.locator('button', { hasText: 'Test provider' }).count()) === 3;
+out.checks.perBoxTestButtonsGone = (await aiSec.locator('button', { hasText: 'Test provider' }).count()) === 0;
+out.checks.unifiedTestBtnStillOne = (await aiSec.locator('button', { hasText: 'Test API key' }).count()) === 1;
+// Task 445: the multi state adds the OTHER keyed providers' official links —
+// DeepSeek + Mistral boxes carry theirs (gemini already carried its own).
+const getKeyHrefsMulti = await page.evaluate(() => {
+  const sec = [...document.querySelectorAll('.section')].find((s) => (s.querySelector('.section-title')?.textContent || '').includes('AI Translation'));
+  return sec ? [...sec.querySelectorAll('a.subkey-link')].map((a) => a.href) : [];
+});
+out.checks.getKeyLinksFollowChain = getKeyHrefsMulti.length === 3
+  && getKeyHrefsMulti.includes('https://platform.deepseek.com/api_keys')
+  && getKeyHrefsMulti.includes('https://console.mistral.ai/api-keys');
 out.checks.metaProviderCount = (await page.locator('.section-meta', { hasText: '3 providers' }).count()) === 1;
 await page.locator('input[aria-label="Multiple AI providers"]').uncheck({ force: true });
 await page.waitForTimeout(300);
 out.checks.untickClearsExtras = (await aiSec.locator('.sub-type-card.is-active').count()) === 1
-  && (await aiSec.locator('button', { hasText: 'Test provider' }).count()) === 1;
+  && (await aiSec.locator('button', { hasText: 'Test provider' }).count()) === 0
+  && (await aiSec.locator('button', { hasText: 'Test API key' }).count()) === 1;
 
 // 7. the EXTENDED language list (repo port) rides the PRIMARY dropdown now
 //    (the AI target dropdown is gone — the Languages selections drive the AI).
@@ -373,8 +406,10 @@ const pass = out.consoleErrors.length === 0 && out.pageErrors.length === 0
   && c.aiMetaFallbackEn && c.secondaryPanel && c.aiMetaFollowsSecondary
   && c.targetDropdownPresent && c.targetPanelOpens && c.targetMetaFollowsPicks && c.targetCap6 && c.targetClearRestoresDerivation
   && c.footerLegalOnly === 'ok'
-  && c.geminiKeyBox && c.testProviderBtn && c.customFieldsAppear
-  && c.multiPillsActive && c.keyBoxesBelowFirst && c.failoverLabels && c.perBoxTestButtons
+  && c.geminiKeyBox && c.perProviderTestButtonsGone && c.unifiedTestBtn && c.testBtnAboveTargets
+  && c.getKeyLinkCount && c.getKeyOfficialUrl && c.customFieldsAppear
+  && c.multiPillsActive && c.keyBoxesBelowFirst && c.failoverLabels
+  && c.perBoxTestButtonsGone && c.unifiedTestBtnStillOne && c.getKeyLinksFollowChain
   && c.metaProviderCount && c.untickClearsExtras
   && c.primaryPanel && c.extendedLangAcehnese && c.extendedLangZhCn
   && c.horizOverflow === 0 && c.noSectionClips.length === 0
