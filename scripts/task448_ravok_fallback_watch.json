@@ -28,16 +28,45 @@
           "ms": 685
         }
       ]
+    },
+    {
+      "at": "2026-11-03T20:30:36.399Z",
+      "results": [
+        {
+          "id": "tmdb:1429:1:1",
+          "label": "AoT S1E1",
+          "verdict": "primary",
+          "ravok": 1,
+          "megaplay": 0,
+          "ms": 7702
+        },
+        {
+          "id": "tmdb:37854:1:1",
+          "label": "OP S1E1",
+          "verdict": "zero",
+          "ravok": 0,
+          "megaplay": 0,
+          "ms": 22584
+        },
+        {
+          "id": "tmdb:37854:21:1105",
+          "label": "OP S21E1105",
+          "verdict": "primary",
+          "ravok": 1,
+          "megaplay": 2,
+          "ms": 15600
+        }
+      ]
     }
   ],
   "stats": {
-    "cycles": 1,
-    "probes": 3,
-    "primary": 3,
+    "cycles": 2,
+    "probes": 6,
+    "primary": 5,
     "fallback": 0,
-    "zero": 0,
+    "zero": 1,
     "error": 0,
     "fallbackRatePct": 0,
-    "zeroRatePct": 0
+    "zeroRatePct": 16.7
   }
 }
