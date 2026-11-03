@@ -2,7 +2,7 @@
 
 **Created**: 2026-11-03
 
-**Status**: In progress
+**Status**: Shipped (v1.9.235)
 
 **Input**: User description: "Verify now i have given you the api keys [OpenRouter + Google Gemini]. Now also fix this after selecting the any options like google gimini provider and if i turn on the multi provider and try to unselect the first open and select other its not unselecting, now make like this if i select Gimini as a first then deepseek as a fallback, and if i change the gimini to Google Translate make the fall back deepseek to first and Google Translate to fallback, make sure it works, do verify first in production as well. And also fix the test api key for ai translation is too slow, its showing verifying fix it, make it show real time verification results not random, make it verify in real website for each of the provider, with quickly and faster with real time valid and invalid verification. Also fix this option for provider 3, 4 other box are too big make it same size like other boxes. Do verify everything now."
 
