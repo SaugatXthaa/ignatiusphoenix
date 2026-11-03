@@ -555,6 +555,7 @@ function upstreamReason(status, body) {
   detail = detail
     .replace(/\bsk(?:-or-v1)?-[A-Za-z0-9_-]{8,}/g, '***')
     .replace(/\bAIza[A-Za-z0-9_-]{8,}/g, '***')
+    .replace(/\bAQ\.[A-Za-z0-9_-]{8,}/g, '***')
     .slice(0, 120);
   return `HTTP ${status}${detail ? `: ${detail}` : ''}${retryIn ? ` — retry in ${retryIn}` : ''}`.slice(0, 200);
 }
@@ -1223,9 +1224,37 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
 // APIs answer in 1–3s; a hang is itself an honest verdict). Real jobs keep
 // the 90s/3-attempt ladder — only this lane is fast.
 const TR_TEST_TIMEOUT_MS = 8_000;
+// Task 450: verdict classes for the dashboard chips — the old binary shape
+// headlined EVERY failure "Invalid" (measured on prod v1.9.239: the owner's
+// VALID Gemini key rode a Google-side 503 'This model is currently
+// experiencing high demand' and the chip blamed the key; the real reason
+// only lived in the hover title, invisible on mobile). Measured control this
+// session: Google authenticates the key BEFORE its location/demand gates —
+// a corrupted key answered 401 UNAUTHENTICATED 'API key not valid' while the
+// owner's valid key answered 400 FAILED_PRECONDITION (geo) and 503 (demand) —
+// so every non-401 class means the key itself PASSED authentication. "Invalid" is reserved for REAL key
+// rejections; everything else gets an honest class:
+//   auth       — 401 / API_KEY_INVALID / "API key not valid" (the only Invalid)
+//   quota      — 429 / quota exceeded (key valid, free-tier cap)
+//   restricted — 403 / PERMISSION_DENIED / API not enabled (key valid, needs setup)
+//   capacity   — 5xx / high demand / timeout (key accepted, upstream struggling)
+//   error      — anything else (no translation, cause unclear)
+export function classifyTrVerdict(valid, message) {
+  if (valid) return 'valid';
+  const m = String(message || '');
+  if (/HTTP 401\b|API_KEY_INVALID|API key not valid/i.test(m)) return 'auth';
+  if (/HTTP 429\b|\bquota/i.test(m)) return 'quota';
+  if (/HTTP 403\b|PERMISSION_DENIED|has not been used in project|is disabled|location is not supported/i.test(m)) return 'restricted';
+  if (/HTTP 5\d\d\b|high demand|aborted due to timeout|timed out|timeout/i.test(m)) return 'capacity';
+  return 'error';
+}
+
 export async function testTrProvider(fetcher, ctx, providerId, trCfg) {
   const t0 = Date.now();
-  const finish = (valid, message) => ({ provider: providerId, valid: Boolean(valid), message: String(message || '').slice(0, 140), latencyMs: Date.now() - t0 });
+  const finish = (valid, message) => {
+    const msg = String(message || '').slice(0, 140);
+    return { provider: providerId, valid: Boolean(valid), message: msg, verdictClass: classifyTrVerdict(valid, msg), latencyMs: Date.now() - t0 };
+  };
   const prov = effectiveProvider(trCfg, providerId);
   if (!prov) return finish(false, 'provider not configured (key/URL missing)');
   try {
@@ -1237,6 +1266,6 @@ export async function testTrProvider(fetcher, ctx, providerId, trCfg) {
     if (!out || out === 'Hello world.') return finish(false, 'provider returned no translation');
     return finish(true, `translated: "${out.slice(0, 60)}"`);
   } catch (e) {
-    return finish(false, String(e?.message || e).replace(/DeepL-Auth-Key [^\s]+/g, 'DeepL-Auth-Key ***').replace(/x-goog-api-key: [^\s]+/gi, '***'));
+    return finish(false, String(e?.message || e).replace(/DeepL-Auth-Key [^\s]+/g, 'DeepL-Auth-Key ***').replace(/x-goog-api-key: [^\s]+/gi, '***').replace(/\bAQ\.[A-Za-z0-9_-]{8,}/g, '***'));
   }
 }

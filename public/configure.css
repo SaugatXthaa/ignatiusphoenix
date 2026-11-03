@@ -1623,6 +1623,12 @@
         color: var(--danger);
         background: color-mix(in srgb, var(--danger) 12%, transparent);
       }
+      /* Task 450: verdict classes — Quota / Busy / Restricted mean the KEY is
+         valid and the upstream side is the problem; amber, not red. */
+      .subkey-chip.is-warn {
+        color: var(--warn);
+        background: color-mix(in srgb, var(--warn) 14%, transparent);
+      }
 
       /* Task 267: language dropdown (Select language + Secondary preferred
          language) — closed box shows the chosen country languages; the open

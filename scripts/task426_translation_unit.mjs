@@ -641,5 +641,51 @@ ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their 
   ok(ui.includes('config.tr_target_langs = trTargets.join(",")'), '432 UI: the save path emits the picks csv');
 }
 
+// ============ Task 450: TR verdict classes (the chip honest-headline fix) ============
+// Owner: 'Gemini api key is showing invalid even if its valid and working' —
+// measured on prod: the VALID key rode a Google-side 503 'high demand' and the
+// binary chip headlined 'Invalid'. classifyTrVerdict stamps the class; the UI
+// maps auth→Invalid (red) / quota·capacity·restricted→amber / else Error.
+{
+  const cls = trmod.classifyTrVerdict;
+  ok(typeof cls === 'function', '450 class: classifyTrVerdict is exported');
+  ok(cls(true, 'translated: "Hallo Welt."') === 'valid', '450 class: valid verdict → valid');
+  ok(cls(false, 'HTTP 401: API key not valid. Please pass a valid API key.') === 'auth', '450 class: 401 → auth (the only Invalid)');
+  ok(cls(false, 'HTTP 400: API_KEY_INVALID — the key is malformed') === 'auth', '450 class: API_KEY_INVALID → auth');
+  ok(cls(false, 'HTTP 429: You exceeded your current quota — generate requests per day') === 'quota', '450 class: 429/quota → quota');
+  ok(cls(false, 'HTTP 503: This model is currently experiencing high demand. Spikes in demand are usually temporary.') === 'capacity', '450 class: 503 high demand → capacity');
+  ok(cls(false, 'Provider (gemini) failed: The operation was aborted due to timeout') === 'capacity', '450 class: transport timeout → capacity');
+  ok(cls(false, 'HTTP 403: PERMISSION_DENIED — Agent Platform API has not been used in project N before or it is disabled') === 'restricted', '450 class: 403/PERMISSION_DENIED → restricted');
+  ok(cls(false, 'HTTP 400: User location is not supported for the API use.') === 'restricted', '450 class: geo location refusal → restricted (measured from HK egress)');
+  ok(cls(false, 'provider returned no translation') === 'error', '450 class: unclassified failure → error');
+  ok(cls(false, '') === 'error', '450 class: empty message → error');
+}
+{
+  // testTrProvider stamps verdictClass on BOTH paths and never leaks key material.
+  const f503 = mkFetcher([{ match: (u) => u.includes('generativelanguage'), reply: { status: 503, body: JSON.stringify({ error: { code: 503, status: 'UNAVAILABLE', message: 'The model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.' } }) } }]);
+  const v503 = await trmod.testTrProvider(f503, ctx, 'gemini', { provider: 'gemini', keys: { gemini: 'AIzaTESTKEYVALUE000000' } });
+  ok(v503.valid === false && v503.verdictClass === 'capacity', '450 stamp: 503 test verdict carries verdictClass capacity');
+  ok(!v503.message.includes('AIzaTESTKEYVALUE'), '450 stamp: AIza key never reaches the verdict message');
+  const f401 = mkFetcher([{ match: (u) => u.includes('generativelanguage'), reply: { status: 401, body: JSON.stringify({ error: { code: 401, status: 'UNAUTHENTICATED', message: 'API key not valid. Please pass a valid API key.' } }) } }]);
+  const v401 = await trmod.testTrProvider(f401, ctx, 'gemini', { provider: 'gemini', keys: { gemini: 'AQ.Ab8RN6TESTTESTTESTTEST' } });
+  ok(v401.verdictClass === 'auth', '450 stamp: 401 classifies auth (new AQ. key shape included)');
+  ok(!v401.message.includes('AQ.Ab8RN6TESTTEST'), '450 stamp: AQ.-format key never reaches the verdict message');
+  const fok = mkFetcher([{ match: (u) => u.includes('generativelanguage'), reply: { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '<e id="0">Hallo Welt.</e>' } ] } }] }) } }]);
+  const vok = await trmod.testTrProvider(fok, ctx, 'gemini', { provider: 'gemini', keys: { gemini: 'AIzaTESTKEYVALUE000000' } });
+  ok(vok.valid === true && vok.verdictClass === 'valid', '450 stamp: success verdict carries verdictClass valid');
+}
+{
+  // The UI renders the class headlines from the stamped verdict (or classifies
+  // from the message itself for subtitle-provider verdicts / cached servers).
+  const ui = readFileSync(join(ROOT, 'public', 'configure.js'), 'utf8');
+  ok(ui.includes('const TR_CHIP_TEXT = { valid: "Valid", auth: "Invalid", quota: "Quota", capacity: "Busy", restricted: "Restricted", error: "Error" }'), '450 UI: headline map is pinned');
+  ok(ui.includes('const TR_CHIP_CLASS = { valid: "is-ok", auth: "is-bad", quota: "is-warn", capacity: "is-warn", restricted: "is-warn", error: "is-bad" }'), '450 UI: chip color map is pinned');
+  ok(ui.includes('TR_CHIP_TEXT[trVerdictClass(trTest[p.id])]'), '450 UI: the AI chip renders the class headline');
+  ok(ui.includes('TR_CHIP_CLASS[trVerdictClass(subTest[p.id])]'), '450 UI: the subtitle chip renders the class color');
+  ok(ui.includes('API key not valid/i.test(m)'), '450 UI: client fallback classifier covers the auth shape');
+  const css = readFileSync(join(ROOT, 'public', 'configure.css'), 'utf8');
+  ok(/\.subkey-chip\.is-warn \{/.test(css) && css.includes('var(--warn)'), '450 UI: is-warn amber rule exists');
+}
+
 console.log(JSON.stringify({ suite: 'task426_translation_unit', pass, fail }));
 process.exit(fail ? 1 : 0);

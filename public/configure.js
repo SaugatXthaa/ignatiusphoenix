@@ -1646,6 +1646,29 @@ const TR_PROVIDERS_UI = [
   { id: "custom", label: "Custom (OpenAI-compatible)", configKey: "tr_custom_api_key", keyRequired: false, defaultModel: "", hint: "Ollama / LM Studio / LocalAI — needs base URL + model" },
 ];
 const TR_PROVIDER_IDS_UI = TR_PROVIDERS_UI.map((p) => p.id);
+
+// Task 450: verdict classes for the test chips — the old binary shape
+// headlined EVERY failure "Invalid", which blamed the owner's VALID Gemini
+// key while Google answered a transient 503 'high demand' (measured on prod
+// v1.9.239; the real reason only lived in the hover title, invisible on
+// mobile). The server now stamps verdictClass on each AI verdict; these
+// helpers use it (or classify from the message when an older cached server
+// omits it) and map classes to honest headlines + chip colors:
+//   Valid (green) · Invalid = auth only (red) · Quota / Busy / Restricted
+//   (amber — the key is NOT the problem) · Error (red, cause unclear).
+const trVerdictClass = (v) => {
+  if (!v || typeof v !== "object") return "error";
+  if (v.valid) return "valid";
+  if (typeof v.verdictClass === "string" && v.verdictClass) return v.verdictClass;
+  const m = String(v.message || "");
+  if (/HTTP 401\b|API_KEY_INVALID|API key not valid/i.test(m)) return "auth";
+  if (/HTTP 429\b|\bquota/i.test(m)) return "quota";
+  if (/HTTP 403\b|PERMISSION_DENIED|has not been used in project|is disabled|location is not supported/i.test(m)) return "restricted";
+  if (/HTTP 5\d\d\b|high demand|aborted due to timeout|timed out|timeout/i.test(m)) return "capacity";
+  return "error";
+};
+const TR_CHIP_TEXT = { valid: "Valid", auth: "Invalid", quota: "Quota", capacity: "Busy", restricted: "Restricted", error: "Error" };
+const TR_CHIP_CLASS = { valid: "is-ok", auth: "is-bad", quota: "is-warn", capacity: "is-warn", restricted: "is-warn", error: "is-bad" };
 // Task 268 (user): the Subtitles save-gate warning shows this EXACT text,
 // same to same, never reworded — "for subtitle warning only" (no other
 // warning text in the app may change).
@@ -9869,7 +9892,7 @@ function App() {
                               : subTest?.[p.id]?.valid
                                 ? h("span", { className: "subkey-chip is-ok", title: `${subTest[p.id].message}${subTest[p.id].latencyMs ? ` · ${subTest[p.id].latencyMs}ms` : ""}` }, "Valid")
                                 : (subKeys?.[p.id] || "").trim()
-                                ? h("span", { className: "subkey-chip is-bad", title: subTest?.[p.id] ? subTest[p.id].message : "Testing failed or not yet tested — paste the key again to retest" }, "Invalid")
+                                ? h("span", { className: `subkey-chip ${subTest?.[p.id] ? (TR_CHIP_CLASS[trVerdictClass(subTest[p.id])] || "is-bad") : "is-bad"}`, title: subTest?.[p.id] ? subTest[p.id].message : "Testing failed or not yet tested — paste the key again to retest" }, subTest?.[p.id] ? (TR_CHIP_TEXT[trVerdictClass(subTest[p.id])] || "Invalid") : "Invalid")
                                 : h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" }, title: "Optional — the built-in keyless layers already serve every language; a key only deepens coverage" }, "Optional"),
                             h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Get key"),
                           ),
@@ -10138,8 +10161,8 @@ function App() {
                           // and custom are keyless: honest Keyless chip, no
                           // link (there is no official key page).
                           h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0 } },
-                            h("span", { className: `subkey-chip${trTest?.[p.id] ? (trTest[p.id].valid ? " is-ok" : " is-bad") : ""}`, title: trTest?.[p.id]?.message || "" },
-                              trTesting === p.id ? "Testing\u2026" : trTest?.[p.id] ? (trTest[p.id].valid ? "Valid" : "Invalid") : (p.configKey ? (String(trKeys?.[p.id] || "").trim() ? "Untested" : "Optional") : "Keyless")),
+                            h("span", { className: `subkey-chip${trTest?.[p.id] ? ` ${TR_CHIP_CLASS[trVerdictClass(trTest[p.id])] || "is-bad"}` : ""}`, title: trTest?.[p.id]?.message || "" },
+                              trTesting === p.id ? "Testing\u2026" : trTest?.[p.id] ? (TR_CHIP_TEXT[trVerdictClass(trTest[p.id])] || "Invalid") : (p.configKey ? (String(trKeys?.[p.id] || "").trim() ? "Untested" : "Optional") : "Keyless")),
                             p.keyUrl ? h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Get key") : null,
                           ),
                         ),
