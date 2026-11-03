@@ -45,6 +45,20 @@
       @keyframes bootspin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { #boot-splash .ring { animation: none; } }
     </style>
+    <!-- Task 451 (owner: web-check scan — no social preview tags): link-preview
+         metadata for chat/social shares. Inert to the app (no script, style or
+         handler bytes touched); absolute URLs because preview crawlers require
+         them; strings reuse the page's own title/description + the shipped
+         logo-phoenix.png asset. -->
+    <meta property="og:title" content="PhoeniX — Stremio Addon">
+    <meta property="og:description" content="Configure PhoeniX sources and quality filters, then install the Stremio addon.">
+    <meta property="og:type" content="website">
+    <meta property="og:url" content="https://ignatiusphoenix-7u20.onrender.com/">
+    <meta property="og:image" content="https://ignatiusphoenix-7u20.onrender.com/public/logo-phoenix.png">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="PhoeniX — Stremio Addon">
+    <meta name="twitter:description" content="Configure PhoeniX sources and quality filters, then install the Stremio addon.">
+    <meta name="twitter:image" content="https://ignatiusphoenix-7u20.onrender.com/public/logo-phoenix.png">
   </head>
   <body>
     <div id="root">
