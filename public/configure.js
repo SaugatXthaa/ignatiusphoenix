@@ -1633,7 +1633,7 @@ const TR_PROVIDERS_UI = [
   // providers"): keyUrl = the provider's OFFICIAL API-key page (the exact
   // page where a key is issued — not the marketing site). googletranslate
   // and custom are keyless by design and carry none.
-  { id: "gemini", label: "Google Gemini", configKey: "tr_gemini_api_key", keyRequired: true, defaultModel: "gemini-flash-latest", keyUrl: "https://aistudio.google.com/apikey", hint: "aistudio.google.com — free tier available" },
+  { id: "gemini", label: "Google Gemini", configKey: "tr_gemini_api_key", keyRequired: true, defaultModel: "gemini-3.8-flash", keyUrl: "https://aistudio.google.com/apikey", hint: "aistudio.google.com — free tier available" },
   { id: "openai", label: "OpenAI", configKey: "tr_openai_api_key", keyRequired: true, defaultModel: "gpt-6-luna", keyUrl: "https://platform.openai.com/api-keys", hint: "platform.openai.com" },
   { id: "anthropic", label: "Anthropic Claude", configKey: "tr_anthropic_api_key", keyRequired: true, defaultModel: "claude-haiku-5-5", keyUrl: "https://console.anthropic.com/settings/keys", hint: "console.anthropic.com" },
   { id: "deepl", label: "DeepL", configKey: "tr_deepl_api_key", keyRequired: true, defaultModel: "", keyUrl: "https://www.deepl.com/your-account/keys", hint: "free keys end with :fx" },
@@ -1703,6 +1703,22 @@ const TR_CHIP_CLASS = { valid: "is-ok", auth: "is-bad", quota: "is-warn", capaci
 // for deploys and infra hiccups.
 const WAKE_RETRY_STATUS = new Set([502, 503, 504]);
 const WAKE_BACKOFF_MS = [3000, 5000, 8000, 12000, 15000, 15000, 15000];
+// ── Task 453 (owner: "make it login extremely fast and without latency") ──
+// The server already self-pings every 10 min (anti-hibernate), but a wake can
+// still be in progress right after a deploy/infra restart when the user opens
+// the Load Saved Configuration dialog. One light INBOUND request at the moment
+// the dialog opens (and when a suspended mobile tab becomes visible again)
+// starts the wake BEFORE the user finishes typing — their first real Load
+// press then rides a boot that began seconds earlier, shaving the worst part
+// of the cold-start wait. Fire-and-forget, never awaited, never retried, and
+// the resume ping is throttled to one per 5 min so tab-switching stays free.
+let phoenixWakeLastAt = 0;
+function wakePing(force) {
+  const now = Date.now();
+  if (!force && now - phoenixWakeLastAt < 5 * 60 * 1000) return;
+  phoenixWakeLastAt = now;
+  try { fetch("/manifest.json", { cache: "no-store" }).catch(() => {}); } catch { /* never surfaces */ }
+}
 async function fetchResilient(url, opts = {}, { attempts = 8, timeoutMs = 30000, onRetry } = {}) {
   for (let i = 1; ; i++) {
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -3688,7 +3704,7 @@ function App() {
   // Task 432: the AI target picker's own filter query (the 't' panel).
   const [subLangQueryT, setSubLangQueryT] = useState("");
   const [trTest, setTrTest] = useState({});   // per-provider verdict map { [providerId]: {valid,message,latencyMs} }
-  const [trTesting, setTrTesting] = useState(null); // provider id currently testing
+  const [trTesting, setTrTesting] = useState(null); // Task 453: SET of provider ids currently testing { [id]: true } (null when idle) — the parallel Test button runs several at once
   // Task 445 (owner): the ONE unified "Test API key" button — true while it
   // walks the whole selected chain provider by provider.
   const [trBatchTesting, setTrBatchTesting] = useState(false);
@@ -6196,7 +6212,7 @@ function App() {
   async function autoTestTrProvider(id, keyVal, urlVal, modelVal) {
     const seq = (trAutoSeqRef.current[id] || 0) + 1;
     trAutoSeqRef.current[id] = seq;
-    setTrTesting(id);
+    setTrTesting((cur) => ({ ...(cur || {}), [id]: true }));
     try {
       const r = await fetchResilient("/api/subtitles/test-translation", {
         method: "POST",
@@ -6210,7 +6226,12 @@ function App() {
       if (trAutoSeqRef.current[id] !== seq) return;
       setTrTest((prev) => ({ ...(prev || {}), [id]: { valid: false, message: "Test request failed" } }));
     } finally {
-      if (trAutoSeqRef.current[id] === seq) setTrTesting((cur) => (cur === id ? null : cur));
+      if (trAutoSeqRef.current[id] === seq) setTrTesting((cur) => {
+        if (!cur || !cur[id]) return cur;
+        const next = { ...cur };
+        delete next[id];
+        return Object.keys(next).length ? next : null;
+      });
     }
   }
   useEffect(() => {
@@ -6899,6 +6920,17 @@ function App() {
     } catch (e) { setAccountMsg({ kind: "err", text: "Load failed: " + (e?.message || e) }); }
     setLoadingCfg(false);
   }
+  // ── Task 453: fast-login wake pings. The moment the Load Saved
+  // Configuration dialog opens, one light inbound request starts any pending
+  // server wake (the user then types while the instance boots); and a resumed
+  // mobile tab (iOS Safari suspends background tabs for hours) pings once per
+  // 5 min so the login press never lands on a fully asleep instance.
+  useEffect(() => { if (loginOpen) wakePing(true); }, [loginOpen]);
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState === "visible") wakePing(false); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
   // ── Task 285 r12+r13: SAFE CREDENTIAL RESET (the login dialog's "Forgot
   // password?" flow). Replaces the REMOVED addon-URL adopt feature as the
   // account-recovery path. r13 (user order): TWO-STAGE — stage 1 verifies the
@@ -10162,7 +10194,7 @@ function App() {
                           // link (there is no official key page).
                           h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0 } },
                             h("span", { className: `subkey-chip${trTest?.[p.id] ? ` ${TR_CHIP_CLASS[trVerdictClass(trTest[p.id])] || "is-bad"}` : ""}`, title: trTest?.[p.id]?.message || "" },
-                              trTesting === p.id ? "Testing\u2026" : trTest?.[p.id] ? (TR_CHIP_TEXT[trVerdictClass(trTest[p.id])] || "Invalid") : (p.configKey ? (String(trKeys?.[p.id] || "").trim() ? "Untested" : "Optional") : "Keyless")),
+                              trTesting?.[p.id] ? "Testing\u2026" : trTest?.[p.id] ? (TR_CHIP_TEXT[trVerdictClass(trTest[p.id])] || "Invalid") : (p.configKey ? (String(trKeys?.[p.id] || "").trim() ? "Untested" : "Optional") : "Keyless")),
                             p.keyUrl ? h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Get key") : null,
                           ),
                         ),
@@ -10187,15 +10219,26 @@ function App() {
                     // provider option remove it completely, and connect all
                     // test api key option.") — ONE "Test API key" button after
                     // ALL key boxes, ABOVE the Target languages block: the
-                    // exact Subtitles-tab pattern. It walks every SELECTED
-                    // provider in chain order (leader first, then failovers)
-                    // and verifies each against its REAL upstream through the
-                    // same fast lane the Task-444 auto-verify uses; verdicts
-                    // land in the chips beside Get key (never below the
-                    // button). The per-provider "Test provider" buttons are
-                    // REMOVED completely. Sequential, not parallel — the
-                    // Task-437 records (Gemini 20 RPD free tier) make a
-                    // parallel burst a quota waster.
+                    // exact Subtitles-tab pattern. It verifies every SELECTED
+                    // provider against its REAL upstream through the same
+                    // fast lane the Task-444 auto-verify uses; verdicts land
+                    // in the chips beside Get key (never below the button).
+                    // The per-provider "Test provider" buttons are REMOVED
+                    // completely.
+                    // Task 453 (owner: "make it check for api keys all parallel
+                    // same like when you press test api key for subtitles, make
+                    // it same for ai translation api keys for multiple to check
+                    // parallel when user press test api keys") — the walk is
+                    // now PARALLEL: every selected provider's verification
+                    // fires at once (Promise.allSettled; each job keeps its
+                    // own per-provider sequence guard and merges only its own
+                    // chip, so concurrent replies can never clobber each
+                    // other). Duplicates between the leader and the multi
+                    // list are DEDUPED — the same provider is never tested
+                    // twice (the real Task-437 quota concern; each provider
+                    // still costs exactly one upstream probe, just
+                    // concurrently). Per-client test budget stays 20/min — a
+                    // max-11-provider burst rides well under it.
                     h("div", { style: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", marginTop: "2px" } },
                       h("button", {
                         className: "button primary", type: "button",
@@ -10204,7 +10247,8 @@ function App() {
                           if (trBatchTesting || trTesting) return;
                           setTrBatchTesting(true);
                           try {
-                            const ids = [trProvider, ...(trMulti ? trProviders : [])];
+                            const ids = [...new Set([trProvider, ...(trMulti ? trProviders : [])])];
+                            const jobs = [];
                             for (const id of ids) {
                               const p = TR_PROVIDERS_UI.find((x) => x.id === id);
                               if (!p) continue;
@@ -10217,8 +10261,13 @@ function App() {
                               if (id !== "googletranslate" && (!keyVal && !(id === "custom" && String(trCustomUrl || "").trim() && String(trCustomModel || "").trim()))) continue;
                               clearTimeout(trAutoTimersRef.current[id]); // a pending auto-test would duplicate this
                               trTestedSigsRef.current[id] = trSigOf(id);
-                              await autoTestTrProvider(id, trKeys?.[id] || "", trCustomUrl || "", trCustomModel || "");
+                              // Task 453: NO await — every selected provider
+                              // verifies in parallel; allSettled waits for the
+                              // whole flight (a rejected job cannot mask the
+                              // others' verdicts).
+                              jobs.push(autoTestTrProvider(id, trKeys?.[id] || "", trCustomUrl || "", trCustomModel || ""));
                             }
+                            await Promise.allSettled(jobs);
                           } finally {
                             setTrBatchTesting(false);
                           }

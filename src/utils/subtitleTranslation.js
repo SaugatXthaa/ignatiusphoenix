@@ -111,10 +111,19 @@ const UA_PHOENIX = 'PhoeniX Stremio Addon (github.com/SaugatXthaa/ignatiusphoeni
 //   cfworkers   @cf/meta/llama-3.1-8b-instruct → @cf/meta/llama-3.1-8b-instruct-fp8
 //       (the non-fp8 id is REMOVED from the Workers AI catalog — the page
 //       answers "Model not available" for it; fp8 is the live replacement)
-//   gemini/mistral stay: gemini-flash-latest is a documented auto-tracking
-//   alias; mistral-small-latest still serves (API verified live).
+//   mistral     mistral-small-latest stays (API verified live).
+//   gemini      gemini-flash-latest  → gemini-3.8-flash (Task 453, owner:
+//       "Gemini api key is showing invalid even if its valid and working" —
+//       the key was NEVER invalid; MEASURED LIVE 2026-11-04 with the owner's
+//       own new-format AQ. AI-Studio key: it authenticates cleanly, but
+//       models/gemini-2.5-flash answers 404 "no longer available to new
+//       users. Please update your code to use models/gemini-3.8-flash"
+//       (Google's OWN error text) and the flash-latest alias is unreliable
+//       for new projects — while gemini-3.8-flash passes auth and reports
+//       the honest free-tier verdict (20 RPD). New-format keys get a green
+//       Valid chip on a fresh day instead of a dead model error).
 export const TR_PROVIDERS = Object.freeze([
-  { id: 'gemini', label: 'Google Gemini', configKey: 'tr_gemini_api_key', keyRequired: true, defaultModel: 'gemini-flash-latest', keyHint: 'aistudio.google.com — free tier available' },
+  { id: 'gemini', label: 'Google Gemini', configKey: 'tr_gemini_api_key', keyRequired: true, defaultModel: 'gemini-3.8-flash', keyHint: 'aistudio.google.com — free tier available' },
   { id: 'openai', label: 'OpenAI', configKey: 'tr_openai_api_key', keyRequired: true, defaultModel: 'gpt-6-luna', keyHint: 'platform.openai.com' },
   { id: 'anthropic', label: 'Anthropic Claude', configKey: 'tr_anthropic_api_key', keyRequired: true, defaultModel: 'claude-haiku-5-5', keyHint: 'console.anthropic.com' },
   { id: 'deepl', label: 'DeepL', configKey: 'tr_deepl_api_key', keyRequired: true, defaultModel: '', keyHint: 'free keys end with :fx' },
