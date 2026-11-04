@@ -47,6 +47,8 @@ const t = (name, cond, extra) => { if (cond) { pass++; console.log(`  PASS ${nam
   t('A10 save press no longer awaits the live key test', !ui.includes('await ensureSubtitleSaveReady') && !ui.includes('await runLiveKeyTest()'), 'latency');
   t('A11 wipe guard stays blocking', ui.includes('function ensureSubtitleWipeGuard') && /gate = ensureSubtitleWipeGuard\(\)/.test(ui), 'sync rung');
   t('A12 background key test wired', /void runLiveKeyTest\(\)\.then\(/.test(ui), 'background');
+  t('A13 enc gate dual-credential verify (the 403 fix)', store.includes('DUAL-CREDENTIAL verify') && store.includes('verifyPasswordHash(password, v2.password_hash)'), 'userStore');
+  t('A14 dual verify re-mints the compact row', store.includes('ON CONFLICT (uuid) DO UPDATE SET password_hash'), 'lazy mirror');
 }
 
 // ── Part B: live pins ──

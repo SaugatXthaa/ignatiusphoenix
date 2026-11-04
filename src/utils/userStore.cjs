@@ -1436,7 +1436,38 @@ async function authenticateUserAccount(uuid, encryptedPassword) {
   try {
     ok = bcrypt.compareSync(password, row ? row.password_hash : dummyBcryptHash());
   } catch { ok = false; }
-  if (!row || !ok) return null;
+  if (!row || !ok) {
+    // Task 457: DUAL-CREDENTIAL verify (the dashboard-class 403 fix, owner
+    // order "First fix the 403 error"). The compact row is the Task-211
+    // gate's credential, but dashboard-created accounts (every
+    // /api/config/save birth) hold ONLY the v2 hash — saveUserConfig never
+    // writes the compact table, so their freshly minted enc URLs 403'd
+    // forever (measured on production: /api/user-born protect manifest 200
+    // vs /api/config/save-born 403 Forbidden). Mirror
+    // verifyUserGetConfigAndHash's dual discipline: verify against
+    // user_configs.password_hash too; on success lazily re-mint the compact
+    // row from the just-proven credential (recent-proven-credential-wins —
+    // the same documented risk posture the compact-fallback login branch
+    // carries: possession of the addon URL IS account access) so subsequent
+    // enc hits ride the fast single-table path. The served config stays
+    // CANONICAL-v2 (resolution below is unchanged). The legacy-hash case is
+    // untouched: a legacy v2 hash that fails here keeps failing exactly as
+    // before, and the dashboard login's upgrade path heals it as always.
+    let v2 = null;
+    try { v2 = await getQuery('SELECT password_hash, config_data FROM user_configs WHERE user_uuid = $1', [uuid]); } catch { v2 = null; }
+    const v2Ok = !!(v2 && password && verifyPasswordHash(password, v2.password_hash));
+    if (!v2Ok) return null;
+    let canonical = {};
+    try { canonical = JSON.parse(decodeConfigBlob(v2.config_data)); } catch { canonical = {}; }
+    if (!canonical || typeof canonical !== 'object') canonical = {};
+    try {
+      const newHash = await bcrypt.hash(password, 10);
+      await runQuery(
+        'INSERT INTO users (uuid, password_hash, config, salt) VALUES ($1, $2, $3, $4) ON CONFLICT (uuid) DO UPDATE SET password_hash = $2, config = $3',
+        [uuid, newHash, encryptText(JSON.stringify(canonical)), crypto.randomBytes(16).toString('hex')]
+      );
+    } catch { /* this request still serves on the v2 proof; the next enc hit re-verifies v2 until a mint lands */ }
+  }
   // Task 285 r7: the compact credential is VALID — resolve the config from
   // the CANONICAL v2 row when one exists (the dashboard writes there; the
   // compact copy freezes at creation, so serving it would resurrect stale
