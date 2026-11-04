@@ -125,7 +125,12 @@ export class MoviesDriveV2 extends Source {
     // 30s race cap on re-discovery, and shipped 0 cards on Render's 0.1-CPU
     // instances (production /debug/stream: count=0-1 at durationMs≈23s while
     // the same title resolved 4 streams in 3-6s from sandbox).
-    const RACE_MS = 32000;        // 32s + ~1-2s TMDB pre-phase stays ≤35s resolver cap
+    // Task 460: 34s — the resolve window grew to 26s (cold chains measure
+    // ~20-30s on the 0.1-CPU instance), so the same-request top-up needs a
+    // real slice: 34s + ~1-2s TMDB pre-phase stays ≤35s resolver cap, and the
+    // pool-continuation cache harvests chains that kept resolving in
+    // background instead of restarting them.
+    const RACE_MS = 34000;
     const TOPUP_MAX = 2;          // bounded extra sweeps
     const TOPUP_BELOW = 4;        // full quality ladder (2160/1080/720/480) —
                                   // a partial sweep gets topped up; the extra
@@ -139,7 +144,12 @@ export class MoviesDriveV2 extends Source {
     // 70-source burst while ISOLATED runs delivered — the priority wave
     // hammers upstream simultaneously at t=0 and moviesdrive rate-limits the
     // burst; a 1.5s retry landed inside the same window. 6s lets it pass.
-    const TOPUP_EMPTY_DELAY_MS = 6000;
+    // Task 460: 6s → 2.5s — with the 26s resolve window a 6s empty-delay
+    // pushed the top-up sweep past the wrapper race (0 delivered per request
+    // even when the pool was seconds from landing); 2.5s leaves the top-up a
+    // ~5.5s harvest window inside the 34s race while still spacing the
+    // upstream hit (the rate-limit window this delay was tuned for).
+    const TOPUP_EMPTY_DELAY_MS = 2500;
     const t0 = Date.now();
     const remainingMs = () => RACE_MS - (Date.now() - t0);
 

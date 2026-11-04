@@ -45,6 +45,10 @@ import { recordSourceOutcome, productiveSourceIds } from './SourceStatus.js';
 // warm rounds. Fail-open everywhere; the resolve pipeline never notices.
 const streamCacheStore = createRequire(import.meta.url)('./streamCacheStore.cjs');
 import { createRequire } from 'module';
+// Task 460 — badge engine (owner's gist badge set, 221 filters): boot-loaded
+// + compiled once, LRU-memoized matcher; the request path never dials the
+// network. Fail-open: no config → no badge work, zero cost.
+const badgeEngine = createRequire(import.meta.url)('./badgeEngine.cjs');
 
 // ─── Task 321: PROCESS-WIDE FULL-SWEEP SEMAPHORE (security audit run-1) ────
 // Confirmed-high stream-sweeps-concurrent-resolves-unbounded: start-rate tiers
@@ -772,7 +776,10 @@ export function enrichMeta(urlResult) {
     if (/\bSE\b|\bSPECIAL\s*EDITION\b/i.test(title)) tags.push('SE');
     if (/\bEXTENDED\b/i.test(title)) tags.push('EXTENDED');
     if (/\bTHEATRICAL\b/i.test(title)) tags.push('THEATRICAL');
-    if (/\bIMAX\b/i.test(title)) tags.push('IMAX');
+    // Task 460 — IMAX Enhanced before IMAX: the owner's tag list has it as a
+    // DISTINCT badge; the old IMAX-only regex swallowed the qualifier.
+    if (/\bIMAX\s*ENHANCED\b/i.test(title)) tags.push('IMAX Enhanced');
+    else if (/\bIMAX\b/i.test(title)) tags.push('IMAX');
     if (/\bCAM\b/i.test(title) && !/\bcam\s*rip/i.test(title)) tags.push('CAM');
     if (/\bSUBBED\b/i.test(title)) tags.push('SUBBED');
     if (/\bDUAL\b/i.test(title)) tags.push('DUAL');
@@ -788,12 +795,50 @@ export function enrichMeta(urlResult) {
     if (/\bDUBBED\b|\bDUB\b/i.test(title)) tags.push('DUBBED');
     if (tags.length > 0) meta.specialTags = tags.join(', ');
   }
+  // Task 460 — flag/edition gap-fill FROM the §8c tags (the PTT pass never
+  // saw these when releaseName was absent — meta.title was the only text).
+  // The stock formatter formats render {stream.editions} ("🏆 …") and the
+  // proper/repack bools, so filling them here turns the owner's
+  // "special tags default ON for all formats and templates" requirement on
+  // with ZERO template edits. Existing source/PTT stamps always win.
+  if (meta.specialTags) {
+    const tagList = meta.specialTags.split(',').map(s => s.trim());
+    if (meta.proper == null && tagList.includes('PROPER')) meta.proper = true;
+    if (meta.repack == null && tagList.includes('REPACK')) meta.repack = true;
+    if (meta.uncensored == null && tagList.includes('UNCENSORED')) meta.uncensored = true;
+    if (meta.unrated == null && /\bUNRATED\b/i.test(title)) meta.unrated = true;
+    if (meta.upscaled == null && tagList.includes('UPSCALED')) meta.upscaled = true;
+    if (meta.editions == null) {
+      const EDITION_LABELS = {
+        'DC': "Director's Cut", 'SE': 'Special Edition', 'EXTENDED': 'Extended',
+        'THEATRICAL': 'Theatrical', 'REMASTERED': 'Remastered', 'UNCUT': 'Uncut',
+        'UNCENSORED': 'Uncensored', 'IMAX': 'IMAX', 'IMAX Enhanced': 'IMAX Enhanced',
+        'HYBRID': 'Hybrid', 'Open Matte': 'Open Matte',
+      };
+      const editions = tagList.map(t => EDITION_LABELS[t]).filter(Boolean);
+      if (editions.length) meta.editions = editions.slice(0, 8);
+    }
+  }
 
   // 8d. Parse resolution label (UHD, HD, FHD, etc.)
   if (!meta.resolutionLabel) {
     if (/\bUHD\b/i.test(title)) meta.resolutionLabel = 'UHD';
     else if (/\bFHD\b/i.test(title)) meta.resolutionLabel = 'FHD';
     else if (/\bHD\b/i.test(title) && !/\bHDR\b/i.test(title)) meta.resolutionLabel = 'HD';
+  }
+
+  // 8e. Badges — the owner's badge-config regex set (10 groups / 221
+  // filters: DIR CUT, PROPER, B&W, IMAX Enhanced, Remux, WEB-DL, DV, 7.1,
+  // NETFLIX, …) matched against the SAME release text enrichMeta already
+  // assembled. Compiled at boot + memoized per text (0.09ms/card measured);
+  // unloaded config fail-opens to no badge (zero cost). meta.badges is the
+  // render string ({stream.badges}), meta.badgeList the ordered array.
+  if (meta.badgeList == null) {
+    const badgeHits = badgeEngine.matchBadges(title);
+    if (badgeHits && badgeHits.length) {
+      meta.badgeList = badgeHits;
+      meta.badges = badgeHits.join(' · ');
+    }
   }
 
   // 9. Infer format from URL if not set

@@ -793,12 +793,27 @@ async function getStreams(tmdbId, type, season, episode) {
   // series despite working chains). Now: return as soon as ≥2 streams are
   // in, when the pool settles, or at a 36s hard cap. The pool keeps running
   // in the background and extra late streams simply miss this snapshot.
+  // Task 460 (2026-11-05) — Moana 2026 4K never shipped: a movie post lists
+  // its quality archives as SEPARATE abhilinks links, and mapPool(6) resolves
+  // them concurrently — the smaller archive's chains landed first, the poll's
+  // `>= 2` early-exit fired ~2-4s in, and the OTHER archive (the one holding
+  // the 2160p 4K chain — measured: abhilinks 43372 "2160p 4K [24.9GB]" whose
+  // hubcloud chain resolves to R2 in 0.7s standalone) was discarded mid-flight
+  // on EVERY run (4 streams: 1080p×2/720p/480p, zero 4K, 100% reproducible
+  // sandbox + production). The early-exit exists for the TV season-pack
+  // honest-zero class (Task 65) — a pack's FIRST episode files land early and
+  // the rest are irrelevant. On movies the whole point is the full quality
+  // ladder, so the poll now early-exits ONLY for TV; movies wait for the pool
+  // to settle (bounded by the unchanged 36s hard cap + the wrapper's 36s
+  // withRetryOnEmpty budget), which measured 4.1s warm sandbox — no latency
+  // regression, every chain's streams now land in the same snapshot.
+  const EARLY_EXIT_MIN_STREAMS = type === 'tv' ? 2 : Number.POSITIVE_INFINITY;
   await new Promise((resolve) => {
     const t0 = Date.now();
     let settled = false;
     const done = () => { if (!settled) { settled = true; clearInterval(iv); resolve(); } };
     const iv = setInterval(() => {
-      if (allStreams.length >= 2 || Date.now() - t0 > 36000) done();
+      if (allStreams.length >= EARLY_EXIT_MIN_STREAMS || Date.now() - t0 > 36000) done();
     }, 500);
     mapPool(linksToProcess, 6, resolveOneLink).then(done, done);
   });

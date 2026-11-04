@@ -15,6 +15,28 @@ import { BaseFormatter } from './base.js';
 import { normaliseLangCode, iso6391ToLanguage, normaliseLanguage } from './languages.js';
 import { cleanReleaseTitle } from '../cardFormatHelpers.cjs';
 
+// Task 460 — the double-year law. {stream.title} is the BARE CONTENT TITLE
+// and {stream.year} is the separate year channel every stock template renders
+// as "({stream.year})". cleanReleaseTitle conservatively KEEPS a trailing
+// year ("Moana (2026)", "Moana 2026" — the Task-119 stop-token contract), so
+// a title that arrives with its year produced rendered cards like
+// "Moana (2026) (2026)" (owner-reported, template has exactly one year
+// token). When meta.year AGREES with a trailing year on the cleaned title,
+// strip it here — the year still renders via {stream.year}; templates that
+// omit the year token are the template's choice, matching the reference
+// (their {stream.title} is the parsed bare title, year never baked in).
+// A trailing year that DISAGREES with meta.year stays (it may be content).
+function stripTrailingAgreeingYear(title, year) {
+  const t = String(title || '');
+  if (!t || year == null) return t;
+  const y = String(year).match(/(?:19|20)\d{2}/)?.[0];
+  if (!y) return t;
+  const stripped = t
+    .replace(new RegExp(`\\s*[([]?${y}[)\\]]?\\s*$`), '')
+    .replace(/[\s._-]+$/, '');
+  return (stripped && stripped.replace(/[^\w]/g, '').length >= 2) ? stripped : t;
+}
+
 const STR = (v, cap = 300) => {
   if (v === undefined || v === null) return undefined;
   const s = String(v);
@@ -167,8 +189,10 @@ export function toParsedStream(meta, extras = {}) {
     ...(BOOL(meta?.subbed) != null ? { subbed: BOOL(meta.subbed) } : subTracksIn.length ? { subbed: true } : {}),
     ...(BOOL(meta?.dubbed) != null ? { dubbed: BOOL(meta.dubbed) } : BOOL(meta?.isDub) != null ? { dubbed: BOOL(meta.isDub) } : {}),
     // {stream.title} keeps the previous engine's clean-title law (Task 118):
-    // scraped release names parse down to the bare content title.
-    ...(meta?.title ? { title: cleanReleaseTitle(meta.title) } : {}),
+    // scraped release names parse down to the bare content title. Task 460:
+    // a trailing year that AGREES with meta.year is stripped (the
+    // {stream.year} token renders it — the owner's double-year bug).
+    ...(meta?.title ? { title: stripTrailingAgreeingYear(cleanReleaseTitle(meta.title), meta?.year) } : {}),
     ...(STR(meta?.year, 20) ? { year: STR(meta.year, 20) } : {}),
     ...(STR(meta?.country, 40) ? { country: STR(meta.country, 40) } : {}),
     ...(STR(meta?.episodeTitle, 200) ? { episodeTitle: STR(meta.episodeTitle, 200) } : {}),
@@ -178,6 +202,25 @@ export function toParsedStream(meta, extras = {}) {
     ...(folderSeasons?.length ? { folderSeasons } : {}),
     ...(folderEpisodes?.length ? { folderEpisodes } : {}),
     ...(LIST(meta?.editions, 80)?.length ? { editions: LIST(meta.editions, 80) } : {}),
+    // Task 460 — special tags channel. enrichMeta §8c parses meta.specialTags
+    // (PROPER/REPACK/IMAX/IMAX Enhanced/B&W/…) but the adapter never mapped
+    // it, so {stream.specialTags} rendered EMPTY on every real card while the
+    // UI preview (which stamps the sample directly) showed it — the exact
+    // "other addon shows the tags, ours doesn't" report. Same cap as the
+    // preview shared mapper (120).
+    ...(STR(meta?.specialTags, 120) ? { specialTags: STR(meta.specialTags, 120) } : {}),
+    // Task 460 — the Task-137 tokens the palette advertises were never fed on
+    // real cards (adapter mapping + engine registry both missing): the tokens
+    // degraded to {invalid_expression} on every real render. Gap-fill only.
+    ...(STR(meta?.bitDepth, 16) ? { bitDepth: STR(meta.bitDepth, 16) } : {}),
+    ...(STR(meta?.resolutionLabel, 24) ? { resolutionLabel: STR(meta.resolutionLabel, 24) } : {}),
+    ...(STR(meta?.subSource, 80) ? { subSource: STR(meta.subSource, 80) } : {}),
+    // Task 460 — badge channel: the badge-engine's ordered hit list
+    // (meta.badgeList) and its render string (meta.badges). The formatter's
+    // {stream.badges}/{stream.badgeList} tokens render them; absent config →
+    // absent fields → tokens render empty (honest void, no fabrication).
+    ...(LIST(meta?.badgeList, 64)?.length ? { badgeList: LIST(meta.badgeList, 64) } : {}),
+    ...(STR(meta?.badges, 400) ? { badges: STR(meta.badges, 400) } : {}),
     ...(BOOL(meta?.regraded) != null ? { regraded: BOOL(meta.regraded) } : {}),
     ...(BOOL(meta?.repack) != null ? { repack: BOOL(meta.repack) } : {}),
     ...(BOOL(meta?.proper) != null ? { proper: BOOL(meta.proper) } : {}),

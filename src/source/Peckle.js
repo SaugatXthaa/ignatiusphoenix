@@ -353,6 +353,14 @@ export class Peckle extends Source {
 
         const qualityLabel = isOrg ? 'Original' : (q.quality || 'HD');
 
+        // Task 460 — 4K hidden behind the ORG label. The quality ladder names
+        // the original file "ORG" with NO height, so an 88GB 2160p REMUX
+        // (Oppenheimer measured) shipped heightless: no 4K label, no 4K
+        // filters. The FILENAME knows the truth — parse height from it as a
+        // gap-fill (same ladder as parseHeight) whenever the ladder label
+        // carries none. Real filename data only — nothing fabricated.
+        const effectiveHeight = height || parseHeight(fileName);
+
         results.push({
           url: parsed,
           format,
@@ -372,7 +380,9 @@ export class Peckle extends Source {
             title: `${titleBase} (2Peckle ${qualityLabel})`,
             sourceId: this.id,
             sourceLabel: this.label,
-            ...(height && { height }),
+            // Task 460: effectiveHeight — ladder label first, filename as the
+            // ORG gap-fill (the 88GB 2160p REMUX class).
+            ...(effectiveHeight && { height: effectiveHeight }),
             ...(bytes && { bytes }),
             ...(codec && { codec }),
             ...(sourceType && { sourceType }),

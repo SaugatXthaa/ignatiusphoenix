@@ -615,6 +615,17 @@ export class BaseFormatter {
           ) || [],
         preloading: stream.preloading ?? false,
         idMatched: stream.idMatched ?? false,
+        // Task 460 — the Task-137 channels (palette-advertised, preview-fed)
+        // were never surfaced in the parse value, so real-card templates
+        // referencing them degraded to {unknown_propertyName}. Additive;
+        // reference contract for every other field unchanged.
+        specialTags: stream.parsedFile?.specialTags || null,
+        bitDepth: stream.parsedFile?.bitDepth || null,
+        resolutionLabel: stream.parsedFile?.resolutionLabel || null,
+        subSource: stream.parsedFile?.subSource || null,
+        // Task 460 — badge channel ({stream.badges} / {stream.badgeList}).
+        badges: stream.parsedFile?.badges || null,
+        badgeList: stream.parsedFile?.badgeList || null,
       },
       metadata: {
         queryType: this.formatterContext.queryType || null,

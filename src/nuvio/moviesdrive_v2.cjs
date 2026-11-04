@@ -1803,7 +1803,17 @@ async function getStreams(tmdbId, type, season, episode) {
   // client budget" rationale no longer applies). Wrapper race 32s unchanged.
   const QUALITY_RANK = { '2160p': 0, '1080p': 1, '720p': 2, '480p': 3, '360p': 4 };
   qualityLinks.sort((x, y) => (QUALITY_RANK[x.quality] ?? 99) - (QUALITY_RANK[y.quality] ?? 99));
-  const RESOLVE_DEADLINE_MS = parseInt(process.env.MDV2_RESOLVE_DEADLINE_MS, 10) || 18000;
+  // Task 460 (2026-11-05) — production /debug/source on the 0.1-CPU instance
+  // measured the whole window deliver 0/4 resolved chains on Moana 2026 while
+  // the identical chain took 6.4s sandbox: chains measure ~20-30s on Render
+  // (5-8 sequential fetch+parse hops × 3-6s CPU) against an 18s window that
+  // INCLUDES discovery — every cold sweep truncated to zero, and the user saw
+  // "MoviesDrive not returning any streams". 26s gives the first window the
+  // chain budget the Task-87 measurements said chains actually need; quality-
+  // rank order (2160p first) already guarantees any truncation lands on the
+  // lowest quality, and the deadline race still delivers partials the moment
+  // chains land when the pool settles early. Env-tunable unchanged.
+  const RESOLVE_DEADLINE_MS = parseInt(process.env.MDV2_RESOLVE_DEADLINE_MS, 10) || 26000;
   const resolveBudgetMs = Math.max(3000, RESOLVE_DEADLINE_MS - (Date.now() - startedAt));
   // Task 34: pool continuation — if a previous sweep for this title is
   // still resolving (its deadline race returned early and the wrapper is

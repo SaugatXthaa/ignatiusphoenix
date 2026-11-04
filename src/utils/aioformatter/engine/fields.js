@@ -102,6 +102,21 @@ export const FIELD_REGISTRY = {
     'rseMatched',
     'preloading',
     'idMatched',
+    // Task 460 — the Task-137 channels the configure-UI palette advertises
+    // (and formatterPreviewShared feeds in previews) were never registered,
+    // so every real template referencing them degraded to
+    // {invalid_expression}. The registry's own header documents this exact
+    // extension path: "a field present in convertStreamToParseValue but
+    // missing here degrades every template referencing it to literal text".
+    // Additive: unknown-token law for everything else is unchanged.
+    'specialTags',
+    'bitDepth',
+    'resolutionLabel',
+    'subSource',
+    // Task 460 — badge channel (badgeEngine.cjs hits: {stream.badges} render
+    // string, {stream.badgeList} ordered array).
+    'badges',
+    'badgeList',
   ],
   metadata: [
     'queryType',

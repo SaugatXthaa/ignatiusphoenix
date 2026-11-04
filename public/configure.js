@@ -130,7 +130,7 @@ const ICON = "/public/logo.png";
 // no 400ms debounce + mobile round-trip (the "Rendering preview…" lag and
 // the stale scenario card). The /api/formatter-preview endpoint stays as
 // the fallback for a blocked or failed bundle load.
-const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=6";
+const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=7";
 let formatterEnginePromise = null;
 function loadFormatterEngine() {
   if (window.PhoenixFormatterEngine) return Promise.resolve(window.PhoenixFormatterEngine);
@@ -2391,7 +2391,8 @@ const PREVIEW_SCENARIOS = [
     // render actual values instead of empty strings.
     input: {
       sourceLabel: "4KHDHub", bitrate: 20000000,
-      bitDepth: "10-bit", specialTags: "PROPER", resolutionLabel: "UHD",
+      bitDepth: "10-bit", specialTags: "PROPER, IMAX Enhanced", resolutionLabel: "UHD",
+      badges: "PROPER · IMAX Enhanced · WEB-DL · 4K", badgeList: ["PROPER", "IMAX Enhanced", "WEB-DL", "4K"],
       subSource: "HubCloud",
     },
   },
@@ -2507,6 +2508,9 @@ const PREVIEW_TAB_FIELDS = {
     ["stream.bitrate", "stream.bitrateMbps"], ["addon.presetId"], ["addon.manifestUrl"],
     // Task 138: the real-metadata tokens are driven by these Stream-tab rows
     ["stream.bitDepth"], ["stream.specialTags"], ["stream.resolutionLabel"], ["stream.subSource"],
+    // Task 460: badge channel — the badge engine's ordered hits ({stream.badges}
+    // = joined render string, {stream.badgeList} = array) from the owner's badge config.
+    ["stream.badges"], ["stream.badgeList"],
   ],
   parsed: [
     ["stream.title"], ["stream.releaseName"], ["stream.year"], ["stream.quality"], ["stream.encode"],
