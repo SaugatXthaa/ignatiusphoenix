@@ -43,7 +43,7 @@ t('C3 docstring pins the fail-open contract (10Gbps-only pages unchanged)', /pag
 t('C4 docstring references the user report it fixes', /not seekable/.test(src));
 
 // ── D. version + suite markers ──
-t('D1 VERSION bumped to 1.9.250', fs.readFileSync(`${ROOT}/src/index.js`, 'utf8').includes("const VERSION = '1.9.250';"));
+t('D1 VERSION bumped to 1.9.251', fs.readFileSync(`${ROOT}/src/index.js`, 'utf8').includes("const VERSION = '1.9.251';"));
 t('D2 task110 stale pins re-aimed (subsro roster + Task-457 save shape)', /'subsro'\]\)\);/.test(fs.readFileSync(`${ROOT}/scripts/task110_config_sync.mjs`, 'utf8')) && /void runLiveKeyTest\(\)/.test(fs.readFileSync(`${ROOT}/scripts/task110_config_sync.mjs`, 'utf8')));
 
 console.log(`\n${pass}/${pass + fail} passed${fail ? ' — FAILURES PRESENT' : ' — ALL GREEN'}`);

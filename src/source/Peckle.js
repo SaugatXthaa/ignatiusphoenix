@@ -35,6 +35,30 @@ import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 // of truth for Aether/2Peckle/Cinecat/cinecat.cjs.
 import { febboxTokenCandidates, markFebboxTokenGood, markFebboxTokenEmpty, febboxCookieAllowedHost } from '../utils/febboxToken.cjs';
 
+// Task 461 (2026-11-05, measured on live Render): the showbox share-code leg
+// answers `code!=1` under a per-IP quota once a burst of resolves hits it —
+// production /debug/source for 5/6 multi-titles returned count=0 with ZERO
+// log lines (the branches were silent; spaced retries all deliver). The
+// share code for a given showbox id is title-stable, but every round
+// re-bought it (2 quota calls/round). A bounded in-process cache halves the
+// quota burn per round and kills the flap class for back-to-back opens of
+// the same title; a cached code that later lists ZERO video files (top-level
+// AND one-level walk) is invalidated so a revoked share can never pin stale
+// zeros. TTL 30min, cap 64 — same discipline as moviesdrive_v2's caches.
+const SC_CACHE_TTL_MS = parseInt(process.env.PECKLE_SC_CACHE_TTL_MS, 10) || (30 * 60 * 1000);
+const _scCache = new Map(); // `${showboxId}|${mediaType}` -> { expires, code, link }
+function scCacheGet(key) {
+  const e = _scCache.get(key);
+  if (!e) return null;
+  if (e.expires <= Date.now()) { _scCache.delete(key); return null; }
+  return e;
+}
+function scCacheSet(key, code, link) {
+  for (const [k, v] of _scCache) if (v.expires <= Date.now()) _scCache.delete(k);
+  if (_scCache.size > 64) _scCache.delete(_scCache.keys().next().value);
+  _scCache.set(key, { expires: Date.now() + SC_CACHE_TTL_MS, code, link });
+}
+
 const SHOWBOX_BASE = 'https://showbox.media';
 const FEBBOX_BASE = 'https://www.febbox.com';
 const PROXY_BASE = 'https://id-mapping-api-showbox-proxy.hf.space/api/media';
@@ -123,9 +147,19 @@ async function getShareCode(showboxId, type) {
       timeout: { request: 8000 }, throwHttpErrors: false,
     });
     assertPublicFinalHopUrl(res && res.url); // refusal → null → no share code (honest zero)
-    if (res.statusCode !== 200) return null;
+    if (res.statusCode !== 200) {
+      // Task 461: the owner's "2peckle returns no streams for multiple titles"
+      // class — this branch was SILENT, so production /debug/source telemetry
+      // showed count=0 with zero log lines and every diagnosis had to guess.
+      // Additive log only; behavior unchanged.
+      console.error(`[peckle] share-code HTTP ${res.statusCode} for ${showboxId} type=${type}`);
+      return null;
+    }
     const data = JSON.parse(res.body);
-    if (data.code !== 1 || !data.data?.link) return null;
+    if (data.code !== 1 || !data.data?.link) {
+      console.error(`[peckle] share-code rejected (code=${data.code}) for ${showboxId} type=${type} — upstream quota/refresh window`);
+      return null;
+    }
     const link = data.data.link.replace(/\/$/, '');
     return { code: link.split('/').pop(), link };
   } catch { return null; }
@@ -144,9 +178,15 @@ async function listShareFiles(shareCode, parentId) {
       timeout: { request: 10000 }, throwHttpErrors: false,
     });
     assertPublicFinalHopUrl(res && res.url); // refusal → [] → no files (honest zero)
-    if (res.statusCode !== 200) return [];
+    if (res.statusCode !== 200) {
+      console.error(`[peckle] share-list HTTP ${res.statusCode} for share ${shareCode}${parentId ? ` parent=${parentId}` : ''}`);
+      return [];
+    }
     const data = JSON.parse(res.body);
-    if (data.code !== 1) return [];
+    if (data.code !== 1) {
+      console.error(`[peckle] share-list rejected (code=${data.code}) for share ${shareCode}`);
+      return [];
+    }
     return data.data?.file_list || [];
   } catch { return []; }
 }
@@ -265,10 +305,19 @@ export class Peckle extends Source {
     }
     const showboxId = proxyData.id;
 
-    // Step 2: ShowBox ID → FebBox share code
-    let sc = await getShareCode(showboxId, mediaType === 'tv' ? 2 : 1);
-    if (!sc) sc = await getShareCode(showboxId, 1);
-    if (!sc) return [];
+    // Step 2: ShowBox ID → FebBox share code (Task 461: cache-first — the
+    // code is title-stable; re-buying it every round burned the showbox
+    // quota that later starved the whole source for minutes).
+    const scKey = `${showboxId}|${mediaType}`;
+    let sc = scCacheGet(scKey);
+    if (sc) {
+      console.log(`[peckle] ♻ share-code cache hit (${sc.code})`);
+    } else {
+      sc = await getShareCode(showboxId, mediaType === 'tv' ? 2 : 1);
+      if (!sc) sc = await getShareCode(showboxId, 1);
+      if (!sc) return [];
+      scCacheSet(scKey, sc.code, sc.link);
+    }
 
     // Step 3: List top-level files only (skip subdirs for speed)
     const topFiles = await listShareFiles(sc.code);
@@ -285,6 +334,15 @@ export class Peckle extends Source {
     if (mediaType === 'tv' && tmdbId.season) {
       const filtered = targetFiles.filter(f => matchEpisode(f.file_name, tmdbId.season, tmdbId.episode));
       if (filtered.length > 0) targetFiles = filtered;
+    }
+
+    // Task 461: a cached share that now lists ZERO video files at both the
+    // top level and the one-level walk is dead (share revoked / rotated) —
+    // invalidate it so the next round re-buys fresh instead of pinning
+    // stale zeros for the whole 30min TTL.
+    if (targetFiles.length === 0 && scCacheGet(scKey)) {
+      _scCache.delete(scKey);
+      console.log(`[peckle] share ${sc.code} listed no video files — cache invalidated for a fresh retry`);
     }
 
     if (targetFiles.length === 0) return [];

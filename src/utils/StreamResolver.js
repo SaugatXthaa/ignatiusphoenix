@@ -772,13 +772,23 @@ export function enrichMeta(urlResult) {
     if (/\bUNCENSORED\b/i.test(title)) tags.push('UNCENSORED');
     if (/\bREMASTERED\b/i.test(title)) tags.push('REMASTERED');
     if (/\bHYBRID\b/i.test(title)) tags.push('HYBRID');
-    if (/\bDC\b|\bDIRECTOR.?S?\s*CUT\b/i.test(title)) tags.push('DC');
-    if (/\bSE\b|\bSPECIAL\s*EDITION\b/i.test(title)) tags.push('SE');
+    // Task 461: separator-class fix — release filenames are dot/underscore
+    // separated ('Moana.2026...Directors.Cut.IMAX-GRP'); `\s*` alone never
+    // matched those, so the DC tag (the owner's own "director cut" ask) was
+    // silently missed on every dot-separated release while Open Matte / B&W
+    // (whose regexes already carry the [.\s_-]* class) parsed fine. Same
+    // [.\s_-]* class as the other two-word tags, measured against the real
+    // shape: 'Directors.Cut' / 'Directors Cut' / 'Director s Cut' all hit.
+    if (/\bDC\b|\bDIRECTOR.?S?[.\s_-]*CUT\b/i.test(title)) tags.push('DC');
+    // Task 461: same separator class — 'Special.Edition' releases.
+    if (/\bSE\b|\bSPECIAL[.\s_-]*EDITION\b/i.test(title)) tags.push('SE');
     if (/\bEXTENDED\b/i.test(title)) tags.push('EXTENDED');
     if (/\bTHEATRICAL\b/i.test(title)) tags.push('THEATRICAL');
     // Task 460 — IMAX Enhanced before IMAX: the owner's tag list has it as a
     // DISTINCT badge; the old IMAX-only regex swallowed the qualifier.
-    if (/\bIMAX\s*ENHANCED\b/i.test(title)) tags.push('IMAX Enhanced');
+    // Task 461: 'IMAX.Enhanced' (dot-separated) fell through to plain IMAX —
+    // the qualifier the owner named explicitly vanished on dot releases.
+    if (/\bIMAX[.\s_-]*ENHANCED\b/i.test(title)) tags.push('IMAX Enhanced');
     else if (/\bIMAX\b/i.test(title)) tags.push('IMAX');
     if (/\bCAM\b/i.test(title) && !/\bcam\s*rip/i.test(title)) tags.push('CAM');
     if (/\bSUBBED\b/i.test(title)) tags.push('SUBBED');
@@ -790,8 +800,12 @@ export function enrichMeta(urlResult) {
     if (/\bCENSORED\b/i.test(title)) tags.push('CENSORED');
     if (/\bREMIX(?:ED)?\b/i.test(title)) tags.push('REMIXED');
     if (/\bUPSCALE[D]?\b/i.test(title)) tags.push('UPSCALED');
+    // Task 461: UNRATED joins the §8c channel (the bool gap-fill below
+    // already keyed on the title token; the tag itself now renders too —
+    // the owner's "many more others" class).
+    if (/\bUNRATED\b/i.test(title)) tags.push('UNRATED');
     if (/\bOPEN[.\s_-]?MATTE\b/i.test(title)) tags.push('Open Matte');
-    if (/\b60\s*FPS\b/i.test(title)) tags.push('60FPS');
+    if (/\b60[.\s_-]*FPS\b/i.test(title)) tags.push('60FPS');
     if (/\bDUBBED\b|\bDUB\b/i.test(title)) tags.push('DUBBED');
     if (tags.length > 0) meta.specialTags = tags.join(', ');
   }
