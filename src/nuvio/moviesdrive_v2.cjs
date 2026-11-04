@@ -1829,12 +1829,28 @@ async function getStreams(tmdbId, type, season, episode) {
     console.log('[MoviesDrive] ♻ Pool continuation — resuming in-flight quality pool');
   } else {
     poolOut = new Array(qualityLinks.length);
-    // Task 87: HARD PER-CHAIN CAP (26s). The 4K chain on prod stalled 70s+
-    // inside the pixel.hubcloud hop (zombie item) — the pool then never
-    // settles, every continuation sweep delivered 3/4 forever, and the
-    // user's 4K never shipped. The cap bounds each chain; the plain-fetch
-    // hop fallback above is the primary cure, this is the seatbelt.
-    const CHAIN_CAP_MS = 26000;
+    // Task 87: HARD PER-CHAIN CAP. The 4K chain on prod stalled 70s+ inside
+    // the pixel.hubcloud hop (zombie item) — the pool then never settles,
+    // every continuation sweep delivered 3/4 forever, and the user's 4K never
+    // shipped. The cap bounds each chain; the plain-fetch hop fallback above
+    // is the primary cure, this is the seatbelt.
+    // Task 461 (2026-11-05, measured on live Render post-Task-460): 26s was
+    // BELOW the floor the chains now need — production /debug/source for
+    // Moana 2026 (tt27419466) measured the whole window deliver 0/4 chains at
+    // 34.2s with chains still mid-gamerxyt-bridge at cutoff, and the
+    // settled-0/4 path then DROPPED the pool cache every round ("fresh
+    // retry") so the background harvest NEVER accumulated: MoviesDrive
+    // shipped zero cards for the title on every round forever (the sandbox
+    // resolves the identical chain in 6.4s — this is the 0.1-CPU hop class,
+    // not an upstream block). 44s lets the slow-but-alive chains actually
+    // settle in the BACKGROUND (the in-request window is unchanged: 26s
+    // resolve deadline / 34s wrapper race both fire first), the pool cache
+    // keeps the harvested chains (10min TTL), and the next open resumes the
+    // live pool and delivers them — the documented "nothing is discarded"
+    // contract every other multi-hop source already rides. A zombie hop still
+    // cannot wedge the pool (bounded at 44s), it can only delay the cache
+    // fill, never the user's response. Env-tunable for ops.
+    const CHAIN_CAP_MS = Math.max(26000, parseInt(process.env.MDV2_CHAIN_CAP_MS, 10) || 44000);
     poolPromise = mapPool(qualityLinks, 3, async (link) => {
       let settled = false;
       return Promise.race([

@@ -2087,12 +2087,18 @@ export class StreamResolver {
     let preResolvedCount = 0;
     let preResolvedCards = 0;
     try {
-      // 2.5s bound: boot-time warm() (index.js) pays the Turso handshake, so
-      // this race normally lands in 200-400ms; the bound only matters when
-      // warm() lost the race itself (rare cold-boot + instant request).
+      // Task 460: bound 2.5s → 3s. Production measured Turso-over-HTTP hydrates
+      // timing out 5/5 at the old bound (libsql has NO persistent connection —
+      // every query is a fresh HTTPS round trip; the boot warm() only created
+      // the client until this task added its probe query), so the pre-fill was
+      // silently dead on Render (hydrateHits: 0) and every post-restart open
+      // re-ran the full starved burst = the owner's recurring 0-card class.
+      // 3s is still a small slice of the 40s budget, the race resolves early
+      // when the DB is healthy (200-400ms), and STREAM_CACHE_HYDRATE_TIMEOUT_MS
+      // tunes the store's own bound independently.
       const bundle = await Promise.race([
         hydrationP,
-        new Promise(resolve => setTimeout(() => resolve(null), 2500)),
+        new Promise(resolve => setTimeout(() => resolve(null), 3000)),
       ]);
       if (bundle && bundle.size) {
         for (const s of sortedSources) {

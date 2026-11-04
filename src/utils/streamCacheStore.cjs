@@ -194,7 +194,7 @@ function reviveCards(buf) {
 
 // Batched read: every still-fresh card bundle for this title, one query.
 // Returns Map<sourceId, {cards, ts, ttl}> or null (fail-open).
-async function loadBundle(type, id, timeoutMs = 2500) {
+async function loadBundle(type, id, timeoutMs = parseInt(process.env.STREAM_CACHE_HYDRATE_TIMEOUT_MS, 10) || 6000) {
   if (!enabled()) return null;
   state.hydrates++;
   try {
@@ -326,7 +326,17 @@ function stats() {
 // the first resolve's loadBundle a ~200-400ms query.
 function warm() {
   if (!enabled()) return Promise.resolve(false);
-  return initialize();
+  // Task 460: initialize() only CREATES the libsql client — Turso HTTP has no
+  // persistent connection, so the FIRST real query still paid a full cold
+  // TLS+auth round trip (~1-3s) and blew the hydrate bound on every post-boot
+  // open (prod /debug/streamcache: hydrates=5, hydrateHits=0, lastError
+  // 'loadBundle bound' while 78 background writes succeeded). One probe
+  // query at boot pays that cost so request-time hydrates land in the
+  // 200-400ms class the Task-225 design assumed. Fail-open as always.
+  return initialize().then(async (ok) => {
+    if (!ok || !state.pool) return false;
+    try { await state.pool.query('SELECT 1'); return true; } catch { return false; }
+  });
 }
 
 // Task 253 run-2 (confirmed medium: stream-cache-no-retention-growth):
