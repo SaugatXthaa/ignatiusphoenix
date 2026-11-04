@@ -266,7 +266,12 @@ async function searchSite(baseUrl, query) {
     baseUrl
   );
   const items = (searchData.items || []).filter((i) => i && i.slug);
-  _searchCache.set(key, { at: Date.now(), items });
+  // Task 461 empty-poison guard (the measured Moana-2026 zero class): ONE
+  // flapped search pinned [] for the full 10min TTL — every later round
+  // answered in ~1s with zero logs while the title had real content
+  // upstream (spaced retries all deliver). Only non-empty searches memoize;
+  // honest-zeros stay uncached per the repo doctrine.
+  if (items.length > 0) _searchCache.set(key, { at: Date.now(), items });
   if (_searchCache.size > 120) _searchCache = new Map([..._searchCache.entries()].slice(-60));
   return items;
 }

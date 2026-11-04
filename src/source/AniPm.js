@@ -280,7 +280,9 @@ async function searchCatalog(keyword) {
   if (cached && Date.now() - cached.ts < SEARCH_TTL) return cached.items;
   const payload = await fetchJson(`${SITE_URL}/api/anime/search?q=${encodeURIComponent(keyword)}`);
   const items = Array.isArray(payload?.items) ? payload.items : [];
-  searchCache.set(key, { items, ts: Date.now() });
+  // Task 461 empty-poison guard (see Animo.js): a flapped search must never
+  // pin [] for the full TTL — only real results memoize.
+  if (items.length > 0) searchCache.set(key, { items, ts: Date.now() });
   if (searchCache.size > 300) searchCache.clear();
   return items;
 }

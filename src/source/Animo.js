@@ -293,7 +293,12 @@ async function searchCatalog(keyword) {
       else if (payload && Array.isArray(payload.response)) list = payload.response;
     } catch { /* fall-through to empty */ }
   }
-  searchCache.set(key, { list, ts: Date.now() });
+  // Task 461 (empty-poison class, measured on katdrama): a flapped/parse-failed
+  // search that memoized [] served instant honest-zeros for the FULL 10min TTL
+  // — every later round answered in ~1s with zero logs. An empty list is only
+  // cached when the HTTP parse itself succeeded with a real answer; failures
+  // fall through uncached so the next round retries the live search.
+  if (list.length > 0) searchCache.set(key, { list, ts: Date.now() });
   if (searchCache.size > 300) {
     const oldest = searchCache.keys().next().value;
     searchCache.delete(oldest);

@@ -1850,7 +1850,14 @@ async function getStreams(tmdbId, type, season, episode) {
     // contract every other multi-hop source already rides. A zombie hop still
     // cannot wedge the pool (bounded at 44s), it can only delay the cache
     // fill, never the user's response. Env-tunable for ops.
-    const CHAIN_CAP_MS = Math.max(26000, parseInt(process.env.MDV2_CHAIN_CAP_MS, 10) || 44000);
+    // Task 461 production re-measure: 44s STILL truncated the slow-but-alive
+    // chains — each hop carries a 3-transport ladder (fetcher 10s → got-scraping
+    // 10s → plain-fetch 10s = 30s for ONE tarpitted hop) and the gamerxyt bridge
+    // tarpits got-scraping from Render's IP (the measured 2026-10-01 class), so a
+    // chain realistically needs 48-68s there. 75s covers it; 2 pool waves stay
+    // bounded at ~150s in the BACKGROUND only (the user's response is unchanged:
+    // the 26s deadline and 34s wrapper race both fire first).
+    const CHAIN_CAP_MS = Math.max(26000, parseInt(process.env.MDV2_CHAIN_CAP_MS, 10) || 75000);
     poolPromise = mapPool(qualityLinks, 3, async (link) => {
       let settled = false;
       return Promise.race([
