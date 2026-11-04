@@ -54,6 +54,19 @@
 // guardedProbeFetch (rangeOk), and the bounded-read body cap (finding ⑥) ride
 // in with the same require.
 const { assertPublicProbeHop, assertPublicProbeUrl, assertPublicProbeEntry, guardedProbeFetch, boundedProbeText } = require('../utils/guardedProbe.cjs');
+// Task 462 (production hotfix, same session): the plain rung rides a
+// DEDICATED undici Agent (guarded DNS lookup — egress-guard's own
+// guardedDispatcher), NOT the shared global agent. MEASURED on live Render:
+// the global agent's long-lived pool tarpits the same hosts the guarded
+// Agent answers instantly (deepseek 11.3s vs 366ms; the post-deploy rounds
+// saw the bridge chains settle null through the global-pool rung while
+// /debug/rawfetch — the guarded class — held 0.9-1.6s x5 concurrent).
+const { guardedDispatcher } = require('../utils/egress-guard.cjs');
+let _plainDispatchPromise = null;
+async function plainFetchDispatcher() {
+  if (!_plainDispatchPromise) _plainDispatchPromise = guardedDispatcher();
+  return _plainDispatchPromise;
+}
 const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // Task 343 (run-13 finding ⑥): boundedGotBuffer — got-scraping stream with a
 // counting destroyer at the FETCHER_BODY_CAP parity (12MB); the non-Fetcher
@@ -229,10 +242,13 @@ async function fetchPlainRung(url, headers, timeoutMs) {
     catch (e) { throw new Error(`EGRESS_PRIVATE: plain rung refused ${String(currentUrl).slice(0, 80)}`); }
     let res;
     try {
-      res = await fetch(currentUrl, {
+      const dispatcher = await plainFetchDispatcher();
+      const fetchImpl = dispatcher ? (await import('undici')).fetch : fetch;
+      res = await fetchImpl(currentUrl, {
         headers,
         redirect: 'manual',
         signal: AbortSignal.timeout(timeoutMs),
+        ...(dispatcher ? { dispatcher } : {}),
       });
     } catch (e) {
       if (e && e.code === 'EGRESS_PAYLOAD_TOO_LARGE') throw new Error(`EGRESS_PAYLOAD_TOO_LARGE for ${String(currentUrl).slice(0, 80)}`);
