@@ -162,6 +162,38 @@
           ]
         }
       }
+    },
+    {
+      "at": "2026-11-04T08:41:12.592Z",
+      "sources": {
+        "bollyflix": {
+          "ok": false,
+          "rungs": [
+            "Jawan:zero(25412ms)",
+            "Pushpa2:zero(31291ms)"
+          ]
+        },
+        "anisnatch": {
+          "ok": false,
+          "rungs": [
+            "AoT S1E1:zero(33301ms)",
+            "Naruto S1E1:zero(31504ms)"
+          ]
+        },
+        "videasy": {
+          "ok": false,
+          "rungs": [
+            "Endgame:zero(4010ms)",
+            "Shawshank:zero(5783ms)"
+          ]
+        },
+        "persianstremio": {
+          "ok": false,
+          "rungs": [
+            "TheSalesman:zero(3099ms)"
+          ]
+        }
+      }
     }
   ]
 }

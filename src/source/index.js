@@ -77,12 +77,6 @@ import { Gotaku } from './Gotaku.js';
 // injection, streamrip hosts ship headerless-direct (see src/nuvio/vidly.cjs
 // header for the full measured trail)
 import { Vidly } from './Vidly.js';
-// NekoWatch — nekowatch.xyz (Task 455): anime aggregator over the site's own
-// signed /proxy/hls gateway — Konbanwa/Konichiwa direct-resolve (AniList-exact
-// identity) + Arigato/Yoru/Ramen behind the measured matchScore gate; cards
-// ride /proxy whole-tree injection (their relay locks CORS to their origin),
-// subs ride /proxy+subsan (see src/nuvio/nekowatch.cjs header)
-import { Nekowatch } from './Nekowatch.js';
 import { AnimeCube } from './AnimeCube.js';
 // Task 220 — animelover.site: anime sub+dub via the site's own /api/stream
 // resolvers (tsuki HLS + gigi MP4 + rai megaplay), AniList-keyed with
@@ -498,10 +492,6 @@ export const createSources = (fetcher) => {
     // soft-sub sidecars + dub anime leg; direct playable + /proxy split by
     // measured host header policy
     new Vidly(fetcher),
-    // NekoWatch — nekowatch.xyz (Task 455): anime-only aggregator, 5 measured
-    // live servers (sub+dub), soft-sub sidecars, 1080p ladders — the wrong-
-    // title class fenced by the matchScore gate (see nekowatch.cjs header)
-    new Nekowatch(fetcher),
     // AnimeCube — anime via animecube.live (Dailymotion/Rumble, 4K + goodSub,
     // Task 209) — ANIME_ONLY: skipped on non-anime movie requests
     new AnimeCube(fetcher),

@@ -1465,19 +1465,11 @@ const animeOnMoviesMode = () => {
 // never ships → never recorded productive → never boosted (chicken-and-egg).
 // Measured 5.5s cold fits the first freed slot; /dl-wrapped cards carry
 // session-minted googlevideo URLs re-resolved at play time.
-const PROMOTED_ANIME_SOURCES = new Set(['animo', 'anikage', 'anipm', 'gogoanime',
-  // Task 455: nekowatch joins the tier — the exact Task-144/363 class,
-  // measured fresh this session: /debug/source/nekowatch delivers 5 playable
-  // cards @9.6s cold (konbanwa sub+dub + konichiwa sub+dub 1080p + subs)
-  // while a cold /stream round shipped 0 nekowatch cards in 45.8s (R1) and
-  // 38.0s (R2) — unclassified sources queue at wave 100 behind ~39 settled
-  // sources and structurally miss the 40s budget on every cold first
-  // response; the learned tier can never rescue it (the monitor calls
-  // handleInternal DIRECTLY, so its deliveries never recordSourceOutcome —
-  // the same chicken-and-egg the Task 363 gogoanime entry documents).
-  // Measured 9.6s cold fits the first freed slot; every card rides the
-  // addon's own /proxy (forceHls whole-tree) so playback follows the card.
-]);
+const PROMOTED_ANIME_SOURCES = new Set(['animo', 'anikage', 'anipm', 'gogoanime']);
+// Task 456: the Task 455 'nekowatch' promotion was reverted with the source —
+// its signed /proxy/hls relay binds the RESOLVER's egress IP (Render egress is
+// per-connection), so /proxy replay 403s upstream 100% reproducibly; removed
+// per the owner's own 'Only add if it works' gate (worklog Task 455 records).
 
 // Task 144: anime-movie verdict cache (tmdb numeric id → {verdict, ts}).
 const ANIME_MOVIE_VERDICT_TTL = 24 * 60 * 60 * 1000;

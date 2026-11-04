@@ -202,9 +202,6 @@ const SOURCE_ADDED_AT = {
   // Task 452 (2026-11-04): vidly.pro integration — sealed multi-server
   // aggregator (7 movie/TV + 6 anime servers; /proxy referer split measured).
   vidly: '2026-11-04T00:00:00Z',
-  // Task 455 (2026-11-04): nekowatch.xyz integration — anime aggregator over
-  // the site's own signed /proxy/hls gateway (5 measured live servers).
-  nekowatch: '2026-11-04T00:00:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {
