@@ -886,7 +886,12 @@ async function getDownloadLinks(permalink, season, episode) {
 
 // ─── Resolve TV episode from mdrive.lol archive page ──────────────────────
 async function resolveTvEpisode(mdriveUrl, season, episode, quality) {
-  const html = await fetchText(mdriveUrl, { referer: MAIN_URL + '/' });
+  // Task 462: preferPlain — MEASURED from live production egress (rawfetch,
+  // guarded class): mdrive.lol/archive answers 200 in 623ms while the chain's
+  // Fetcher/got rungs burn 30s+ per hop under the 0.1-CPU contention class
+  // (the same session's production rounds: File IDs logged at ~20-24s). The
+  // guarded rung dials FIRST; Fetcher/got remain the fallback ladder.
+  const html = await fetchText(mdriveUrl, { referer: MAIN_URL + '/', preferPlain: true });
 
   const decoded = html.replace(/&amp;/g, '&').replace(/&lt;/g, '<')
                       .replace(/&gt;/g, '>').replace('&quot;', '"')
@@ -1278,7 +1283,9 @@ async function resolveGpdlTarget(gpdlUrl) {
 // ─── Resolve hubcloud.cx/drive/<fileId> → direct download URLs ────────────
 async function resolveFileUrl(fileId, fileName) {
   const fileUrl = `${HUBCLOUD_BASE}/drive/${fileId}`;
-  const html = await fetchText(fileUrl, { referer: HUBCLOUD_BASE + '/' });
+  // Task 462: preferPlain — same measured class as the archive hop
+  // (hubcloud/drive 200 in 709ms guarded vs 30s+ on the older rungs).
+  const html = await fetchText(fileUrl, { referer: HUBCLOUD_BASE + '/', preferPlain: true });
 
   let gamerUrl = null;
   // Task 343 (run-13 finding ⑤): the var-url value is UPSTREAM-CONTROLLED and
