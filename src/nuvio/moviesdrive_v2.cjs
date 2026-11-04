@@ -1977,10 +1977,23 @@ async function getStreams(tmdbId, type, season, episode) {
     const CHAIN_CAP_MS = Math.max(26000, parseInt(process.env.MDV2_CHAIN_CAP_MS, 10) || 75000);
     poolPromise = mapPool(qualityLinks, 3, async (link) => {
       let settled = false;
-      return Promise.race([
+      const tChain = Date.now();
+      const out = await Promise.race([
         resolveQualityLink(link).then(v => { settled = true; return v; }),
         new Promise(r => setTimeout(() => r(settled ? undefined : null), CHAIN_CAP_MS)),
       ]);
+      // Task 462: per-chain settle telemetry — the post-1.9.253 rounds left
+      // the pool pending past +60s with every hop timeout-bounded; this line
+      // names WHICH quality settled, as WHAT (card/cap-null), in how long.
+      try {
+        const q = link.quality || '?';
+        if (!settled) console.log(`[MoviesDrive]     chain[${q}] HARD-CAP ${CHAIN_CAP_MS}ms — racing on`);
+        else {
+          const cards = Array.isArray(out) ? out.length : (out ? 1 : 0);
+          console.log(`[MoviesDrive]     chain[${q}] settled: ${cards} card(s) in ${Date.now() - tChain}ms`);
+        }
+      } catch { /* telemetry never breaks the pool */ }
+      return out;
     }, poolOut);
     // Defensive: the pool never rejects (per-item try/catch), but an unhandled
     // rejection after the deadline race has already returned would crash Node.
