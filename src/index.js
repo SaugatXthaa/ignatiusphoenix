@@ -218,7 +218,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.246';  // Task 456 (owner: 'In account section of configuration ui, addon access setting and option... First fix the 403 error... check first don't guess... if still syncs works for main addon and all config versions then add, if doesn't works then remove it without affecting any other configuration settings and options and without breaking anything... after saving the configuration after activating it automatically changes to this shows activity again, but the real manifest already stopped and shows 403 error... fix it also to instantly [save] without breaking sync'). ① NEKOWATCH REMOVED (the 80th source, shipped Task 455 v1.9.245) per the owner's own 'Only add if it works' gate: the production proxy spot-check (scripts/task455_prod_proxy_check.mjs, kept as the dormant gate) PROVED on live Render that the site's signed /proxy/hls relay binds the RESOLVER's egress IP — evidence chain all measured, nothing guessed: fresh resolve (masters validated 200 by the adapter seconds before) → /proxy?url=<same relay>&forceHls=1 → instant 'Upstream error: 403' ×16+ across 4 fresh signatures, 100% reproducible; header matrix (bare / referer / nua=1 / gotScraping browser set / plain undici with the adapter's exact headers) ALL 200 from the single-IP sandbox on sandbox-bound relays → egress context is the ONLY discriminator; gotScraping ≡ the /proxy's exact transport shape → 200 (rules out TLS/JA3 + header shaping); sig-reuse 200 (rules out single-use burn); flixcloud JWT carries a client_ip claim and its master body is obfuscated (vnd.apple.mpegurl ct, body not m3u8); arigato file-kind rows are relay-wrapped too (/proxy/hls?url=animegg…) so no provider class escapes the binding; Render assigns outbound IPs per connection → every /proxy replay is a fresh egress → 403 for real users. Removed: src/nuvio/nekowatch.cjs, src/source/Nekowatch.js, scripts/task455_nekowatch_unit.mjs, the src/source/index.js registration, SOURCE_TAGS row, SOURCE_ADDED_AT entry and the PROMOTED_ANIME_SOURCES comment block (whose 'nekowatch' string was in fact never wired — the shipped Set held only the comment, the second real defect found); pins re-aimed 80→79 (task408 both counts, task452 A31). ② ADDON ACCESS 403 (the owner's live bug, reported with the protected URL 403ing in Stremio) is Task 457 — measured and fixed in the next version, not this one. 79 sources restored. VERSION 1.9.245 → 1.9.246 (Task 455 history: worklog + git).
+const VERSION = '1.9.247';  // Task 457 (owner: 'In account section of configuration ui, addon access setting and option, after activating that it provides different configuration manifest url and when added it shows 403 error, even if it works then does syncs works for the main addon and the all config versions? and if user changes some settings then saved the configuration will it syncs or not after activation and new manifest url? Check first don't guess, do verify first if still syncs works for main addon and all config versions then add, if doesn't works then remove it without affecting any other configuration settings and options and without breaking anything. First fix the 403 error, create a new uuid yourself as a user and create a multiple config versions with different settings and check and verify for sync also, and again change the existing configuration settings and options for main addon and config versions and check again if syncs works or not, do as a real users does and verify everything end to end, don't guess only, don't break anything, make no mistakes... after saving the configuration after activating it automatically changes to this shows activity again, but the real manifest already stopped and shows 403 error... fix it also to instantly without breaking sync'). ADDON-ACCESS PROTECTION RETIRED per the owner's own gate — MEASURED FIRST (scripts/task457_addon_access_e2e.mjs against live production, real-user flow, probe accounts created AND cleaned up): ① THE 403 ROOT CAUSE: the Task-211 gate authenticates the enc credential against the COMPACT users table ONLY (bcrypt over users.password_hash) while the protect route mints the URL from the password verified against the V2 row (verifyUserGetConfigAndHash — v2-first) and the dashboard write path (saveUserConfig) NEVER writes the compact row → for dashboard-class accounts (how the owner's main uuid was created) EVERY freshly minted protected URL 403s immediately (measured live: /api/user-born account → protect → manifest 200 v1.9.246; /api/config/save-born account → protect → manifest 403 Forbidden — both classes created and probed as real users); ② CONFIG VERSIONS UNDER PROTECTION: dead BY DESIGN — version install URLs (/stremio/<uuid>-<versionId>/…) are credential-free doors, exactly what protection refuses (measured 403 with the protected-gate body), and NO authenticated version URL form exists → the owner's sync gate ('main addon AND all config versions') can never pass → REMOVE (owner's own if-doesn't-work-then-remove order; 'without affecting any other configuration settings and options'). REMOVED: POST /api/account/addon-mode + POST /api/account/trust/revoke (Task 404 routes), the request-path protect gate + eager load + addonProtectedMem + ADDON_PROTECTED_403 + uuidFromAccountSid (sole caller), the is-trusted addonProtected field, the UI Addon-access card + state + handlers, setAddonProtected/isAddonProtected/loadAddonProtectedUuids; task404_account_protection/prod_e2e/ui_smoke deleted with the feature, battery 25→24 suites. KEPT: the Task-211 enc-URL form (predates protection — how /api/user accounts install; manifest 200 pinned), trust + the ADDON_PASSWORD second factor on all gated routes, is-trusted {trusted, requiresAddonPassword}, the addon_protected column (no destructive migration). BOOT HEALING: retireAddonProtection() flips every still-flagged account back to open on first boot after this deploy — the owner's currently-403ing install serves again immediately. SAVE LATENCY (owner: 'fix it also to instantly without breaking sync'): the save press no longer awaits the LIVE provider key test (ensureSubtitleSaveReady ran runLiveKeyTest on EVERY save with stale verdicts — the 'Checking subtitle keys…' spinner before the request even started); the blocking rung is the sync wipe-guard alone; the live test fires in the BACKGROUND once the save is in flight and its all-rejected warning surfaces when it lands (cache-coherent: verdicts+signature stored). SYNC ANSWERS (measured, the owner's questions): main addon after activation + new manifest URL — YES once un-protected (open doors + enc form serve canonical v2 bytes: every dashboard save lands on the next manifest fetch); config versions — YES in open mode (library bridge per-version sids, untouched); under protection — NO (dead doors), which is the removal trigger. task457_retire_proof pins the retirement (static + live, feature cannot resurrect). VERSION 1.9.246 → 1.9.247.
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -1001,13 +1001,11 @@ async function segmentConfigMiddleware(req, res, next) {
   // here — that form IS the auth). Same resolved-identity vocabulary as the
   // gate above; /configure was already served config-agnostically at the top
   // of this middleware, so the dashboard stays reachable for the unlock.
-  const protectedIdentityUuid = uuidSegment
-    || (accountAliased ? uuidFromAccountSid(m[1].slice(1)) : null)
-    || (syncId && isAccountSegmentSid(syncId) ? uuidFromAccountSid(syncId) : null)
-    || (typeof req.query?.sync_id === 'string' && isAccountSegmentSid(req.query.sync_id.trim()) ? uuidFromAccountSid(req.query.sync_id.trim()) : null);
-  if (protectedIdentityUuid && addonProtectedMem.has(protectedIdentityUuid)) {
-    return res.status(403).json({ error: ADDON_PROTECTED_403 });
-  }
+  // Task 457: the Task 404 addon-protection gate that refused credential-free
+  // doors here was RETIRED (owner gate: sync must work for the main addon AND
+  // every config version; protected mode dead-ended the version installs by
+  // design — measured on the production e2e). Open doors serve again for
+  // every account; the Task-211 authenticated form keeps working alongside.
   // Task 232: an account-URL hit on a real resource (manifest / stream /
   // subtitles) is the app actually using the MAIN addon — stamp the durable
   // install hint (memory + throttled DB write, never on the critical path).
@@ -1310,15 +1308,10 @@ async function versionInstallMiddleware(req, res, next) {
     req.url = `/stremio/${uuid}/configure${query}${versionParam}`;
     return next();
   }
-  // Task 404: a version alias under a PROTECTED account refuses too — the
-  // version URL carries the account's uuid, i.e. the same bearer credential
-  // family the lock revokes. The configure rewrite above already returned,
-  // so the dashboard stays reachable; uuid is lowercased because
-  // VERSION_URL_RE matches case-insensitively while the Set stores
-  // store-case (lowercase) uuids.
-  if (addonProtectedMem.has(uuid.toLowerCase())) {
-    return res.status(403).json({ error: ADDON_PROTECTED_403 });
-  }
+  // Task 457: the Task 404 version-alias protection refusal is retired with
+  // the feature — this was the measured config-version killer (version doors
+  // are credential-free, exactly what protection refused, and no
+  // authenticated version URL form exists). Version installs serve again.
   // Version-aware install: resolve the snapshot, seed its store entry
   // (absent-only — page-POST parity, never clobbers), rewrite into the
   // proven s-form so segmentConfigMiddleware owns store resolution, fail-open
@@ -1507,20 +1500,19 @@ userStore.loadVersionSidOwners().then((n) => {
 // after boot, updated synchronously on toggle, zero added latency on the hot
 // stream door). The password-authenticated dashboard doors are NEVER gated —
 // the owner can always sign in and switch back.
-const addonProtectedMem = new Set();
-// One honest refusal body everywhere (the Task-285 r23 collapsed-shape
-// doctrine — no per-class variance for probers to fingerprint).
-const ADDON_PROTECTED_403 = 'This account protects its addon: install URLs require the authenticated form. Sign in to the dashboard — Account tab, Addon access — for the protected URL.';
-function uuidFromAccountSid(sid) {
-  // deterministic inverse of userStore.sidForUuid ('u' + uuid-without-dashes)
-  const h = String(sid || '').replace(/^u/, '');
-  if (!/^[0-9a-f]{32}$/i.test(h)) return null;
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20, 32)}`.toLowerCase();
-}
-userStore.loadAddonProtectedUuids().then((uuids) => {
-  for (const u of uuids) addonProtectedMem.add(u);
-  if (uuids.length) logger.log(`[${ADDON_NAME}] addon-protected accounts loaded: ${uuids.length}`);
-}).catch((e) => logger.log(`[${ADDON_NAME}] addon-protection eager load FAILED — every account stays open until the store is reachable: ${e?.message || e}`));
+// Task 457: ADDON-ACCESS PROTECTION RETIRED — one-time boot healing unlocks
+// any account the retired flag still marks protected, so its existing
+// installs (open or Task-211 enc forms) serve again from the first request
+// after this deploy. The addon_protected column itself stays in the schema
+// (no destructive migration); nothing reads it for enforcement anymore.
+(async () => {
+  try {
+    const n = await userStore.retireAddonProtection();
+    if (n) logger.log(`[${ADDON_NAME}] addon-access protection retired: ${n} protected account(s) unlocked`);
+  } catch (e) {
+    logger.log(`[${ADDON_NAME}] addon-protection retirement sweep failed (retries next boot): ${e?.message || e}`);
+  }
+})();
 // Task 253 run-2 (confirmed medium: stream-cache-no-retention-growth): the
 // Task 225 stream_cache table had INSERT/SELECT only — expired rows were never
 // deleted. Same boot + 24h retention pattern as uploads (mirrors cleanupOldUploads).
@@ -6788,110 +6780,30 @@ app.get('/api/config/is-trusted/:uuid',
     if (!userStore.isUuid(uuid)) return res.status(400).json({ error: 'Invalid UUID format' });
     if (!userStore.enabled()) return accountStoreUnavailable(res);
     const trusted = await userStore.isUUIDTrusted(uuid);
-    // Task 404: the Addon-access card reads the account's current auth mode
-    // here too (same no-store identity-GET discipline — time-varying).
-    const addonProtected = await userStore.isAddonProtected(uuid);
-    res.json({ trusted, requiresAddonPassword: ACCOUNT_ADDON_PASSWORD_SET, addonProtected });
+    // Task 457: the Task 404 addonProtected read is retired with the feature —
+    // the identity GET keeps { trusted, requiresAddonPassword } only.
+    res.json({ trusted, requiresAddonPassword: ACCOUNT_ADDON_PASSWORD_SET });
   } catch (error) {
     logger.error('isTrusted error:', error);
     res.status(500).json({ error: 'Failed to check trust status' });
   }
 });
 
-// ──────────── Task 404: ACCOUNT PROTECTION ROUTES ────────────
-// POST /api/account/addon-mode/:userUUID { password, addonPassword?, mode }
-// — the Addon-access card's switch. 'open' restores the pre-404 behavior
-// byte-for-byte (credential-free URL serves); 'protected' revokes every
-// credential-free door and leaves only the Task-211 authenticated form
-// (whose URL the response mints fresh: /stremio/<uuid>/<encryptedPassword>/
-// manifest.json — the same AES blob shape /api/user and /credential/reset
-// return, so the owner can copy-install immediately). Auth = the /update
-// shape exactly: real password (login-lock + recordLoginFailure parity),
-// second factor for untrusted accounts when ADDON_PASSWORD is set. Sync is
-// untouched by construction — the flag lives in users.addon_protected and
-// never enters config_data, the segment store or any snapshot.
-// POST /api/account/trust/revoke/:userUUID { password, addonPassword? }
-// — wires the store's untrustUUID (the hardening census's "untrustUUID
-// unwired" note): revoking re-arms the ADDON_PASSWORD second factor on
-// EVERY device (all nine gated routes). Trust re-grants on the next
-// password-proving write (the Task-200 doctrine — save/login always
-// trusts), so this is the "someone else had my password" recovery lever,
-// not a permanent ban. Same auth shape as the mode switch.
-function addonModeValidation(req, res, userUUID) {
-  if (!userUUID || !userStore.isUuid(userUUID)) { res.status(400).json({ error: 'Invalid UUID format' }); return null; }
-  const { password, addonPassword } = req.body || {};
-  if (!password) { res.status(400).json({ error: 'Password is required' }); return null; }
-  return { password, addonPassword };
-}
-
-app.post('/api/account/addon-mode/:userUUID', ...accountTier, async (req, res) => {
-  try {
-    const { userUUID } = req.params;
-    const creds = addonModeValidation(req, res, userUUID);
-    if (!creds) return;
-    const mode = req.body?.mode;
-    if (mode !== 'open' && mode !== 'protected') return res.status(400).json({ error: "mode must be 'open' or 'protected'" });
-    if (!userStore.enabled()) return accountStoreUnavailable(res);
-    const modeLock = loginLockState(userUUID);
-    if (modeLock.locked) return loginLockGate429(res, modeLock);
-    const [verified, isTrusted] = await Promise.all([
-      userStore.verifyUserGetConfigAndHash(userUUID, creds.password),
-      userStore.isUUIDTrusted(userUUID),
-    ]);
-    if (!verified) { recordLoginFailure(userUUID); return res.status(401).json({ error: 'Invalid UUID or password' }); }
-    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
-      if (!addonPasswordMatches(creds.addonPassword)) return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
-    }
-    clearLoginFailures(userUUID);
-    await userStore.setAddonProtected(userUUID, mode === 'protected');
-    if (mode === 'protected') addonProtectedMem.add(userUUID.toLowerCase());
-    else addonProtectedMem.delete(userUUID.toLowerCase());
-    const payload = { success: true, mode, addonProtected: mode === 'protected', installUrl: accountInstallUrl(req, userUUID) };
-    if (mode === 'protected') {
-      // Mint the Task-211 authenticated URL fresh — the client never handles
-      // the plaintext twice; the AES blob rides exactly like /api/user's.
-      payload.protectedInstallUrl = `${hostUrlFromReq(req).origin}/stremio/${userUUID}/${userStore.encryptText(creds.password)}/manifest.json`;
-    }
-    logger.log(`[addon-mode] ${userUUID.slice(0, 8)}… → ${mode} (ip ${xffClientKey(req)})`);
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(payload);
-  } catch (error) {
-    const msg = String(error?.message || error);
-    logger.error('Addon mode error:', msg.slice(0, 200));
-    if (/SECRET_KEY|bcrypt|store unavailable/i.test(msg)) return accountStoreUnavailable(res);
-    res.status(500).json({ error: 'Failed to set the addon access mode' });
-  }
-});
-
-app.post('/api/account/trust/revoke/:userUUID', ...accountTier, async (req, res) => {
-  try {
-    const { userUUID } = req.params;
-    const creds = addonModeValidation(req, res, userUUID);
-    if (!creds) return;
-    if (!userStore.enabled()) return accountStoreUnavailable(res);
-    const revokeLock = loginLockState(userUUID);
-    if (revokeLock.locked) return loginLockGate429(res, revokeLock);
-    const [verified, isTrusted] = await Promise.all([
-      userStore.verifyUserGetConfigAndHash(userUUID, creds.password),
-      userStore.isUUIDTrusted(userUUID),
-    ]);
-    if (!verified) { recordLoginFailure(userUUID); return res.status(401).json({ error: 'Invalid UUID or password' }); }
-    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
-      if (!addonPasswordMatches(creds.addonPassword)) return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
-    }
-    clearLoginFailures(userUUID);
-    await userStore.untrustUUID(userUUID);
-    logger.log(`[trust] ${userUUID.slice(0, 8)}… trusted status revoked (ip ${xffClientKey(req)})`);
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({ success: true, trusted: false, requiresAddonPassword: ACCOUNT_ADDON_PASSWORD_SET });
-  } catch (error) {
-    const msg = String(error?.message || error);
-    logger.error('Trust revoke error:', msg.slice(0, 200));
-    if (/SECRET_KEY|bcrypt|store unavailable/i.test(msg)) return accountStoreUnavailable(res);
-    res.status(500).json({ error: 'Failed to revoke the trusted status' });
-  }
-});
-
+// ──────────── Task 457: ACCOUNT PROTECTION ROUTES RETIRED ────────────
+// POST /api/account/addon-mode/:userUUID and POST /api/account/trust/revoke/
+// :userUUID (the Task 404 Addon-access card's server side) are REMOVED per the
+// owner's own gate: "check first … if still syncs works for main addon and all
+// config versions then add, if doesn't works then remove it". Measured on the
+// production e2e (scripts/task457_addon_access_e2e.mjs record): protection
+// dead-ends every config-version install BY DESIGN (credential-free version
+// doors are exactly what protection refuses, and no authenticated version URL
+// form exists), and the Task 211 gate verified against the compact users table
+// only — dashboard-created accounts' freshly minted protected URLs 403'd
+// immediately. The Task-211 enc-URL form itself predates protection and STAYS
+// (it is how /api/user accounts install; streams/subtitles/manifests all
+// serve). Trust (the ADDON_PASSWORD second-factor ladder) is untouched — only
+// the per-account protect toggle and its revoke button are gone.
+//
 // ──────────── Task 237: Danger Zone — PERMANENT ACCOUNT DELETION ────────────
 // DELETE /api/config/delete-user/:userUUID { password, addonPassword? }
 // aiometadata-parity (their addon.delete('/api/config/delete-user/:userUUID'))

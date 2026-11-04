@@ -4102,18 +4102,12 @@ function App() {
   const [accountTick, setAccountTick] = useState(0);
   const [requiresAddonPassword, setRequiresAddonPassword] = useState(false);
   const [accountAddonPassword, setAccountAddonPassword] = useState("");
-  // ── Task 404: ACCOUNT PROTECTION — Addon access card state ──
-  // addonAccess mirrors GET /api/config/is-trusted/:uuid ({ trusted, addonProtected });
-  // protectedUrl holds the server-minted Task-211 authenticated install URL
-  // (only the /api/account/addon-mode 'protected' response carries it — it is
-  // never stored anywhere else on the page). Arm = press-then-confirm, the
-  // codebase's destructive-action pattern (sibling: the legal-decline arm).
-  const [addonAccess, setAddonAccess] = useState(null);
-  const [addonAccessBusy, setAddonAccessBusy] = useState(false);
-  const [addonAccessMsg, setAddonAccessMsg] = useState(null); // { ok, text }
-  const [addonAccessArm, setAddonAccessArm] = useState(null); // null | 'protect' | 'open' | 'trust'
-  const [protectedUrl, setProtectedUrl] = useState("");
-  const [protectedUrlCopied, setProtectedUrlCopied] = useState(false);
+  // Task 457: the Task 404 Addon-access card (protect/unlock toggle, minted
+  // protected URL box, trust revoke) is RETIRED — the owner's own gate:
+  // protection must keep the main addon AND every config version syncing, and
+  // protected mode dead-ended the version installs by design (production e2e
+  // measured). Install URLs are open bearer forms again; the Task-211
+  // authenticated form keeps working for /api/user accounts.
   // Task 196: canonical snapshot (stableConfigJson form) of the config as
   // last saved/loaded for the open session; null = nothing saved yet. Lives
   // here — ABOVE the render-phase memos — because the configDirty memo
@@ -6261,7 +6255,7 @@ function App() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [trKeys, trCustomUrl, trCustomModel, trProvider, trProviders, trMulti, trEnabled]);
-  async function ensureSubtitleSaveReady() {
+  function ensureSubtitleWipeGuard() {
     // Task 423 WIPE GUARD — first save that would ERASE saved subtitle
     // settings asks once (the codebase's press-then-confirm pattern). The
     // save is a FULL-CONFIG overwrite: a fresh-booted dashboard (r30 — no
@@ -6295,37 +6289,12 @@ function App() {
         }
       }
     }
-    if (subtitlesDisabled) return null;
-    const setIds = SUB_KEY_IDS.filter((id) => (subKeys?.[id] || "").trim());
-    if (!setIds.length) {
-      // Task 285 r18 (user): the keyless layer (granite + natsuki + subtitlecat
-      // + anonymous OpenSubtitles) serves subtitle tracks with ZERO API keys —
-      // a zero-key, subtitles-ON save is a VALID configuration now. The old
-      // hard gate ("add at least one valid API key … or disable subtitles")
-      // forced every keyless user into zero-subtitle installs — the exact
-      // "not showing any single subtitles for any languages from all the
-      // subtitle sources" report. Removed.
-      return null;
-    }
-    let verdicts = subTest;
-    const fresh = subTestSig === subKeysSignature();
-    if (!verdicts || !fresh) {
-      try { verdicts = await runLiveKeyTest(); }
-      catch {
-        verdicts = Object.fromEntries(SUB_KEY_IDS.map((id) => [id, { provider: id, valid: false, message: "Test request failed", latencyMs: 0 }]));
-        setSubTest(verdicts);
-        setSubTestSig(subKeysSignature());
-      }
-    }
-    const anyValid = setIds.some((id) => verdicts?.[id]?.valid);
-    if (!anyValid) {
-      // Keys present but ALL rejected: no longer a save BLOCKER — the keyless
-      // layers still cover every selected language. Non-blocking warning:
-      // the save proceeds and the user is told the keys need fixing.
-      return { warn: "Saved — but every pasted API key was rejected by its provider. The built-in keyless layers still serve subtitles; fix or remove the keys in the Subtitles tab for deeper coverage." };
-    }
+    // Task 457: this guard is now the ONLY blocking rung of a save press —
+    // the live provider key test that used to follow (await runLiveKeyTest
+    // whenever verdicts were stale) moved to requestSave's background pass.
     return null;
   }
+
   // Task 267: the language dropdown — a closed box showing the chosen
   // country languages, opening an alphabetical list with accent-colored tick
   // marks beside the selected rows (tick sits in a reserved slot so it never
@@ -6585,9 +6554,18 @@ function App() {
     setSaveGateMsg(null);
     setSaveGateWipe(null);
     subSaveWarnRef.current = null;
+    // Task 457 (owner: "fix it also to instantly without breaking sync"): the
+    // save press no longer waits on the LIVE provider key test — that await
+    // ran on EVERY save with pasted keys whose verdicts had gone stale (the
+    // "Checking subtitle keys…" spinner before the request even started).
+    // The blocking rung is now the wipe guard ALONE (a pure local compare —
+    // instant). When pasted keys exist and their verdicts are stale, the live
+    // test fires in the BACKGROUND once the save is already in flight and its
+    // all-rejected warning surfaces when it lands — same honest text, the
+    // Task-285-r18 keyless layers already make the test non-fatal.
     setSubGateChecking(true);
     let gate = null;
-    try { gate = await ensureSubtitleSaveReady(); } catch { gate = null; } // keyless layers make the gate non-fatal
+    try { gate = ensureSubtitleWipeGuard(); } catch { gate = null; }
     setSubGateChecking(false);
     if (gate && gate.block) {
       setSaveGateMsg(gate.block);
@@ -6595,9 +6573,20 @@ function App() {
       setAccountMsg({ kind: "err", text: gate.block });
       return;
     }
-    if (gate && gate.warn) subSaveWarnRef.current = gate.warn;
     if (accountRef.current?.uuid) { void saveToAccount(); }
     else { setPw1(""); setPw2(""); setPw1Show(false); setPw2Show(false); setPwDialogOpen(true); }
+    if (!subtitlesDisabled) {
+      const setIds = SUB_KEY_IDS.filter((id) => (subKeys?.[id] || "").trim());
+      if (setIds.length && subTestSig !== subKeysSignature()) {
+        void runLiveKeyTest().then((verdicts) => {
+          const anyValid = setIds.some((id) => verdicts?.[id]?.valid);
+          if (!anyValid) {
+            setAccountMsg({ kind: "warn", text: "Saved — but every pasted API key was rejected by its provider. The built-in keyless layers still serve subtitles; fix or remove the keys in the Subtitles tab." });
+            setChipNote({ kind: "warn", text: "Subtitle keys rejected" });
+          }
+        }).catch(() => { /* the Subtitles tab's own Test button covers probe failures */ });
+      }
+    }
   }
   async function saveToAccount() {
     setSavingCfg(true); setAccountMsg(null);
@@ -7213,76 +7202,7 @@ function App() {
     setSecurityEmailBusy(false);
   }
 
-  // ── Task 404: ACCOUNT PROTECTION — Addon access handlers ──
-  // refreshAddonAccess mirrors the is-trusted identity GET (trusted + the
-  // account's current addon auth mode) whenever a session exists on the
-  // Account tab. setAddonMode / revokeAddonTrust post the session's real
-  // password (the same credential the save + activity-sync paths send) with
-  // the /update gate shape server-side; the addon-password second factor
-  // rides accountAddonPassword exactly like the delete flow. Actions are
-  // press-then-confirm armed (destructive-action pattern).
-  const refreshAddonAccess = useCallback(async () => {
-    const uuid = accountRef.current?.uuid;
-    if (!uuid) { setAddonAccess(null); return; }
-    try {
-      const res = await fetch(`/api/config/is-trusted/${encodeURIComponent(uuid)}`).then((r) => (r.ok ? r.json() : null));
-      if (res && typeof res === "object") setAddonAccess({ trusted: !!res.trusted, addonProtected: !!res.addonProtected });
-    } catch { /* keep the last known state */ }
-  }, []);
-  useEffect(() => {
-    if (activeTab === "account" && accountRef.current?.uuid) void refreshAddonAccess();
-  }, [activeTab, accountTick, refreshAddonAccess]);
-  async function postAddonAccess(path, body) {
-    const cred = activityCredRef.current;
-    if (!cred?.uuid || !cred.password) { setAddonAccessMsg({ ok: false, text: "Sign in first — this action verifies your account password." }); return null; }
-    setAddonAccessBusy(true); setAddonAccessMsg(null);
-    try {
-      const res = await fetch(path, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: cred.password, addonPassword: accountAddonPassword || undefined, ...body }),
-      });
-      const j = await res.json().catch(() => null);
-      if (!res.ok || !j?.success) {
-        setAddonAccessMsg({ ok: false, text: j?.error || `Request failed (${res.status}).` });
-        setAddonAccessArm(null);
-        setAddonAccessBusy(false);
-        return null;
-      }
-      setAddonAccessArm(null);
-      setAddonAccessBusy(false);
-      return j;
-    } catch {
-      setAddonAccessMsg({ ok: false, text: "Network error — try again." });
-      setAddonAccessBusy(false);
-      return null;
-    }
-  }
-  async function setAddonMode(mode) {
-    const uuid = activityCredRef.current?.uuid;
-    if (!uuid) return;
-    const j = await postAddonAccess(`/api/account/addon-mode/${encodeURIComponent(uuid)}`, { mode });
-    if (!j) return;
-    setAddonAccess((prev) => ({ trusted: prev?.trusted || false, addonProtected: !!j.addonProtected }));
-    if (j.protectedInstallUrl) { setProtectedUrl(j.protectedInstallUrl); setProtectedUrlCopied(false); }
-    setAddonAccessMsg({ ok: true, text: mode === "protected"
-      ? "Addon protected — the open install URL has stopped working. Copy the protected URL below and reinstall it in Stremio."
-      : "Addon unlocked — the open install URL works again (no reinstall needed on previously installed open URLs)." });
-  }
-  async function revokeAddonTrust() {
-    const uuid = activityCredRef.current?.uuid;
-    if (!uuid) return;
-    const j = await postAddonAccess(`/api/account/trust/revoke/${encodeURIComponent(uuid)}`, {});
-    if (!j) return;
-    setAddonAccess((prev) => ({ addonProtected: prev?.addonProtected || false, trusted: false }));
-    setAddonAccessMsg({ ok: true, text: "Trusted status revoked — every device is asked for the addon password again on the next account action. It re-grants after your next password-verified save." });
-  }
-  function copyProtectedUrl() {
-    if (!protectedUrl) return;
-    let res = false;
-    try { res = copyTextSync(protectedUrl); } catch { res = false; }
-    setProtectedUrlCopied(res);
-    if (res) window.setTimeout(() => setProtectedUrlCopied(false), 1500);
-  }
+  // Task 457: the Task 404 addon-access handlers are retired with the card.
 
   // Task 232: consume the pending ?version= activation once the login has
   // restored this uuid's library. Fires only when (a) a version param is
@@ -10589,47 +10509,9 @@ function App() {
                 securityEmailMsg ? h("p", { role: "status", style: { margin: 0, color: securityEmailMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", lineHeight: 1.5 } }, securityEmailMsg.text) : null,
               ),
             ) : null,
-            // ── Task 404: Addon access — account protection (signed-in only).
-            // Sits between Security Email and the Danger Zone (Task-388 order
-            // kept). Mode toggle + protected-URL copy + trust revoke — every
-            // action password-verified server-side, armed press-then-confirm.
-            accountRef.current?.uuid ? h("section", { className: "section" },
-              h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(ShieldIcon, { size: 14 }), "Addon access")),
-              h("div", { style: { display: "grid", gap: "8px" } },
-                h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
-                  h("span", { style: { fontSize: "0.85rem", color: "var(--muted)" } }, "Install URL access"),
-                  h("strong", { style: { fontSize: "0.85rem", color: addonAccess?.addonProtected ? "#d9a03f" : "var(--success)" } },
-                    addonAccess == null ? "…" : (addonAccess.addonProtected ? "Protected (auth URL)" : "Open (anyone with the link)")),
-                ),
-                h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } },
-                  "Open: your install URL works anywhere without a password — the usual setup. Protected: only the authenticated install URL (which embeds a private key) can stream; anyone who grabs the plain link is refused, and your Stremio /stream keeps working because the key rides the URL itself. Your dashboard login is never affected."),
-                h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-                  addonAccess?.addonProtected
-                    ? h("button", { className: "button", type: "button", disabled: addonAccessBusy, onClick: () => (addonAccessArm === "open" ? void setAddonMode("open") : setAddonAccessArm("open")) },
-                        addonAccessArm === "open" ? "Really unlock? Press again" : (addonAccessBusy ? "Working…" : "Unlock addon"))
-                    : h("button", { className: "button", type: "button", style: { borderColor: "#d9a03f", color: "#d9a03f" }, disabled: addonAccessBusy, onClick: () => (addonAccessArm === "protect" ? void setAddonMode("protected") : setAddonAccessArm("protect")) },
-                        addonAccessArm === "protect" ? "Really protect? Press again" : (addonAccessBusy ? "Working…" : "Protect addon")),
-                  addonAccessArm ? h("button", { className: "button ghost", type: "button", disabled: addonAccessBusy, onClick: () => setAddonAccessArm(null) }, "Cancel") : null,
-                ),
-                addonAccess?.addonProtected && protectedUrl ? h("div", { style: { display: "grid", gap: "6px", padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--line)", background: "var(--surface-2)" } },
-                  h("strong", { style: { fontSize: "0.9rem" } }, "Your protected install URL"),
-                  h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Copy this and install it in Stremio (or press Install). It carries a private key — treat it like a password. The old open URL is dead while protection is on."),
-                  h("div", { style: { display: "flex", gap: "8px" } },
-                    h("input", { type: "text", readOnly: true, value: protectedUrl, onFocus: (e) => { try { e.target.select(); } catch {} }, "aria-label": "Protected install URL", style: { flex: 1, color: "var(--muted)", minWidth: 0 } }),
-                    h("button", { className: "button", type: "button", onClick: copyProtectedUrl, style: { flexShrink: 0 } }, protectedUrlCopied ? "Copied!" : "Copy"),
-                  ),
-                ) : null,
-                requiresAddonPassword ? h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", paddingTop: "4px" } },
-                  h("div", { style: { display: "grid", gap: "2px" } },
-                    h("span", { style: { fontSize: "0.85rem", color: "var(--muted)" } }, "Trusted status"),
-                    h("span", { style: { fontSize: "0.76rem", color: "var(--subtle)" } }, addonAccess?.trusted ? "Granted — devices skip the addon-password second factor" : "Not granted — every account action asks for the addon password"),
-                  ),
-                  addonAccess?.trusted ? h("button", { className: "clear-button", type: "button", style: { flex: "none", color: "var(--danger)", border: "1px solid color-mix(in srgb, var(--danger) 40%, transparent)", borderRadius: "8px", padding: "6px 12px" }, disabled: addonAccessBusy, onClick: () => (addonAccessArm === "trust" ? void revokeAddonTrust() : setAddonAccessArm("trust")) },
-                    addonAccessArm === "trust" ? "Really revoke? Press again" : "Revoke") : null,
-                ) : null,
-                addonAccessMsg ? h("p", { role: "status", style: { margin: 0, color: addonAccessMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", lineHeight: 1.5 } }, addonAccessMsg.text) : null,
-              ),
-            ) : null,
+            // Task 457: the Addon access card is retired (protection removed —
+            // the owner's sync gate: main addon AND every config version must
+            // keep working; protected mode dead-ended version installs).
             // ── Task 237: Danger Zone — red warning styling; Reset for EVERY
             // user (fresh + signed-in), Permanently delete ONLY for signed-in
             // users (both confirm-gated, Task 216 button order).

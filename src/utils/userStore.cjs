@@ -755,36 +755,19 @@ async function untrustUUID(userUUID) {
   await runQuery('DELETE FROM trusted_uuids WHERE user_uuid = $1', [userUUID]);
 }
 
-// ── Task 404: ADDON AUTH MODE (account protection) ────────────────────────
-// setAddonProtected / isAddonProtected — the users.addon_protected column
-// (DEFAULT 0). isAddonProtected answers FALSE for unknown uuids, unset
-// columns and store outages-adjacent states it cannot read (initialize
-// failure throws — callers on the request path use the boot eager-load map
-// instead; this API is for the toggle route and tests).
-async function setAddonProtected(userUUID, protectedMode) {
+// ── Task 457: ADDON PROTECTION RETIRED (boot healing) ─────────────────────
+// The Task 404 per-account protect toggle is gone (owner gate: sync must work
+// for the main addon AND every config version — protected mode dead-ended the
+// credential-free version installs by design, measured on the production e2e).
+// The addon_protected COLUMN stays in the schema (no destructive migration);
+// this one-time sweep unlocks any account the retired flag still marks so
+// their existing installs serve again from the first post-deploy request.
+// Idempotent: every boot runs it, only flagged rows change.
+async function retireAddonProtection() {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
-  if (!isUuid(userUUID)) throw new Error('invalid user uuid format');
-  if (!addonProtectedColumnOk) throw new Error('addon_protected column unavailable');
-  await runQuery('UPDATE users SET addon_protected = ? WHERE uuid = ?', [protectedMode ? 1 : 0, userUUID]);
-}
-
-async function isAddonProtected(userUUID) {
-  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
-  if (!isUuid(userUUID)) return false;
-  if (!addonProtectedColumnOk) return false;
-  const row = await getQuery('SELECT addon_protected FROM users WHERE uuid = $1', [userUUID]);
-  return !!(row && Number(row.addon_protected) === 1);
-}
-
-// Boot eager-load for the request-path gate (the version_sids provenance-map
-// pattern): one SELECT of every protected uuid into a module Set, refreshed
-// here and on every toggle. The request path reads the Set synchronously —
-// zero added latency on the hot stream door.
-async function loadAddonProtectedUuids() {
-  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
-  if (!addonProtectedColumnOk) return [];
-  const rows = await getQueryAll('SELECT uuid FROM users WHERE addon_protected = 1');
-  return rows.map((r) => String(r.uuid || '').toLowerCase());
+  if (!addonProtectedColumnOk) return 0;
+  const r = await runQuery('UPDATE users SET addon_protected = 0 WHERE addon_protected = 1', []);
+  return (r && (r.changes ?? r.rowCount ?? r.affectedRows)) || 0;
 }
 
 // ── Task 237: PERMANENT ACCOUNT DELETION (user-ordered Danger Zone) ────────
@@ -2315,7 +2298,7 @@ module.exports = {
   // Task 434: inactivity prune (PRUNE_INTERVAL / PRUNE_MAX_DAYS)
   pruneInactiveUsers, startPruneLoop, pruneIntervalSeconds, pruneMaxDays,
   // Task 404: addon auth mode (account protection)
-  setAddonProtected, isAddonProtected, loadAddonProtectedUuids,
+  retireAddonProtection,
   sidForUuid, isUuid, rehydrateIntoSyncStore, listAccountUuids,
   saveUpload, getUpload, cleanupOldUploads, uploadsDayBytes,
   // Task 232: install hints

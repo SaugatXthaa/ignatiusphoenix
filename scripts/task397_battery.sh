@@ -38,7 +38,6 @@ SUITES=(
   task394_egress_closure_unit.mjs
   task393_consent_unit.mjs
   task398_account_protection_unit.mjs
-  task404_account_protection.mjs
   task408_4k_sources_unit.mjs
   task100_unit.mjs
   task124_unit.mjs
