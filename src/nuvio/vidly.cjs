@@ -59,6 +59,34 @@
 // injected on every rewritten child incl. EXT-X-MEDIA audio+subtitle URIs —
 // rewriteM3u8Urls handles those). NO bytes are served by this addon (no
 // gotaku-style routes needed) — upstream serves plain, unencrypted HLS.
+//
+// ── Task 465 — the Render-egress IP lock, measured and dealt with ───────────
+// SYMPTOM: 0% delivery from Render while sandbox works. MEASURED matrix
+// (scripts/task465_*, this session, nothing guessed):
+//   - vidly.pro 403s EVERY surface (root, /movie/*, /api/sources) from Render
+//     egress: ~300ms, EMPTY body — a Cloudflare WAF IP rule, not a challenge,
+//     not weather (stable across hours; Task 464 Q-sweep saw the same 0%).
+//   - the sandbox (different egress) 200s the same URLs with the full sealed
+//     flight payload + token and a working /api/sources round-trip.
+//   - NO family mirror is the same app (vidly.tv/net/org/io, cineby.me probed:
+//     no __next_f flight, no sealed payload).
+//   - every public relay ladder is DEAD for this class, each measured: （
+//     allorigins 520/522/500, codetabs 522/12s-timeout, corsproxy.io 403,
+//     cors.lol hard-429 quota on the 2nd call, cors.workers.dev 429,
+//     thingproxy dead, corsfix 400 (registered origins only), r.jina.ai 401
+//     auth-wall, Wayback SPN >60s latency — unusable inside the 30s cap).
+//   - Render egress is IPv4-only (api6.ipify fails from prod) — no v6 bypass.
+// THE HONEST HEALING LEVER (this change): an owner-configured outbound proxy.
+// VIDLY_PROXY_URL (or STREAMS_OUTBOUND_PROXY) wires an undici ProxyAgent as a
+// PRE-rung above plain/got for the SITE_BASE dials ONLY (embed page +
+// /api/sources). Stream hosts (rousav/streamrip/workers.dev) deliberately stay
+// DIRECT — measured serving Render fine since Task 452, and the owner's proxy
+// must never become a playback choke point. DEFAULT OFF: without the env var
+// every byte of this file behaves exactly as before. With it, connect-time DNS
+// pinning necessarily happens at the proxy egress (inherent to tunneling; the
+// entry name-policy and final-hop asserts stay armed on every proxy dial).
+// Same lever heals the whole class (vidy city-seeds, kinoger, animotvslash
+// wp-json) by pointing STREAMS_OUTBOUND_PROXY at any clean egress.
 
 'use strict';
 
@@ -69,6 +97,35 @@ const SITE_BASE = 'https://vidly.pro';
 const REFERER = 'https://vidly.pro/';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const REQUEST_TIMEOUT_MS = 12000;
+
+// Task 465: optional outbound proxy for the vidly.pro surfaces (see the file
+// header). Read ONCE at require-time — on Render the env var must be set in
+// the dashboard so it is present at boot.
+const PROXY_URL = String(process.env.VIDLY_PROXY_URL || process.env.STREAMS_OUTBOUND_PROXY || '').trim();
+let _proxyAgentPromise = null;
+function proxyAgent() {
+  if (!PROXY_URL) return Promise.resolve(null);
+  if (!_proxyAgentPromise) {
+    _proxyAgentPromise = import('undici')
+      .then(({ ProxyAgent }) => new ProxyAgent(PROXY_URL))
+      .catch(() => null); // a broken proxy URL degrades to the direct rungs — never a boot failure
+  }
+  return _proxyAgentPromise;
+}
+
+// Proxy pre-rung transport. Returns null when no proxy is configured (the
+// caller falls through to the direct rungs) — callers never need to know.
+async function guardedProxyFetch(url, { headers, timeout }) {
+  const parsed = assertPublicProbeEntry(url); // name policy BEFORE any socket
+  const agent = await proxyAgent();
+  if (!agent) return null;
+  const { fetch: undiciFetch } = await import('undici');
+  const r = await undiciFetch(parsed.href, {
+    headers, redirect: 'follow', signal: AbortSignal.timeout(timeout), dispatcher: agent,
+  });
+  assertPublicFinalHopUrl(r && r.url); // the adopted hop must be public
+  return r;
+}
 
 // Hosts whose whole tree needs the vidly Referer (measured 403/preview/401
 // without). The WHOLE rousav.tech family is vidly's own stream infra — img/
@@ -136,8 +193,24 @@ const BODY_CAP = 4 * 1024 * 1024; // pages + playlists measure well under 200KB
 // on the got walk, connect-time DNS + adopted-hop re-check on the plain rung,
 // bounded bodies on both. plainFirst (measured: plain fetch passes vidly's
 // Cloudflare edges; the got-scraping rung rescues a challenge flap).
-async function guardedText(url, { headers = {}, timeout = REQUEST_TIMEOUT_MS, plainFirst = true } = {}) {
+async function guardedText(url, { headers = {}, timeout = REQUEST_TIMEOUT_MS, plainFirst = true, proxy = false } = {}) {
   assertPublicProbeEntry(url); // policy before any socket
+  if (proxy && PROXY_URL) {
+    // rung 0 (only when an outbound proxy is configured): ride the proxy.
+    // Non-2xx THROUGH the proxy falls through to the direct rungs below —
+    // the proxy egress may itself be gated while direct is not (multi-vantage).
+    try {
+      const r = await guardedProxyFetch(url, { headers, timeout });
+      if (r && r.ok) {
+        const text = (await boundedProbeText(r, BODY_CAP)) || '';
+        return { status: r.status, text };
+      }
+      if (r && r.body) { try { await r.body.cancel(); } catch { } }
+    } catch (e) {
+      if (e && (String(e.code || '').startsWith('EGRESS_') || String(e?.message || '').startsWith('EGRESS_'))) throw e;
+      // proxy transport failure → the direct rungs below
+    }
+  }
   if (plainFirst) {
     // rung 1: plain undici fetch THROUGH the guarded dispatcher (entry + DNS
     // + connect-time per dial + final hop — the redirect-SSRF class closed).
@@ -184,7 +257,7 @@ async function guardedText(url, { headers = {}, timeout = REQUEST_TIMEOUT_MS, pl
 }
 
 async function fetchPage(url) {
-  const { status, text } = await guardedText(url, { headers: BROWSER_HEADERS });
+  const { status, text } = await guardedText(url, { headers: BROWSER_HEADERS, proxy: true });
   if (status !== 200 || !text) throw new Error(`vidly page ${status} for ${url}`);
   return text;
 }
@@ -249,7 +322,7 @@ const API_HEADERS = {
 
 async function fetchProviderSources(media, provider, token) {
   const url = `${SITE_BASE}/api/sources?${vpParams(media, provider, token)}`;
-  const { status, text } = await guardedText(url, { headers: API_HEADERS });
+  const { status, text } = await guardedText(url, { headers: API_HEADERS, proxy: true });
   if (status !== 200 || !text) throw new Error(`vidly api ${status} for ${provider}`);
   const body = text.trim().startsWith('v1.') ? unseal(text.trim()) : JSON.parse(text);
   return body && Array.isArray(body.streams) ? body.streams : [];
@@ -501,7 +574,7 @@ async function getStreams({ tmdbId, mediaType, season, episode, title, isAnime }
   return [...rows, ...animeRows];
 }
 
-// Test seam (task452 unit suite)
+// Test seam (task452 unit suite + task465 proxy suite)
 module.exports = {
   unseal,
   deriveWords,
@@ -522,4 +595,8 @@ module.exports = {
   SITE_BASE,
   REFERER,
   ROUSAV_RE,
+  guardedText,
+  guardedProxyFetch,
+  proxyAgent,
+  PROXY_URL_ENV: () => PROXY_URL,
 };

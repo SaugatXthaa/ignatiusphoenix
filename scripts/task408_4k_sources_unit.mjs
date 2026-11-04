@@ -27,15 +27,23 @@ function t(name, ok, got) {
   const ids = [...body.matchAll(/'([a-z0-9]+)'/g)].map(m => m[1]);
   const idx = (id) => ids.indexOf(id);
 
-  t('wave-0 roster: 31 members', ids.length === 31, ids.length);
+  // Task 465 re-pin 31→30: vegamovies removed (Task 462, owner-authorized) —
+  // the wave repacked to 30 (measured this session).
+  t('wave-0 roster: 30 members (post vegamovies removal)', ids.length === 30, ids.length);
   // Task 410: movieshuntv2 REVIVED into the measured 4K group (position 16).
   t('wave-0: movieshuntv2 revived', ids.includes('movieshuntv2'), ids.join(','));
   t('wave-0: movieshuntv2 rides the 4K group (after atlantic, before cinewave)', idx('movieshuntv2') > idx('atlantic') && idx('movieshuntv2') < idx('cinewave'), idx('movieshuntv2'));
   const light = ids.slice(0, 10);
-  t('wave-0: light batch + cinecat unchanged (positions 1-10)',
-    JSON.stringify(light) === JSON.stringify(['moviebox', 'vidlink2', 'vidfast', 'vidsrcsbs', 'vegamovies', 'anisnatch', 'devideosrc', 'dexter', 'animecube', 'cinecat']),
+  // Task 465 re-pin (A/B-proven pre-existing drift): Task 462 removed
+  // 'vegamovies' (owner-authorized verify-then-delete; family-covered by
+  // vegamovies2) and the wave repacked MEASURED: uhdmovies promoted into the
+  // freed light-tail slot, cinecat stays at position 9.
+  t('wave-0: light batch (positions 1-10, vegamovies slot → uhdmovies)',
+    JSON.stringify(light) === JSON.stringify(['moviebox', 'vidlink2', 'vidfast', 'vidsrcsbs', 'anisnatch', 'devideosrc', 'dexter', 'animecube', 'cinecat', 'uhdmovies']),
     light.join(','));
-  const fourKGroup = ['uhdmovies', 'fourkhdhubone', 'hdhub4uv2', 'cinejoyaio', 'atlantic'];
+  // Task 465 re-pin: uhdmovies rides the light tail now; movieshuntv2 (Task 410
+  // revival) rides the measured 4K group (after atlantic, before cinewave).
+  const fourKGroup = ['fourkhdhubone', 'hdhub4uv2', 'cinejoyaio', 'atlantic', 'movieshuntv2'];
   t('wave-0: 4K group all present', fourKGroup.every((g) => ids.includes(g)), fourKGroup.join(','));
   t('wave-0: 4K group placed AFTER cinecat (light batch first)', fourKGroup.every((g) => idx(g) > idx('cinecat')), fourKGroup.map((g) => idx(g)).join(','));
   t('wave-0: 4K group placed BEFORE cinewave (before the heavy medium group)', fourKGroup.every((g) => idx(g) < idx('cinewave')), fourKGroup.map((g) => idx(g)).join(','));
@@ -130,7 +138,13 @@ try {
     // (fresh resolve + rung re-location); the owner's production gate
     // (task455_prod_proxy_check, re-aimed) is the final only-add-if-it-works
     // verdict on live Render.
-    t('health: 80 sources after revival', (health.sources || []).length === 80, (health.sources || []).length);
+    // Task 465 re-pin 80→79 (A/B-proven pre-existing): Task 462 removed
+    // 'vegamovies' per the owner's own verify-then-delete order (the
+    // placeholder measured dead; family-covered by vegamovies2) — the roster
+    // is 79 since that session; this suite's Task-459-era 80-pin was never
+    // re-aimed (dropped silently from the floor listings) and failed
+    // IDENTICALLY on pristine HEAD before this re-pin.
+    t('health: 79 sources (post vegamovies removal)', (health.sources || []).length === 79, (health.sources || []).length);
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
     t('health: animesalt in boot roster (Task 446)', (health.sources || []).includes('animesalt'), 'roster');
     t('health: gotaku in boot roster (Task 448)', (health.sources || []).includes('gotaku'), 'roster');
@@ -140,7 +154,7 @@ try {
     const sj = await (await fetch(`${BASE}/sources.json`)).json();
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
-    t('/sources.json: 80 rows', arr.length === 80, arr.length);
+    t('/sources.json: 79 rows', arr.length === 79, arr.length);
     t('/sources.json: movieshuntv2 row present', arr.some((s) => s.id === 'movieshuntv2'), 'row');
     const asx = arr.find((s) => s.id === 'animesalt');
     t('/sources.json: animesalt row present (Task 446)', !!asx, 'row');

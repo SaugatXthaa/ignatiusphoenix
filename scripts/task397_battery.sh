@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Task 397/400 runner, Task-420 roster re-alignment (owner-approved);
-# Task-426 roster extension: +task426_translation_unit (25 suites).
-# Authoritative battery: 25 suites (see agent.md §1). Usage:
+# Task-426 roster extension: +task426_translation_unit. Array now carries 24 suites
+# (later roster churns retired one without re-counting the header).
+# Authoritative battery: 24 suites (see agent.md §1). Usage:
 #   bash scripts/task397_battery.sh              # full run, one server boot
 #   bash scripts/task397_battery.sh <first> <last>  # 1-based chunk (sandbox-safe)
 # task266_e2e_config expects a pre-booted server on :7333 (its documented
@@ -10,7 +11,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 FIRST="${1:-1}"
-LAST="${2:-25}"
+LAST="${2:-24}"  # 24 SUITES entries — a 25 defaulted LAST past the array end (SUITES[24] unbound, seen live this session)
 LOG=/tmp/task397_battery_c${FIRST}-${LAST}.log
 : > "$LOG"
 

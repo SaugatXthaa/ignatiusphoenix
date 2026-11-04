@@ -138,16 +138,32 @@ export class Cineby extends Source {
     const EMPTY_RETRY_MAX = 1;
     const EMPTY_RETRY_DELAY_MS = 2000;
 
+    // Task 465 SIGNATURE FIX (measured): the Task-357 handoff called the filmu
+    // engine POSITIONALLY; Task 452's vidly.cjs getStreams takes an OPTIONS
+    // OBJECT. The positional call destructured the number → tmdbId undefined →
+    // '/movie/undefined' 404 → provider 0 (the exact log line the Task-464
+    // Q-sweep misread as an 'engine probe shape'). Invisible until now: the
+    // prod-egress 403 zeroed BOTH sources so cineby's structural zero could
+    // not present itself. Object shape = the Vidly.js caller parity.
+    const callProvider = () => mod.getStreams({
+      tmdbId: String(tmdbId.id),
+      mediaType, // 'movie' | 'tv' — vidly.cjs maps both to its internal kind
+      season: tmdbId.season || undefined,
+      episode: tmdbId.episode || undefined,
+      title: name,
+      isAnime: false, // anime TMDB ids ride the /tv route (measured); the AniList Katana leg stays a vidly-source bonus
+    });
+
     const preloaded = { title: name, year: year ? String(year) : '', imdbId };
 
     let streams;
     try {
       streams = await Promise.race([
         (async () => {
-          let out = await mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null, preloaded);
+          let out = await callProvider();
           for (let attempt = 0; Array.isArray(out) && out.length === 0 && attempt < EMPTY_RETRY_MAX; attempt++) {
             await new Promise(r => setTimeout(r, EMPTY_RETRY_DELAY_MS));
-            out = await mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null, preloaded);
+            out = await callProvider();
           }
           return out;
         })(),

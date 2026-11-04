@@ -69,7 +69,9 @@ function tskip(name) { skip += 1; console.log(`  SKIP ${name}`); }
   // per the owner's direct order — the egress-IP binding is now defeated at
   // the transport layer (connection-pinned dispatcher + 403 self-heal);
   // the vidly roster assertion below stays — vidly remains.
-  t('A31 task408 re-pinned to 80 (Task 459 restore), vidly roster kept', s408.includes('80 sources') && s408.includes('vidly in boot roster'), 'pin');
+  // Task 465 re-aim: task408's roster pin now reads 79 (Task-462 owner-authorized
+  // vegamovies removal, A/B-proven pre-existing drift); the vidly roster pin stays.
+  t('A31 task408 re-pinned to 79 (Task 465: Task-462 vegamovies removal), vidly roster kept', s408.includes("length === 79") && s408.includes('vidly in boot roster'), 'pin');
 }
 
 // ── Part B: crypto vectors (measured) ────────────────────────────────────────
