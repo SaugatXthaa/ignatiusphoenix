@@ -1326,6 +1326,19 @@ async function resolveFileUrl(fileId, fileName) {
       // Fetcher/got remain the fallback ladder for the CF-class weather.
       const gamerHtml = await fetchText(gamerUrl, { referer: HUBCLOUD_BASE + '/', preferPlain: true });
 
+      // Task 462: bridge-parse telemetry — the post-1.9.253 production rounds
+      // settled 0/4 with zero chain-failure lines visible, and the served-page
+      // class became the suspect (a cloudfront JS bootstrap was measured atop
+      // the page through one relay). One honest line per bridge parse: bytes +
+      // pattern counts, so any future round reads the served-page class
+      // straight from the chain's own context.
+      console.log(`[MoviesDrive]     bridge parse: ${gamerHtml.length} bytes`
+        + ` r2=${(gamerHtml.match(/r2\.cloudflarestorage\.com/gi) || []).length}`
+        + ` pd=${(gamerHtml.match(/pixeldrain\.(?:dev|com)\/u\//gi) || []).length}`
+        + ` pixel=${(gamerHtml.match(/pixel\.hubcloud\./gi) || []).length}`
+        + ` worker=${(gamerHtml.match(/workers\.dev\//gi) || []).length}`
+        + ` dlphp=${(gamerHtml.match(/dl\.php\?/gi) || []).length}`);
+
       // pixel.hubcloud.cx URL → redirects to googleusercontent (preferred — Range via /range-proxy)
       // Task 343 (run-13 finding ⑤): every upstream-adopted URL that later
       // DIALS or SHIPS is policy-checked AT ADOPTION (fail-closed — a refused
