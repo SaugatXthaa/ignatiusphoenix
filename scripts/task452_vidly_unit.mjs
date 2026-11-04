@@ -65,10 +65,11 @@ function tskip(name) { skip += 1; console.log(`  SKIP ${name}`); }
   t('A30 SOURCE_TAGS vidly row', cfg.includes("'vidly':          ['HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime']"), 'tags');
 
   const s408 = fs.readFileSync(`${ROOT}/scripts/task408_4k_sources_unit.mjs`, 'utf8');
-  // Task 456 re-aim back to 79: the Task 455 'nekowatch' source was removed
-  // (relay binds the resolver's egress IP — /proxy replay 403s upstream);
+  // Task 459 re-aim back to 80: the Task 455 'nekowatch' source was RESTORED
+  // per the owner's direct order — the egress-IP binding is now defeated at
+  // the transport layer (connection-pinned dispatcher + 403 self-heal);
   // the vidly roster assertion below stays — vidly remains.
-  t('A31 task408 re-pinned back to 79 (Task 456 removal), vidly roster kept', s408.includes('79 sources') && s408.includes('vidly in boot roster'), 'pin');
+  t('A31 task408 re-pinned to 80 (Task 459 restore), vidly roster kept', s408.includes('80 sources') && s408.includes('vidly in boot roster'), 'pin');
 }
 
 // ── Part B: crypto vectors (measured) ────────────────────────────────────────

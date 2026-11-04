@@ -123,16 +123,24 @@ try {
     // binds the resolver's egress IP (Render egress is per-connection), /proxy
     // replay 403s upstream 100% reproducibly; removed per the owner's own
     // 'Only add if it works' gate (worklog Task 455 records + Task 456).
-    t('health: 79 sources after revival', (health.sources || []).length === 79, (health.sources || []).length);
+    // Task 459 re-pin 79→80: 'nekowatch' RESTORED per the owner's direct order
+    // ('Make it work and make sure to add if it works') — the egress-IP binding
+    // is now defeated at the transport layer (connection-pinned dispatcher:
+    // mint+replay share one TCP flow ⇒ one egress IP) + a bounded 403 self-heal
+    // (fresh resolve + rung re-location); the owner's production gate
+    // (task455_prod_proxy_check, re-aimed) is the final only-add-if-it-works
+    // verdict on live Render.
+    t('health: 80 sources after revival', (health.sources || []).length === 80, (health.sources || []).length);
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
     t('health: animesalt in boot roster (Task 446)', (health.sources || []).includes('animesalt'), 'roster');
     t('health: gotaku in boot roster (Task 448)', (health.sources || []).includes('gotaku'), 'roster');
     t('health: vidly in boot roster (Task 452)', (health.sources || []).includes('vidly'), 'roster');
+    t('health: nekowatch in boot roster (Task 459 restore)', (health.sources || []).includes('nekowatch'), 'roster');
 
     const sj = await (await fetch(`${BASE}/sources.json`)).json();
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
-    t('/sources.json: 79 rows', arr.length === 79, arr.length);
+    t('/sources.json: 80 rows', arr.length === 80, arr.length);
     t('/sources.json: movieshuntv2 row present', arr.some((s) => s.id === 'movieshuntv2'), 'row');
     const asx = arr.find((s) => s.id === 'animesalt');
     t('/sources.json: animesalt row present (Task 446)', !!asx, 'row');

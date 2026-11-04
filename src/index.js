@@ -218,7 +218,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.248';  // Task 458 (owner: 'sorry for interrupting, also check how the sources is decreased from 80 to 79, check and find, dont break anything, now continue from where i interrupted you. and complete the task.' + 'Make sure configuration ui sync works for all main addon and all config versions, do verify end to end don\'t guess only and don\'t break anything.' + 'Also fix this 4khdhub FSL streams are not seekable, make it seekable without breaking playability. And also do check for other servers, don\'t guess and don\'t break anything.'). THREE ANSWERS, all measured before a line of code: \u2460 80\u219279 SOURCES QUESTION — answered from the recorded evidence, no data loss: Task 455 added nekowatch.xyz as the 80th source (v1.9.245, b7594b5); the Task-455-records production spot-check (ab42f74) PROVED its signed /proxy/hls relay binds the RESOLVER egress IP (Render egress is per-connection \u2192 every /proxy replay 403s upstream, \u00d716+ across 4 fresh signatures, 100% reproducible) \u2192 Task 456 (v1.9.246, 9caece7) surgically removed it per the owner\'s own only-add-if-it-works gate \u2192 79 sources since, re-verified live this session (manifest carries no nekowatch row; health 79). scripts/task455_prod_proxy_check.mjs kept as the dormant production gate for any re-attempt. \u2461 SYNC VERIFIED END TO END, nothing to fix \u2014 scripts/task458_sync_e2e.mjs on live production, real-user flow, probe account created AND deleted after: /api/config/save create \u2192 dashboard load (/api/config/load) echoes S1 byte-shape \u2192 main manifest door 200 \u2192 library PUT mints 2 config versions with DIFFERENT settings \u2192 BOTH version doors 200 \u2192 each version sid serves ITS OWN distinct bytes through the public sid door (per-version settings intact) AND inherits the account subtitle setting (Task 285 r5 pin) \u2192 main re-save (settings change, 1186-1754ms wall) \u2192 load serves S2 (main addon syncs) \u2192 version doors still 200 and each sid STILL serves its own untouched bytes (a main save never stomps independent versions) \u2192 library PUT edits V1 \u2192 its sid serves the EDITED bytes (existing-version settings sync too) \u2192 doors stable after all churn \u2192 deletion verified (load 401). Local floor: task451_sync_proof 6/6, task124_e2e_sync 24/0, task266_e2e_config ALL PASS, task110_config_sync re-aimed 38/2\u219240/0 (stale pins: Task-426 subsro 4\u21925 roster copy missed there; ensureSubtitleSaveReady removed by the Task-457 save-latency fix). \u2462 4KHDHUB FSL SEEKABILITY FIXED \u2014 MEASURED FIRST (scripts/task458_full_chain_probe.mjs + task458_fsl_probe.mjs against live upstreams): the FSL/FSLv2 buttons land on R2 finals answering TRUE 206 + Content-Range at shallow AND mid-file (1GB) offsets with Accept-Ranges: bytes (6 fresh drive pages, magic bytes EBML-verified) while the 10Gbps pixel chain resolves to video-downloads.googleusercontent.com \u2014 the Task-183/199 linear class, 200+FULL body to EVERY Range (3rd measurement) \u2192 production /dl for an FSL-bearing drive page 302\'d the player to /range-proxy?url=google (the byte-dropping translation: plays, but every seek downloads from byte 0 through the wrapper \u2014 the user\'s non-seekable report; all FSL-labeled cards share ONE /dl payload, so the winning candidate decides). FIX: resolveHubDrive candidate order Download File \u2192 FSL/Stream (probe-gated unchanged) \u2192 10Gbps/google via /range-proxy (fail-open last among file servers) \u2192 pixeldrain \u2014 completing at play time what Task 199 decided at list time (same-bytes dedupe drops 10Gbps for seekable FSL siblings). OTHER SERVERS CHECKED (measured, unchanged where healthy): Download File workers.dev finals 206-perfect at 0/1GB/35GB (Candidate 1 untouched); PixelServer \u2192 pixeldrain /api/file 206 class (its raw button href is the /u/ HTML viewer \u2014 the extractor\'s /api/file transform handles it); PDL pixeldrain 206; 10Gbps-only pages keep today\'s exact behavior (linear via /range-proxy \u2014 fail-open preserved, nothing dropped). Local resolution proofs: Mongoose drive (FSLv2+FSL+10Gbps) now resolves R2 DIRECT; Inception drive (Download File+10Gbps) still resolves the workers.dev token. task458_sync_pins pins the order (cannot silently revert). PROTECTED: configure UI + main-uuid sync + config versions (20/20 live e2e), 79 sources\' semantics, /proxy + /range-proxy + CORS contracts, security headers, NO Permissions-Policy, crons untouched. (Task 457 history: Addon-access protection retired, save press made instant \u2014 worklog + git.) VERSION 1.9.247 \u2192 1.9.248.
+const VERSION = '1.9.249';  // Task 459 (owner: 'Why did you removed the nikowatch, When it was working as you said earlier? Make it work and make sure to add if it works. Try fixed-IP egress (e.g. a Render dedicated IP) first. Don't remove any sources without confirmation'). MEASURED FIRST, this session, nothing guessed: \u2460 the egress-IP binding is STILL ENFORCED \u2014 the SAME signed relay url is 200 from this sandbox and 403 invalid_hls_signature from a different network (WebFetch), and a tampered sig is 403 invalid_hls_signature (the recorded error class); the sandbox's 10/10 cross-process green was its NAT being sticky toward nekowatch.xyz \u2014 the exact blind spot that fooled the Task-455 gates; \u2461 Render Dedicated IPs EXIST (research: $100/mo per set on Pro+) but assign a SET of 3 IPs ('outbound requests might use any IP in its assigned set') \u2014 insufficient alone; \u2462 the fix that needs NO spend: an established TCP flow keeps its NAT egress IP for its lifetime, so mint and replay share ONE connection-pinned undici Agent (connections:1, guarded DNS lookup) used by BOTH the adapter (resolve/mint/validation) AND a new early-exit nekowatch branch in /proxy (got-scraping hot path untouched); a 403 invalid_hls_signature replay (idle eviction / Render's documented periodic egress rotation) triggers a BOUNDED self-heal: fresh resolve (cache-bypass) on the CURRENT connection + structural rung re-location (inner-path identity; query rotates per mint) \u2014 master/variant/segment/subtitle classes all covered, subsan engine reused; cards carry neko=<slug|id|audio|ep> (propagated through every rewritten child via extraParams \u2014 rewriteM3u8Urls itself untouched). Source RESTORED from b7594b5 (adapter+source+registration+SOURCE_TAGS+SOURCE_ADDED_AT+unit script \u2014 the recorded Task-456 removal state was 100% recoverable, nothing rebuilt from scratch). PROOF: local :7331 e2e \u2014 probe cards, user-path /stream cards, /proxy master 200 + EVERY child rewritten with forceHls=1+neko, variant 200, segment bytes, AES-128 KEY uri wrapped, sub track 200 VTT; SELF-HEAL PROOF \u2014 a TAMPERED-sig wrap (deterministic 403 regardless of NAT stickiness) served 200 through the re-mint path with a FRESH valid tree (master + variant + segment + sub all green); unit suite re-aimed (task455 59/0 + task459 pins) + task408 80 \u00d72 + task452 A31 + task448 A35 + task451_verify_local \u2192 1.9.249. FINAL GATE: dormant scripts/task455_prod_proxy_check.mjs re-aimed to 1.9.249 and run against live Render \u2014 the only test that can catch the egress class. PROTECTED: generic /proxy + /range-proxy byte-identical (early-exit BEFORE the got-scraping machinery), CORS *, security headers (global middleware inherited), NO Permissions-Policy, configure UI + sync + config versions untouched, 79 other sources' semantics untouched, crons untouched. VERSION 1.9.248 \u2192 1.9.249.  // Task 458 (owner: 'sorry for interrupting, also check how the sources is decreased from 80 to 79, check and find, dont break anything, now continue from where i interrupted you. and complete the task.' + 'Make sure configuration ui sync works for all main addon and all config versions, do verify end to end don\'t guess only and don\'t break anything.' + 'Also fix this 4khdhub FSL streams are not seekable, make it seekable without breaking playability. And also do check for other servers, don\'t guess and don\'t break anything.'). THREE ANSWERS, all measured before a line of code: \u2460 80\u219279 SOURCES QUESTION — answered from the recorded evidence, no data loss: Task 455 added nekowatch.xyz as the 80th source (v1.9.245, b7594b5); the Task-455-records production spot-check (ab42f74) PROVED its signed /proxy/hls relay binds the RESOLVER egress IP (Render egress is per-connection \u2192 every /proxy replay 403s upstream, \u00d716+ across 4 fresh signatures, 100% reproducible) \u2192 Task 456 (v1.9.246, 9caece7) surgically removed it per the owner\'s own only-add-if-it-works gate \u2192 79 sources since, re-verified live this session (manifest carries no nekowatch row; health 79). scripts/task455_prod_proxy_check.mjs kept as the dormant production gate for any re-attempt. \u2461 SYNC VERIFIED END TO END, nothing to fix \u2014 scripts/task458_sync_e2e.mjs on live production, real-user flow, probe account created AND deleted after: /api/config/save create \u2192 dashboard load (/api/config/load) echoes S1 byte-shape \u2192 main manifest door 200 \u2192 library PUT mints 2 config versions with DIFFERENT settings \u2192 BOTH version doors 200 \u2192 each version sid serves ITS OWN distinct bytes through the public sid door (per-version settings intact) AND inherits the account subtitle setting (Task 285 r5 pin) \u2192 main re-save (settings change, 1186-1754ms wall) \u2192 load serves S2 (main addon syncs) \u2192 version doors still 200 and each sid STILL serves its own untouched bytes (a main save never stomps independent versions) \u2192 library PUT edits V1 \u2192 its sid serves the EDITED bytes (existing-version settings sync too) \u2192 doors stable after all churn \u2192 deletion verified (load 401). Local floor: task451_sync_proof 6/6, task124_e2e_sync 24/0, task266_e2e_config ALL PASS, task110_config_sync re-aimed 38/2\u219240/0 (stale pins: Task-426 subsro 4\u21925 roster copy missed there; ensureSubtitleSaveReady removed by the Task-457 save-latency fix). \u2462 4KHDHUB FSL SEEKABILITY FIXED \u2014 MEASURED FIRST (scripts/task458_full_chain_probe.mjs + task458_fsl_probe.mjs against live upstreams): the FSL/FSLv2 buttons land on R2 finals answering TRUE 206 + Content-Range at shallow AND mid-file (1GB) offsets with Accept-Ranges: bytes (6 fresh drive pages, magic bytes EBML-verified) while the 10Gbps pixel chain resolves to video-downloads.googleusercontent.com \u2014 the Task-183/199 linear class, 200+FULL body to EVERY Range (3rd measurement) \u2192 production /dl for an FSL-bearing drive page 302\'d the player to /range-proxy?url=google (the byte-dropping translation: plays, but every seek downloads from byte 0 through the wrapper \u2014 the user\'s non-seekable report; all FSL-labeled cards share ONE /dl payload, so the winning candidate decides). FIX: resolveHubDrive candidate order Download File \u2192 FSL/Stream (probe-gated unchanged) \u2192 10Gbps/google via /range-proxy (fail-open last among file servers) \u2192 pixeldrain \u2014 completing at play time what Task 199 decided at list time (same-bytes dedupe drops 10Gbps for seekable FSL siblings). OTHER SERVERS CHECKED (measured, unchanged where healthy): Download File workers.dev finals 206-perfect at 0/1GB/35GB (Candidate 1 untouched); PixelServer \u2192 pixeldrain /api/file 206 class (its raw button href is the /u/ HTML viewer \u2014 the extractor\'s /api/file transform handles it); PDL pixeldrain 206; 10Gbps-only pages keep today\'s exact behavior (linear via /range-proxy \u2014 fail-open preserved, nothing dropped). Local resolution proofs: Mongoose drive (FSLv2+FSL+10Gbps) now resolves R2 DIRECT; Inception drive (Download File+10Gbps) still resolves the workers.dev token. task458_sync_pins pins the order (cannot silently revert). PROTECTED: configure UI + main-uuid sync + config versions (20/20 live e2e), 79 sources\' semantics, /proxy + /range-proxy + CORS contracts, security headers, NO Permissions-Policy, crons untouched. (Task 457 history: Addon-access protection retired, save press made instant \u2014 worklog + git.) VERSION 1.9.247 \u2192 1.9.248.
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -2637,6 +2637,210 @@ app.get('/gotaku/seg/:payload', async (req, res) => {
 // proxy with the correct Referer header — without it, the player resolves
 // relative URLs against the proxy URL itself (phoenix-hgs3.onrender.com)
 // and gets 404s.
+
+// ———— Task 459: NekoWatch signed-relay serving (early-exit branch of /proxy) ————
+// Full evidence trail in src/nuvio/nekowatch.cjs (Task-459 block). Shape:
+//   • EVERY fetch rides the adapter's connection-pinned dispatcher — the same
+//     TCP connection the resolve-time signature was minted on → the replay
+//     validates (the binding is per-egress-IP; a flow keeps its IP).
+//   • m3u8 rungs are whole-tree rewritten (forceHls=1 + neko= propagated so
+//     every child re-enters THIS branch); the AES-128 KEY URI rides along too
+//     (Task-87 rewrite covers #EXT-X-KEY).
+//   • subsan=1 payloads sanitize through the Task-143 engine (same as the
+//     generic path's declared-subtitle branch).
+//   • byte rungs (segments/files) stream through with Range + 206 semantics.
+//   • 403 invalid_hls_signature + valid neko= ref → ONE bounded re-mint
+//     (adapter remintNekoRung) and the requested rung is served from the
+//     fresh tree. Any other failure → honest status passthrough.
+let _nekoAdapter = null;
+function nekoAdapter() {
+  if (_nekoAdapter) return _nekoAdapter;
+  try { _nekoAdapter = createRequire(import.meta.url)('./nuvio/nekowatch.cjs'); }
+  catch { _nekoAdapter = null; }
+  return _nekoAdapter;
+}
+
+async function serveNekowatchRelay({ req, res, targetUrl }) {
+  const adapter = nekoAdapter();
+  const ac = new AbortController();
+  const onClose = () => ac.abort();
+  res.on('close', onClose);
+  try {
+    if (!adapter || typeof adapter.getRelayDispatcher !== 'function') {
+      return res.status(502).send('NekoWatch relay unavailable');
+    }
+    const dispatcher = await adapter.getRelayDispatcher();
+    const { fetch: undiciFetch } = await import('undici');
+    const headers = {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      'Accept': '*/*',
+    };
+    if (req.headers.range) headers.Range = req.headers.range;
+
+    const isSubtitle = req.query.subsan === '1';
+    const nekoRef = String(req.query.neko || '');
+    const pathLower = targetUrl.pathname.toLowerCase();
+    const looksM3u8 = pathLower.includes('.m3u8') || req.query.forceHls === '1' || req.query.hls === '1';
+
+    const relayFetch = async (url) => dispatcher
+      ? await undiciFetch(url, { headers, signal: ac.signal, redirect: 'follow', dispatcher })
+      : await fetch(url, { headers, signal: ac.signal, redirect: 'follow' });
+
+    const sendM3u8 = (text, baseUrl) => {
+      const hlsExtra = { forceHls: '1' };
+      if (nekoRef) hlsExtra.neko = nekoRef;
+      if (isSubtitle) hlsExtra.subsan = '1';
+      const rewritten = rewriteM3u8Urls(text, baseUrl, '', req, hlsExtra);
+      res.status(200);
+      res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
+      res.setHeader('Content-Length', Buffer.byteLength(rewritten));
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.send(rewritten);
+    };
+
+    const sendText = (text, ct) => {
+      res.status(200);
+      res.setHeader('Content-Type', ct || 'text/plain; charset=utf-8');
+      res.setHeader('Content-Length', Buffer.byteLength(text));
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.send(text);
+    };
+
+    const sendBytes = async (upstreamRes) => {
+      res.status(upstreamRes.status);
+      for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+        const v = upstreamRes.headers.get(h);
+        if (v) res.setHeader(h, v);
+      }
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      if (!upstreamRes.body) { res.end(); return; }
+      const reader = upstreamRes.body.getReader();
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (res.destroyed) break;
+          res.write(Buffer.from(value));
+        }
+        res.end();
+      } catch {
+        try { await reader.cancel(); } catch { }
+        if (!res.destroyed) res.end();
+      }
+    };
+
+    // Self-heal path: one bounded re-mint, then serve the fresh rung.
+    const tryRemint = async () => {
+      if (!nekoRef || typeof adapter.remintNekoRung !== 'function') return false;
+      const fresh = await adapter.remintNekoRung({
+        ref: nekoRef,
+        wantedUrl: targetUrl.href,
+        isSubtitle,
+        rangeHeader: String(req.headers.range || ''),
+      });
+      if (!fresh || !fresh.ok) return false;
+      if (fresh.text !== undefined) {
+        if (fresh.text.includes('#EXTM3U')) sendM3u8(fresh.text, targetUrl);
+        else sendText(fresh.text, isSubtitle ? 'text/vtt; charset=utf-8' : (fresh.ct || 'text/plain; charset=utf-8'));
+        return true;
+      }
+      if (fresh.buf !== undefined) {
+        res.status(fresh.status || 200);
+        if (fresh.ct) res.setHeader('Content-Type', fresh.ct);
+        if (fresh.contentRange) res.setHeader('Content-Range', fresh.contentRange);
+        if (fresh.acceptRanges) res.setHeader('Accept-Ranges', fresh.acceptRanges);
+        res.setHeader('Content-Length', fresh.buf.length);
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        res.send(fresh.buf);
+        return true;
+      }
+      return false;
+    };
+
+    // Byte rungs (segments / file-kind rows) stream through directly.
+    if (!looksM3u8 && !isSubtitle) {
+      let up = null;
+      try { up = await relayFetch(targetUrl); }
+      catch { return res.status(502).send('Upstream error: fetch failed'); }
+      try { await assertPublicFinalHop(up); } catch { return res.status(502).send('Upstream error: egress refused'); }
+      if (up.status === 200 || up.status === 206) return await sendBytes(up);
+      if (up.status === 403) {
+        let bodySniff = '';
+        try { bodySniff = (await up.text()).slice(0, 512); } catch { }
+        await up.body?.cancel?.().catch?.(() => { });
+        if (bodySniff.includes('invalid_hls_signature') && (await tryRemint())) return;
+        return res.status(502).send('Upstream error: 403');
+      }
+      return res.status(502).send(`Upstream error: ${up.status}`);
+    }
+
+    // Text rungs (m3u8 playlists, subtitle sidecars): bounded read + rewrite.
+    let m3u8Res = null;
+    try { m3u8Res = await relayFetch(targetUrl); }
+    catch { return res.status(502).send('Upstream error: fetch failed'); }
+    try { await assertPublicFinalHop(m3u8Res); } catch { return res.status(502).send('Upstream error: egress refused'); }
+    if (m3u8Res.status === 403) {
+      let bodySniff = '';
+      try { bodySniff = (await m3u8Res.text()).slice(0, 512); } catch { }
+      if (bodySniff.includes('invalid_hls_signature') && (await tryRemint())) return;
+      return res.status(502).send('Upstream error: 403');
+    }
+    if (m3u8Res.status !== 200 && m3u8Res.status !== 206) {
+      return res.status(502).send(`Upstream error: ${m3u8Res.status}`);
+    }
+    const len = Number(m3u8Res.headers.get('content-length') || 0);
+    if (len > 12 * 1024 * 1024) return res.status(502).send('Upstream error: too large');
+    const reader = m3u8Res.body.getReader();
+    const chunks = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      if (got > 12 * 1024 * 1024) {
+        try { await reader.cancel(); } catch { }
+        return res.status(502).send('Upstream error: too large');
+      }
+    }
+    const rawBody = Buffer.concat(chunks);
+    const text = rawBody.toString('utf8');
+
+    if (isSubtitle && !text.includes('#EXTM3U')) {
+      const ctUp = String(m3u8Res.headers.get('content-type') || '').toLowerCase();
+      const looksVtt = /^\uFEFF?\s*(WEBVTT|RTMPtx)/i.test(text.slice(0, 200)) || ctUp.includes('text/vtt') || /\.vtt(\?|$)/i.test(targetUrl.pathname);
+      const looksSrt = /^\s*\d+\s*\r?\n\s*\d{1,2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(text.slice(0, 4000)) || /\.srt(\?|$)/i.test(targetUrl.pathname);
+      const isSubtitleText = (looksVtt || looksSrt) && !/^\s*<(!doctype|html|\?xml)/i.test(text.slice(0, 64));
+      if (isSubtitleText) {
+        try {
+          const { sanitizeSubtitle } = createRequire(import.meta.url)('./utils/subSanitize.cjs');
+          const sanitized = sanitizeSubtitle(text, targetUrl.href);
+          const clean = typeof sanitized === 'string' ? sanitized : String(sanitized?.body ?? '');
+          logger.log(`[${ADDON_NAME}] proxy subsan nekowatch ${targetUrl.pathname.slice(0, 40)} ${rawBody.length}B → ${Buffer.byteLength(clean)}B`);
+          return sendText(clean, looksSrt && !looksVtt ? 'application/x-subrip; charset=utf-8' : 'text/vtt; charset=utf-8');
+        } catch { /* fall through — serve raw text */ }
+      }
+      return sendText(text, ctUp || 'text/plain; charset=utf-8');
+    }
+
+    if (text.includes('#EXTM3U')) return sendM3u8(text, targetUrl);
+    // forceHls but not actually HLS — pass through as generic text/bytes.
+    const ctUp2 = m3u8Res.headers.get('content-type') || 'application/octet-stream';
+    if (/^text\//i.test(ctUp2) || /json/i.test(ctUp2)) return sendText(text, ctUp2);
+    res.status(m3u8Res.status);
+    res.setHeader('Content-Type', ctUp2);
+    res.setHeader('Content-Length', rawBody.length);
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    return res.send(rawBody);
+  } catch (e) {
+    logger.error(`[${ADDON_NAME}] nekowatch relay error: ${e?.message || e}`);
+    if (!res.headersSent) return res.status(502).send('Upstream error: relay failure');
+    try { res.destroy(); } catch { }
+  } finally {
+    res.removeListener('close', onClose);
+  }
+}
+
 app.get('/proxy', async (req, res) => {
   // Task 54: mark playback traffic — background source starts wait for quiet.
   // res 'close' fires on BOTH normal finish and client abort → gate always released.
@@ -2689,6 +2893,20 @@ app.get('/proxy', async (req, res) => {
   // pointing back at this deployment self-feeds the relay chain — refuse.
   if (isSelfTargetHost(targetUrl.hostname, req)) {
     return res.status(400).send('Proxied URLs cannot point back at this host');
+  }
+
+  // Task 459 — NekoWatch signed-relay branch (early-exit, generic path below
+  // untouched). The site's /proxy/hls relay binds its signature to the
+  // RESOLVER's egress IP (Task 455/456 measured; re-measured 2026-11-05: the
+  // SAME signed url is 200 from one egress and 403 invalid_hls_signature from
+  // another). Mint and replay therefore share ONE connection-pinned undici
+  // Agent (connections:1 — an established flow keeps its NAT egress IP for
+  // its lifetime), and a 403 invalid_hls_signature triggers the bounded
+  // re-mint self-heal in the adapter (fresh resolve on the CURRENT connection
+  // + structural rung re-location). See src/nuvio/nekowatch.cjs Task-459
+  // block for the full evidence trail.
+  if (targetUrl.hostname === 'nekowatch.xyz' && targetUrl.pathname.startsWith('/proxy/hls')) {
+    return await serveNekowatchRelay({ req, res, targetUrl });
   }
 
   logger.log(`[${ADDON_NAME}] proxy ${targetUrl.hostname}${targetUrl.pathname.slice(0, 50)}`);

@@ -225,6 +225,11 @@ export class NuvioExtractor extends Extractor {
       proxyUrl.searchParams.set('url', url.href);
       if (origin) proxyUrl.searchParams.set('origin', origin);
       proxyUrl.searchParams.set('forceHls', '1');
+      // Task 459: NekoWatch self-heal context — the ref rides the wrap AND is
+      // propagated onto every rewritten child (rewriteM3u8Urls extraParams),
+      // so a 403 invalid_hls_signature replay can re-mint server-side. Set
+      // only by the nekowatch source; every other source unaffected.
+      if (meta?.nuvioNekoRef) proxyUrl.searchParams.set('neko', String(meta.nuvioNekoRef));
       return [{
         url: proxyUrl,
         format: Format.hls,

@@ -70,6 +70,8 @@ const SOURCE_TAGS = {
   'vidy':           ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime'],
   // Task 452 — vidly.pro sealed multi-server aggregator (7+6 servers measured)
   'vidly':          ['HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime'],
+  // Task 455 — nekowatch.xyz anime aggregator (5 measured live servers)
+  'nekowatch':      ['Anime', 'HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Dub'],
   'watchseries':    ['HLS', '1080p', 'Series', 'Classic TV'],
   'necro':          ['HLS', '1080p', 'Multi-Source', 'Anime'],
   'videasy':        ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles'],
