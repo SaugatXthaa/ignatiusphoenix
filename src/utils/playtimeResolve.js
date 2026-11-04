@@ -215,9 +215,26 @@ async function resolvePixelChainLite(urlStr) {
 
 /**
  * Re-walk a hubcloud drive link at PLAY time and return the freshest final.
- * Priority: Download File (fresh token, headerless 206) → 10Gbps google
- * final (stable, via /range-proxy) → FSL/Stream (probe-gated; /proxy when
- * Referer-gated) → pixeldrain API (stable ids).
+ * Priority: Download File (fresh token, headerless 206) → FSL/Stream
+ * (probe-gated; /proxy when Referer-gated) → 10Gbps google final (stable,
+ * via /range-proxy — LAST among the file servers) → pixeldrain API (stable
+ * ids).
+ * Task 458 ORDER CHANGE (measured, production): the drive pages' FSL/FSLv2
+ * buttons land on R2 finals that answer true 206 + Content-Range at shallow
+ * AND mid-file offsets (Accept-Ranges: bytes) — natively seekable — while
+ * the 10Gbps pixel chain resolves to video-downloads.googleusercontent.com,
+ * the Task-183/199 linear class (200 + FULL body to EVERY Range form; 3rd
+ * measurement today). The old order (10Gbps above FSL) shipped the player
+ * the /range-proxy byte-dropping translation for multi-GB files — plays,
+ * but every seek = downloading from byte 0 through the wrapper = the user's
+ * "4khdhub FSL streams are not seekable" report (the FSL-labeled cards all
+ * share one /dl payload, so the winning candidate decides). This completes
+ * at play time what Task 199 already decided at list time (the same-bytes
+ * dedupe drops 10Gbps cards for their seekable FSL siblings). Fail-open
+ * preserved: pages with ONLY a 10Gbps button still reach Candidate 3 and
+ * ship the /range-proxy form exactly as before (linear playback beats a
+ * dead card); pages with a live Download File token still win Candidate 1
+ * (measured 206-perfect at 0/1GB/35GB offsets).
  * Returns { location } or throws with an honest reason.
  */
 export async function resolveHubDrive(driveUrlStr) {
@@ -275,7 +292,26 @@ export async function resolveHubDrive(driveUrlStr) {
     }
   }
 
-  // Candidate 2: 10Gbps pixel chain → googleusercontent final (stable)
+  // Candidate 2: FSL / Stream server (the class measured 403ing players)
+  // Task 458: moved ABOVE the 10Gbps candidate — its R2 finals are the
+  // natively seekable ones (true 206 + Content-Range shallow AND mid-file,
+  // Accept-Ranges: bytes, measured on 6 fresh drive pages); see the
+  // docstring for the full evidence trail.
+  const fsl = findBtn(/FSL v2|FSLv2|Stream Server|FSL Server|Stream\b/i);
+  if (fsl) {
+    const noRef = await probeStatus(fsl.href, {});
+    if (noRef.status === 200 || noRef.status === 206) return { location: fsl.href };
+    const withRef = await probeStatus(fsl.href, { Referer: driveUrl });
+    if (withRef.status === 200 || withRef.status === 206) {
+      return { location: `/proxy?url=${encodeURIComponent(fsl.href)}&referer=${encodeURIComponent(driveUrl)}`, abs: true };
+    }
+  }
+
+  // Candidate 3: 10Gbps pixel chain → googleusercontent final (stable, but
+  // the Task-183 linear class: 200 + FULL body to every Range — non-seekable
+  // without the /range-proxy byte-dropping translation, which is glacial on
+  // multi-GB files). Ships only when the seekable candidates above are
+  // absent or dead — the fail-open "10Gbps is the only server" shape.
   const fast = findBtn(/10Gbps/i);
   if (fast) {
     const resolved = await resolvePixelChainLite(fast.href);
@@ -285,17 +321,6 @@ export async function resolveHubDrive(driveUrlStr) {
     if (resolved) {
       const probe = await probeStatus(resolved, {});
       if (probe.status === 200 || probe.status === 206) return { location: resolved };
-    }
-  }
-
-  // Candidate 3: FSL / Stream server (the class measured 403ing players)
-  const fsl = findBtn(/FSL v2|FSLv2|Stream Server|FSL Server|Stream\b/i);
-  if (fsl) {
-    const noRef = await probeStatus(fsl.href, {});
-    if (noRef.status === 200 || noRef.status === 206) return { location: fsl.href };
-    const withRef = await probeStatus(fsl.href, { Referer: driveUrl });
-    if (withRef.status === 200 || withRef.status === 206) {
-      return { location: `/proxy?url=${encodeURIComponent(fsl.href)}&referer=${encodeURIComponent(driveUrl)}`, abs: true };
     }
   }
 

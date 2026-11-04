@@ -56,7 +56,7 @@ ok('keyIv derivation (base64 key + salt, 16B)', keyIv.length === 16 && keyIv.toS
 
 console.log('── 6. Official subtitle provider engine (Task 266, supersedes the retired siteSubtitles/subtitlecat stack) ──');
 const SP = await import('/home/z/my-project/phoenix-analysis/src/utils/subtitleProviders.js');
-ok('four official providers registered (key-gated; Task 270 removed OpenSubtitles)', JSON.stringify(SP.SUB_PROVIDERS.map(p => p.id)) === JSON.stringify(['subsource', 'subdl', 'wyzie', 'jimaku']));
+ok('five official providers registered (key-gated; Task 270 removed OpenSubtitles; Task 426 added subsro — copy re-aimed Task 458)', JSON.stringify(SP.SUB_PROVIDERS.map(p => p.id)) === JSON.stringify(['subsource', 'subdl', 'wyzie', 'jimaku', 'subsro']));
 ok('every provider carries its config key + official site URL', SP.SUB_PROVIDERS.every(p => /_api_key$/.test(p.configKey) && /^https:\/\//.test(p.site)));
 ok('language table is rich (>=60) and dedup-safe', SP.SUB_LANGUAGES.length >= 60 && new Set(SP.SUB_LANGUAGES.map(l => l.code)).size === SP.SUB_LANGUAGES.length);
 ok('track refs round-trip and carry NO keys', (() => {
@@ -84,7 +84,7 @@ ok('Task 267: subsource control block wired (types/HI/platform + gate + dropdown
   const cj = require_('fs').readFileSync('/home/z/my-project/phoenix-analysis/public/configure.js', 'utf8');
   return cj.includes('"Subtitle Type"') && cj.includes('"Hearing Impairment"') && cj.includes('"Platform"')
     && cj.includes('sub_types') && cj.includes('sub_hi') && cj.includes('sub_platform')
-    && cj.includes('ensureSubtitleSaveReady') && cj.includes('subLangDropdown')
+    && cj.includes('void runLiveKeyTest()') && cj.includes('wipe: sig') && cj.includes('subLangDropdown')
     && cj.includes('web.stremio.com/#/addons?addon=');
 })());
 ok('Task 267: sanitize helpers ship the subsource semantics', (() => {
