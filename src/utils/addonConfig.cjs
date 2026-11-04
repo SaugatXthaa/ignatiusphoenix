@@ -68,6 +68,8 @@ const SOURCE_TAGS = {
   'vidsrcsbs':      ['HLS', '1080p', 'Mainstream'],
   // Task 248 — vidy.st city servers (miami/boise 4K ffprobe-verified)
   'vidy':           ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime'],
+  // Task 452 — vidly.pro sealed multi-server aggregator (7+6 servers measured)
+  'vidly':          ['HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime'],
   'watchseries':    ['HLS', '1080p', 'Series', 'Classic TV'],
   'necro':          ['HLS', '1080p', 'Multi-Source', 'Anime'],
   'videasy':        ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles'],

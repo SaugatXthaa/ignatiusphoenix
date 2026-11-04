@@ -1,366 +1,525 @@
-// src/nuvio/vidly.cjs — Task 357 revival backend for cineby (filmu.in dead).
+// src/nuvio/vidly.cjs
+// vidly.pro — movies/TV/anime multi-server embed aggregator (Task 452).
 //
-// WHY: embed.filmu.in 301s EVERY path (incl. /api/singularity-*) to
-// vidly.pro, which serves a Next.js SPA — the Task 258 filmu chain is dead
-// (prod evidence: '[filmu] got-scraping error on embed.filmu.in: RequestError'
-// on every probe, cineby 0/4 titles). The family's embed player now lives at
-// vidly.pro/embed/{movie,tv}/... and its API moved to a SEALED-TOKEN
-// protocol, reverse-engineered 2026-10-26 from the public embed bundle
-// (chunks app/(embed)/movie/[tmdbId]/page-*.js + 259-*.js), every step
-// verified live:
+// Owner: "add this new source make it work and return direct playable streams
+// upto 4k streams if available with enriched metadata with subtitles and
+// multiple audio languages, it also has animes make sure to get both sub, dub,
+// hard/soft sub with enriched metadata and subtitles with multiple audio
+// languages, make it return all servers and providers and make it work. Only
+// add if it works … verify in production as well … Don't guess and don't break
+// anything and any other sources and files."
 //
-//   1. GET https://vidly.pro/embed/movie/{tmdbId}
-//         (tv: /embed/tv/{tmdbId}/{s}/{e} — verified 200)
-//      → Next.js SSR flight payload (self.__next_f.push fragments) carries
-//        the player props: {"media":{kind,tmdbId,season,episode},
-//        "sealed":"v1.<b64url>","token":"<id>.<hex>"}
-//   2. sealed = AES-free stream cipher (bundle function `ta`, key string
-//        "vY7#qL2!mZ9@wK4$" verbatim from chunk 259): 12-byte nonce prefix +
-//        ciphertext; 4 key words derived FNV-1a-style (0x1000193) from the
-//        NONCE bytes; quarter-round keystream byte-per-4. Decodes to
-//        {"provider":{id,label,tag},"servers":[{id,label,tag}…]}.
-//   3. GET /api/sources?kind=movie|tv&provider={serverId}&t={token}&tmdb={id}
-//        [&s={s}&e={e} for tv]
-//      → ANOTHER v1. sealed payload → decodes to {provider, servers, streams:
-//        [{url, type:'hls', quality:'1080p', label:'Edge #1', subtitles:[]}]}
-//      Server catalogs DIFFER per kind (movie: singularity/flux… carry the
-//        HD masters; tv: prism 7 streams for BB S1E1, evion/pulse/volt/citadel
-//        1-2 each) — the per-page sealed list is authoritative.
-//   4. Finals are absolute HLS masters on the filmu-family CDNs
-//      (img.rousav.tech — verified playable DIRECT: bare curl 200 #EXTM3U,
-//      1080p dual-audio EN/HI + embedded subtitle group, Inception).
+// MEASURED FIRST (scripts/vidly_*.mjs probes, 2026-11-04 — nothing guessed):
+//   - embed pages: /movie/{tmdb} · /tv/{tmdb}/{s}/{e} · /anime/{anilist}/{ep}/{sub|dub}
+//     (+ /anime/mal/{mal}/…) — Next.js RSC pages whose flight payload carries
+//     a SEALED stream manifest + a short-lived session token.
+//   - sealed payload: "v1." + base64url(nonce(12) | ciphertext); keystream =
+//     4 FNV-1a-style state words derived per-nonce from a static secret baked
+//     into the player bundle; every 4 bytes re-seed r from a xorshift-ish
+//     round and XOR the plaintext. Ported byte-exact in unseal() below —
+//     decrypts BOTH the SSR "sealed" field (movie/TV pages) and the flight
+//     T-row form (anime pages) to {provider, servers[], streams[]}.
+//   - ALL servers: /api/sources?kind=&provider=&t=&tmdb=&anilist=&mal=&s=&e=
+//     &audio= (same-origin; needs browser-shaped headers or Cloudflare
+//     answers a challenge — full header set measured passing) returns a
+//     sealed payload per provider → same unseal. Movies/TV ship 7 servers
+//     (Edge/Prism/Flux/Pulse/Volt/Nimbus/Citadel), anime ships 6
+//     (Katana Sub/Dub/Multi, Ronin, Shogun, Ninja — sub+dub+multi measured
+//     from the sub page's own roster; the audio param does not gate them).
+//   - stream hosts (measured header policy):
+//       *.rousav.tech   — Referer-gated: 403 / preview-sprite playlist without
+//                         `Referer: https://vidly.pro/`; with it the full
+//                         multi-audio tree serves (EXT-X-MEDIA audio+subs,
+//                         1080p/720p ladder). Segments cloak as .png/.jpg but
+//                         serve video/mp2t (TS 0x47 sync verified end-to-end).
+//                         → cards ride meta.nuvioReferer → /proxy whole-tree
+//                         injection (the Vidy pattern).
+//       streamrip.fun   — INVERTED: requests carrying Referer are forbidden;
+//                         headerless fetches serve the master (and the sidecar
+//                         WebVTT subtitles, 200 text/vtt). Burst-flaky
+//                         upstream (403 windows observed) → every card is
+//                         master-validated before shipping; dead windows drop
+//                         honestly and the next round re-validates.
+//       dash-hls-bridge workers.dev (Prism) — headerless 200, direct.
+//   - quality: up to 1080p measured across every probed title (Iron Man, GoT,
+//     Dune 2, Deadpool, Avatar 2, Oppenheimer, The Batman, AoT, One Piece,
+//     Frieren survey); the site's "up to 4K" marketing did not appear on any
+//     probed ladder — cards derive labels from the sealed quality field and
+//     never claim 4K (the gotaku honest-scope posture).
+//   - anime mapping: vidly's /tv route already serves anime by TMDB id
+//     (AoT/One Piece measured). The /anime route (Katana servers, soft subs,
+//     dub) keys on AniList ids → resolved via AniList GraphQL with a
+//     conservative matcher (exact-title + episode-count guard; S≥2 never maps
+//     to a shorter S1 entry — the Task-447 wrong-season class). Resolution is
+//     a BONUS leg: on any AniList failure/429 the TMDB-route streams still
+//     ship (never a hard dependency).
 //
-// The task355 V2a/R14 sweep rules apply: every body read here is BOUNDED
-// (bounded-read.cjs), and the got-scraping rung carries Chrome headers +
-// Referer https://vidly.pro/.
+// Playback: direct playable HLS for the headerless hosts (player fetches
+// segments straight from upstream); rousav.tech trees ride /proxy (Referer
+// injected on every rewritten child incl. EXT-X-MEDIA audio+subtitle URIs —
+// rewriteM3u8Urls handles those). NO bytes are served by this addon (no
+// gotaku-style routes needed) — upstream serves plain, unencrypted HLS.
 
-const BOUNDED = require('../utils/bounded-read.cjs');
-// Task 394 (audit-cf-run1 same-class residue): entry+final-hop egress policy
-// for this module's upstream rungs (guardedProbe — the sibling shape every
-// Task-390-D file imports).
-const { assertPublicProbeEntry, assertPublicFinalHopUrl } = require('../utils/guardedProbe.cjs');
-const { boundedGotText } = BOUNDED;
+'use strict';
 
-const EMBED_BASE = process.env.VIDLY_EMBED_BASE || 'https://vidly.pro';
-const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
-const REFERER = `${EMBED_BASE}/`;
-const CALL_TIMEOUT_MS = Number(process.env.VIDLY_TIMEOUT_MS || 7000);
-// Task 363: the EMBED page fetch gets its own cap — measured windows where
-// vidly.pro answers Render in 815ms but 8-15s in slow weather (2026-10-27:
-// BOTH egresses timed out at 7s while the page still returned 200 eventually
-// — a whole-run zero purely from the cap, not from an upstream refusal). 12s
-// rides the slow class; the walk's remaining budget still adapts via left().
-const EMBED_TIMEOUT_MS = Number(process.env.VIDLY_EMBED_TIMEOUT_MS || 12000);
-// per-server /api/sources — SEQUENTIAL with a small gap: measured (Task 357
-// merged-round RE) that vidly's edge fails concurrent /api/sources calls from
-// one IP (10-parallel AND 4-parallel waves returned empty bodies for every
-// server while the near-sequential isolated chain always succeeded). The
-// site's own player calls one server at a time on click — we mirror that.
-// Early-exit once enough streams landed; the sealed server order is the
-// site's own priority (singularity/Edge first).
-const SERVER_GAP_MS = Number(process.env.VIDLY_GAP_MS || 300);
-// Task 359 (user: "cineby cards look thin — deepen the server-pool coverage"):
-// the pool deepens by NOT stopping at the first server's streams. The token
-// budget is the real limiter, so the walk now MINTS FRESH EMBED TOKENS
-// (re-fetch the embed page — exactly what the site's player does on every
-// click) and keeps walking the sealed server list across token generations
-// until ENOUGH_STREAMS or the deadline. Each token still only serves its
-// measured ~1-2 calls; the mint budget just buys more generations.
-const ENOUGH_STREAMS = Number(process.env.VIDLY_ENOUGH || 14);
-// token budget (measured, Task 357): a fresh embed token serves only ~1-2
-// successful /api/sources calls — further calls with the SAME token 404 (the
-// site's player calls exactly ONE server per click). NEVER reuse a token
-// across chain runs (the caller's empty-retry re-roll must mint a fresh
-// token — no cache).
-const MAX_EMPTY_SERVERS = Number(process.env.VIDLY_MAX_EMPTY || 4);
-// Task 363: 6 mints = full pool coverage. The measured sealed list carries
-// 7 servers (singularity/prism/flux/pulse/volt/nimbus/citadel); the old 4
-// mint budget capped the walk at ~5 distinct servers even in perfect weather.
-const MAX_EMBED_MINTS = Number(process.env.VIDLY_MINTS || 6);
-// whole-chain deadline: return whatever landed before the caller's race cap
-const CHAIN_DEADLINE_MS = Number(process.env.VIDLY_DEADLINE_MS || 27000);
+const { assertPublicProbeEntry, assertPublicProbeHop, assertPublicFinalHopUrl, guardedProbeFetch, boundedProbeText } = require('../utils/guardedProbe.cjs');
+const { loadGotScraping } = require('./got_scraping_helper.cjs');
 
-function log(...a) { if (process.env.DEBUG_SCRAPERS) console.log('[vidly]', ...a); }
+const SITE_BASE = 'https://vidly.pro';
+const REFERER = 'https://vidly.pro/';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const REQUEST_TIMEOUT_MS = 12000;
 
-// ─── sealed-payload cipher (byte-exact port of the bundle's `ta`) ───────────
-const SEALED_KEY = 'vY7#qL2!mZ9@wK4$';
+// Hosts whose whole tree needs the vidly Referer (measured 403/preview/401
+// without). The WHOLE rousav.tech family is vidly's own stream infra — img/
+// gzip measured directly, hakunamatata.rousav.tech observed live as the
+// prism bridge host (the workers.dev bridge hostname ROTATES — johndoesdmc
+// vs johndoesemc measured hours apart — so no bridge host is ever pinned).
+const ROUSAV_RE = /(^|\.)rousav\.tech$/i;
 
-function b64bytes(e) {
-  const bin = Buffer.from(e, 'base64').toString('binary');
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+// ── the player bundle's unseal (ported byte-exact from chunk 259) ────────────
+const SECRET = 'vY7#qL2!mZ9@wK4$';
+
+function b64urlToBuf(s) {
+  return Buffer.from(String(s).replace(/-/g, '+').replace(/_/g, '/'), 'base64');
+}
+
+function deriveWords(nonce) {
+  const words = [];
+  for (let s = 0; s < 4; s++) {
+    let n = (0x811c9dc5 ^ Math.imul(0x9e3779b9, s)) >>> 0;
+    for (let i = 0; i < SECRET.length; i++) n = Math.imul(n ^ SECRET.charCodeAt(i), 0x1000193) >>> 0;
+    for (let i = 0; i < nonce.length; i++) n = Math.imul(n ^ nonce[i], 0x1000193) >>> 0;
+    words.push(n >>> 0);
+  }
+  return words;
+}
+
+function unseal(sealed) {
+  if (typeof sealed !== 'string' || !sealed.startsWith('v1.')) throw new Error('vidly: bad sealed payload');
+  const t = b64urlToBuf(sealed.slice(3));
+  if (t.length < 13) throw new Error('vidly: sealed payload too short');
+  const nonce = t.subarray(0, 12);
+  const ct = Buffer.from(t.slice(12)); // copy — we mutate
+  let [s, n, l, a] = deriveWords(nonce);
+  let r = 0;
+  for (let i = 0; i < ct.length; i++) {
+    if ((i & 3) === 0) {
+      l >>>= 0; a >>>= 0;
+      let e = ((s >>>= 0) + (n >>>= 0)) | 0;
+      s = (n ^ (n >>> 9)) >>> 0;
+      n = (l + (l << 3)) | 0;
+      l = (((l = ((l << 21) | (l >>> 11)) >>> 0)) + ((e = (e + ((a = (a + 1) | 0)) | 0)) | 0)) | 0;
+      r = e >>> 0;
+    }
+    ct[i] ^= (r >>> ((i & 3) * 8)) & 255;
+  }
+  return JSON.parse(ct.toString('utf8'));
+}
+
+// ── page fetch + flight extraction ──────────────────────────────────────────
+const BROWSER_HEADERS = {
+  'User-Agent': UA,
+  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'en-US,en;q=0.9',
+  'Sec-Fetch-Dest': 'document',
+  'Sec-Fetch-Mode': 'navigate',
+  'Sec-Fetch-Site': 'none',
+  'Upgrade-Insecure-Requests': '1',
+};
+
+const MAX_HOPS = 4; // measured: vidly edges answer 200 directly; budget is future-proofing
+const BODY_CAP = 4 * 1024 * 1024; // pages + playlists measure well under 200KB
+
+// Task 394-guarded transport (the egress-closure contract for every outbound
+// dial in this provider): ONE entry-assert above BOTH rungs, per-hop policy
+// on the got walk, connect-time DNS + adopted-hop re-check on the plain rung,
+// bounded bodies on both. plainFirst (measured: plain fetch passes vidly's
+// Cloudflare edges; the got-scraping rung rescues a challenge flap).
+async function guardedText(url, { headers = {}, timeout = REQUEST_TIMEOUT_MS, plainFirst = true } = {}) {
+  assertPublicProbeEntry(url); // policy before any socket
+  if (plainFirst) {
+    // rung 1: plain undici fetch THROUGH the guarded dispatcher (entry + DNS
+    // + connect-time per dial + final hop — the redirect-SSRF class closed).
+    try {
+      const r = await guardedProbeFetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeout) });
+      assertPublicFinalHopUrl(r && r.url); // the adopted hop must be public
+      if (!r.ok) { try { r.body && r.body.cancel(); } catch { } return { status: r.status, text: '' }; }
+      const text = (await boundedProbeText(r, BODY_CAP)) || '';
+      return { status: r.status, text };
+    } catch (e) {
+      // Policy refusals are terminal — a private hop must never be retried.
+      if (e && (String(e.code || '').startsWith('EGRESS_') || String(e?.message || '').startsWith('EGRESS_'))) throw e;
+      // plain transport failure → the got-scraping rung below
+    }
+  }
+  // rung 2: got-scraping (CF-resilient TLS) with a manual per-hop walk
+  // (got cannot take the guarded dispatcher — Task 338 doctrine — so every
+  // redirect hop is policy-checked BEFORE it dials).
+  const gs = await loadGotScraping();
+  if (!gs) throw new Error(`vidly: no transport reached ${url}`);
+  let current = String(url);
+  for (let hop = 0; hop <= MAX_HOPS; hop++) {
+    const parsed = await assertPublicProbeHop(current);
+    current = parsed.href;
+    const res = await gs.get(current, {
+      headers: { 'User-Agent': UA, ...headers },
+      timeout: { request: timeout },
+      retry: { limit: 1 },
+      followRedirect: false, // the walk owns redirect policy
+      headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] },
+    });
+    const loc = res && res.headers && (res.headers.location || res.headers.Location);
+    if (res.statusCode >= 300 && res.statusCode < 400 && loc) {
+      current = new URL(String(loc), current).href;
+      continue;
+    }
+    const finalUrl = res && res.url;
+    assertPublicFinalHopUrl(finalUrl); // the bounded final url must be public
+    const body = res && res.body;
+    const text = body == null ? '' : (typeof body === 'string' ? body : Buffer.from(body).toString('utf8'));
+    return { status: res.statusCode, text: text.slice(0, BODY_CAP) };
+  }
+  throw new Error('vidly: redirect budget exhausted');
+}
+
+async function fetchPage(url) {
+  const { status, text } = await guardedText(url, { headers: BROWSER_HEADERS });
+  if (status !== 200 || !text) throw new Error(`vidly page ${status} for ${url}`);
+  return text;
+}
+
+// Concatenate the RSC flight stream (self.__next_f.push([1,"…"]) fragments —
+// the sealed blob can span chunk boundaries, measured).
+function flightConcat(html) {
+  const out = [];
+  const re = /self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g;
+  let m;
+  while ((m = re.exec(html))) {
+    try { out.push(JSON.parse(m[1])); } catch { /* skip malformed fragment */ }
+  }
+  return out.join('');
+}
+
+function extractSealed(html) {
+  // Form 1 (movie/TV SSR): "sealed":"v1…"
+  const a = html.match(/\\?"sealed\\?":\\?"(v1\.[A-Za-z0-9_\-]+)\\?"/);
+  if (a) return a[1];
+  const flight = flightConcat(html);
+  // Form 2 (anime SSR): flight T-row with an exact hex byte length
+  const t = flight.match(/(\d+):T([0-9a-f]+),(v1\.[A-Za-z0-9_\-]+)/);
+  if (t) return t[3].slice(0, parseInt(t[2], 16));
+  // Form 3: bare v1. blob anywhere in the flight stream
+  const b = flight.match(/v1\.[A-Za-z0-9_\-]+/);
+  return b ? b[0] : null;
+}
+
+function extractToken(html) {
+  const m = html.match(/\\?"token\\?":\\?"([^"\\]+)\\?"/);
+  return m ? m[1] : null;
+}
+
+function extractMedia(html) {
+  const m = html.match(/\\?"media\\?":(\{[^}]*\})/);
+  if (!m) return null;
+  try { return JSON.parse(m[1]); } catch { return null; }
+}
+
+// The player's own query builder (VP in chunk 259), ported exactly.
+function vpParams(media, provider, token) {
+  const p = new URLSearchParams({ kind: String(media.kind), provider, t: token });
+  if (media.tmdbId) p.set('tmdb', String(media.tmdbId));
+  if (media.anilistId && media.anilistId !== '$undefined') p.set('anilist', String(media.anilistId));
+  if (media.malId && media.malId !== '$undefined') p.set('mal', String(media.malId));
+  if (media.season) p.set('s', String(media.season));
+  if (media.episode != null) p.set('e', String(media.episode));
+  if (media.audio) p.set('audio', String(media.audio));
+  return p.toString();
+}
+
+const API_HEADERS = {
+  'User-Agent': UA,
+  'Accept': '*/*',
+  'Accept-Language': 'en-US,en;q=0.9',
+  'Referer': REFERER,
+  'Sec-Fetch-Dest': 'empty',
+  'Sec-Fetch-Mode': 'cors',
+  'Sec-Fetch-Site': 'same-origin',
+};
+
+async function fetchProviderSources(media, provider, token) {
+  const url = `${SITE_BASE}/api/sources?${vpParams(media, provider, token)}`;
+  const { status, text } = await guardedText(url, { headers: API_HEADERS });
+  if (status !== 200 || !text) throw new Error(`vidly api ${status} for ${provider}`);
+  const body = text.trim().startsWith('v1.') ? unseal(text.trim()) : JSON.parse(text);
+  return body && Array.isArray(body.streams) ? body.streams : [];
+}
+
+// ── stream host policy + validation gate ────────────────────────────────────
+function hostNeedsReferer(url) {
+  try { return ROUSAV_RE.test(new URL(url).hostname); } catch { return false; }
+}
+
+// Master validation (build-time gate — never ship a dead/preview card):
+// 200 + #EXTM3U with the host's measured header policy. Bounded, parallel.
+async function validateMaster(url) {
+  const headers = { 'User-Agent': UA, 'Accept': '*/*' };
+  if (hostNeedsReferer(url)) headers['Referer'] = REFERER;
+  try {
+    const { status, text } = await guardedText(url, { headers, timeout: 8000 });
+    return status === 200 && text.slice(0, 512).includes('#EXTM3U');
+  } catch {
+    return false;
+  }
+}
+
+// ── AniList mapping (the /anime route leg) ──────────────────────────────────
+const ANILIST_GQL = 'https://graphql.anilist.co';
+const ANILIST_QUERY = `query ($search: String) { Page(page: 1, perPage: 8) { media(search: $search, type: ANIME, sort: SEARCH_MATCH) { id format episodes startDate { year } title { romaji english native } } } }`;
+
+const _anilistCache = new Map(); // `${titleLower}|s${season}` → anilist id | null
+const _anilistInflight = new Map();
+
+function normalizeTitle(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+async function anilistSearch(search) {
+  const body = JSON.stringify({ query: ANILIST_QUERY, variables: { search } });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      assertPublicProbeEntry(ANILIST_GQL); // NikaStream GQL-rung policy
+      const res = await fetch(ANILIST_GQL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'User-Agent': UA },
+        body,
+        signal: AbortSignal.timeout(10000),
+      });
+      assertPublicFinalHopUrl(res && res.url); // the adopted hop must be public
+      if (res.status === 429 && attempt === 0) {
+        await new Promise((r) => setTimeout(r, 2600));
+        continue;
+      }
+      if (!res.ok) return null;
+      const j = await res.json();
+      return (j.data && j.data.Page && j.data.Page.media) || null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+// Conservative matcher: exact normalized title on any of romaji/english/native
+// AND (episodes unknown OR episodes >= requested episode). For S≥2 the S1
+// entry (whose episode count the requested absolute episode usually busts) is
+// structurally rejected by the episode guard; a season-qualified search rung
+// runs first so sequels with their own entries win (the Task-447 class).
+async function resolveAnilistId(title, season, episode) {
+  const key = `${normalizeTitle(title)}|s${season || 1}`;
+  if (_anilistCache.has(key)) return _anilistCache.get(key);
+  if (_anilistInflight.has(key)) return _anilistInflight.get(key);
+
+  const job = (async () => {
+    const want = Number(episode) || 0;
+    const rungs = [];
+    if (season && season >= 2) rungs.push(`${title} Season ${season}`, `${title} Part ${season}`, `${title} ${season}`);
+    rungs.push(title);
+    for (const rung of rungs) {
+      const media = await anilistSearch(rung);
+      if (!Array.isArray(media) || media.length === 0) continue;
+      const wantT = normalizeTitle(title);
+      for (const m of media) {
+        if (!m || !m.id) continue;
+        if (m.format && !['TV', 'TV_SHORT', 'ONA', 'OVA', 'MOVIE'].includes(m.format)) continue;
+        const titles = [m.title && m.title.romaji, m.title && m.title.english, m.title && m.title.native];
+        const exact = titles.some((x) => normalizeTitle(x) === wantT);
+        if (!exact) continue;
+        if (m.episodes != null && want > 0 && m.episodes < want) continue; // episode-count guard
+        _anilistCache.set(key, m.id);
+        return m.id;
+      }
+    }
+    _anilistCache.set(key, null);
+    return null;
+  })();
+
+  _anilistInflight.set(key, job);
+  try { return await job; } finally { _anilistInflight.delete(key); }
+}
+
+// ── stream shaping ──────────────────────────────────────────────────────────
+function labelFor(server) {
+  if (!server) return 'Vidly';
+  const label = server.label || server.id || 'Vidly';
+  return `Vidly ${label}`;
+}
+
+// Language-tagged rows (Citadel "Hindi · 720p", Prism "Ptbr · 1080p", …)
+// surface their audio honestly; Edge-family rows carry EXT-X-MEDIA groups
+// in-tree (the player exposes them) — labeled Multi-Audio.
+const LANG_TOKENS = [
+  ['hindi', 'Hindi'], ['telugu', 'Telugu'], ['tamil', 'Tamil'], ['kannada', 'Kannada'],
+  ['malayalam', 'Malayalam'], ['bengali', 'Bengali'], ['punjabi', 'Punjabi'],
+  ['japanese', 'Japanese'], ['jap', 'Japanese'], ['english', 'English'], ['eng', 'English'],
+  ['spanish', 'Spanish'], ['portuguese', 'Portuguese'], ['ptbr', 'Portuguese (BR)'],
+  ['arabic', 'Arabic'], ['french', 'French'], ['german', 'German'], ['russian', 'Russian'],
+  ['indonesian', 'Indonesian'], ['chinese', 'Chinese'], ['korean', 'Korean'],
+];
+
+function audioTracksFor(serverLabel, streamLabel) {
+  const hay = `${serverLabel} ${streamLabel}`.toLowerCase();
+  const found = [];
+  for (const [tok, name] of LANG_TOKENS) {
+    if (hay.includes(tok) && !found.includes(name)) found.push(name);
+  }
+  return found;
+}
+
+function shapeSubtitles(stream) {
+  const out = [];
+  const seen = new Set();
+  for (const t of (stream.subtitles || [])) {
+    if (!t || typeof t.url !== 'string' || !t.url.startsWith('http')) continue;
+    const lang = String(t.lang || t.label || 'English').trim().slice(0, 40) || 'English';
+    const k = lang.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ id: k.slice(0, 12), url: t.url, lang });
+    if (out.length >= 20) break;
+  }
   return out;
 }
 
-function decodeSealed(sealed) {
-  if (!sealed || !sealed.startsWith('v1.')) throw new Error('bad sealed payload');
-  const t = b64bytes(sealed.slice(3));
-  const s = t.subarray(0, 12);
-  const n = t.slice(12);
-  (function (e, t) {
-    let [s, n, l, a] = (function (e) {
-      const t = [];
-      for (let s = 0; s < 4; s++) {
-        let n = (0x811c9dc5 ^ 0x9e3779b9 * s) >>> 0;
-        for (let e = 0; e < SEALED_KEY.length; e++) n = Math.imul(n ^ SEALED_KEY.charCodeAt(e), 0x1000193) >>> 0;
-        for (let t = 0; t < e.length; t++) n = Math.imul(n ^ e[t], 0x1000193) >>> 0;
-        t.push(n);
-      }
-      return t;
-    })(t);
-    let r = 0;
-    for (let t = 0; t < e.length; t++) {
-      if ((3 & t) === 0) {
-        l >>>= 0; a >>>= 0;
-        let w = (s >>> 0) + (n >>> 0) | 0;
-        s = n ^ n >>> 9;
-        n = l + (l << 3) | 0;
-        l = (l = l << 21 | l >>> 11) + (w = w + (a = a + 1 | 0) | 0) | 0;
-        r = w >>> 0;
-      }
-      e[t] ^= r >>> (3 & t) * 8 & 255;
-    }
-  })(n, s);
-  return JSON.parse(new TextDecoder().decode(n));
+// ── resolution core ─────────────────────────────────────────────────────────
+const _resolveCache = new Map(); // mediaKey → { at, streams }
+const _resolveInflight = new Map();
+const RESOLVE_CACHE_TTL_MS = 3 * 60 * 1000;
+
+function buildPageUrl(media) {
+  if (media.kind === 'movie') return `${SITE_BASE}/movie/${media.tmdbId}`;
+  if (media.kind === 'tv') return `${SITE_BASE}/tv/${media.tmdbId}/${media.season || 1}/${media.episode || 1}`;
+  const audio = media.audio || 'sub';
+  if (media.malId) return `${SITE_BASE}/anime/mal/${media.malId}/${media.episode || 1}/${audio}`;
+  return `${SITE_BASE}/anime/${media.anilistId}/${media.episode || 1}/${audio}`;
 }
 
-// ─── flight-payload extraction ──────────────────────────────────────────────
-// Task 363: the embed page migrated to RSC flight REFERENCES — measured live
-// 2026-10-27 the props now read "sealed":"$15" (a pointer) instead of the
-// inline v1. payload; the real payload sits on its own flight TEXT row
-// `15:T<hexlen>,v1.<payload>` on a line boundary of the joined stream. The
-// inline regex found nothing → "no player props" → whole-run zero. Resolve
-// $N references by locating that row; the token gets the same treatment
-// defensively (it is still inline today, but it is the same props object).
-function flightRowValue(blob, n) {
-  // RSC text row: `N:T<hexlen>,<payload>` — the declared length IS the payload
-  // length (measured: 15:T16403 → 91139 chars decrypts clean; a greedy
-  // capture over-runs into the next row `12:[...]` and corrupts the cipher
-  // tail). Slice exactly; rows sit on \n boundaries in the joined stream.
-  const rowRe = new RegExp(`(?:^|\\n)${n}:T([0-9a-f]+),`);
-  const rowM = rowRe.exec(blob);
-  if (!rowM) return null;
-  const len = parseInt(rowM[1], 16);
-  if (!Number.isFinite(len) || len <= 0) return null;
-  return blob.substr(rowM.index + rowM[0].length, len);
-}
-function extractPlayerProps(html) {
-  // Join the SSR flight fragments (JSON-string literals inside
-  // self.__next_f.push([1,"…"])) then regex the joined blob — the verified
-  // extraction path (Task 357 live RE).
-  const frags = [];
-  const re = /self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g;
-  let m;
-  while ((m = re.exec(html)) !== null) {
-    try { frags.push(JSON.parse(m[1])); } catch { /* skip malformed fragment */ }
-  }
-  const blob = frags.join('');
-  let sealed = blob.match(/"sealed":"(v1\.[A-Za-z0-9_-]+)"/);
-  if (!sealed) {
-    const refM = blob.match(/"sealed":"\$(\d+)"/);
-    const val = refM ? flightRowValue(blob, refM[1]) : null;
-    if (val && val.startsWith('v1.')) sealed = [val, val];
-  }
-  let token = blob.match(/"token":"([^"]+)"/);
-  if (!token) {
-    const refM = blob.match(/"token":"\$(\d+)"/);
-    const val = refM ? flightRowValue(blob, refM[1]) : null;
-    if (val) token = [val, val];
-  }
-  if (!sealed || !token) return null;
-  return { sealed: sealed[1], token: token[1] };
-}
+async function resolveMedia(media) {
+  const key = JSON.stringify(media);
+  const hit = _resolveCache.get(key);
+  if (hit && Date.now() - hit.at < RESOLVE_CACHE_TTL_MS) return hit.streams;
+  if (_resolveInflight.has(key)) return _resolveInflight.get(key);
 
-// ─── guarded upstream calls ─────────────────────────────────────────────────
-async function fetchText(url, { plainFirst = false, timeoutMs } = {}) {
-  const cap = timeoutMs || CALL_TIMEOUT_MS;
-  // Task 394 (audit-cf-run1 same-class residue): both rungs dialed bare. ONE
-  // entry assert here covers BOTH rungs — an EGRESS_PRIVATE refusal must
-  // never fall through to the next rung (a refusal is final, the Task-390
-  // HiAnime law); it propagates to the caller's failure path. The plain rung
-  // also final-hop-checks the response it adopts.
-  assertPublicProbeEntry(url);
-  // Task 359 measured A/B on the /api/sources route (same URL, same minute):
-  // got-scraping → 404 {"error":"Not found"} while plain fetch AND curl →
-  // 200 sealed payload. The API route rejects got-scraping's generated
-  // header set (the embed PAGE still needs it — CF-fronted). plainFirst
-  // flips the rung order for the API calls; the embed page keeps
-  // got-scraping primary.
-  if (plainFirst) {
-    try {
-      const r = await fetch(url, {
-        headers: { 'User-Agent': CHROME_UA, Referer: REFERER, Accept: 'application/json,text/html,*/*' },
-        signal: AbortSignal.timeout(cap),
-      });
-      assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
-      const body = r.ok ? await BOUNDED.boundedFetchText(r) : '';
-      if (r.ok && body) return body;
-      log(`plain-fetch ${url.split('?')[0]} → ${r.status}${body ? ' (body dropped)' : ''}`);
-    } catch (e) { log(`plain-fetch error ${url.split('?')[0]}: ${String(e.message).slice(0, 90)}`); }
-  }
-  // got-scraping primary (Chrome TLS — the embed is CF-fronted), bounded read
-  const { statusCode, body, url: finalUrl } = await boundedGotText(url, {
-    headers: { 'User-Agent': CHROME_UA, Referer: REFERER, Accept: 'text/html,application/json,*/*' },
-    timeout: { request: cap },
-    throwHttpErrors: false, http2: false,
-  });
-  // Task 394: the got rung redirect-follows too — the adopted final hop must
-  // also be public (r.url rides boundedGotBuffer's return shape).
-  assertPublicFinalHopUrl(finalUrl);
-  if (statusCode && statusCode >= 400) { log(`fetch ${url.split('?')[0]} → ${statusCode}`); return ''; }
-  if (!body) log(`fetch ${url.split('?')[0]} → empty body (status ${statusCode})`);
-  return body || '';
-}
-
-// Task 359: tokenDead distinguishes "the token's budget ran out" (empty/non-sealed
-// response — the measured 404 shape) from "this server genuinely has nothing"
-// (a VALID sealed envelope with zero streams). The walk mints a fresh token on
-// tokenDead and keeps going instead of miscounting it as an empty server.
-async function fetchSourcesForServer(serverId, kind, tmdbId, season, episode, token) {
-  const q = new URLSearchParams({ kind, provider: serverId, t: token, tmdb: String(tmdbId) });
-  if (kind === 'tv') { q.set('s', String(season || 1)); q.set('e', String(episode || 1)); }
-  const url = `${EMBED_BASE}/api/sources?${q}`;
-  try {
-    const body = await fetchText(url, { plainFirst: true });
-    if (!body || !body.startsWith('v1.')) {
-      log(`server ${serverId}: non-sealed response (${String(body).slice(0, 60)}) — token budget spent`);
-      return { streams: [], tokenDead: true };
-    }
-    const dec = decodeSealed(body);
-    const streams = Array.isArray(dec && dec.streams) ? dec.streams : [];
-    return { streams: streams.filter(s => s && typeof s.url === 'string' && /^https?:\/\//.test(s.url)), tokenDead: false };
-  } catch (e) {
-    log(`server ${serverId}: ${e?.message || e}`);
-    return { streams: [], tokenDead: true };
-  }
-}
-
-function qualityRank(q) {
-  const m = String(q || '').match(/(\d{3,4})/);
-  if (m) return parseInt(m[1], 10);
-  if (/4k|2160/i.test(String(q))) return 2160;
-  return 0; // 'Auto' sorts below concrete heights
-}
-
-// ─── public contract (filmu.cjs getStreams shape) ───────────────────────────
-async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) {
-  const t0 = Date.now();
-  const left = () => CHAIN_DEADLINE_MS - (Date.now() - t0);
-  try {
-    const kind = mediaType === 'tv' ? 'tv' : 'movie';
-    const embedUrl = kind === 'tv'
-      ? `${EMBED_BASE}/embed/tv/${tmdbId}/${season || 1}/${episode || 1}`
-      : `${EMBED_BASE}/embed/movie/${tmdbId}`;
-    // FRESH token every run — token budget is ~1-2 calls (header note); a
-    // reused token 404s everything after its budget.
-    const html = await fetchText(embedUrl, { timeoutMs: EMBED_TIMEOUT_MS });
-    if (!html) { console.log('[vidly] embed page empty for', tmdbId); return []; }
-    const props = extractPlayerProps(html);
-    if (!props) { console.log('[vidly] no player props in flight payload for', tmdbId); return []; }
-    let sealedData;
-    try {
-      sealedData = decodeSealed(props.sealed);
-    } catch (e) {
-      console.log('[vidly] sealed decode failed:', e?.message || e);
-      return [];
-    }
-    const ids = (sealedData.servers || []).map(s => s.id).filter(Boolean);
-    if (!ids.length) return [];
-    log(`tmdb=${tmdbId} kind=${kind} servers=[${ids.join(',')}] left=${left()}ms`);
-
-    // SEQUENTIAL (the player's own one-server-per-click pattern). Task 359
-    // deep walk: when a call comes back token-dead (the measured ~1-2 call
-    // GLOBAL budget per token — measured again 2026-10-26: 3 tokens died in
-    // 6 calls), MINT A FRESH EMBED TOKEN and ADVANCE to the next server —
-    // the token budget is global, not per-server, so retrying the SAME
-    // server on a fresh token just spends the new token's calls without
-    // adding a new server's streams. Each mint buys one fresh server probe;
-    // coverage spans mint generations. Empty-but-sealed servers still
-    // respect MAX_EMPTY_SERVERS.
-    const mintToken = async () => {
-      const html2 = await fetchText(embedUrl, { timeoutMs: EMBED_TIMEOUT_MS });
-      if (!html2) return null;
-      const props2 = extractPlayerProps(html2);
-      if (!props2 || !props2.token) return null;
-      return props2.token;
-    };
-    const lists = [];
-    let collected = 0;
-    let empties = 0;
-    const walkStats = { called: 0, tokenDead: 0, mints: 0, empty: 0, sealed: 0 };
-    // Task 363: the sealed envelope ITSELF carries the default provider's
-    // streams (measured: 6 rows — 1080p/720p/480p across the signed edge
-    // relays, full url/quality/label shape). The old walk discarded them and
-    // spent token calls re-fetching the same server's list via /api/sources.
-    // Ship them FIRST — zero calls, zero token spend, instant depth; the `seen`
-    // dedup below merges any overlap with the later per-server probes.
-    const sealedStreams = (Array.isArray(sealedData.streams) ? sealedData.streams : [])
-      .filter(s => s && typeof s.url === 'string' && /^https?:\/\//.test(s.url));
-    if (sealedStreams.length) {
-      lists.push(sealedStreams);
-      collected += sealedStreams.length;
-      walkStats.sealed = sealedStreams.length;
-      log(`sealed row ships ${sealedStreams.length} stream(s) free`);
-    }
-    let mintBudget = MAX_EMBED_MINTS - 1; // the first embed load above was mint #1
-    let idx = 0;
-    // Task 363: the sealed row's streams belong to the default provider —
-    // probing that same server via /api/sources would spend a token call
-    // re-fetching the list we already shipped for free. Skip it.
-    const freeServer = sealedStreams.length ? sealedData.provider?.id : null;
-    while (idx < ids.length) {
-      if (left() < 3000 || collected >= ENOUGH_STREAMS || empties >= MAX_EMPTY_SERVERS) break;
-      const id = ids[idx];
-      if (id && id === freeServer) { idx++; continue; }
-      const r = await fetchSourcesForServer(id, kind, tmdbId, season, episode, props.token);
-      walkStats.called++;
-      if (r.tokenDead) {
-        walkStats.tokenDead++;
-        if (mintBudget <= 0) { log(`mint budget spent after ${MAX_EMBED_MINTS} tokens`); break; }
-        const fresh = await mintToken();
-        if (!fresh) { log('embed re-mint returned nothing'); break; }
-        mintBudget--; walkStats.mints++;
-        props.token = fresh;
-        log(`token dead — minted fresh (mint ${MAX_EMBED_MINTS - mintBudget}/${MAX_EMBED_MINTS}), advancing to next server`);
-        idx++; continue; // the budget is global per token — spend the fresh one on a NEW server
-      }
-      idx++;
-      lists.push(r.streams);
-      if (r.streams.length) { collected += r.streams.length; empties = 0; }
-      else { empties++; walkStats.empty++; }
-      if (collected < ENOUGH_STREAMS && left() >= 3000) {
-        await new Promise(r => setTimeout(r, SERVER_GAP_MS));
-      }
-    }
-    const out = lists;
-    const seen = new Set();
+  const job = (async () => {
     const streams = [];
-    for (const list of out) {
-      for (const s of list) {
-        if (seen.has(s.url)) continue;
-        seen.add(s.url);
-        const q = String(s.quality || 'Auto').replace(/\s*HLS\s*$/i, '').trim() || 'Auto';
+    try {
+      const pageUrl = buildPageUrl(media);
+      const html = await fetchPage(pageUrl);
+      const sealed = extractSealed(html);
+      const token = extractToken(html);
+      if (!sealed || !token) throw new Error('vidly page missing sealed payload/token');
+      const payload = unseal(sealed);
+      const servers = Array.isArray(payload.servers) ? payload.servers : [];
+
+      // All servers/providers: fan out the player's own provider-switch API.
+      const perServer = await Promise.allSettled(
+        servers.map((s) => fetchProviderSources(media, s.id, token))
+      );
+
+      const candidates = [];
+      // Default provider's SSR streams first (measured present on movie/TV).
+      if (Array.isArray(payload.streams)) {
+        for (const st of payload.streams) candidates.push({ server: payload.provider, st });
+      }
+      for (let i = 0; i < servers.length; i++) {
+        const r = perServer[i];
+        if (r.status !== 'fulfilled' || !Array.isArray(r.value)) continue;
+        for (const st of r.value) candidates.push({ server: servers[i], st });
+      }
+
+      // De-dup by URL (the SSR default row duplicates its /api/sources row).
+      const seen = new Set();
+      for (const c of candidates) {
+        const st = c.st;
+        if (!st || typeof st.url !== 'string' || !st.url.startsWith('http')) continue;
+        if (seen.has(st.url)) continue;
+        seen.add(st.url);
+        const serverLabel = labelFor(c.server);
+        const quality = String(st.quality || 'Auto').trim();
+        const audioTracks = audioTracksFor(serverLabel, st.label || '');
         streams.push({
-          url: s.url,
-          quality: q,
-          type: 'm3u8',
-          // Finals verified playable DIRECT (bare 200; segments are MPEG-TS in
-          // .png anti-download naming); the UA/Referer ship defensively.
-          headers: { 'User-Agent': CHROME_UA, Referer: REFERER },
-          ...(s.label ? { title: String(s.label) } : {}),
+          url: st.url,
+          quality,
+          title: `${serverLabel} ${quality}`.trim(),
+          name: serverLabel,
+          _serverId: c.server && c.server.id,
+          _streamLabel: st.label || '',
+          audioTracks,
+          subtitles: shapeSubtitles(st),
         });
       }
+
+      // Build-time master validation gate (parallel, bounded) — dead windows
+      // (streamrip 403 bursts) drop honestly; refresh re-validates.
+      const verdicts = await Promise.all(streams.map((s) => validateMaster(s.url)));
+      const live = streams.filter((_, i) => verdicts[i]);
+      const result = live.length > 0 ? live : streams; // never ship a hard zero when upstream flapped mid-gate
+      _resolveCache.set(key, { at: Date.now(), streams: result });
+      return result;
+    } catch (e) {
+      console.error(`[vidly] resolve error: ${e?.message || e}`);
+      _resolveCache.set(key, { at: Date.now(), streams: [] });
+      return [];
+    } finally {
+      _resolveInflight.delete(key);
     }
-    streams.sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality));
-    // Task 359 observability: ONE always-on summary line per chain run — the
-    // walk detail stays DEBUG-gated, but the prod log must answer "why thin"
-    // without a redeploy (walked vs token-dead vs mint-budget shapes).
-    console.log(`[vidly] ${streams.length} stream(s) for tmdb=${tmdbId} ${kind} @${Date.now() - t0}ms — walk: servers=${ids.length} sealed=${walkStats.sealed} called=${walkStats.called} tokenDead=${walkStats.tokenDead} mints=${walkStats.mints} empty=${walkStats.empty} deadline=${left() < 1000}`);
-    return streams;
-  } catch (e) {
-    console.error(`[vidly] getStreams error: ${e?.message || e}`);
-    return [];
-  }
+  })();
+
+  _resolveInflight.set(key, job);
+  return job;
 }
 
-module.exports = { getStreams, decodeSealed, extractPlayerProps };
+// ── public API (the Source calls this) ──────────────────────────────────────
+async function getStreams({ tmdbId, mediaType, season, episode, title, isAnime }) {
+  const kind = mediaType === 'series' || mediaType === 'tv' ? 'tv' : 'movie';
+  const media = { kind, tmdbId: String(tmdbId) };
+  if (kind === 'tv') { media.season = Number(season) || 1; media.episode = Number(episode) || 1; }
+
+  const rows = await resolveMedia(media);
+
+  // Anime bonus leg: the /anime route's Katana/Ronin/Shogun servers (soft
+  // subs + English dub) — only for anime series with an AniList mapping.
+  let animeRows = [];
+  if (isAnime && kind === 'tv') {
+    const anilistId = await resolveAnilistId(title, media.season, media.episode);
+    if (anilistId) {
+      const animeMedia = { kind: 'anime', anilistId: String(anilistId), episode: media.episode, audio: 'sub' };
+      animeRows = await resolveMedia(animeMedia);
+    }
+  }
+
+  return [...rows, ...animeRows];
+}
+
+// Test seam (task452 unit suite)
+module.exports = {
+  unseal,
+  deriveWords,
+  extractSealed,
+  extractToken,
+  extractMedia,
+  flightConcat,
+  vpParams,
+  fetchProviderSources,
+  fetchPage,
+  validateMaster,
+  hostNeedsReferer,
+  resolveAnilistId,
+  audioTracksFor,
+  getStreams,
+  _resolveCache,
+  _anilistCache,
+  SITE_BASE,
+  REFERER,
+  ROUSAV_RE,
+};

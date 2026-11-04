@@ -199,6 +199,9 @@ const SOURCE_ADDED_AT = {
   // Task 448 (2026-11-04): gotaku.to integration — anime via the encrypted
   // gotakudl.top player stack (addon-served signed /gotaku HLS routes).
   gotaku: '2026-11-04T00:00:00Z',
+  // Task 452 (2026-11-04): vidly.pro integration — sealed multi-server
+  // aggregator (7 movie/TV + 6 anime servers; /proxy referer split measured).
+  vidly: '2026-11-04T00:00:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {

@@ -71,6 +71,12 @@ import { AnimeSalt } from './AnimeSalt.js';
 // Gotaku — gotaku.to (Task 448): anime via the gotakudl.top encrypted player
 // stack — addon-served signed HLS (see src/nuvio/gotaku.cjs header)
 import { Gotaku } from './Gotaku.js';
+// Vidly — vidly.pro (Task 452): movies/TV/anime via the sealed multi-server
+// embed stack — unsealed flight payloads + the player's own provider-switch
+// API fan out 7 movie/TV + 6 anime servers; rousav trees ride /proxy Referer
+// injection, streamrip hosts ship headerless-direct (see src/nuvio/vidly.cjs
+// header for the full measured trail)
+import { Vidly } from './Vidly.js';
 import { AnimeCube } from './AnimeCube.js';
 // Task 220 — animelover.site: anime sub+dub via the site's own /api/stream
 // resolvers (tsuki HLS + gigi MP4 + rai megaplay), AniList-keyed with
@@ -481,6 +487,11 @@ export const createSources = (fetcher) => {
     // the decrypted tree via signed /gotaku routes; JA/EN servers measured,
     // Task 448)
     new Gotaku(fetcher),
+    // Vidly — vidly.pro (Task 452): sealed multi-server aggregator — 7
+    // movie/TV + 6 anime servers measured live, multi-audio Edge trees,
+    // soft-sub sidecars + dub anime leg; direct playable + /proxy split by
+    // measured host header policy
+    new Vidly(fetcher),
     // AnimeCube — anime via animecube.live (Dailymotion/Rumble, 4K + goodSub,
     // Task 209) — ANIME_ONLY: skipped on non-anime movie requests
     new AnimeCube(fetcher),
