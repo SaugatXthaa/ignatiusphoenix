@@ -23,9 +23,16 @@ var PROVIDER_NAME = "BollyFlix";
 // bollyflix1.lol which 302s to the NEW canonical bollyflix.co.za (search 200,
 // measured). Fallback updated to the measured canonical; the tracker stays
 // the primary resolver so future rotations self-absorb.
+// 2026-11-05 (Task 464 Q-sweep): bollyflix.co.za now DNS-times out; the
+// tracker itself maps bollyflix → https://bollyflix.church AND the site's own
+// SEO shell (.bi → .nz) links the canonical — verified live on .church:
+// /search/<q> 200 with article posts (89KB), a post page (129KB) carries the
+// dl.fastdlserver.site gate links the parser consumes. FALLBACK updated to
+// the measured canonical. (Prod already rides the tracker's .church — this
+// only heals the dead-fallback path for tracker-fetch failures.)
 // NOTE: unlike framextv, this site has NO separate API host — everything
 // (search, posts, links) lives on the one WordPress domain.
-var FALLBACK_BASE_URL = "https://bollyflix.co.za";
+var FALLBACK_BASE_URL = "https://bollyflix.church";
 var TMDB_API_KEY = "1c29a5198ee1854bd5eb45dbe8d17d92";
 var DOMAINS_URL =
   "https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json";

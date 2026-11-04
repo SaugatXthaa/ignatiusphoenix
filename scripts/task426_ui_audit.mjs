@@ -94,8 +94,11 @@ out.checks.explainParagraphsGone = await page.evaluate(() => {
   return needles.filter((n) => body.includes(n));
 });
 
-// 4. dual Experimental chip
-out.checks.dualChip = (await page.locator('span.subkey-chip', { hasText: 'Experimental' }).count()) >= 1;
+// 4. dual Experimental chip — RETIRED (owner order, task 462 session): the
+// mark is gone from the manifest title, the picker labels and this dashboard
+// chip. The pin is inverted to the mark-ABSENCE contract (same shape as the
+// aiExperimentalMarkGone pins).
+out.checks.dualChipGone = (await page.locator('span.subkey-chip', { hasText: 'Experimental' }).count()) === 0;
 
 // 5. toggle AI translation on → pills + the Multiple-providers tick + the
 //    primary key box render; the removed detail groups stay absent; the
@@ -397,7 +400,7 @@ const pass = out.consoleErrors.length === 0 && out.pageErrors.length === 0
   && c.aiSection && c.aiExperimentalMarkGone && c.aiIntroExperimentalGone
   && c.aiBelowDual && c.aiSiblingNotNested && c.deliveryRemoved && c.trackCountsRemoved
   && c.learnGatedOff && c.explainParagraphsGone.length === 0
-  && c.dualChip && c.dualPreviewStays && c.dualOnNotesGone
+  && c.dualChipGone && c.dualPreviewStays && c.dualOnNotesGone
   && c.providerPills >= 11 && c.multiTick && c.modelOverrideGone && c.fallbackGone
   && c.workflowSegGone && c.sourceDropdownGone && c.targetDropdownGone && c.bypassGone
   && c.learnToggleAppearsAfterAiOn && c.learnBetweenSecondaryAndDual

@@ -1050,6 +1050,51 @@ function lookBgStops(look) {
   }
   return out.length ? out : [{ hex: LOOK_BGS[look.bg].c }];
 }
+
+// ── Task 463 — the quickTheme truth helpers ─────────────────────────────
+// WHY: applyLookToDom resolves the page's effective ink/canvas tone as
+// bgTone || presetTone || baseTheme, but the topbar bulb used to decide ONLY
+// off the base theme (stock) or the preset's own tone (look.theme set) — it
+// never consulted the CANVAS. With a bg override active (Solid white, Dark
+// grey, Ice, a custom gradient…) the override's luminance pins the tone, so
+// pressing the bulb flipped the base-theme state back and forth while the
+// page rendered pixel-identically forever (reproduced live: Dark-grey
+// override, three presses, zero visual change — the exact "no matter how
+// much user press it does nothing" report). These two helpers give the
+// handler the SAME tone math the applier uses, so the button can honestly
+// flip the canvas.
+
+// The effective tone of the rendered page — mirrors applyLookToDom's
+// resolution byte-for-byte: a bg override's average luminance wins, then the
+// preset's tone ("auto" resolves through prefers-color-scheme exactly like
+// the applier does), else the dashboard's own dark/light state.
+function effectiveLookTone(look, baseTheme) {
+  let themeKey = look.theme;
+  if (themeKey === "auto") themeKey = (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "glacier" : "oled";
+  const th = themeKey ? LOOK_THEMES[themeKey] : null;
+  const stops = lookBgStops(look);
+  const lums = stops ? stops.map((s) => lookLum(lookHex2rgb(s.hex))) : null;
+  const bgTone = lums ? (lums.reduce((a, b) => a + b, 0) / lums.length > 0.45 ? "light" : "dark") : null;
+  return bgTone || (th ? th.tone : baseTheme);
+}
+
+// The quickTheme DECISION as a pure function (unit-testable without a DOM):
+// snapshot the CURRENT look into the memory slot of its own tone, then
+// restore the remembered opposite-tone look — or synthesize one when the
+// visitor never had that tone in this session (glacier = light, oled = dark,
+// both on the stock canvas so the tone flip is actually visible). The
+// r24/r30 laws hold: memory-only (dies on reload like every unsaved
+// setting), and the visitor's own look is never destroyed — flipping back
+// restores exactly what they had, override included.
+const quickThemeMemEmpty = () => ({ light: null, dark: null });
+function quickThemeNext(look, baseTheme, mem) {
+  const cur = effectiveLookTone(look, baseTheme); // "dark" | "light"
+  const target = cur === "dark" ? "light" : "dark";
+  const nextMem = { ...mem, [cur]: { ...look, uiTheme: cur } };
+  const remembered = nextMem[target];
+  const next = remembered ? { ...remembered, uiTheme: target } : { ...LOOK_DEFAULTS, theme: target === "light" ? "glacier" : "oled", uiTheme: target };
+  return { look: next, uiTheme: target, mem: nextMem, msg: (target === "light" ? "Light" : "Dark") + " preset on" };
+}
 // The same-geometry veil: dark ink washes where a stop's luminance rises
 // past ~0.22 (white text contrast drops under ~3:1); light ink washes where
 // a stop falls under ~0.44 — keyed on the MUTED shade (#566a87), the weakest
@@ -3575,6 +3620,10 @@ function App() {
   // it can re-run the applier without being torn down/rebuilt on every toggle.
   const themeDynRef = useRef(theme);
   themeDynRef.current = theme;
+  // Task 463: quickTheme memory — the LAST light/dark looks of this session
+  // (the r24 reference behavior: "switches between the last dark/light").
+  // Memory-only like every other unsaved setting (r30): dies on reload.
+  const quickThemeMemRef = useRef(quickThemeMemEmpty());
   const setLook = useCallback((next, msg) => {
     setLookState((prev) => {
       const v = typeof next === "function" ? next(prev) : { ...prev, ...next };
@@ -9029,12 +9078,24 @@ function App() {
           // switches between the last dark/light PRESETS (the reference's
           // behavior); on the stock design it keeps the plain dark/light flip.
           IconButton({
-            label: theme === "dark" ? "Use light mode" : "Use dark mode",
+            label: effectiveLookTone(look, theme) === "dark" ? "Use light mode" : "Use dark mode",
             onClick: () => {
-              if (look.theme) {
-                const effTone = (LOOK_THEMES[look.theme === "auto" ? ((window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "glacier" : "oled") : look.theme] || LOOK_THEMES.oled).tone;
-                setLook({ theme: effTone === "dark" ? "glacier" : "oled" }, { ok: true, text: (effTone === "dark" ? "Light" : "Dark") + " preset on" });
-              } else setTheme(theme === "dark" ? "light" : "dark");
+              // Stock design (no look preset AND no canvas override): the plain
+              // dark/light flip — byte-identical to the pre-Task-463 behavior.
+              if (!look.theme && look.bg === "theme") {
+                setTheme(theme === "dark" ? "light" : "dark");
+                return;
+              }
+              // Preset or canvas override active: the r24 quickTheme contract —
+              // flip to the LAST look of the opposite tone (this session's
+              // memory), or synthesize one. The decision rides the EFFECTIVE
+              // canvas tone (bgTone wins over preset/base — the same math
+              // applyLookToDom publishes), so a bg override can no longer pin
+              // the page while the state flips uselessly underneath it.
+              const nxt = quickThemeNext(look, theme, quickThemeMemRef.current);
+              quickThemeMemRef.current = nxt.mem;
+              setLook(nxt.look, { ok: true, text: nxt.msg });
+              setTheme(nxt.uiTheme);
             },
             // Task 411: one Edison-bulb glyph for both states (user request) —
             // the label below still announces the action; the fill adapts by theme.

@@ -12,7 +12,7 @@
 //     class; /proxy alone measures 0.5s);
 //   • every fetch is caught — aborts are honest FAILs, never crashes.
 //
-//   [1] manifest version === 1.9.254 (deploy parity)
+//   [1] manifest version === 1.9.255 (deploy parity)
 //   [2] /debug/source/nekowatch (retry ×4 across fresh S1E-keys) → ≥1 card
 //   [3] constructed wrap → master 200, EVERY child (lines + URI="…" incl
 //       EXT-X-MEDIA) rewritten to OUR /proxy
@@ -67,7 +67,7 @@ async function get(url, { timeoutMs = 25000, headers = {}, maxBytes = 0 } = {}) 
 const mres = await get(`${BASE}/manifest.json`, { timeoutMs: 30000 });
 let mver = '';
 try { mver = JSON.parse(mres.body.toString('utf8')).version || ''; } catch { /* below */ }
-ok('[1] manifest version 1.9.252 deployed', mres.status === 200 && mver === '1.9.254',
+ok('[1] manifest version 1.9.252 deployed', mres.status === 200 && mver === '1.9.255',
   `status=${mres.status} version=${mver || '(unparsed)'}`);
 
 // [2] direct source probe with honest-retry across fresh cache keys
