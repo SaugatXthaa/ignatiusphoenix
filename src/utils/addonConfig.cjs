@@ -56,7 +56,8 @@ const SOURCE_TAGS = {
   // (cinefreak tags REMOVED Task 264 — source removed: OAuth+Turnstile mint gate.)
   'bollyflix':      ['4K', '1080p', 'Hindi', 'Dual Audio', 'Regional'],
   'vegamovies2':    ['4K', '1080p', 'Regional', 'Direct', 'Dual Audio', 'Anime'],
-  'vegamovies':     ['1080p', 'Regional', 'Hindi', 'Series'],
+  // ('vegamovies' old-source tags REMOVED Task 462 — source removed per the
+  //  owner's explicit authorization; see src/source/index.js registry note)
   'moviebox':       ['Fast', '1080p', 'Regional', 'Anime', 'Indie'],
   'cinewave':       ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Subtitles', 'Anime'],
   'vidfast':        ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Fast'],

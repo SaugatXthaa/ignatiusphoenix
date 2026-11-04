@@ -492,6 +492,40 @@ export async function resolveGogo(p) {
   throw new Error('gogo fresh URLs all dead');
 }
 
+// Task 462: MoviesDrive 4K play-time page-card arm. The wrapper mints this
+// payload for the 2160p quality when its chain is discovered-but-unshipped
+// (pool pending / dropped with gaps) — the /dl click re-runs the sweep on the
+// PLAYER's patient clock (pool continuation resumes the background chains —
+// with the Task-462 plain rung the bridge hop answers in ~1s) and redirects
+// to the resolved file. Seekable-first mirror of the list-time ladder:
+// R2/worker/pixeldrain ship raw (natively 206); a googleusercontent final —
+// the Task-183 linear class — rides /range-proxy (abs) exactly like
+// resolveHubDrive's 10Gbps candidate.
+async function resolveMdv2(p) {
+  const id = parseInt(p.id, 10);
+  if (!Number.isFinite(id) || id <= 0) throw new Error('bad tmdb id');
+  const mediaType = p.t === 'tv' ? 'tv' : 'movie';
+  const season = p.s ? parseInt(p.s, 10) : null;
+  const episode = p.e ? parseInt(p.e, 10) : null;
+  const mod = await import('../nuvio/moviesdrive_v2.cjs');
+  let streams = [];
+  try {
+    streams = await Promise.race([
+      mod.getStreams(String(id), mediaType, season, episode),
+      new Promise((r) => setTimeout(() => r([]), 90000)),
+    ]);
+  } catch { streams = []; }
+  const playable = (Array.isArray(streams) ? streams : []).filter((s) => s && typeof s.url === 'string' && s.url.startsWith('http'));
+  if (playable.length === 0) throw new Error('mdv2 re-resolve returned nothing');
+  const pool = playable.filter((s) => s.quality === '2160p');
+  const candidates = pool.length > 0 ? pool : playable;
+  const direct = candidates.find((s) => !/googleusercontent\.com/i.test(s.url));
+  if (direct) return { location: direct.url };
+  const google = candidates.find((s) => /googleusercontent\.com/i.test(s.url));
+  if (google) return { location: `/range-proxy?url=${encodeURIComponent(google.url)}`, abs: true };
+  throw new Error('mdv2 no playable candidate');
+}
+
 // (resolveStellar + the stellar play-time PoW re-sweep REMOVED 2026-10 —
 // source removed by user request; Task 357 terminal verdict: operator
 // "Service Discontinued". Stellar.js encoded the only r='stellar' /dl
@@ -504,6 +538,7 @@ export async function resolveDl(payload, { hostUrl }) {
   const out = await (parsed.r === 'hub' ? resolveHubDrive(parsed.u)
     : parsed.r === 'videasy' ? resolveVideasy(parsed)
     : parsed.r === 'gogo' ? resolveGogo(parsed)
+    : parsed.r === 'mdv2' ? resolveMdv2(parsed)
     : Promise.reject(new Error('unknown resolver')));// run-6 fix: no attacker-controlled string in the /dl 502 body (reflected-XSS class)
   if (!out || !out.location) throw new Error('resolver produced nothing');
   const location = out.abs ? new URL(out.location, hostUrl.origin).href : out.location;

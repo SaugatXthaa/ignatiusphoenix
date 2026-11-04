@@ -112,7 +112,6 @@ import { WatchSeries } from './WatchSeries.js';
 //   A-records empty globally — the VidKing EXTRACTOR (src/extractor/) stays.
 import { VidFast } from './VidFast.js';
 import { VidLink } from './VidLink.js';
-import { VegaMovies } from './VegaMovies.js';
 import { VegaMoviesNew } from './VegaMoviesNew.js';
 // New sources (additive — no existing source modified)
 // streamxtv — streamxtv.sbs direct playable HLS via api.framextv.tech
@@ -325,7 +324,15 @@ export const createSources = (fetcher) => {
     //   domain dropped its records; the source shipped dead embed cards.
     //   The VidKing EXTRACTOR stays (resolves foreign vidking.net URLs).
     new VidFast(fetcher),
-    new VegaMovies(fetcher),
+    // vegamovies (old VidKing-placeholder source) REMOVED Task 462 per the
+    // owner's explicit removal authorization — MEASURED dead 2026-11-05:
+    // vegamovies.enterprises answers fetch-failed (DNS/connection dead; the
+    // 2026-10-27 record already had it 404-stub) and its only card was a
+    // VidKing placeholder that nothing can resolve since the Task 148
+    // VidKing extractor removal (production /debug/source: 1 card, format
+    // null, dropped by the user path — a dead card riding the list).
+    // The vegamovies FAMILY still delivers through VegaMovies Direct
+    // (vegamovies2, untouched).
     // netlio REMOVED Task 126 (upstream data provider wiped — the
     // Watchout2025/api GitHub repo that hosted every HLS URL was reduced to a
     // 48-byte README; source + extractor deleted).

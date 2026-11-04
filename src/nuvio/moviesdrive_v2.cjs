@@ -201,6 +201,60 @@ async function fetchViaFetcher(url, headers, timeoutMs) {
   }
 }
 
+// Task 462: the plain-fetch rung. MEASURED 2026-11-05 (production, Moana-2026
+// tt27419466): the gamerxyt bridge fetch (hubcloud.php → the page that carries
+// workerUrl/r2Url/pixeldrainIds/gpdlUrl) TARPITS on both existing rungs from
+// Render's egress — every /debug/source chain hung at "Following gamerxyt
+// bridge…" past the 34s capture cut (Fetcher node-https rung pending, got rung
+// pending), while the SAME URL through the plain undici class answers 200 in
+// 0.9-1.6s FIVE-WAY CONCURRENT (/debug/rawfetch ×5) and 0.76s from the sandbox
+// — a transport-class tarpit, not an IP block, and NOT a timeout-width problem
+// (widening the hanging rungs only burns more of the 26s play window / 75s
+// chain cap before throwing). The working transport therefore JOINS the
+// ladder: plain global fetch with the same guarded-probe policy shape the
+// pixel chain's plain rung has ridden since Task 87 (entry probe-hop BEFORE
+// any socket, per-redirect adoption checks, boundedProbeText 12MB body cap).
+// Default position: THIRD rung (rescue-only — rung 1 answers everywhere it
+// ever answered, so healthy hops are byte-identical). opts.preferPlain moves
+// it FIRST for the bridge hop specifically (resolveFileUrl) — the one hop
+// with measured production hang evidence — so its chain completes in seconds
+// inside the user's first window instead of settling zombie-in-background.
+async function fetchPlainRung(url, headers, timeoutMs) {
+  let currentUrl = url;
+  for (let hop = 0; hop < 5; hop++) {
+    // Task 338/343 policy parity: entry probe-hop before ANY socket on every
+    // hop (the pixel chain's plain rung shape); a refusal is TERMINAL for
+    // this fetch (throw — callers treat fetchText throws as honest zeros).
+    try { await assertPublicProbeHop(currentUrl); }
+    catch (e) { throw new Error(`EGRESS_PRIVATE: plain rung refused ${String(currentUrl).slice(0, 80)}`); }
+    let res;
+    try {
+      res = await fetch(currentUrl, {
+        headers,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch (e) {
+      if (e && e.code === 'EGRESS_PAYLOAD_TOO_LARGE') throw new Error(`EGRESS_PAYLOAD_TOO_LARGE for ${String(currentUrl).slice(0, 80)}`);
+      throw e; // network-level → caller's honest zero (fetchText contract)
+    }
+    if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+      let next;
+      try {
+        const loc = res.headers.get('location');
+        next = loc.startsWith('http') ? loc : new URL(loc, currentUrl).toString();
+      } catch { throw new Error(`HTTP ${res.status} malformed Location for ${String(currentUrl).slice(0, 80)}`); }
+      try { next = assertPublicProbeUrl(next); } catch { throw new Error(`EGRESS_PRIVATE: redirect Location refused ${String(next).slice(0, 80)}`); }
+      currentUrl = next;
+      continue;
+    }
+    if (res.status !== 200) throw new Error(`HTTP ${res.status} for ${String(currentUrl).slice(0, 80)}`);
+    const text = await boundedProbeText(res, 12 * 1024 * 1024);
+    return text;
+  }
+  throw new Error(`HTTP redirect budget exhausted for ${String(url).slice(0, 80)}`);
+}
+
 // ─── HTTP helpers (got-scraping — bypasses Cloudflare) ─────────────────────
 async function fetchText(url, opts) {
   opts = opts || {};
@@ -211,6 +265,10 @@ async function fetchText(url, opts) {
   // __deadline__ budget below + the resolver's 45s source ceiling, so a dead
   // hop can no longer starve the pool. Env-tunable for ops without a redeploy.
   const timeout = opts.timeout || (parseInt(process.env.MDV2_FETCH_TIMEOUT_MS, 10) || 15000);
+  // Task 462: the plain rung rides a slightly tighter default (10s) — it is
+  // the measured ~1s class; 10s absorbs slow weather without stacking a
+  // 40s+ worst-case ladder against the 75s CHAIN_CAP (10+15+15). Env-tunable.
+  const plainTimeout = Math.min(timeout, parseInt(process.env.MDV2_PLAIN_TIMEOUT_MS, 10) || 10000);
   const headers = {
     'User-Agent': UA,
     'Accept': opts.accept || 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
@@ -218,6 +276,16 @@ async function fetchText(url, opts) {
   };
   if (opts.referer) headers['Referer'] = opts.referer;
   if (opts.origin) headers['Origin'] = opts.origin;
+  // Task 462: preferPlain — the bridge hop (the ONE hop with production hang
+  // evidence) dials the measured-working transport FIRST; the older rungs
+  // remain as its fallback ladder.
+  if (opts.preferPlain) {
+    try {
+      return await fetchPlainRung(url, headers, plainTimeout);
+    } catch (e) {
+      console.log(`[MoviesDrive] plain rung failed (${String(e?.message || e).slice(0, 70)}) — falling through to Fetcher/got`);
+    }
+  }
   // Task 59: Fetcher first (family:4 + built-in got-scraping fallback on 403/CF)
   const fRes = await fetchViaFetcher(url, headers, timeout);
   if (fRes) {
@@ -233,7 +301,11 @@ async function fetchText(url, opts) {
   // body rides boundedGotBuffer (finding ⑥) at the FETCHER_BODY_CAP parity —
   // same got-scraping TLS class, buffer bounded by the counting destroyer.
   const gotScraping = await getGotScraping();
-  if (!gotScraping) throw new Error('got-scraping unavailable');
+  if (!gotScraping) {
+    // Task 462: got unavailable → the plain rung is the rescue before the zero
+    try { return await fetchPlainRung(url, headers, plainTimeout); } catch { /* honest zero below */ }
+    throw new Error('got-scraping unavailable');
+  }
   let currentUrl = url;
   for (let hop = 0; hop < 5; hop++) {
     // Refusal is TERMINAL for this fetch: throw (the rung's failure contract —
@@ -281,6 +353,9 @@ async function fetchText(url, opts) {
     }
     return res.body.toString('utf8');
   }
+  // Task 462: got-class exhausted (redirect budget / per-hop failures) — the
+  // plain rung rescues before the honest zero (same policy shape, same cap).
+  try { return await fetchPlainRung(url, headers, plainTimeout); } catch { /* fall through */ }
   throw new Error(`HTTP redirect budget exhausted for ${String(url).slice(0, 80)}`);
 }
 
@@ -1220,7 +1295,13 @@ async function resolveFileUrl(fileId, fileName) {
   if (gamerUrl) {
     console.log(`[MoviesDrive]     Following gamerxyt bridge...`);
     try {
-      const gamerHtml = await fetchText(gamerUrl, { referer: HUBCLOUD_BASE + '/' });
+      // Task 462: preferPlain — MEASURED (production, Moana-2026 tt27419466,
+      // 2026-11-05): this hop tarpits BOTH prior rungs from Render egress
+      // (every chain hung "Following gamerxyt bridge…" past the 34s capture
+      // cut) while the plain undici class answers the same URL in 0.9-1.6s
+      // five-way concurrent. The measured-working transport now dials FIRST;
+      // Fetcher/got remain the fallback ladder for the CF-class weather.
+      const gamerHtml = await fetchText(gamerUrl, { referer: HUBCLOUD_BASE + '/', preferPlain: true });
 
       // pixel.hubcloud.cx URL → redirects to googleusercontent (preferred — Range via /range-proxy)
       // Task 343 (run-13 finding ⑤): every upstream-adopted URL that later
@@ -1923,11 +2004,39 @@ async function getStreams(tmdbId, type, season, episode) {
   return allStreams;
 }
 
+// Task 462: read-only peek for the play-time page-card (MoviesDriveV2.js
+// wrapper). Reports the qualities DISCOVERED upstream but NOT yet shipped by
+// the pool — (a) still-resolving chains (their poolOut slot is an unsettled
+// hole) or (b) a pool that dropped with gaps — so the wrapper can mint a /dl
+// page-card that resolves the missing quality on the PLAYER's patient clock
+// instead of the 26s stream window. Empty when discovery has no such quality
+// at all (no false promises) or the pool already shipped it.
+function peekPendingQualities(tmdbId, type, season, episode) {
+  try {
+    const cacheKey = mdv2CacheKey(String(tmdbId), type === 'tv' || type === 'series', season, episode);
+    const disc = _discoveryCache.get(cacheKey);
+    if (!mdv2CacheLive(disc)) return [];
+    const links = disc.qualityLinks || [];
+    const livePool = _poolCache.get(cacheKey);
+    if (!mdv2CacheLive(livePool)) {
+      // pool dropped (settled-gap / fresh-retry) → nothing from this
+      // discovery has shipped yet; every discovered quality is pending
+      return links.map(l => l.quality);
+    }
+    return links
+      .map((l, i) => (livePool.poolOut[i] === undefined ? l.quality : null))
+      .filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 // ─── Module exports ────────────────────────────────────────────────────────
 module.exports = {
   getStreams,
   getTMDBInfo,
   setTransport,
+  peekPendingQualities,
   searchMoviesdrive,
   getDownloadLinks,
   getFromAcToken,

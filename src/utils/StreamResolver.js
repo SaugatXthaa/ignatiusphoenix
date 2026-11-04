@@ -1210,7 +1210,8 @@ const WAVE1_SOURCE_ORDER = [
   'vidfast',       // 4 @~2s
   // vidking REMOVED Task 148 (DNS-dead globally)
   'vidsrcsbs',     // 3 @~2s
-  'vegamovies',    // 4 @~2s (VidKing placeholder card — extractor resolves downstream)
+  // vegamovies REMOVED Task 462 (owner-authorized; was the VidKing
+  // placeholder card — dead since the Task 148 extractor removal)
   // Task 120: anisnatch PROMOTED to the wave-0 front batch — first placement
   // (tail, after nxsha) still starved on Render's 0.1 CPU: wave-0 slots roll
   // fast for the light sources, so position ~35 started it at t≈15-25s and

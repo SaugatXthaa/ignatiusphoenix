@@ -403,7 +403,11 @@ ok(idx.includes("key: 'tr_multi'") && idx.includes("key: 'tr_providers'"), 'mani
 ok(!idx.includes("key: 'tr_model'") && !idx.includes("key: 'tr_workflow'") && !idx.includes("key: 'tr_secondary_enabled'") && !idx.includes("key: 'tr_secondary_provider'") && !idx.includes("key: 'tr_source_langs'") && !idx.includes("key: 'tr_bypass_cache'"), 'manifest: the six REMOVED Task-428 keys stay GONE');
 ok(idx.includes("key: 'tr_target_langs'"), '433: tr_target_langs is REGISTERED (the Task-427 field, explicit override, cap 6 since Task 433)');
 ok(idx.includes("key: 'tr_learn_enabled'") && idx.includes("key: 'tr_learn_langs'"), 'manifest: the Task-429 learn keys are REGISTERED (Learn Mode returns)');
-ok(idx.includes('Dual subtitles (merge primary + secondary) — Experimental'), 'manifest: dual carries the EXPERIMENTAL mark');
+// Task 462 (owner: "remove the tag experimental from the dual subtitles, now
+// its working, so just remove only the experimental tag"): both pins RE-AIMED
+// — the mark must be ABSENT from the manifest title and the dashboard UI;
+// the dual engine semantics are unchanged (the Task-426 mark, retired).
+ok(idx.includes("title: 'Dual subtitles (merge primary + secondary)', default: 'unchecked'") && !idx.includes('— Experimental'), 'manifest: dual carries NO Experimental mark (Task 462 retirement)');
 ok(idx.includes("makeCount ? `make=${makeCount}` : null"), 'route: debug header carries make count');
 const ui = readFileSync(join(ROOT, 'public/configure.js'), 'utf8');
 ok(ui.includes('subsro: ""') && ui.includes('"AI Translation"') && ui.includes('test-translation'), 'UI: Subs.ro box + AI Translation section + test route');
@@ -413,7 +417,7 @@ ok(!ui.includes('Model override (default:') && !ui.includes('"Fallback provider"
 ok(ui.includes('"Learn mode on/off"') && ui.includes('"Select learn languages"'), 'UI: the Task-429 Learn Mode toggle + chooser present (below the Secondary language)');
 ok(ui.indexOf('"Learn mode on/off"') > ui.indexOf('"Select secondary languages"') && ui.indexOf('"Learn mode on/off"') < ui.indexOf('"Dual subtitles on/off"'), 'UI: learn block sits between the Secondary dropdown and the Dual row');
 ok((ui.match(/"aria-label": "Dual subtitles on\/off"/g) || []).length === 1, 'UI: dual switch label intact (pin contract)');
-ok(ui.includes('>Experimental</span>') || ui.includes('"Experimental"'), 'UI: dual Experimental chip present');
+ok(!ui.includes('>Experimental</span>') && !ui.includes('"Experimental"'), 'UI: dual Experimental chip REMOVED (Task 462 retirement)');
 
 // ── 9. Task 427: extended languages merge ────────────────────────────────
 const trl = await import('../src/utils/trLanguages.js');

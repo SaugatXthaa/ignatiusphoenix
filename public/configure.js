@@ -9976,11 +9976,10 @@ function App() {
                   ) : null,
                   h("div", { className: "option-row", style: { marginTop: "14px" } },
                     h("span", { className: "option-label" }, "Dual subtitles", h("span", { className: "help-icon", "data-tooltip": "Merges your primary and secondary languages into one track: primary bold on top, secondary italic beneath ('> line'). The secondary is auto-aligned to the primary's timeline first (constant offsets, fps drift and cut shifts), so both lines follow the same speech. Off = both languages still return as separate tracks you can switch between." }, "?")),
-                    // Task 426 (owner: "add experimental mark for dual subtitles"):
-                    // the flag lives beside the control — visible before you
-                    // toggle, not buried in a tooltip.
+                    // Task 462 (owner: "remove the tag experimental from the
+                    // dual subtitles, now its working"): the mark is retired —
+                    // the switch stands alone, engine byte-identical.
                     h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px" } },
-                      h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" }, title: "Experimental — merging and auto-alignment are still being tuned; report anything odd" }, "Experimental"),
                       h("button", { type: "button", role: "switch", "aria-checked": subDual, "aria-label": "Dual subtitles on/off", className: `switch${subDual ? " is-on" : ""}`, onClick: () => setSubDual((v) => !v) }),
                     ),
                   ),

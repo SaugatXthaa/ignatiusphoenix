@@ -85,7 +85,7 @@ import { parseCues, cuesToVtt } from './subtitleText.js';
 // Task 426 egress-guard: the unofficial GT dial below is PINNED-origin
 // checked with the addon's own egress policy helpers (the census counts
 // this file guarded — no bare outbound dials).
-import { isPublicHttpUrl } from './egress-guard.cjs';
+import { isPublicHttpUrl, guardedDispatcher } from './egress-guard.cjs';
 
 const UA_PHOENIX = 'PhoeniX Stremio Addon (github.com/SaugatXthaa/ignatiusphoenix)';
 
@@ -585,16 +585,58 @@ export function __setTrTransportForTests(fn) { trTransport = typeof fn === 'func
 async function trFetch(fetcher, ctx, url, { method = 'GET', headers = {}, body = null, timeoutMs = 90_000, browserUa = false } = {}) {
   const uaHeaders = { 'User-Agent': browserUa ? UA_BROWSER : UA_PHOENIX, ...headers };
   if (trTransport) {
-    const r = await trTransport(fetcher, ctx, url, { timeout: timeoutMs, headers: uaHeaders, method, data: body });
-    return { status: r.status, headers: r.headers || {}, body: r.data };
+    try {
+      const r = await trTransport(fetcher, ctx, url, { timeout: timeoutMs, headers: uaHeaders, method, data: body });
+      return { status: r.status, headers: r.headers || {}, body: r.data };
+    } catch (e) {
+      // Task 462: the plain-fetch RESCUE rung — MEASURED on production
+      // 2026-11-05: api.deepseek.com answers 401 in 197ms from the sandbox
+      // (undici) but the addon-Fetcher rung (node https) HANGS to timeout
+      // from Render egress — the exact MoviesDrive-bridge tarpit class
+      // (node-https family:4 dial vs undici). Only NETWORK-level failures
+      // rescue: HTTP-error verdicts (401/403/429/5xx statuses) are honest
+      // answers and ride through unchanged (the chip classes stay true).
+      const m = String(e?.message || e);
+      const network = e && (e.name === 'AbortError' || e.name === 'TimeoutError'
+        || /fetch failed|network|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EPIPE|EPROTO|socket hang up|aborted/i.test(m));
+      if (!network) throw e;
+    }
   }
   const init = { method, headers: uaHeaders, signal: AbortSignal.timeout(timeoutMs) };
   if (body !== null && body !== undefined) { init.body = body; }
+  // Task 462: the TR calls ride a DEDICATED guarded dispatcher, not undici's
+  // shared global agent — MEASURED on production 2026-11-05: the SAME host
+  // answered 401 in 366ms through the guarded Agent (rawfetch rung) while
+  // the process-long-lived global pool hung api.deepseek.com to the 8s test
+  // timeout (sandbox undici: 197ms — this is Render-process pool rot, not
+  // upstream weather). A dedicated Agent isolates the AI lane from whatever
+  // the rest of the process does to the shared pool, and rides the same
+  // guarded DNS lookup every guarded rung uses (connect-time private-target
+  // guard). Falls back to plain fetch when the guard is disabled or undici
+  // is unavailable — boot and playback never depend on it.
+  try {
+    const dispatcher = await trGuardedDispatcher();
+    if (dispatcher) {
+      const { fetch: undiciFetch } = await import('undici');
+      const res = await undiciFetch(url, { ...init, dispatcher });
+      const text = await res.text().catch(() => '');
+      return { status: res.status, headers: Object.fromEntries(res.headers.entries()), body: text };
+    }
+  } catch (e) {
+    // dispatcher build failure → plain fetch below (the honest verdict path)
+    if (e && e.name !== 'AbortError' && e.name !== 'TimeoutError') { /* fall through */ }
+  }
   // A network-level failure (timeout/DNS/TLS) rethrows as-is — that verdict
   // is what it is, no synthetic status.
   const res = await fetch(url, init);
   const text = await res.text().catch(() => '');
   return { status: res.status, headers: Object.fromEntries(res.headers.entries()), body: text };
+}
+
+let TR_DISPATCHER_PROMISE = null;
+function trGuardedDispatcher() {
+  if (!TR_DISPATCHER_PROMISE) TR_DISPATCHER_PROMISE = guardedDispatcher();
+  return TR_DISPATCHER_PROMISE;
 }
 
 async function callOpenAiCompatible(fetcher, ctx, { base, key, model, system, user, extraHeaders = {}, timeoutMs }) {
@@ -968,6 +1010,27 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
   if (!batches.length) return { cues };
 
   const results = new Map(); // cue index → translated text
+  // Task 462: checkpointed resume (the never-finishes class, measured on
+  // production 2026-11-05: a 1583-cue Inception job stayed "AI translation
+  // in progress" past 12 minutes — Render egress latency + Google throttle
+  // pacing put the full-file grind past TR_PENDING_STALE_MS, whose sweep
+  // then DELETED the pending entry so the next reselect restarted FROM CUE
+  // ZERO, forever). Batching is deterministic for a given cue list, so the
+  // previous run's landed batches resume verbatim: opts.resumeMap (cue id →
+  // translated text) short-circuits fully-covered batches without an API
+  // call, and opts.onProgress hands each landed batch's texts back to the
+  // job wrapper so progress survives even a stale-restart. Both default to
+  // off — every existing call site (Test lane, learn merges) is unchanged.
+  const resumeMap = (opts.resumeMap instanceof Map) ? opts.resumeMap : null;
+  const resumedCount = { n: 0 };
+  if (resumeMap && resumeMap.size) {
+    for (const b of batches) {
+      if (b.length && b.every((e) => resumeMap.has(e.id))) {
+        for (const e of b) results.set(e.id, String(resumeMap.get(e.id) || ''));
+        resumedCount.n++;
+      }
+    }
+  }
   // Task 444: the fast test lane threads attempts=1 + a short timeoutMs (a
   // deterministic key verdict must not ride the 3-attempt/90s batch ladder —
   // measured on prod: a 429 test verdict took 12–13s of pure backoff). Real
@@ -1011,7 +1074,7 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
   };
 
   // Bounded concurrency (2) — an AI provider rate-limits hard otherwise.
-  const queue = [...batches];
+  const queue = [...batches].filter((b) => !(resumeMap && b.length && b.every((e) => resumeMap.has(e.id))));
   const workers = Array.from({ length: Math.min(2, queue.length) }, async () => {
     while (queue.length) {
       const b = queue.shift();
@@ -1031,9 +1094,26 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
       if (lastErrs) {
         throw new Error(lastErrs.map((f) => `Provider (${f.id}) failed: ${f.message}`).join('\n'));
       }
+      // Task 462: the batch landed — hand its texts to the checkpoint (the
+      // job wrapper persists + timestamps progress so a stale-restart
+      // resumes instead of re-spending from cue zero).
+      if (typeof opts.onProgress === 'function' && b.length) {
+        try {
+          opts.onProgress(b.map((e) => ({ id: e.id, text: results.has(e.id) ? String(results.get(e.id)) : e.text })));
+        } catch { /* checkpointing never breaks translation */ }
+      }
     }
   });
   await Promise.all(workers);
+
+  // Task 462: any cue id the checkpoint carried but this run's fresh calls
+  // did not cover (fully-skipped batches never entered results above —
+  // restore them here so the final VTT is complete).
+  if (resumeMap && resumeMap.size) {
+    for (const [id, text] of resumeMap) {
+      if (!results.has(id) && typeof text === 'string' && text.trim()) results.set(id, text);
+    }
+  }
 
   const out = cues.map((c, i) => (results.has(i) ? { ...c, text: results.get(i) } : c));
   return { cues: out };
@@ -1058,7 +1138,22 @@ const TR_ERROR_COOLDOWN_MS = 60_000;
 // window releases the key so the next reselect starts a FRESH attempt
 // instead of loading forever (the old async fn, if still alive, writes to
 // its own captured object and can no longer touch the map).
+// Task 462: the stale marker is PROGRESS-keyed now, not elapsed-keyed — a
+// grinding-but-alive job (each batch lands < TR_PENDING_STALE_MS apart)
+// is never abandoned mid-flight; only a truly silent one is. The released
+// job's checkpoint (trPartials below) seeds the fresh attempt so a restart
+// never re-spends from cue zero.
 const TR_PENDING_STALE_MS = 10 * 60_000;
+// Task 462: the checkpoint store — jobKey → Map(cueId → translated text).
+// Survives job deletion (the stale sweep and the error path) so the next
+// attempt RESUMES. FIFO-capped; each entry rides the 6h job TTL semantics
+// (swept with the same clock, capped harder — partials are a few hundred KB
+// worst case).
+const trPartials = new Map();
+const TR_PARTIALS_MAX = 200;
+function trPartialsSweep() {
+  while (trPartials.size > TR_PARTIALS_MAX) trPartials.delete(trPartials.keys().next().value);
+}
 const MAX_GLOBAL_INFLIGHT = 6;
 const MAX_SID_INFLIGHT = 2;
 
@@ -1111,7 +1206,11 @@ export function mergeLearnCues(originalCues, translatedCues) {
 function loadingVtt(targetName) {
   return cuesToVtt([{
     startMs: 0, endMs: 12_000,
-    text: `AI translation in progress (${targetName}).\nWait about a minute, then RESELECT this track to load the translation.`,
+    // Task 462: honest timing — measured on production, a full file can
+    // take several minutes on the free endpoint (Render egress + Google
+    // throttle pacing); the checkpoint makes the wait bounded, and the
+    // cue now says so instead of promising "about a minute".
+    text: `AI translation in progress (${targetName}).\nWait a minute or two — large files take several minutes.\nThen RESELECT this track to load the translation.`,
   }]);
 }
 
@@ -1163,7 +1262,9 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
       // Task 430: a pending entry past the stale window releases the key —
       // the next fetch below starts a fresh attempt instead of loading
       // forever (a hung grind on a tarpitted egress self-heals here).
-      if (Date.now() - existing.ts > TR_PENDING_STALE_MS) trJobs.delete(key);
+      // Task 462: PROGRESS-keyed — lastProgressAt advances on every landed
+      // batch, so a grinding-but-alive job is never abandoned mid-flight.
+      if (Date.now() - (existing.lastProgressAt || existing.ts) > TR_PENDING_STALE_MS) trJobs.delete(key);
       else return { vtt: loadingVtt(langName(to) || to), pending: true };
     }
     if (existing.status === 'error') {
@@ -1185,7 +1286,13 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
     return { vtt: loadingVtt(langName(to) || to), pending: true };
   }
 
-  const job = { status: 'pending', vtt: null, error: null, ts: Date.now(), key, sid };
+  // Task 462: the fresh attempt RESUMES the previous run's checkpoint (a
+  // stale-swept or errored grind continues where it stopped — never from
+  // cue zero). onProgress persists every landed batch + refreshes
+  // lastProgressAt, so the stale marker (progress-keyed) only fires on a
+  // job that has truly gone silent.
+  const partial = trPartials.get(key) || new Map();
+  const job = { status: 'pending', vtt: null, error: null, ts: Date.now(), key, sid, partial, lastProgressAt: Date.now() };
   trJobs.set(key, job);
   if (trJobs.size > TR_JOBS_MAX) {
     const oldest = [...trJobs.entries()].sort((a, b) => a[1].ts - b[1].ts)[0];
@@ -1204,6 +1311,14 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
         // single-provider scope).
         targetLang: to, targetName: langName(to) || to,
         workflow: 'xml', trCfg,
+        // Task 462: checkpoint in / checkpoint out.
+        resumeMap: partial.size ? partial : null,
+        onProgress: (entries) => {
+          for (const en of entries || []) partial.set(en.id, en.text);
+          trPartials.set(key, partial);
+          trPartialsSweep();
+          job.lastProgressAt = Date.now();
+        },
       });
       // Task 429: Learn Mode merges the original line beneath the
       // translation; the plain flow ships the translation as-is.
@@ -1211,10 +1326,16 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
       job.vtt = cuesToVtt(finalCues);
       job.status = 'done';
       job.ts = Date.now();
+      trPartials.delete(key); // the full VTT now lives in the job + file cache
     } catch (e) {
       job.status = 'error';
       job.error = String(e?.message || e).slice(0, 140);
       job.ts = Date.now();
+      // Task 462: the checkpoint SURVIVES the error (partial progress is
+      // real spend) — the post-cooldown retry resumes instead of re-buying
+      // every landed batch. Only a finished job clears it.
+      trPartials.set(key, partial);
+      trPartialsSweep();
       try { logger?.warn?.(`[tr] job failed (${prov.id}→${to}): ${job.error}`); } catch { /* diagnostics only */ }
     }
   })();

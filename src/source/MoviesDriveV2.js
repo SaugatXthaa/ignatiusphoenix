@@ -43,6 +43,7 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
+import { encodeDl } from '../utils/playtimeResolve.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -182,6 +183,40 @@ export class MoviesDriveV2 extends Source {
     } catch (e) {
       console.error(`[moviesdrive-v2] error: ${e?.message || e}`);
       return [];
+    }
+
+    // Task 462: the 4K play-time page-card. When the 2160p quality is
+    // DISCOVERED upstream but its chain is not shipped yet (pool still
+    // resolving at the deadline, or the pool dropped with gaps), mint a
+    // /dl page-card that re-resolves on the PLAYER's patient clock
+    // (pool continuation + the Task-462 plain bridge rung) instead of
+    // letting the first open land 4K-less. The card mirrors the real
+    // 2160p card's display shape (the enrichedStreams map rebuilds
+    // title/meta identically) so formatter templates render it exactly
+    // like any other MoviesDrive 4K card. Skipped silently when the host
+    // is private/dev (Task-360 /dl eligibility parity) or discovery
+    // never had a 2160p link (no false promises).
+    try {
+      const hostUrl = ctx?.hostUrl ? new URL(ctx.hostUrl) : null;
+      const canWrapDl = !!(hostUrl && hostUrl.protocol === 'https:' &&
+        !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(hostUrl.hostname));
+      const has4k = (Array.isArray(streams) ? streams : []).some(s => (parseHeight(s?.quality) || 0) >= 2160);
+      if (!has4k && canWrapDl && typeof mod?.peekPendingQualities === 'function') {
+        const pending = mod.peekPendingQualities(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null) || [];
+        if (pending.includes('2160p')) {
+          const payload = encodeDl({ r: 'mdv2', id: Number(tmdbId.id), t: mediaType, s: tmdbId.season || 0, e: tmdbId.episode || 0 });
+          const dlUrl = new URL(`/dl/${payload}`, hostUrl).href;
+          streams = (Array.isArray(streams) ? streams : []).concat([{
+            url: dlUrl,
+            quality: '2160p',
+            name: 'MoviesDrive - 2160p',
+            _mdv2PageCard: true,
+          }]);
+          console.log('[moviesdrive-v2] 4K page-card appended (chain pending — resolves at play time via /dl)');
+        }
+      }
+    } catch (pcErr) {
+      console.log(`[moviesdrive-v2] page-card guard: ${pcErr?.message || pcErr}`);
     }
 
     if (!Array.isArray(streams) || streams.length === 0) return [];
