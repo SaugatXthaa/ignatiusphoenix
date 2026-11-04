@@ -73,3 +73,11 @@ mapping cannot change under an established flow). Therefore:
 - Fixed-IP egress researched first per owner instruction; conclusion: Render
   Dedicated IPs alone are insufficient (3-IP set) but the connection-pinning
   makes ANY egress topology work, including the default shared NAT.
+
+## PRODUCTION VERDICT (2026-11-05, post-deploy)
+task455_prod_proxy_check.mjs (re-aimed + [3d] self-heal rung + AES-128-aware [4b]):
+ALL RUNGS GREEN in 86.4s on https://ignatiusphoenix-7u20.onrender.com —
+master 200 (1.1s), children rewritten, multi-audio, tampered-sig self-heal 200 (1.0s),
+variant 200 + 246 segs, segment 206→AES-128-CBC decrypt→TS 0x47@0+@188 TRUE,
+user-path 3 cards 3/3 wrapped, subtitle 200 WEBVTT. Health 80 sources.
+The egress-IP binding is DEFEATED for real Render traffic.
