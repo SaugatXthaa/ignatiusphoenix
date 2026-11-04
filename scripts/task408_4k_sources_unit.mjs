@@ -119,16 +119,19 @@ try {
     // Task 446 re-pin 76→77: 'animesalt' (animesalt.cx, ravok multi-audio HLS).
     // Task 448 re-pin 77→78: 'gotaku' (gotaku.to, addon-served signed /gotaku HLS).
     // Task 452 re-pin 78→79: 'vidly' (vidly.pro sealed multi-server aggregator).
-    t('health: 79 sources after revival', (health.sources || []).length === 79, (health.sources || []).length);
+    // Task 455 re-pin 79→80: 'nekowatch' (nekowatch.xyz anime aggregator, signed
+    // /proxy/hls gateway; 5-provider roster with the measured matchScore gate).
+    t('health: 80 sources after revival', (health.sources || []).length === 80, (health.sources || []).length);
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
     t('health: animesalt in boot roster (Task 446)', (health.sources || []).includes('animesalt'), 'roster');
     t('health: gotaku in boot roster (Task 448)', (health.sources || []).includes('gotaku'), 'roster');
     t('health: vidly in boot roster (Task 452)', (health.sources || []).includes('vidly'), 'roster');
+    t('health: nekowatch in boot roster (Task 455)', (health.sources || []).includes('nekowatch'), 'roster');
 
     const sj = await (await fetch(`${BASE}/sources.json`)).json();
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
-    t('/sources.json: 79 rows', arr.length === 79, arr.length);
+    t('/sources.json: 80 rows', arr.length === 80, arr.length);
     t('/sources.json: movieshuntv2 row present', arr.some((s) => s.id === 'movieshuntv2'), 'row');
     const asx = arr.find((s) => s.id === 'animesalt');
     t('/sources.json: animesalt row present (Task 446)', !!asx, 'row');

@@ -65,7 +65,9 @@ function tskip(name) { skip += 1; console.log(`  SKIP ${name}`); }
   t('A30 SOURCE_TAGS vidly row', cfg.includes("'vidly':          ['HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime']"), 'tags');
 
   const s408 = fs.readFileSync(`${ROOT}/scripts/task408_4k_sources_unit.mjs`, 'utf8');
-  t('A31 task408 re-pinned 78→79', s408.includes('79 sources') && s408.includes('vidly in boot roster'), 'pin');
+  // Task 455 re-aim 79→80: task408's count pin moved again when 'nekowatch'
+  // registered (the vidly roster assertion below stays — vidly remains).
+  t('A31 task408 re-pinned 79→80 (Task 455), vidly roster kept', s408.includes('80 sources') && s408.includes('vidly in boot roster'), 'pin');
 }
 
 // ── Part B: crypto vectors (measured) ────────────────────────────────────────
