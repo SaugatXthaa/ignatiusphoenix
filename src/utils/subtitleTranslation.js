@@ -138,7 +138,14 @@ const UA_PHOENIX = 'PhoeniX Stremio Addon (github.com/SaugatXthaa/ignatiusphoeni
 //     (openrouter.ai/api/v1/models, public) is the real list, the curated
 //     entries are the free-tier models measured 200 OK this session.
 export const TR_PROVIDERS = Object.freeze([
-  { id: 'gemini', label: 'Google Gemini', configKey: 'tr_gemini_api_key', keyRequired: true, defaultModel: 'gemini-3.8-flash', models: ['gemini-3.8-flash'], modelListable: true, keyHint: 'aistudio.google.com — free tier available' },
+  // Task 468: the DEFAULT moved gemini-3.8-flash → gemini-3.1-flash-lite.
+  // MEASURED on prod (owner key): lite = valid "Hallo Welt." in 570ms (fast
+  // lane passes) while 3.8-flash — a Gemini-3 model whose thinking CANNOT be
+  // disabled (thinkingBudget 0 accepted but the model still thinks) — never
+  // finishes inside the fast cap (8.2s timeout ×3). The owner's own picker
+  // screenshot had gemini-3.1-flash-lite selected. 3.8-flash + 3-flash-
+  // preview stay curated (job lane uses them fine on the 90s budget).
+  { id: 'gemini', label: 'Google Gemini', configKey: 'tr_gemini_api_key', keyRequired: true, defaultModel: 'gemini-3.1-flash-lite', models: ['gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-3-flash-preview'], modelListable: true, keyHint: 'aistudio.google.com — free tier available' },
   { id: 'openai', label: 'OpenAI', configKey: 'tr_openai_api_key', keyRequired: true, defaultModel: 'gpt-6-luna', models: ['gpt-6-luna'], modelListable: true, keyHint: 'platform.openai.com' },
   { id: 'anthropic', label: 'Anthropic Claude', configKey: 'tr_anthropic_api_key', keyRequired: true, defaultModel: 'claude-haiku-5-5', models: ['claude-haiku-5-5'], modelListable: true, keyHint: 'console.anthropic.com' },
   { id: 'deepl', label: 'DeepL', configKey: 'tr_deepl_api_key', keyRequired: true, defaultModel: '', models: [], modelListable: false, keyHint: 'free keys end with :fx' },
@@ -1441,7 +1448,7 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
 // test burned 12–13s of pure backoff) and an 8s per-call timeout (keyed LLM
 // APIs answer in 1–3s; a hang is itself an honest verdict). Real jobs keep
 // the 90s/3-attempt ladder — only this lane is fast.
-const TR_TEST_TIMEOUT_MS = 8_000;
+const TR_TEST_TIMEOUT_MS = 15_000; // Task 468: 8s → 15s — a Gemini-3 thinking pick (3.8-flash) needs ~10-14s for the one-cue verdict; the lite default answers <2s. Still 2× under the old 30s race.
 // Task 450: verdict classes for the dashboard chips — the old binary shape
 // headlined EVERY failure "Invalid" (measured on prod v1.9.239: the owner's
 // VALID Gemini key rode a Google-side 503 'This model is currently

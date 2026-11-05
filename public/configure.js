@@ -1700,7 +1700,7 @@ const TR_PROVIDERS_UI = [
   // providers"): keyUrl = the provider's OFFICIAL API-key page (the exact
   // page where a key is issued — not the marketing site). googletranslate
   // and custom are keyless by design and carry none.
-  { id: "gemini", label: "Google Gemini", configKey: "tr_gemini_api_key", keyRequired: true, defaultModel: "gemini-3.8-flash", models: ["gemini-3.8-flash"], modelListable: true, keyUrl: "https://aistudio.google.com/apikey", hint: "aistudio.google.com — free tier available" },
+  { id: "gemini", label: "Google Gemini", configKey: "tr_gemini_api_key", keyRequired: true, defaultModel: "gemini-3.1-flash-lite", models: ["gemini-3.1-flash-lite", "gemini-3.8-flash", "gemini-3-flash-preview"], modelListable: true, keyUrl: "https://aistudio.google.com/apikey", hint: "aistudio.google.com — free tier available" },
   { id: "openai", label: "OpenAI", configKey: "tr_openai_api_key", keyRequired: true, defaultModel: "gpt-6-luna", models: ["gpt-6-luna"], modelListable: true, keyUrl: "https://platform.openai.com/api-keys", hint: "platform.openai.com" },
   { id: "anthropic", label: "Anthropic Claude", configKey: "tr_anthropic_api_key", keyRequired: true, defaultModel: "claude-haiku-5-5", models: ["claude-haiku-5-5"], modelListable: true, keyUrl: "https://console.anthropic.com/settings/keys", hint: "console.anthropic.com" },
   { id: "deepl", label: "DeepL", configKey: "tr_deepl_api_key", keyRequired: true, defaultModel: "", models: [], modelListable: false, keyUrl: "https://www.deepl.com/your-account/keys", hint: "free keys end with :fx" },
