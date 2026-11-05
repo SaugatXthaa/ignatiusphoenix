@@ -273,7 +273,30 @@
         font-size: 0.84rem;
         font-weight: 700;
         font-variant-numeric: tabular-nums;
-      }.preset-chip {
+      }
+      /* Task 473 (owner: "add an option for reload to check the real time
+         status in status section opposite side of provider status section ...
+         And show updated just now in middle after updated, and keep the reload
+         icon logo beside of it"): the reload control lives in the section
+         header itself — [Provider status] ..... [Updated just now] [⟳] —
+         so it is reachable INSIDE the dashboard embed too (the topbar refresh
+         is standalone-page chrome only). Same liveRecheck, same spin law. */
+      .section-meta-row {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-width: 0;
+      }
+      .section-meta-row .icon-button {
+        width: 34px;
+        min-height: 34px;
+        flex: none;
+      }
+      .section-meta-row .icon-button svg {
+        width: 15px;
+        height: 15px;
+      }
+      .preset-chip {
         border: 1px solid var(--line);
         border-radius: 99px;
         background: var(--surface-2);
@@ -993,7 +1016,20 @@ function buildChrome() {
   const title = h("h1", { class: "section-title" }); title.innerHTML = ICONS.pulse; title.append(document.createTextNode("Provider status"));
   headRow.append(title);
   const sectionMeta = h("span", { class: "section-meta", text: "Updated —" });
-  headRow.append(sectionMeta);
+  // Task 473: the header reload button — the real-time re-check affordance
+  // BESIDE the Updated text, on the opposite side of the section title.
+  // Same handler + same spinning/disabled law as the topbar refresh
+  // (updateData toggles both); unlike the topbar it also renders in embed
+  // mode, where the dashboard's Status tab had no re-check control at all.
+  const reloadBtn = h("button", {
+    class: "icon-button", type: "button",
+    "aria-label": sweeping ? "Live re-check running — probing every source…" : "Reload real-time status — re-check every source now",
+    title: sweeping ? "Live re-check running — probing every source…" : "Reload real-time status — re-check every source now",
+  });
+  reloadBtn.innerHTML = ICONS.refresh;
+  reloadBtn.addEventListener("click", liveRecheck);
+  const metaRow = h("div", { class: "section-meta-row" }, sectionMeta, reloadBtn);
+  headRow.append(metaRow);
 
   // r24 status redesign — the reference control row: search box (magnifier
   // inside, "Search providers" placeholder) + All/Up/Down chips + the
@@ -1054,7 +1090,7 @@ function buildChrome() {
   }
   root.replaceChildren(shell);
 
-  chrome = { metricVals, sectionMeta, grid, refreshBtn, chipEls, segEls };
+  chrome = { metricVals, sectionMeta, grid, refreshBtn, reloadBtn, chipEls, segEls };
 }
 
 // ── data pass: update text/classes IN PLACE (no DOM rebuild, no flicker) ──
@@ -1085,18 +1121,28 @@ function updateData() {
       : providers.filter((p) => p.lastCheck).length;
     chrome.sectionMeta.textContent = `Live re-check running — ${checked} of ${providers.length} checked`;
   } else {
-    chrome.sectionMeta.textContent = "Updated " + lastUpdated;
+    // Task 473: "show updated just now" — a fresh timestamp reads lowercase
+    // ("Updated just now"), not the mixed-case "Updated Just now".
+    chrome.sectionMeta.textContent = "Updated " + (lastUpdated === "Just now" ? "just now" : lastUpdated);
   }
 
-  // Refresh button state (spin + disabled while the sweep runs).
+  // Refresh + header-reload button state (spin + disabled while the sweep
+  // runs) — one law for both buttons.
   const spinning = refreshing || sweepActive;
-  chrome.refreshBtn.classList.toggle("is-spinning", spinning);
-  if (spinning) chrome.refreshBtn.setAttribute("disabled", "");
-  else chrome.refreshBtn.removeAttribute("disabled");
+  for (const btn of [chrome.refreshBtn, chrome.reloadBtn]) {
+    btn.classList.toggle("is-spinning", spinning);
+    if (spinning) btn.setAttribute("disabled", "");
+    else btn.removeAttribute("disabled");
+  }
   const rl = sweepActive ? "Live re-check running — probing every source…" : "Live re-check of every source";
   if (chrome.refreshBtn.getAttribute("aria-label") !== rl) {
     chrome.refreshBtn.setAttribute("aria-label", rl);
     chrome.refreshBtn.setAttribute("title", rl);
+  }
+  const rl2 = sweepActive ? "Live re-check running — probing every source…" : "Reload real-time status — re-check every source now";
+  if (chrome.reloadBtn.getAttribute("aria-label") !== rl2) {
+    chrome.reloadBtn.setAttribute("aria-label", rl2);
+    chrome.reloadBtn.setAttribute("title", rl2);
   }
 
   for (const f of FILTERS) chrome.chipEls[f.id].className = "preset-chip" + (filter === f.id ? " is-active" : "");
@@ -1166,12 +1212,23 @@ function postEmbedHeight() {
   try { window.parent.postMessage({ type: "phoenix-status-height", height: h }, "*"); } catch { /* parent navigated away */ }
 }
 // Layout changes without a data pass (late font swap, image decode, wrap
-// changes) — observe and re-post, rAF-throttled.
+// changes) — observe and re-post, rAF-throttled. Task 473: the 0×0 → real
+// viewport edge (the dashboard just revealed the prewarmed embed — the user
+// opened the Status tab) is exactly when an auto re-check is WANTED, so the
+// reveal fires autoRecheck() too (its own hidden-viewport gate keeps it
+// honest; lastRecheckAt still rate-limits the 5-min cadence).
 if (EMBED_MODE && window.parent !== window && typeof ResizeObserver === "function") {
   let embedRoRaf = 0;
+  let embedWasHidden = window.innerWidth === 0 && window.innerHeight === 0;
   new ResizeObserver(() => {
     if (embedRoRaf) return;
-    embedRoRaf = requestAnimationFrame(() => { embedRoRaf = 0; postEmbedHeight(); });
+    embedRoRaf = requestAnimationFrame(() => {
+      embedRoRaf = 0;
+      postEmbedHeight();
+      const hiddenNow = window.innerWidth === 0 && window.innerHeight === 0;
+      if (embedWasHidden && !hiddenNow) { autoRecheck(); }
+      embedWasHidden = hiddenNow;
+    });
   }).observe(document.body);
   window.addEventListener("load", () => { postEmbedHeight(); window.setTimeout(postEmbedHeight, 600); });
 }
@@ -1243,6 +1300,14 @@ window.setInterval(load, 30_000);
 // the tab is visible; hidden tabs skip; returning to a stale tab re-checks.
 function autoRecheck() {
   if (document.visibilityState !== "visible") return;
+  // Task 473: a HIDDEN prewarmed embed (Task 471) has a 0×0 viewport — nobody
+  // is looking at the status. Auto-firing the forced sweep from it burned the
+  // server's 3-minute forced-sweep duty cycle invisibly (and 429-noised the
+  // console the moment a second viewer asked within the window — the exact
+  // collision the UI audit tripped over). Auto re-checks fire only when the
+  // status is actually rendered; a hidden embed still gets fresh DATA through
+  // the 30s load() poll, and the user's reload button always works.
+  if (EMBED_MODE && window.innerWidth === 0 && window.innerHeight === 0) return;
   if (sweeping) return;
   liveRecheck();
 }

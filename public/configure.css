@@ -2551,16 +2551,21 @@
 
       /* ── Task 392: the site footer (Task 395: Privacy Policy + Disclaimer
          links side by side at the bottom; Task 430: the no-hosting notice
-         is removed — the footer is exactly the two legal links) ── */
+         is removed — the footer is exactly the two legal links).
+         Task 473 (owner: "fix this the footer to use same background without
+         the black dark box, remove the box just keep the privacy and policy
+         and disclaimer option as it is, just remove the box and use same main
+         page"): the --surface background slab + the border-top are GONE —
+         the footer is now transparent and rides the page canvas (the same
+         main-page background as everything above it). The two links, the
+         spacing and the type are unchanged. */
       .app-footer {
-        border-top: 1px solid var(--line);
         padding: 14px 24px;
         display: flex;
         align-items: center;
         justify-content: center;
         flex-wrap: wrap;
         gap: 6px 16px;
-        background: var(--surface);
         color: var(--subtle);
         font-size: 0.78rem;
         line-height: 1.5;

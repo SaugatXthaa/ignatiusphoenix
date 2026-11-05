@@ -25,6 +25,9 @@ const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] }
 const ctx = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
 const page = await ctx.newPage();
 page.on('console', (m) => { if (m.type() === 'error') out.consoleErrors.push(m.text().slice(0, 200)); });
+// Task 473: name the failing request — a bare "Failed to load resource: 429"
+// line cannot be triaged (esm.sh CDN burst-limit vs an app endpoint).
+page.on('response', (r) => { if (r.status() >= 400) out.consoleErrors.push(`[http ${r.status()}] ${r.url().slice(0, 180)}`); });
 page.on('pageerror', (e) => out.pageErrors.push(String(e).slice(0, 200)));
 
 await page.goto(`${BASE}/configure`, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -289,7 +292,11 @@ const boxOrder = await page.evaluate(() => [...document.querySelectorAll('input[
   .filter((el) => el.closest('.section') && (el.closest('.section').querySelector('.section-title')?.textContent || '').includes('AI Translation'))
   .map((el) => el.getAttribute('aria-label')));
 out.checks.keyBoxesBelowFirst = JSON.stringify(boxOrder) === JSON.stringify(['Google Gemini API key', 'DeepSeek API key', 'Mistral API key']);
-out.checks.failoverLabels = (await aiSec.locator('span', { hasText: '(failover)' }).count()) === 2;
+// Task 470 re-aim: multi-provider is MULTI-PRIMARY now (owner: "dont keep for
+//    fall over, make it return subtitles from all providers that are chosen")
+//    — the old "(failover)" suffix spans are gone; every picked box (leader
+//    + extras alike) carries the "(primary)" suffix instead, 3 boxes = 3.
+out.checks.failoverLabels = (await aiSec.locator('span', { hasText: '(primary)' }).count()) === 3;
 out.checks.perBoxTestButtonsGone = (await aiSec.locator('button', { hasText: 'Test provider' }).count()) === 0;
 out.checks.unifiedTestBtnStillOne = (await aiSec.locator('button', { hasText: 'Test API key' }).count()) === 1;
 // Task 445: the multi state adds the OTHER keyed providers' official links —

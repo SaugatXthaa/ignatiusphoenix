@@ -86,9 +86,16 @@ console.log('— Part A: static pins —');
 t('A1 label announces the CANVAS tone (effectiveLookTone), not the base state',
   /label: effectiveLookTone\(look, theme\) === "dark" \? "Use light mode" : "Use dark mode"/.test(js),
   'label not canvas-aware');
-t('A2 stock design keeps the plain flip (no preset AND bg=theme)',
-  /if \(!look\.theme && look\.bg === "theme"\) \{\s*\n\s*setTheme\(theme === "dark" \? "light" : "dark"\);\s*\n\s*return;/.test(js),
+t('A2 stock design keeps the plain flip (no preset AND bg=theme) — Task 473: with the same-tick pre-paint',
+  /if \(!look\.theme && look\.bg === "theme"\) \{\s*\n\s*const next = theme === "dark" \? "light" : "dark";\s*\n\s*paintNow\(next\);\s*\n\s*setTheme\(next\);\s*\n\s*return;/.test(js),
   'stock early-return missing');
+t('A2b Task 473 INSTANT FLIP: paintNow writes dataset + theme-color BEFORE setState (same meta colors as the [theme] effect)',
+  /const paintNow = \(t\) => \{/.test(js) &&
+  /document\.documentElement\.dataset\.theme = t;/.test(js) &&
+  /content", t === "dark" \? "#101114" : "#f4f6fa"\)/.test(js) &&
+  /paintNow\(next\);\s*\n\s*setTheme\(next\);/.test(js) &&
+  /paintNow\(nxt\.uiTheme\);\s*\n\s*setLook\(nxt\.look/.test(js),
+  'paintNow pre-write shape missing');
 t('A3 handler decides via quickThemeNext with the session memory ref',
   js.includes('quickThemeNext(look, theme, quickThemeMemRef.current)') && js.includes('quickThemeMemRef.current = nxt.mem'),
   'handler wiring missing');

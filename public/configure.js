@@ -8798,10 +8798,32 @@ function App() {
           IconButton({
             label: effectiveLookTone(look, theme) === "dark" ? "Use light mode" : "Use dark mode",
             onClick: () => {
+              // Task 473 INSTANT FLIP: write the theme to the document THIS
+              // TICK, before React schedules anything. Measured on 1.9.263
+              // (task473_measure): the engine-level flip is ~2ms, but the
+              // attr write lives in the [theme] effect — AFTER the whole-tree
+              // commit — so on a loaded phone the visible canvas waits on the
+              // full render. The pre-write paints the flip on the same frame
+              // as the tap; the [theme] effect then re-writes the exact same
+              // values (idempotent: same dataset value, same meta colors as
+              // the effect at the theme section below).
+              const paintNow = (t) => {
+                try {
+                  document.documentElement.dataset.theme = t;
+                  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "dark" ? "#101114" : "#f4f6fa");
+                  // The canvas may be look-governed (html[data-look] body reads
+                  // --lk-bgc, not --bg) — pre-apply the SAME applier the
+                  // [look, theme] effect runs, with the NEW tone. Idempotent:
+                  // the post-commit effect re-publishes identical values.
+                  applyLookToDom(look, t);
+                } catch { /* nothing to skip — the setState path still applies */ }
+              };
               // Stock design (no look preset AND no canvas override): the plain
               // dark/light flip — byte-identical to the pre-Task-463 behavior.
               if (!look.theme && look.bg === "theme") {
-                setTheme(theme === "dark" ? "light" : "dark");
+                const next = theme === "dark" ? "light" : "dark";
+                paintNow(next);
+                setTheme(next);
                 return;
               }
               // Preset or canvas override active: the r24 quickTheme contract —
@@ -8812,6 +8834,7 @@ function App() {
               // the page while the state flips uselessly underneath it.
               const nxt = quickThemeNext(look, theme, quickThemeMemRef.current);
               quickThemeMemRef.current = nxt.mem;
+              paintNow(nxt.uiTheme);
               setLook(nxt.look, { ok: true, text: nxt.msg });
               setTheme(nxt.uiTheme);
             },
