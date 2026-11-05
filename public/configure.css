@@ -1502,6 +1502,12 @@
          to 1680px, so the Formatter sections span the same full width as
          Filtering and both breathe on large monitors. */
       .content { flex: 1; padding: 28px 24px 28px; max-width: 1680px; width: 100%; margin: 0 auto; }
+      /* Task 471: persistent Status embed host — a sibling of .content (the
+         pane remounts per tab switch by design, the embed must not). Mirrors
+         .content's geometry so .status-embed-box's negative side margins land
+         full-bleed identically; takes the remaining column height on the
+         Status tab (.content shrinks to its header there). */
+      .status-embed-host { flex: 1 1 auto; padding: 0 24px 28px; max-width: 1680px; width: 100%; margin: 0 auto; min-width: 0; }
       /* r26 (user: "fix all other sections gaps too close and too far gaps"):
          stacked section cards inside a tab pane had NO gap at all — two
          neighbouring cards' padding merged into one lighter band and the
@@ -1546,6 +1552,7 @@
         .collapse-btn { display: none; }
         .topbar { padding: 10px 16px; }
         .content { padding: 16px; }
+        .status-embed-host { padding: 0 16px 16px; }
         .overview-grid { grid-template-columns: 1fr; }
         /* A phone shows one column, so the tab header and the top bar would say
            the same thing twice and every card pays for padding it cannot spare. */

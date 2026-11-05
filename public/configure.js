@@ -3403,7 +3403,11 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       // the iOS permission ask fires from THIS click via __phxGyro.ask(true)
       // (force = never throttled), and the "Tilt degrees" slider below dials
       // the rotation range (volume-slider style, 0–360°).
-      h(LookToggle, { label: "3D tilt", desc: "Cards follow your pointer, your finger and your device's tilt (accelerometer + gyroscope) — calibrated to how you hold your device. Starts at 0°: dial the left/right range with Tilt degrees below; up/down leans up to ±20° at the full dial.", on: look.tilt, onChange: (v) => {
+      // Task 471 copy: tilt follows the POINTER (mouse/pen) and the DEVICE's
+      // tilt — touch DRAGS no longer blast the touched card to the full dial
+      // (that inconsistency rode scroll gestures; device tilt is the mobile
+      // path and it is uniform on every page).
+      h(LookToggle, { label: "3D tilt", desc: "Cards follow your pointer and your device's tilt (accelerometer + gyroscope) — calibrated to how you hold your device. Starts at 0°: dial the left/right range with Tilt degrees below; up/down leans up to ±20° at the full dial.", on: look.tilt, onChange: (v) => {
         setLook({ tilt: v });
         try { if (v && window.__phxGyro) { window.__phxGyro.want = true; window.__phxGyro.ask(true); } } catch {}
       } }),
@@ -4134,9 +4138,28 @@ function App() {
   const statusPollRef = useRef(null);
   // Task 297: flips true once the status embed's postMessage height channel
   // answers — the same-origin scrollHeight fallback nudge then stands down.
-  // Reset on every Status-tab mount (the iframe is recreated each switch,
-  // and the fresh embed may be a cached pre-297 page that needs the nudge).
+  // Task 471: the embed is now PERSISTENT (mounted once, kept across tab
+  // switches, hidden with display:none) instead of recreated per switch, so
+  // this resets once per session (when the embed first mounts), not per
+  // tab-enter.
   const embedTalkedRef = useRef(false);
+  // Task 471 (user: "don't show this white page first while opening the
+  // status section, it always shows this white box and white page first
+  // before loading the status section also make it instant and quick load
+  // the page"): on 1.9.261 every Status-tab entry REMOUNTED the iframe and
+  // /status is no-store, so every entry re-downloaded the page and iOS
+  // painted the fresh frame's provisional canvas WHITE (the look radius
+  // rounded it) until the framed document's first dark paint — the exact
+  // white box of img_5397, on EVERY open. Now: statusMounted flips true on
+  // the first Status open OR once the dashboard has been idle ~3s (prewarm),
+  // and the iframe then stays mounted for the session — every subsequent
+  // open renders the already-live embed instantly, zero fetch, zero white.
+  const [statusMounted, setStatusMounted] = useState(false);
+  // The embed's src FREEZES at first mount (a live ?theme= param in the src
+  // would RE-NAVIGATE the frame on every theme flip — the pre-471 reload
+  // behavior); later theme flips ride the re-armed phoenix-theme storage
+  // channel (status.html listens; the dashboard writes it again since 471).
+  const statusSrcRef = useRef(null);
 
   // Local config versions (Account tab) — Task 198: SERVER-SIDE ONLY, same
   // model as the formatter library: boots EMPTY, rides the saved config
@@ -4748,10 +4771,12 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeTab, subtitlesDisabled]);
   useEffect(() => {
-    if (activeTab !== "status") return;
+    if (!statusMounted) return;
     embedTalkedRef.current = false;
     const boxOf = () => document.querySelector(".status-embed-box");
+    const embedVisible = () => activeTab === "status";
     const apply = (h) => {
+      if (!embedVisible()) return; // Task 471: never size from hidden-phase reflows
       const box = boxOf(); if (!box) return;
       const next = Math.max(420, Math.round(h) + 6); // +2 borders + sub-pixel slack
       if (Math.abs(box.offsetHeight - next) > 1) box.style.height = next + "px";
@@ -4766,8 +4791,11 @@ function App() {
     // read every few seconds until the channel answers. Measures the embed's
     // .app-shell bottom — NEVER documentElement.scrollHeight (it never goes
     // below the iframe viewport = the box height we set → +6 ratchet loop).
+    // Task 471: the nudge also skips while the embed is hidden (a display:none
+    // frame's layout is not meaningful); on tab re-entry the frame's own
+    // ResizeObserver re-posts the real height within a frame or two.
     const nudge = () => {
-      if (embedTalkedRef.current) return;
+      if (embedTalkedRef.current || !embedVisible()) return;
       const fr = boxOf()?.querySelector("iframe");
       try {
         const d = fr?.contentDocument;
@@ -4787,15 +4815,33 @@ function App() {
       window.removeEventListener("resize", nudge);
       window.removeEventListener("orientationchange", nudge);
     };
-  }, [activeTab]);
+  }, [statusMounted, activeTab]);
+
+  // Task 471 prewarm: ~3s after the dashboard mounts (consent gate included —
+  // hooks run regardless of the gate's early return), the persistent embed
+  // loads hidden, so even the FIRST Status open of a session is instant. The
+  // cost is one no-store HTML fetch + the embed's own 30s /api/status cadence
+  // — the same load the page already makes whenever Status is open.
+  useEffect(() => {
+    const t = window.setTimeout(() => setStatusMounted(true), 3000);
+    return () => window.clearTimeout(t);
+  }, []);
 
   // ── theme ──
-  // r30: memory-only — the dataset/meta effect stays, the localStorage
-  // write is GONE (status.html owns the phoenix-theme key for its own page;
-  // the configure page no longer touches it).
+  // r30: memory-only — the dataset/meta effect stays and the LOOK mirror is
+  // never written. Task 471 restores ONE narrow write: the phoenix-theme
+  // bridge key. The r14 embed contract has status.html listen for same-origin
+  // "storage" events on that key to re-theme the dashboard's Status embed
+  // live ("the dashboard's theme toggle re-themes the embed WITHOUT a
+  // reload") — but r30 removed the parent's write, silently killing the
+  // channel AND forcing the old src-rebuild embed reload on every flip. With
+  // the persistent embed (frozen src) the write is again the only live path:
+  // a theme flip now re-themes the embed in place, no reload, no white.
+  // try/catch parity: storage can be blocked (Task 396 class).
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#101114" : "#f4f6fa");
+    try { localStorage.setItem("phoenix-theme", theme); } catch { /* blocked storage — embed sync degrades to per-load ?theme= */ }
   }, [theme]);
 
   // ── r24 THEMES: apply the look to the DOM on every change ──
@@ -4982,16 +5028,31 @@ function App() {
     document.addEventListener("visibilitychange", onVis);
 
     // ── pointer: glow radial + FULL-RANGE tilt target ──
+    // Task 471 (user: "fix the 3D tilt to apply configured degree for all the
+    // configuration ui sections and boxes … make it work same 3D tilt effect
+    // for all the configuration ui page and boxes"): TOUCH pointers are out of
+    // the tilt path. Measured on 1.9.261: the engine's targets are identical
+    // for every section (one law, ±dial/2), but every scroll DRAG fires
+    // pointermove(pointerType "touch") and the touched card inherited the
+    // FULL pointer amplitude (up to ±dial/2, e.g. ±45° at the 90 dial) — so
+    // drag-scroll-heavy pages (Sources list, quality selection, per-source
+    // caps) "tilted more" than everything else, the leaning card (scale 1.02)
+    // rode over its neighbours and the footer, and the per-frame transform
+    // writes starved iOS rasterization mid-scroll (unpainted gradient voids,
+    // img_5399/5401). Mobile keeps tilt through the DEVICE path below
+    // (calibrated, dial-scaled, uniform on every page); mouse/pen hover keeps
+    // the exact desktop behavior; the glow radial (--mx/--my) still follows
+    // the finger. The toggle copy no longer promises "your finger".
     const onMove = (e) => {
       lastPointerAt = performance.now();
       const k = e.target && e.target.closest ? e.target.closest(".section, .summary-panel, .kpi-card") : null;
-      pointerCard = k;
+      pointerCard = (e.pointerType === "touch") ? null : k;
       if (!k) return;
       const c = rectOf(k);
       const x = e.clientX - c.left, y = e.clientY - (c.top - window.scrollY);
       k.style.setProperty("--mx", Math.round(x) + "px");
       k.style.setProperty("--my", Math.round(y) + "px");
-      if (tiltOn) {
+      if (tiltOn && e.pointerType !== "touch") {
         const px = x / c.width - 0.5;   // −0.5 … 0.5 across the card
         const py = y / c.height - 0.5;
         // r29 AXIS SPLIT: LEFT/RIGHT edge-to-edge = the dialled range (±amp,
@@ -9272,7 +9333,7 @@ function App() {
             : IconButton({ label: "Log in with a saved configuration's UUID + password", onClick: () => openLogin(""), children: h(LogInIcon, { size: 17 }) }),
         ),
       ),
-      h("div", { className: "content", key: `pane-${activeTab}-${animNonce}`, "data-look-anim": look.anim },
+      h("div", { className: "content", key: `pane-${activeTab}-${animNonce}`, "data-look-anim": look.anim, style: activeTab === "status" ? { flex: "0 0 auto", paddingBottom: 0 } : undefined },
 
         activeTab === "overview" ? h("div", null,
           h("div", { className: "kpi-grid" },
@@ -10621,30 +10682,18 @@ function App() {
         // r24 THEMES pane (the reference Look section, renamed).
         activeTab === "themes" ? h(ThemesPane, { look, setLook, lookMsg, onReplay: () => setAnimNonce((v) => v + 1) }) : null,
 
+        // Task 471: the Status PANE renders only its header — the persistent
+        // embed lives in .status-embed-host (a SIBLING after .content, below)
+        // because .content carries key `pane-${activeTab}-${animNonce}`: the
+        // whole pane remounts on EVERY tab switch (the shipped look-animation
+        // entry contract), which is exactly what destroyed and re-fetched the
+        // embed each switch (the img_5397 white box). A node outside the keyed
+        // pane survives; the header still animates with the pane like every
+        // other tab.
         activeTab === "status" ? h("div", null,
           h("div", { className: "tab-head" },
             h("div", null, h("h2", null, "Status"), h("p", { style: { whiteSpace: "nowrap" } }, "Live provider health and uptime.")),
             h("div", { className: "tab-actions" }, h("a", { className: "button ghost", href: "/status", target: "_blank", rel: "noopener noreferrer" }, "Open full page")),
-          ),
-          // Task 285 (user: "fix exact fitting box with page"): the embed
-          // box is height-measured to fill the viewport EXACTLY below the
-          // tab header (statusEmbedFit effect), so the status page fills the
-          // tab without a double scroll or a cut-off metrics row.
-          // Task 285 r14 (status-area UI backlog): ?embed=1 + ?theme= hand the
-          // embed its compact mode (no duplicate topbar/footer chrome inside
-          // the dashboard) and the dashboard's theme at first paint; live
-          // theme flips sync through the same-origin storage event.
-          // r29 (user: "Fix this status box to full size", img_5192/5193):
-          // full-bleed + full-height. .status-embed-box (configure.css)
-          // cancels the content column's side padding and drops the radius.
-          // Task 297 (user, img_5218 "Fix the status box to show fitting
-          // full"): the viewport-fill guess is REPLACED by content sizing —
-          // the embed posts its exact document height (postEmbedHeight) and
-          // statusEmbedFit grows the box to fit ALL of it; the outer page
-          // scrolls. ?v= busts the framed document itself, so a returning
-          // browser never re-renders a pre-297 embed from cache.
-          h("div", { className: "status-embed-box", style: { overflow: "hidden", background: "var(--surface)" } },
-            h("iframe", { src: `/status?embed=1&theme=${theme === "light" ? "light" : "dark"}&v=248`, title: "PhoeniX status", style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" }, loading: "lazy" }),
           ),
         ) : null,
 
@@ -11251,6 +11300,32 @@ function App() {
           ),
         ) : null,
       ),
+      // ── Task 471: PERSISTENT STATUS EMBED HOST (sibling of .content) ──
+      // Lives OUTSIDE the keyed pane (see the Status pane note above) so the
+      // iframe mounts ONCE — first Status open or the ~3s prewarm — and every
+      // re-open renders the already-live frame instantly: no no-store
+      // refetch, no WebKit provisional-white canvas, no 17k-px box repaint
+      // (the measured 1.9.261 behavior on img_5397). The src FREEZES at first
+      // mount (?theme= is the boot hand-off only; later flips ride the
+      // phoenix-theme storage channel — see the theme effect) and the frame
+      // carries color-scheme so even a COLD first paint resolves dark instead
+      // of white; loading="lazy" is dropped (a display:none frame has no box,
+      // lazy would defer the prewarm forever). Geometry mirrors .content
+      // exactly (same padding/max-width, so the box's r29 negative margins
+      // land full-bleed identically); on the Status tab .content shrinks to
+      // its header (flex 0 0 auto, no bottom pad) and this host takes the
+      // rest — every other tab renders .content byte-identically (host
+      // display:none). Task 285/297 comments live with the pane header above;
+      // the box + fit effect are unchanged.
+      statusMounted ? h("div", { className: "status-embed-host", style: activeTab === "status" ? null : { display: "none" } },
+        h("div", { className: "status-embed-box", style: { overflow: "hidden", background: "var(--surface)" } },
+          h("iframe", {
+            src: (statusSrcRef.current ||= `/status?embed=1&theme=${theme === "light" ? "light" : "dark"}&v=248`),
+            title: "PhoeniX status",
+            style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)", colorScheme: theme === "light" ? "light" : "dark" },
+          }),
+        ),
+      ) : null,
       // ── Task 392 (bolded Task 393; two links Task 395): the site footer ──
       // User order (Task 395): "First show the privacy and policy beside of
       // that add disclaimer option at the bottom footer." — Privacy Policy
