@@ -1,19 +1,26 @@
 #!/usr/bin/env node
-// Task 285 r28 — static contract suite for the MOBILE TILT FIX + TILT
-// DEGREES DIAL. (user: "Still mobile tilt is not working and also give 3D
-// tilt degrees choose same like volume slider(more tilt or less tilt)")
-//   ① the permission-bus gesture race is gone: click-only ask, distinct
-//     denied-vs-retryable outcomes, forced (unthrottled) enabling ask;
-//   ② sensor robustness: deviceorientationabsolute + devicemotion fallback
-//     (1.2s grace), liveness markers (seen/src) for the status row;
-//   ③ the "Tilt degrees" dial: 0–360 step 5, default 360 (r27 behavior
-//     preserved), registered in defaults + parse clamp + change diff;
-//   ④ the Motion section renders the slider + the live TiltStatusRow
-//     (active / permission-needed + Allow button / denied + recovery /
-//     no-sensors) only while 3D tilt is on;
-//   ⑤ CSS ships the .tilt-status row styles;
-//   ⑥ the range math is exact: at 360 the mappings reduce to r27's
-//     (px*360, dG*2, ±180 clamp) — checked symbolically below.
+// Task 285 r28 → RE-AIMED by Task 472 (user order: "Remove 3D tilt
+// permanently and completely from our configuration ui and our codes and
+// files. Don't keep unused codes and files, remove if you find any, before
+// that if there is any references or anything, make sure don't break while
+// removing any unused files and codes. Verify first before removing.").
+// The suite originally pinned the r28 MOBILE TILT FIX + TILT DEGREES DIAL;
+// that feature is now REMOVED end to end, so the suite pins the REMOVAL —
+// the tilt machinery can never silently return, and everything that shared
+// the engine's block (the hover-glow radial) is pinned INTACT.
+//   ① tilt absence: engine, calibrator, __phxGyro bus, dial, TiltStatusRow,
+//     CSS row, device listeners, requestPermission, inline transform writes;
+//   ② hover glow intact: toggle copy, the glow runtime (pointermove →
+//     --mx/--my), the CSS radial gates, the applier dataset flag;
+//   ③ Motion section ships page animation + speed + hover glow, nothing else;
+//   ④ look schema: no tilt/tiltDeg keys — old saved configs drop them via
+//     the LOOK_DEFAULTS whitelist; the stale phoenix-motion-perm record is
+//     boot-scrubbed;
+//   ⑤ aurora layer display-gated on data-look-aur="on" (Task 472 fast-scroll
+//     hardening) + the card transition rule stays surface-only;
+//   ⑥ the serve-time content-derived buster mechanism (Task 354) — replaces
+//     the retired hand-edited ?v= literal pins (stale on origin since the
+//     buster system landed).
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -22,6 +29,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const js = readFileSync(join(root, "public/configure.js"), "utf8");
 const css = readFileSync(join(root, "public/configure.css"), "utf8");
 const html = readFileSync(join(root, "public/configure.html"), "utf8");
+const indexJs = readFileSync(join(root, "src/index.js"), "utf8");
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = "") => {
   if (cond) { pass++; console.log(`  PASS ${name}`); }
@@ -29,58 +37,59 @@ const ok = (name, cond, extra = "") => {
 };
 const has = (s, re) => re.test(s);
 const not = (s, re) => !re.test(s);
+// strip comments so documentation notes about the REMOVAL can't satisfy or
+// trip the code-level pins below
+const codeOf = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "").replace(/\/\/.*$/gm, "");
 
-console.log("① bus: the gesture race is dead");
-ok("ask fires from CLICK only", has(js, /addEventListener\("click", \(\) => gyroAsk\(false\), \{ capture: true, passive: true \}\)/));
-ok("pointerdown no longer triggers the ask", not(js, /addEventListener\("pointerdown"/));
-ok("denied is sticky (real prompt outcome) — r30: recorded decisions never re-ask", has(js, /if \(G\.granted === true \|\| G\.granted === "denied"\) return;/));
-ok("retryable failures throttle at 1.5s (was 12s) — r30: undecided-only path", has(js, /if \(!force && Date\.now\(\) - G\.lastTry < 1500\) return;/));
-ok("throw/reject ⇒ retryable null, never false", has(js, /catch \{ G\.state = null; G\.granted = null; \}/));
-ok("force path resets lastTry (enabling ask never throttled)", has(js, /ask = \(force\) => \{ if \(force\) \{ window\.__phxGyro\.lastTry = 0; \} gyroAsk\(force\); \}/));
-ok("prompting state guards double-asks", has(js, /if \(G\.state === "prompting"\) return;/));
-ok("bus carries liveness fields", has(js, /seen: 0, src: null/));
+console.log("① tilt is GONE — engine, bus, dial, row, listeners, transforms");
+const jsCode = codeOf(js), cssCode = codeOf(css), idxCode = codeOf(indexJs);
+ok("no TILT_VERTICAL_CAP", not(jsCode, /TILT_VERTICAL_CAP/));
+ok("no createGyroCalibrator", not(jsCode, /createGyroCalibrator/));
+ok("no __phxGyro bus", not(jsCode, /__phxGyro/));
+ok("no gyroAsk / requestPermission walker", not(jsCode, /gyroAsk|DeviceOrientationEvent|requestPermission|devicemotion|deviceorientation/));
+ok("no TiltStatusRow component", not(jsCode, /TiltStatusRow/));
+ok("no tilt listener attach sites", not(jsCode, /addEventListener\("deviceorientation|addEventListener\("devicemotion/));
+ok("no inline transform writer (perspective/rotateY/scale template gone)", not(jsCode, /perspective\(800px\)|rotateY\(\$\{/));
+ok("no engine rAF loop / will-change writes on cards", not(jsCode, /willChange\s*=\s*"transform"/) && not(jsCode, /requestAnimationFrame\(frame\)/));
+ok("no dataset.lookTilt writes", not(jsCode, /lookTilt/));
+ok("no .tilt-status CSS", not(cssCode, /\.tilt-status/));
+ok("no '3D tilt' UI copy in code", not(jsCode, /"3D tilt|label: "Tilt degrees|Tilt degrees: /));
+ok("no Motion tilt-allow button class", not(cssCode, /tilt-allow/));
 
-console.log("② engine: sensor robustness + liveness");
-ok("deviceorientationabsolute listener attached", has(js, /addEventListener\("deviceorientationabsolute", onOrientAbs/));
-ok("devicemotion fallback after 1.2s without orientation", has(js, /motionTimer = window\.setTimeout\(\(\) => \{\n        if \(!\(window\.__phxGyro && window\.__phxGyro\.seen\)\) \{\n          motionOn = true;\n          window\.addEventListener\("devicemotion", onMotion/));
-ok("fallback derives angles from accelerationIncludingGravity", has(js, /const beta = Math\.atan2\(g\.y, g\.z\) \* R2D;/) && has(js, /const gamma = Math\.atan2\(g\.x, g\.z\) \* R2D;/));
-ok("liveness marked on every usable event", has(js, /G\.seen = Date\.now\(\); G\.src = src;/));
-ok("cleanup removes the motion fallback", has(js, /if \(motionOn\) window\.removeEventListener\("devicemotion", onMotion\);/));
-ok("cleanup clears the fallback timer", has(js, /if \(motionTimer\) window\.clearTimeout\(motionTimer\);/));
-ok("cleanup removes the absolute listener", has(js, /removeEventListener\("deviceorientationabsolute", onOrientAbs\)/));
+console.log("② hover glow KEPT (the engine's surviving consumer)");
+ok("LookToggle 'Hover glow' ships", has(jsCode, /label: "Hover glow", desc: "A soft light follows your pointer over cards"/));
+ok("glow runtime: pointermove → --mx/--my with deps [look.glow]", has(jsCode, /document\.addEventListener\("pointermove", onMove, \{ passive: true \}\);\s*\n\s*return \(\) => document\.removeEventListener\("pointermove", onMove\);\s*\n\s*\}, \[look\.glow\]\);/));
+ok("glow runtime inert while off", has(jsCode, /if \(!look\.glow\) return;/));
+ok("applier sets data-look-glow", has(jsCode, /R\.dataset\.lookGlow = look\.glow \? "on" : "off";/));
+ok("CSS radial gated on data-look-glow=on", has(css, /html\[data-look-glow="on"\] \.section::before/) && has(css, /radial-gradient\(280px circle at var\(--mx, 50%\) var\(--my, 0%\)/));
+ok("CSS hover/active light the radial", has(css, /html\[data-look-glow="on"\] \.kpi-card:hover::before \{ opacity: 1; \}/));
 
-console.log("③ Tilt degrees dial: state + parse + diff");
-ok("LOOK_DEFAULTS carries tiltDeg: 0 (r29 user order)", has(js, /tiltDeg: 0, \/\/ r29/) && !has(js, /tiltDeg: 360,/));
-ok("parse clamps 0–360 in 5° steps", has(js, /out\.tiltDeg = Math\.max\(0, Math\.min\(360, Math\.round\(out\.tiltDeg \/ 5\) \* 5\)\)/));
-ok("change diff logs Tilt degrees", has(js, /Tilt degrees: \$\{lb\.tiltDeg\}°/) && has(js, /"Tilt degrees: off"/));
-ok("Random does not touch the dial", not(js, /tiltDeg: Math\.floor\(Math\.random/));
+console.log("③ Motion section content (post-removal shape)");
+ok("Page animation chips present", has(jsCode, /"Page animation"/));
+ok("Animation speed range present", has(jsCode, /label: "Animation speed"/));
+ok("removal note names Task 472", has(js, /the r28 TiltStatusRow are REMOVED with their engine/));
 
-console.log("④ Motion section UI");
-ok("slider renders only while tilt is on", has(js, /look\.tilt \? h\(LookRange, \{ label: "Tilt degrees", value: look\.tiltDeg, min: 0, max: 360, step: 5, unit: "°"/));
-ok("TiltStatusRow renders only while tilt is on", has(js, /look\.tilt \? h\(TiltStatusRow, null\) : null/));
-ok("status row polls the bus every 600ms", has(js, /tick\(\(n\) => n \+ 1\), 600\)/));
-ok("live state: green active row with source suffix", has(js, /Device tilt active\$\{src\}/));
-ok("denied state: iOS recovery steps (r30: stays denied, device settings own the flip)", has(js, /Motion access was denied for this site\. It stays denied — no more prompts — until you re-enable it in your device settings \(iPhone\/iPad: Settings → Safari → Advanced → Website Data/));
-ok("permission-needed state: in-gesture Allow button", has(js, /onClick: \(e\) => \{ e\.stopPropagation\(\); try \{ G\.ask\(true\); \} catch \{\} \} \}, "Allow motion access"\)/));
-ok("allowed-but-silent state names Low Power Mode", has(js, /Low Power Mode can pause motion sensors/));
-ok("desktop no-sensor state is honest", has(js, /No motion sensors detected here — pointer and touch tilt still work\./));
-ok("4s grace before the no-sensor verdict", has(js, /mountedAt\.current > 4000/));
-ok("toggle desc points at the dial (r29 copy)", has(js, /dial the left\/right range with Tilt degrees below/) && has(js, /Starts at 0/));
+console.log("④ look schema: tilt keys dropped, stale permission record scrubbed");
+ok("LOOK_DEFAULTS carries no tilt/tiltDeg", not(jsCode, /tilt: false|tiltDeg:/));
+ok("parse has no tiltDeg clamp/migration", not(jsCode, /out\.tiltDeg/));
+ok("lookV stamp kept", has(jsCode, /out\.lookV = LOOK_DEFAULTS\.lookV;/));
+ok("whitelist loop drops unknown (tilt) keys by construction", has(jsCode, /for \(const k of Object.keys\(LOOK_DEFAULTS\)\)/));
+ok("stale phoenix-motion-perm boot-scrubbed", has(jsCode, /localStorage\.removeItem\("phoenix-motion-perm"\)/));
+ok("LS table no longer defines motionPerm", not(codeOf(js.replace(/localStorage\.removeItem\("phoenix-motion-perm"\)[^\n]*/, "")), /motionPerm:/));
 
-console.log("⑤ CSS");
-ok(".tilt-status row styles shipped", has(css, /\.tilt-status \{ display: flex; align-items: center; gap: 8px;/));
-ok("status dot + allow button styled", has(css, /\.tilt-status \.provider-status-dot \{ flex: 0 0 auto; \}/) && has(css, /\.tilt-status \.button \{ padding: 5px 12px;/));
-ok("html busters bumped (v=243 / v=193)", has(html, /configure\.css\?v=195/) && has(html, /configure\.js\?v=247/));
+console.log("⑤ aurora display gate + surface-only card transition");
+ok("applier sets data-look-aur", has(jsCode, /R\.dataset\.lookAur = Number\(look\.aur\) > 0 \? "on" : "off";/));
+ok("aurora hidden by default, shown only when on", has(css, /\.look-aur \{ position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; opacity: var\(--lk-aur, 0\); transition: opacity \.6s ease; display: none; \}/) && has(css, /html\[data-look-aur="on"\] \.look-aur \{ display: block; \}/));
+ok("card transition stays surface-only (no transform transition)", has(css, /html\[data-look\] \.section, html\[data-look\] \.kpi-card, html\[data-look\] \.summary-panel \{\s*\n\s*transition: border-color \.3s, background \.4s;/));
 
-console.log("⑥ range math — at 360 the dial reduces EXACTLY to r27");
-// deg=360 ⇒ amp=180, factor=2, pointer px*deg=px*360 — the r27 contract.
-const deg = 360, amp = deg / 2, factor = deg / 180;
-ok("amp(360) === 180", amp === 180);
-ok("factor(360) === 2", factor === 2);
-ok("pointer edge-to-edge travel at 360 = 360°", (0.5 * deg) - (-0.5 * deg) === 360);
-ok("gyro full flip at 360 sweeps 360°", Math.max(-amp, Math.min(amp, 180 * factor)) === 180);
-ok("dial 90 ⇒ ±45 amplitude, 90°-physical ⇒ 45° card", (() => { const a = 90 / 2, f = 90 / 180; return a === 45 && Math.min(45, 90 * f) === 45; })());
-ok("dial 0 ⇒ no rotation targets", (() => { const a = 0 / 2, f = 0 / 180; return a === 0 && f === 0 && Math.max(-a, Math.min(a, 90 * f)) === 0; })());
+console.log("⑥ serve-time content-derived busters (Task 354 mechanism, replaces literal ?v= pins)");
+// raw-text pins: index.js strings contain /* sequences that make naive
+// comment-stripping unsafe — these exact code strings are unique enough that
+// comment text can never satisfy them.
+ok("configureAssetBuster hashes asset bytes", has(indexJs, /createHash\('sha1'\)\.update\(readFileSync\(join\(CONFIGURE_PUBLIC_DIR, name\)\)\)/));
+ok("sendConfigureHtml rewrites the js URL with the derived buster", has(indexJs, /const jsUrl = `\/public\/configure\.js\?v=\$\{jsV \|\| Date\.now\(\)\.toString\(36\)\}`;/));
+ok("versioned /public assets cache immutable; unversioned revalidate", has(idxCode, /if \(res\.req\?\.query\?\.v\) res\.setHeader\('Cache-Control', 'public, max-age=604800, immutable'\);/));
+ok("configure.html still references the assets (buster added at serve time)", has(html, /\/public\/configure\.js/) && has(html, /\/public\/configure\.css/));
 
-console.log(`\ntask285r28_unit: ${pass} pass / ${fail} fail`);
+console.log(`\ntask285r28_unit (Task 472 re-aim): ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);

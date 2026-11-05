@@ -376,14 +376,9 @@ const LS = {
   // shown again, on any device, until they are saved). The localStorage key
   // below is legacy-only: it is purged at boot and never written.
   changes: "phoenix-changes",
-  // r30 MOTION PERMISSION MEMORY (user: "Once user allow for action motion
-  // and orientation, don't keep asking for it … make it accessible to allow
-  // and deny from the device setting"): the ONE DeviceOrientation permission
-  // decision this browser recorded. "granted" → the API is never called
-  // again (the native iOS prompt never re-appears on reloads); "denied" →
-  // same, plus the recovery copy. Re-allow/deny transitions live in DEVICE
-  // settings from then on; flowing sensor events self-heal the record.
-  motionPerm: "phoenix-motion-perm",
+  // Task 472: the r30 motionPerm key (phoenix-motion-perm) is GONE with the
+  // tilt engine — the device's motion-permission decision has no reader
+  // anymore; the stale record is scrubbed in the boot purge below.
   // Task 393: the Task-392 device consent key (phoenix-legal-agreed) is GONE —
   // consent is now PER-PAGE-LOAD (user order: "Make sure every time ask this
   // for all users, if they reload, refresh the page, opens the sites and if
@@ -414,9 +409,7 @@ const LS = {
 // browser memory-only for the whole configuration surface: recent-changes
 // feed, base theme, Themes look, formatter preview draft, sidebar state and
 // the legacy saved-accounts registry are purged above and never written
-// again. The ONE deliberate exception is LS.motionPerm — the device's own
-// motion-sensor permission decision (the user explicitly ordered it kept:
-// "Once user allow … don't keep asking for it").
+// again. (The r30 motionPerm exception died with the tilt engine — Task 472.)
 try {
   localStorage.removeItem(LS.config);
   localStorage.removeItem(LS.formatterDraft);
@@ -441,6 +434,7 @@ try {
   localStorage.removeItem(LS.savedAccounts);  // dead login registry (no reader since r18)
   localStorage.removeItem(LS.lastAccount);    // dead session-resume pointer (no reader)
   localStorage.removeItem("phoenix-legal-agreed"); // Task 393: obsolete consent flag (consent is per-page-load now)
+  localStorage.removeItem("phoenix-motion-perm"); // Task 472: stale motion-permission record (the tilt engine that read it is removed)
 } catch {}
 
 // ════ r24 THEMES (user order: "add looks section from this website but
@@ -450,7 +444,7 @@ try {
 // Ported same-to-same from the reference page's Look section (theme grid,
 // accent hue wheel + fine tune + presets, backgrounds + custom gradient +
 // aurora glow, typography, style surfaces/roundness/spacing/nav, motion
-// animations/glow/3D-tilt), with the user's two DELIBERATE deltas: no Snow
+// animations/glow), with the user's two DELIBERATE deltas: no Snow
 // card and no Cursor card (and no goal-bar style — this app has no goal
 // bar). "Random" replaces "Surprise me" (user rename); "Reset themes"
 // restores OUR OWN PhoeniX defaults (this dashboard's stock design). Every
@@ -521,8 +515,7 @@ const LOOK_DEFAULTS = {
   theme: null, bg: "theme", bgA: "#0d4a63", bgB: "#06202e", bgAng: 160,
   hue: 219, sat: 100, lit: 83, shift: 40, font: "phoenix", fs: 100,
   surf: "solid", rad: 10, dens: "cozy",
-  aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false,
-  tiltDeg: 0, // r29 (user order): "Keep 3D tilt to 0 default even if users turn it" — enabling the toggle applies NO rotation until the dial is raised; r28 shipped 360 and the full-flip default surprised everyone
+  aur: 0, anim: "none", animSpd: 100, glow: false,
   // r31 PENGU-PARITY REVERSED (r32): the r24 build note "No snow, no cursor"
   // was the user's OWN standing exclusion — Task 292's parity batch added the
   // two cards anyway, the user corrected it ("if i said earlier don't add
@@ -536,185 +529,21 @@ const LOOK_DEFAULTS = {
   // restores) — a fresh or reloaded page always boots dark.
   uiTheme: "dark",
 };
-// r29: the vertical (top/bottom) axis NEVER follows the 360 dial. User order:
-// "3D tilt upto 360 degree is only for right and left, for top and bottom only
-// tilt little bit like default from previous before applying 360 degree tilt"
-// — r31 (user, img batch: "increase the 3D tilt for vertical to max ±20°"):
-// the ceiling rises from the pre-360 ±9° to ±20° at the full dial; still flat
-// at the shipped 0 default and still never following the dial's full range.
-const TILT_VERTICAL_CAP = 20;
-
-// ═══ Task 367 GYRO CALIBRATOR — pure, fixture-extractable ══════════════
-// WHY: r27's calibration locked `neutral` from the FIRST event after the
-// engine engaged, and every bad first sample then leaned the page until the
-// user toggled tilt off/on (the only recalibration). Field mechanism
-// (Task 367, user: "it start the tilt to like more than 60 to 70%
-// automatically but the slider is same as i saved, and after turning off and
-// again turning on will fixes the issue"): the engine engages at LOGIN while
-// the phone rests at the login-dialog hold; the first event locks neutral
-// there; the reading hold then differs by a large roll (the near-upright
-// Euler singularity alone swings gamma tens of degrees) — the gyro target
-// PEGS at the dial clamp and the page sits leaned with no touch. Synthetic
-// repro on 1.9.163: calibrate (35,0) → hold (85,75) → rotateY pegged at
-// 16.65° of ±20 (dial 40) indefinitely; toggle off/on was the only reset.
-//  THE THREE GUARDS:
-//   • STABLE PAIR — neutral locks only from two consecutive events within
-//     ±3° (≤400ms apart). A garbage/stale/spike first sample can never
-//     calibrate; targets stay flat until a still moment locks.
-//   • PEGGED-START GUARD (engine-side, applyGyroAngles) — if the first event
-//     after a lock already pegs the dial clamp (no physical roll does 0→90°
-//     inside one 60Hz frame), the LOCK was the bad sample → re-lock to that
-//     reading instead of leaning.
-//   • STEADY-HOLD RE-BASELINE — a reading that stays within ±2° for 4s
-//     straight IS the user's current hold (the toggle's own copy:
-//     "calibrated to how you hold your device"; r29's 0-at-rest default).
-//     Neutral re-bases to it and the existing damping eases the cards flat —
-//     the login-hold/reading-hold mismatch class heals itself in seconds, no
-//     toggle needed. Active tilting constantly breaks the ±2° band and is
-//     never re-based mid-gesture.
-function createGyroCalibrator({ pairTol = 3, pairWin = 400, stillBand = 2, stillMs = 4000, rebaseMin = 0.3 } = {}) {
-  let neutral = null;
-  let cand = null, candAt = 0;        // pending first-of-pair reading
-  let stillRef = null, stillAt = 0;   // steady-hold episode anchor
-  let pendingFirst = false;           // next feed is the guarded first post-lock event
-  const wrap = (d) => ((d + 180) % 360 + 360) % 360 - 180;
-  return {
-    get neutral() { return neutral; },
-    // full reset (page became visible again — the hold may have changed while hidden)
-    invalidate() { neutral = null; cand = null; stillRef = null; pendingFirst = false; },
-    // hard-lock to a concrete reading (pegged-start guard)
-    relock(beta, gamma) { neutral = { beta, gamma }; cand = null; stillRef = { beta, gamma }; stillAt = Date.now(); pendingFirst = true; },
-    // feed one sensor event → { locked, rebase, first }
-    //   locked=false → still waiting for the stable pair (engine keeps targets flat)
-    //   first=true   → this is the guarded first event after a lock/relock
-    feed(beta, gamma, now) {
-      const b = Number.isFinite(beta) ? beta : 45;
-      const g = Number.isFinite(gamma) ? gamma : 0;
-      if (!neutral) {
-        if (cand && (now - candAt) <= pairWin
-          && Math.abs(wrap(b - cand.beta)) <= pairTol && Math.abs(wrap(g - cand.gamma)) <= pairTol) {
-          neutral = { beta: cand.beta, gamma: cand.gamma };
-          cand = null; stillRef = { beta: b, gamma: g }; stillAt = now; pendingFirst = true;
-          return { locked: true, rebase: false, first: false };
-        }
-        cand = { beta: b, gamma: g }; candAt = now;
-        return { locked: false, rebase: false, first: false };
-      }
-      const isFirst = pendingFirst;
-      pendingFirst = false;
-      // steady-hold episode: ±stillBand around the anchor keeps it alive
-      const still = stillRef
-        && Math.abs(wrap(b - stillRef.beta)) <= stillBand
-        && Math.abs(wrap(g - stillRef.gamma)) <= stillBand;
-      if (!still) { stillRef = { beta: b, gamma: g }; stillAt = now; return { locked: true, rebase: false, first: isFirst }; }
-      if (now - stillAt >= stillMs) {
-        const moved = Math.abs(wrap(b - neutral.beta)) > rebaseMin || Math.abs(wrap(g - neutral.gamma)) > rebaseMin;
-        stillAt = now;
-        if (moved) {
-          neutral = { beta: b, gamma: g };
-          return { locked: true, rebase: true, first: false };
-        }
-      }
-      return { locked: true, rebase: false, first: isFirst };
-    },
-  };
-}
-
-// ════ r28 GYRO PERMISSION BUS — module scope, outside React ═════════════
-// WHY (r27 field report: "Still mobile tilt is not working"): the r27 bus
-// asked on BOTH pointerdown AND click. pointerdown fires FIRST (capture), so
-// requestPermission() ran from a pointerdown gesture — which iOS does not
-// honor as an activation event — and the failure path set granted=false.
-// The REAL click that followed (~100ms later) then hit the 12-second retry
-// throttle and bailed: the one legitimate in-gesture ask NEVER ran. Tilt
-// stayed permission-less on iOS → "mobile tilt is not working".
-//  r28 rules:
-//   • ask() fires from CLICK ONLY (click is an activation event everywhere).
-//   • The enabling ask (Themes toggle) resets lastTry — never throttled.
-//   • Outcomes are distinct: "granted" / "denied" (a real prompt outcome,
-//     sticky on iOS) / null (a thrown/rejected ask = bad gesture, RETRYABLE
-//     — never recorded as a denial).
-//   • Sensor liveness (seen/src) is recorded by the engine so the Themes
-//     "Device tilt" status row can show the truth: active / permission
-//     needed / denied (with recovery steps) / no sensors. Silent failure is
-//     exactly what made this feel broken.
-// Engine state surfaces on window.__phxGyro for probes.
-if (typeof window !== "undefined" && !window.__phxGyro) {
-  window.__phxGyro = {
-    want: false, granted: null, state: null, lastTry: 0, asks: 0,
-    seen: 0, src: null, // sensor liveness: last usable event ts + its source
-    revalidated: false, // Task 367: the once-per-page-load silent revalidation has run
-  };
-  // r30 MOTION PERMISSION MEMORY: the ONE decision this browser recorded is
-  // persisted under LS.motionPerm. User order: "Once user allow for action
-  // motion and orientation, don't keep asking for it, and keep that changes,
-  // until user denied, if denied then keep that changes until user allow it,
-  // make it accessible to allow and deny from the device setting after user
-  // already allow or denied after you once asked."
-  //   • granted  → requestPermission() is NEVER called again (the native iOS
-  //     prompt from img_5198 can never re-appear on a reload); the engine's
-  //     listeners receive events directly because the origin stays allowed.
-  //   • denied   → same, plus the recovery copy; it stays denied until the
-  //     user flips the site's motion access in DEVICE settings — if they do,
-  //     sensor events start flowing on their own and the record self-heals
-  //     to granted (no prompt involved).
-  //   • no record → the first-ever ask (the Themes "Allow motion access"
-  //     button / first click while tilt is on); the outcome is recorded once.
-  try {
-    const rec = JSON.parse(localStorage.getItem(LS.motionPerm) || "null");
-    if (rec && (rec.s === "granted" || rec.s === "denied")) {
-      window.__phxGyro.granted = rec.s === "granted" ? true : "denied";
-      window.__phxGyro.state = rec.s;
-    }
-  } catch {}
-  const motionPermStore = (s) => { try { localStorage.setItem(LS.motionPerm, JSON.stringify({ s, t: Date.now() })); } catch {} };
-  const gyroAsk = (force) => {
-    const G = window.__phxGyro, D = window.DeviceOrientationEvent;
-    if (!G.want || !D || typeof D.requestPermission !== "function") return;
-    // Task 367: a recorded GRANT no longer blocks the API for the whole page.
-    // iOS builds are field-reported to gate event flow on a requestPermission()
-    // call within the page's lifetime even after an origin grant — which read
-    // as "Waiting for motion data…" on every fresh load exactly when tilt was
-    // turned on. Once per page load, from the ENABLING gesture only (force),
-    // re-validate: a still-granted origin resolves silently with NO prompt;
-    // a silently-revoked one resolves "denied" and the record updates
-    // honestly; a genuinely undecided browser shows the ONE ask at the
-    // natural enabling moment. A recorded DENIAL still never calls (r30:
-    // recovery lives in device settings; the engine's self-heal upgrades the
-    // record when events start flowing again).
-    if (G.granted === true) {
-      if (!force || G.revalidated) return;
-      G.revalidated = true;
-    } else if (G.granted === "denied") return;
-    // undecided: retryable path — throttle 1.5s so document clicks don't spam
-    if (!force && Date.now() - G.lastTry < 1500) return;
-    if (G.state === "prompting") return;
-    G.lastTry = Date.now();
-    G.asks++;
-    G.state = "prompting";
-    try {
-      const p = D.requestPermission();
-      if (p && typeof p.then === "function") {
-        p.then((res) => {
-          G.state = res === "granted" ? "granted" : "denied";
-          G.granted = res === "granted" ? true : "denied";
-          if (res === "granted" || res === "denied") motionPermStore(res); // r30: record the ONE decision
-        }).catch(() => { G.state = null; G.granted = null; }); // bad gesture — retryable, NOT recorded
-      } else {
-        G.state = p === "granted" ? "granted" : "denied";
-        G.granted = p === "granted" ? true : "denied";
-        if (p === "granted" || p === "denied") motionPermStore(p);
-      }
-    } catch { G.state = null; G.granted = null; } // bad gesture — retryable
-  };
-  window.__phxGyro.ask = (force) => { if (force) { window.__phxGyro.lastTry = 0; } gyroAsk(force); };
-  // r30: the engine's self-heal path uses the same recorder (see below).
-  window.__phxGyro.store = motionPermStore;
-  // r28: CLICK ONLY. pointerdown was removed — it consumed the gesture on iOS
-  // and poisoned granted before the real click could ask.
-  // r30: with a recorded decision this handler returns instantly (never asks).
-  document.addEventListener("click", () => gyroAsk(false), { capture: true, passive: true });
-}
+// Task 472 (user order: "Remove 3D tilt permanently and completely from our
+// configuration ui and our codes and files. Don't keep unused codes and
+// files, remove if you find any"): the r27/r28 TILT machinery is REMOVED end
+// to end, every reference verified before deletion —
+//   • createGyroCalibrator (Task 367 stable-pair/pegged-start/re-baseline
+//     calibration) — its only caller was the tilt engine;
+//   • the r28 __phxGyro PERMISSION BUS (window.__phxGyro, the DeviceOrientation
+//     .requestPermission ask walker, the r30 LS.motionPerm persistence and
+//     the document-level click ask) — its only consumers were the tilt
+//     engine, the enabling toggle and TiltStatusRow;
+//   • the look.tilt / look.tiltDeg keys and TILT_VERTICAL_CAP.
+// parseLookConfig whitelists LOOK_DEFAULTS keys, so old saved configs that
+// still carry tilt/tiltDeg are dropped on parse (no resurrect, no state
+// leak); the stale phoenix-motion-perm localStorage record is scrubbed in
+// the boot purge below, matching the Task-393 consent-flag precedent.
 
 // ════ r25 RECENT CHANGES — module-level pure machinery ══════════════════
 // Ported same-to-same from the reference page's "Recent changes" card
@@ -874,11 +703,9 @@ function describeChangeDiff(a, b) {
     if (la.anim !== lb.anim) msgs.push("Animation: " + (lb.anim || "none"));
     if (Number(la.animSpd) !== Number(lb.animSpd)) msgs.push(`Animation speed: ${lb.animSpd}%`);
     if (!!la.glow !== !!lb.glow) msgs.push(lb.glow ? "Glow on" : "Glow off");
-    if (!!la.tilt !== !!lb.tilt) msgs.push(lb.tilt ? "3D tilt on" : "3D tilt off");
-    // r28: finite-guarded — a snapshot without tiltDeg (raw/hand-built
-    // fixtures, legacy stored looks pre-dating the dial) must stay silent,
-    // never emit a NaN-driven "Tilt degrees" flood.
-    if (Number.isFinite(Number(la.tiltDeg)) && Number.isFinite(Number(lb.tiltDeg)) && Number(la.tiltDeg) !== Number(lb.tiltDeg)) msgs.push(Number(lb.tiltDeg) ? `Tilt degrees: ${lb.tiltDeg}°` : "Tilt degrees: off");
+    // Task 472: the tilt/tiltDeg change-log rows are GONE with the feature —
+    // no remaining look key can emit a "3D tilt" row (the snapshot diff is
+    // key-exhaustive over LOOK_DEFAULTS, which no longer carry the tilt keys).
     // r32: the Snow/Cursor change-log rows are GONE with their sections —
     // the r24 "no snow, no cursor" exclusion stands.
   }
@@ -961,12 +788,6 @@ function parseLookConfig(raw) {
   let o = raw;
   if (typeof raw === "string") { try { o = JSON.parse(raw); } catch { return out; } }
   if (!o || typeof o !== "object") return out;
-  // r29 one-time migration: any look saved BEFORE the lookV stamp (r28 and
-  // earlier) with tiltDeg === 360 was carrying the old SHIPPED DEFAULT, not a
-  // user choice — r28 lived for hours. Coerce it to the new 0 default. A look
-  // stamped lookV >= 2 (post-r29 saves mirror it everywhere) keeps an explicit
-  // 360 dialed by the user.
-  const legacyLook = !("lookV" in (o || {}));
   for (const k of Object.keys(LOOK_DEFAULTS)) {
     if (!(k in o)) continue;
     const d = LOOK_DEFAULTS[k], v = o[k];
@@ -1000,8 +821,9 @@ function parseLookConfig(raw) {
   out.aur = Math.max(0, Math.min(100, out.aur));
   out.animSpd = Math.max(40, Math.min(220, out.animSpd));
   out.bgAng = Math.max(0, Math.min(360, out.bgAng));
-  out.tiltDeg = Math.max(0, Math.min(360, Math.round(out.tiltDeg / 5) * 5)); // r28: 0–360 in 5° steps
-  if (legacyLook && out.tiltDeg === 360) out.tiltDeg = 0; // r29: legacy default → the new 0 default
+  // Task 472: the tiltDeg clamp + the r29 legacy 360→0 migration are GONE
+  // with the key — tilt/tiltDeg never enter `out` (whitelisted above), so an
+  // old saved config carrying them parses to a tilt-free look by construction.
   // r32: snow*/cur* keys are DROPPED (the sections are removed — an old
   // config carrying them must not resurrect the features or leak state).
   delete out.snow; delete out.snowAmt; delete out.snowSpd; delete out.snowSize; delete out.snowWind; delete out.snowShape; delete out.snowCol;
@@ -1222,6 +1044,14 @@ function applyLookToDom(look, baseTheme) {
   // r26: look-navpos/look-navlabels are GONE with their options — the nav is
   // permanently stock (top rail, labels on); the CSS hooks were removed.
   R.dataset.lookGlow = look.glow ? "on" : "off";
+  // Task 472 (fast-scroll glitch hardening): the aurora layer renders
+  // unconditionally, but its three orbs carry will-change:transform + an
+  // infinite compositor animation — permanent compositor work and layer
+  // memory even at the default --lk-aur:0, competing with content-tile
+  // rasterization on iOS during fast flings. The layer is now DISPLAY-GATED
+  // on the setting actually being on (see .look-aur CSS); aurora-on rendering
+  // is byte-identical, aurora-off users carry zero orb layers.
+  R.dataset.lookAur = Number(look.aur) > 0 ? "on" : "off";
   const S = R.style;
   S.setProperty("--lk-bg", pal.bg);
   S.setProperty("--lk-surface", pal.surface);
@@ -3124,8 +2954,9 @@ function QualityDrawer({ open, providers: selectedProviders, qualityLimits, onCh
 // The reference page's Look section, renamed Themes, ported same-to-same in
 // structure and order — header (Random + Reset) → Looks presets → Theme →
 // Accent colour (hue wheel + fine tune + presets) → Background (+ aurora) →
-// Typography → Style → Motion (page animation + speed + hover glow + 3D
-// tilt). Deliberate user deltas: NO Snow card, NO Cursor card (and no goal-
+// Typography → Style → Motion (page animation + speed + hover glow; the 3D
+// tilt controls were removed by Task 472 — user order). Deliberate user
+// deltas: NO Snow card, NO Cursor card (and no goal-
 // bar style — nothing in this app renders a goal bar, and every option we
 // ship must actually work). NO cursor option box.
 // r26 (user order: "Remove completely Accent colour"): the HueWheel component
@@ -3199,63 +3030,9 @@ function LookToggle({ label, desc, on, onChange }) {
     h("button", { type: "button", className: `toggle-switch${on ? " is-on" : ""}`, role: "switch", "aria-checked": on, "aria-label": label, onClick: () => onChange(!on) }));
 }
 
-// ═══ r28 DEVICE TILT STATUS ROW — the anti-silent-failure control ═══════
-// r27's field report ("Still mobile tilt is not working") was invisible to
-// the user: iOS permission outcomes, dead sensors and blocked WebViews all
-// looked identical to "tilt is on". This row polls the __phxGyro bus (600ms
-// while the Themes pane is open) and states the truth in plain words:
-//   • live (orientation or motion fallback) → green "active"
-//   • iOS permission needed → amber + an in-gesture "Allow motion access"
-//     button (requestPermission fires from THIS click)
-//   • denied → red + the exact iOS recovery steps
-//   • allowed but no data (Low Power Mode pauses sensors) / no sensors
-//     (desktop) → distinct honest messages after a 4s grace window.
-function TiltStatusRow() {
-  const [, tick] = useState(0);
-  const mountedAt = useRef(Date.now());
-  useEffect(() => {
-    const iv = window.setInterval(() => tick((n) => n + 1), 600);
-    return () => window.clearInterval(iv);
-  }, []);
-  const G = window.__phxGyro || {};
-  const D = window.DeviceOrientationEvent;
-  const permApi = !!(D && typeof D.requestPermission === "function");
-  const live = !!G.seen && (Date.now() - G.seen < 3000);
-  const src = G.src === "motion" ? " (motion fallback)" : "";
-  if (live) {
-    return h("div", { className: "tilt-status" },
-      h("span", { className: "provider-status-dot is-up", "aria-hidden": "true" }),
-      h("small", null, `Device tilt active${src} — tilt your phone and watch the cards`));
-  }
-  if (permApi && G.granted === "denied") {
-    return h("div", { className: "tilt-status" },
-      h("span", { className: "provider-status-dot is-down", "aria-hidden": "true" }),
-      h("small", null, "Motion access was denied for this site. It stays denied — no more prompts — until you re-enable it in your device settings (iPhone/iPad: Settings → Safari → Advanced → Website Data → delete this site, reload, then allow motion). The moment it is allowed there, tilt starts working again on its own."));
-  }
-  if (permApi && G.granted !== true) {
-    return h("div", { className: "tilt-status" },
-      h("span", { className: "provider-status-dot is-unknown", "aria-hidden": "true" }),
-      h("small", null, "Motion permission is needed for device tilt on iPhone/iPad — you will be asked only this once; the choice is remembered."),
-      h("button", { type: "button", className: "button ghost tilt-allow", onClick: (e) => { e.stopPropagation(); try { G.ask(true); } catch {} } }, "Allow motion access"));
-  }
-  // Task 367: the grace keys on the ROW's own mount age — NOT on `old` (seen
-  // ever set). The old shape let a session whose sensors delivered earlier
-  // then went quiet fall through BOTH branches into "Waiting for motion
-  // data…" FOREVER (graceOver && !old was required for the honest copy).
-  // Now 4s of no live data shows the honest copy, however the session got
-  // there; the first 4s keep the brief waiting line while sensors spin up.
-  const graceOver = Date.now() - mountedAt.current > 4000;
-  if (graceOver) {
-    return h("div", { className: "tilt-status" },
-      h("span", { className: "provider-status-dot is-unknown", "aria-hidden": "true" }),
-      h("small", null, permApi
-        ? "Motion is allowed (remembered — you will not be asked again) but no sensor data is arriving. Low Power Mode can pause motion sensors; revoking it again is done in your device settings, never here."
-        : "No motion sensors detected here — pointer and touch tilt still work."));
-  }
-  return h("div", { className: "tilt-status" },
-    h("span", { className: "provider-status-dot is-unknown", "aria-hidden": "true" }),
-    h("small", null, "Waiting for motion data…"));
-}
+// Task 472 (user order: "Remove 3D tilt permanently and completely"): the
+// r28 TiltStatusRow (the device-tilt permission/liveness status row) is
+// REMOVED with the tilt engine — no tilt surface remains to report on.
 function ThemesPane({ look, setLook, lookMsg, onReplay }) {
   const effThemeKey = look.theme === "auto" ? ((window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "glacier" : "oled") : look.theme;
   const effTone = effThemeKey ? LOOK_THEMES[effThemeKey].tone : (document.documentElement.dataset.theme === "light" ? "light" : "dark");
@@ -3399,28 +3176,9 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       ),
       h(LookRange, { label: "Animation speed", value: look.animSpd, min: 40, max: 220, step: 5, unit: "%", onChange: (v) => setLook({ animSpd: v }) }),
       h(LookToggle, { label: "Hover glow", desc: "A soft light follows your pointer over cards", on: look.glow, onChange: (v) => setLook({ glow: v }) }),
-      // The user's extra feature: tilt on touch AND on device tilt. r28:
-      // the iOS permission ask fires from THIS click via __phxGyro.ask(true)
-      // (force = never throttled), and the "Tilt degrees" slider below dials
-      // the rotation range (volume-slider style, 0–360°).
-      // Task 471 copy: tilt follows the POINTER (mouse/pen) and the DEVICE's
-      // tilt — touch DRAGS no longer blast the touched card to the full dial
-      // (that inconsistency rode scroll gestures; device tilt is the mobile
-      // path and it is uniform on every page).
-      h(LookToggle, { label: "3D tilt", desc: "Cards follow your pointer and your device's tilt (accelerometer + gyroscope) — calibrated to how you hold your device. Starts at 0°: dial the left/right range with Tilt degrees below; up/down leans up to ±20° at the full dial.", on: look.tilt, onChange: (v) => {
-        setLook({ tilt: v });
-        try { if (v && window.__phxGyro) { window.__phxGyro.want = true; window.__phxGyro.ask(true); } } catch {}
-      } }),
-      // r28 (user ask) + r29 (user order): "give 3D tilt degrees choose same
-      // like volume slider (more tilt or less tilt)" + "Keep 3D tilt to 0
-      // default even if users turn it". The volume-slider row dials the
-      // LEFT/RIGHT rotation range (0–360°); the shipped default is 0 (no
-      // rotation until raised). TOP/BOTTOM never follows the dial (±20° cap,
-      // r31).
-      look.tilt ? h(LookRange, { label: "Tilt degrees", value: look.tiltDeg, min: 0, max: 360, step: 5, unit: "°", onChange: (v) => setLook({ tiltDeg: v }) }) : null,
-      // r28: live device-tilt status — permission state, sensor liveness and
-      // recovery steps in plain words (no more silent dead gyro).
-      look.tilt ? h(TiltStatusRow, null) : null,
+      // Task 472 (user order): the "3D tilt" toggle, the "Tilt degrees" dial
+      // and the r28 TiltStatusRow are REMOVED with their engine — the Motion
+      // section ships page animation + speed + hover glow, nothing else.
     ),
   );
 }
@@ -3654,13 +3412,10 @@ function App() {
   const [look, setLookState] = useState(() => parseLookConfig(null));
   const [lookMsg, setLookMsg] = useState(null); // { ok, text } — Themes-tab status line
   const [animNonce, setAnimNonce] = useState(0); // Motion "Replay" bumps this to re-run the page animation
-  // r29: the tilt engine reads tiltDeg/animSpd through this mirror instead of
-  // closing over the state values. WHY: the engine effect used to list
-  // look.tiltDeg + look.animSpd in its deps, so EVERY slider step tore the
-  // whole engine down (all card transforms cleared → the page visibly snapped
-  // flat) and rebuilt every listener/observer — on a phone that reads as
-  // "the website keeps reloading while configuring settings". Now only the
-  // tilt/glow TOGGLES rebuild; dial steps update targets live in place.
+  // r29: the mirror exists for the DEVICE-FLIP listener below (it re-runs
+  // applyLookToDom on prefers-color-scheme flips without being torn down).
+  // (It also used to serve the tilt engine's live dial reads — that engine
+  // was removed by Task 472; only the theme flip reads it now.)
   const lookDynRef = useRef(look);
   lookDynRef.current = look;
   // Task 366: the device-flip listener reads the base theme through a ref so
@@ -4876,304 +4631,43 @@ function App() {
     };
   }, []);
 
-  // r27 TILT ENGINE — full rewrite of the r24 runtime (user: "Gyroscope is
-  // not working fix it and also make 3D tilt can rotate upto 360 degree
-  // smoothly for all settings and sections").
-  //  WHAT WAS BROKEN:
-  //   • gyro — no calibration ((beta−45°) hardcoded, so a normally-held phone
-  //     started permanently leaned), gamma≈0 for the common upright-rotate
-  //     motion, and the ±35°×0.26 mapping peaked at ±9.1° — effectively dead;
-  //     plus the one-shot silent iOS permission ask (see the __phxGyro bus).
-  //   • range/smoothness — pointer tilt capped at ±9°, and the
-  //     `html[data-look]` CSS rule transitioned `transform .35s spring` on
-  //     every managed card, fighting the per-frame writes (lag + overshoot).
-  //  WHAT THE ENGINE DOES:
-  //   • FULL 360° RANGE — pointer edge-to-edge across a card maps to ±180°
-  //     (360° of travel); the device maps pitch/roll ×2 from a CALIBRATED
-  //     neutral (the first reading after activation = however you hold the
-  //     phone → a 90° physical tilt = 180° of card, a full flip = 360°).
-  //   • SMOOTH — one rAF loop, frame-time-normalized exponential damping
-  //     (responsiveness scales with Themes "Animation speed"), no CSS
-  //     transition on transform anymore.
-  //   • ALL SECTIONS — every `.section`, `.kpi-card` and `.summary-panel` of
-  //     the active pane leans; a MutationObserver re-scans on pane switches.
-  //   • CHEAP — rects cached in DOCUMENT coordinates (zero layout reads per
-  //     frame), visible-only writes, `will-change` only on actively-tilting
-  //     nodes, and the loop SLEEPS whenever every card is settled at rest.
+  // ── HOVER GLOW RUNTIME (what remains of the r27 engine) ────────────────
+  // Task 472 (user order: "Remove 3D tilt permanently and completely from our
+  // configuration ui and our codes and files. Don't keep unused codes and
+  // files, remove if you find any, before that if there is any references or
+  // anything, make sure don't break while removing any unused files and
+  // codes. Verify first before removing."): the r27 TILT engine is GONE end
+  // to end — pointer/device targets, the calibrated gyro path
+  // (createGyroCalibrator, deviceorientation/absolute/devicemotion + the
+  // __phxGyro permission bus), the damped rAF transform loop, the card-rect
+  // registry with its MutationObserver + heartbeat, the Themes toggle, the
+  // "Tilt degrees" dial, TiltStatusRow and the look.tilt/tiltDeg keys (old
+  // saved configs simply drop them in parseLookConfig; stored snapshots keep
+  // their bytes). The engine's per-frame transform writes were ALSO the
+  // measured iOS rasterization starver behind the fast-scroll voids (Task
+  // 471 ③; the 1.9.262 device path kept waking the loop on every hand
+  // movement while scrolling — the owner's "still same" report): with tilt
+  // gone no card ever receives an inline transform or will-change again, and
+  // scrolling can never wake a frame loop on any section.
+  // What the block still uniquely powers and the user KEPT: the HOVER GLOW
+  // radial. One passive pointermove listener writes --mx/--my on the card
+  // under the pointer (the CSS paints the radial at that point, gated
+  // strictly on data-look-glow="on"); Task 471 semantics preserved —
+  // mouse/pen AND a touch finger move the radial, :hover/:active light it.
+  // No rect cache, no rAF loop, no observers: zero listeners while the
+  // toggle is off, one fresh getBoundingClientRect per event while on.
   useEffect(() => {
-    const G = window.__phxGyro;
-    const tiltOn = !!look.tilt, glowOn = !!look.glow;
-    if (G) G.want = tiltOn;
-    if (!tiltOn && !glowOn) return;
-    const root = document.documentElement;
-    root.dataset.lookTilt = tiltOn ? "on" : "off";
-    const MANAGED = ".content .section, .content .kpi-card, .content .summary-panel";
-
-    // ── card registry: rects cached in document coords (refreshed lazily) ──
-    let cards = [];
-    let rectsDirty = true;
-    const refreshRects = () => {
-      rectsDirty = false;
-      const sy = window.scrollY, vh = window.innerHeight;
-      cards = [];
-      for (const el of document.querySelectorAll(MANAGED)) {
-        const r = el.getBoundingClientRect();
-        if (!r.width && !r.height) continue;
-        cards.push({ el, top: r.top + sy, bottom: r.bottom + sy, left: r.left, width: r.width, height: r.height });
-      }
-    };
-    // pointer path may touch a card the registry hasn't seen yet (pane just
-    // swapped) — measure once and patch it in rather than missing the lean
-    const rectOf = (el) => {
-      let c = null;
-      for (const x of cards) if (x.el === el) { c = x; break; }
-      if (!c) {
-        const r = el.getBoundingClientRect();
-        c = { el, top: r.top + window.scrollY, bottom: r.bottom + window.scrollY, left: r.left, width: r.width, height: r.height };
-        cards.push(c);
-      }
-      return c;
-    };
-
-    // ── targets + per-card current angles ──
-    let pointerCard = null;
-    let lastPointerAt = 0;
-    const ptrTarget = { rx: 0, ry: 0 };
-    const gyroTarget = { rx: 0, ry: 0 };
-    const cur = new Map(); // el → { rx, ry }
-
-    // ── gyro: calibrated, wrap-safe, range scaled by Themes "Tilt degrees" ──
-    // Task 367: calibration is delegated to createGyroCalibrator (module
-    // scope, fixture-extractable) — stable-pair lock, pegged-start guard and
-    // steady-hold re-baseline replace the r27 lock-from-first-event that
-    // pegged the page at the dial clamp after every login/hold change until
-    // a manual toggle off/on.
-    const calibrator = createGyroCalibrator();
-    // r28: the range dial — read LIVE through lookDynRef (r29): dragging the
-    // slider must never rebuild the engine, only retarget. 360 = the full flip
-    // (±180°); 0 = tilt targets stay flat (the r29 SHIPPED default).
-    // r29 AXIS SPLIT (user order): the dial drives LEFT/RIGHT (rotateY) only.
-    // TOP/BOTTOM (rotateX) stays capped (r31: ±20° at the full dial, user
-    // order "increase the 3D tilt for vertical to max ±20°") no matter
-    // where the dial sits — "for top and bottom only tilt little bit like
-    // default from previous".
-    const wrap180 = (d) => { d = ((d + 180) % 360 + 360) % 360 - 180; return d; };
-    const applyGyroAngles = (beta, gamma, src) => {
-      if (!tiltOn) return;
-      if (!Number.isFinite(beta) && !Number.isFinite(gamma)) return; // desktop null events
-      const G = window.__phxGyro;
-      // r30 self-heal: sensor events FLOWING is the device's own truth. If
-      // the user re-allowed motion for this site in DEVICE settings after a
-      // denial, events start arriving with no prompt anywhere — upgrade the
-      // stale denied record to granted so the status row and future loads
-      // reflect the device's decision ("make it accessible to allow and deny
-      // from the device setting").
-      if (G && G.granted === "denied") { G.granted = true; G.state = "granted"; if (G.store) G.store("granted"); }
-      if (G) { G.seen = Date.now(); G.src = src; } // liveness for the status row
-      const liveDeg = Math.max(0, Math.min(360, Number(lookDynRef.current.tiltDeg) || 0));
-      const amp = liveDeg / 2;                  // max LEFT/RIGHT amplitude
-      const hFactor = liveDeg / 180;            // 180° of physical roll = liveDeg of card
-      // r29: the vertical ceiling scales with the dial so the SHIPPED 0
-      // default is flat on BOTH axes ("keep 3D tilt to 0 default even if
-      // users turn it"), reaching ±20° (r31, user order) at the full dial.
-      const vCap = TILT_VERTICAL_CAP * (liveDeg / 360);
-      const vFactor = vCap / 45;                // 45° of physical pitch = the small ceiling
-      // Task 367: stable-pair calibration — until two consecutive events
-      // agree within ±3°, targets stay flat (a garbage/spike first sample can
-      // never lock a wrong neutral anymore).
-      const res = calibrator.feed(beta, gamma, Date.now());
-      if (!res.locked) return;
-      const N = calibrator.neutral;
-      const dG = wrap180((Number.isFinite(gamma) ? gamma : 0) - N.gamma);
-      const dB = wrap180((Number.isFinite(beta) ? beta : 45) - N.beta);
-      const rawRy = dG * hFactor;
-      // Task 367 PEGGED-START GUARD: the first event after a fresh lock
-      // already pegs the dial clamp — no physical roll goes 0→90° inside one
-      // 60Hz frame, so the LOCK was the bad sample, not this motion. Re-lock
-      // to the current reading and ease flat instead of leaning.
-      if (res.first && amp > 0.5 && Math.abs(rawRy) >= amp - 0.01) {
-        calibrator.relock(Number.isFinite(beta) ? beta : 45, Number.isFinite(gamma) ? gamma : 0);
-        gyroTarget.ry = 0; gyroTarget.rx = 0;
-        wake();
-        return;
-      }
-      // LEFT/RIGHT: 180° of roll sweeps the full dialled range (clamped ±amp).
-      gyroTarget.ry = Math.max(-amp, Math.min(amp, rawRy));
-      // TOP/BOTTOM: gentle capped lean — never follows the 360 dial; flat at 0.
-      gyroTarget.rx = Math.max(-vCap, Math.min(vCap, -dB * vFactor));
-      wake();
-    };
-    const onOrient = (e) => applyGyroAngles(e.beta, e.gamma, "orientation");
-    // r28: absolute variant — some Android/WebView builds deliver (only) the
-    // absolute event; beta/gamma are identical semantics, alpha isn't used.
-    const onOrientAbs = (e) => applyGyroAngles(e.beta, e.gamma, "orientation");
-    // r28 motion fallback: if NO orientation event ever delivers (exotic
-    // WebViews/in-app browsers), derive beta/gamma from the accelerometer —
-    // flat ≈ atan2(ay,az) ≈ 0, upright ≈ ±90. Calibration normalises the
-    // neutral hold, so platform sign quirks only risk a direction inversion
-    // on this last-resort path, never a dead tilt.
-    const onMotion = (e) => {
-      const g = e && e.accelerationIncludingGravity;
-      if (!g || !Number.isFinite(g.x) || !Number.isFinite(g.y) || !Number.isFinite(g.z)) return;
-      const R2D = 180 / Math.PI;
-      const beta = Math.atan2(g.y, g.z) * R2D;
-      const gamma = Math.atan2(g.x, g.z) * R2D;
-      applyGyroAngles(beta, gamma, "motion");
-    };
-    // re-calibrate when the page returns from the background (the phone may
-    // have been put down in a different hold while the tab was hidden).
-    // Task 367: the reset also flattens the held targets — the pre-hide lean
-    // must ease out instead of freezing while the fresh stable pair waits.
-    const onVis = () => { if (!document.hidden) { calibrator.invalidate(); gyroTarget.ry = 0; gyroTarget.rx = 0; if (tiltOn) wake(); } };
-    document.addEventListener("visibilitychange", onVis);
-
-    // ── pointer: glow radial + FULL-RANGE tilt target ──
-    // Task 471 (user: "fix the 3D tilt to apply configured degree for all the
-    // configuration ui sections and boxes … make it work same 3D tilt effect
-    // for all the configuration ui page and boxes"): TOUCH pointers are out of
-    // the tilt path. Measured on 1.9.261: the engine's targets are identical
-    // for every section (one law, ±dial/2), but every scroll DRAG fires
-    // pointermove(pointerType "touch") and the touched card inherited the
-    // FULL pointer amplitude (up to ±dial/2, e.g. ±45° at the 90 dial) — so
-    // drag-scroll-heavy pages (Sources list, quality selection, per-source
-    // caps) "tilted more" than everything else, the leaning card (scale 1.02)
-    // rode over its neighbours and the footer, and the per-frame transform
-    // writes starved iOS rasterization mid-scroll (unpainted gradient voids,
-    // img_5399/5401). Mobile keeps tilt through the DEVICE path below
-    // (calibrated, dial-scaled, uniform on every page); mouse/pen hover keeps
-    // the exact desktop behavior; the glow radial (--mx/--my) still follows
-    // the finger. The toggle copy no longer promises "your finger".
+    if (!look.glow) return;
     const onMove = (e) => {
-      lastPointerAt = performance.now();
       const k = e.target && e.target.closest ? e.target.closest(".section, .summary-panel, .kpi-card") : null;
-      pointerCard = (e.pointerType === "touch") ? null : k;
       if (!k) return;
-      const c = rectOf(k);
-      const x = e.clientX - c.left, y = e.clientY - (c.top - window.scrollY);
-      k.style.setProperty("--mx", Math.round(x) + "px");
-      k.style.setProperty("--my", Math.round(y) + "px");
-      if (tiltOn && e.pointerType !== "touch") {
-        const px = x / c.width - 0.5;   // −0.5 … 0.5 across the card
-        const py = y / c.height - 0.5;
-        // r29 AXIS SPLIT: LEFT/RIGHT edge-to-edge = the dialled range (±amp,
-        // up to ±180 at 360); TOP/BOTTOM stays capped (r31: ±20° at the full
-        // dial) and is flat at the shipped 0 default.
-        const liveDeg = Math.max(0, Math.min(360, Number(lookDynRef.current.tiltDeg) || 0));
-        const vCap = TILT_VERTICAL_CAP * (liveDeg / 360);
-        ptrTarget.ry = px * liveDeg;
-        ptrTarget.rx = -py * (vCap * 2);
-        wake();
-      }
+      const r = k.getBoundingClientRect();
+      k.style.setProperty("--mx", Math.round(e.clientX - r.left) + "px");
+      k.style.setProperty("--my", Math.round(e.clientY - r.top) + "px");
     };
-    const onLeaveWin = () => { pointerCard = null; if (tiltOn) wake(); };
-
-    // ── the loop: damped approach, visible-only, parks when settled ──
-    // Park (stop scheduling) instead of a clearing sleep(): cards whose
-    // TARGET is nonzero (pointer parked at a card edge / phone held tilted)
-    // must HOLD their lean; the per-card settle branch above clears styles
-    // only when both target and angle are at rest.
-    let rafId = 0, lastFrame = 0, heart = 0;
-    const setT = (el, rx, ry) => {
-      el.style.transform = `perspective(800px) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg) scale(1.02)`;
-    };
-    const frame = (now) => {
-      rafId = 0;
-      const dt = lastFrame ? Math.min(0.05, (now - lastFrame) / 1000) : 0.016;
-      lastFrame = now;
-      // responsiveness follows the Themes "Animation speed" setting (40–220%)
-      // — read LIVE through lookDynRef (r29): the speed slider retargets the
-      // damping in place instead of rebuilding the engine.
-      const spd = Math.max(0.6, Math.min(1.8, (Number(lookDynRef.current.animSpd) || 100) / 100));
-      const k = 1 - Math.exp(-dt * 9 * spd);
-      const sy = window.scrollY, vh = window.innerHeight, nowMs = performance.now();
-      let energy = 0;
-      for (const c of cards) {
-        const vis = c.bottom > sy - 90 && c.top < sy + vh + 90;
-        if (!vis) {
-          if (c.el.style.transform) c.el.style.transform = "";
-          if (c.el.style.willChange) c.el.style.willChange = "";
-          cur.delete(c.el);
-          continue;
-        }
-        const isPtr = c.el === pointerCard && (nowMs - lastPointerAt) < 400;
-        const t = isPtr ? ptrTarget : gyroTarget;
-        const s = cur.get(c.el) || { rx: 0, ry: 0 };
-        if (Math.abs(t.rx) < 0.02 && Math.abs(t.ry) < 0.02 && Math.abs(s.rx) < 0.05 && Math.abs(s.ry) < 0.05) {
-          // settled at rest — shed the inline style entirely (the sleep state)
-          if (c.el.style.transform) c.el.style.transform = "";
-          if (c.el.style.willChange) c.el.style.willChange = "";
-          cur.delete(c.el);
-          continue;
-        }
-        s.rx += (t.rx - s.rx) * k;
-        s.ry += (t.ry - s.ry) * k;
-        cur.set(c.el, s);
-        if (!c.el.style.willChange) c.el.style.willChange = "transform";
-        setT(c.el, s.rx, s.ry);
-        energy += Math.abs(t.rx - s.rx) + Math.abs(t.ry - s.ry);
-      }
-      if (energy > 0.05 || (pointerCard && (nowMs - lastPointerAt) < 400)) rafId = requestAnimationFrame(frame);
-      else rafId = 0; // park — transforms hold, next event re-arms via wake()
-    };
-    const wake = () => {
-      if (rafId) return;
-      if (rectsDirty) refreshRects();
-      rafId = requestAnimationFrame(frame);
-    };
-    const markDirty = () => { rectsDirty = true; if (tiltOn) wake(); };
-
-    // pane switches / lazy content mutate the card set — rescan (childList
-    // only: the engine's own style writes never re-trigger this)
-    const mo = new MutationObserver(markDirty);
-    const contentEl = document.querySelector(".content");
-    if (contentEl) mo.observe(contentEl, { childList: true, subtree: true });
-    // heartbeat rescan (covers offset drift the observer misses); wake()
-    // refreshes whenever the flag is set, so parked states catch up too
-    heart = window.setInterval(() => { rectsDirty = true; }, 1200);
-    window.addEventListener("resize", markDirty, { passive: true });
-    if (glowOn || tiltOn) document.addEventListener("pointermove", onMove, { passive: true });
-    document.addEventListener("pointerleave", onLeaveWin);
-    let motionTimer = 0, motionOn = false;
-    if (tiltOn) {
-      window.addEventListener("deviceorientation", onOrient, { passive: true });
-      window.addEventListener("deviceorientationabsolute", onOrientAbs, { passive: true });
-      // r28: if no orientation event EVER delivers (blocked WebViews), fall
-      // back to devicemotion's accelerometer so tilt still responds. Cleared
-      // the moment any orientation event marks liveness.
-      motionTimer = window.setTimeout(() => {
-        const SG = window.__phxGyro;
-        // Task 367: FRESHNESS, not truthiness — a stale `seen` from earlier in
-        // the session used to block the fallback forever once orientation
-        // events stopped delivering.
-        if (!(SG && SG.seen && Date.now() - SG.seen < 3000)) {
-          motionOn = true;
-          window.addEventListener("devicemotion", onMotion, { passive: true });
-        }
-      }, 1200);
-    }
-
-    return () => {
-      if (rafId) cancelAnimationFrame(rafId);
-      if (heart) window.clearInterval(heart);
-      if (motionTimer) window.clearTimeout(motionTimer);
-      if (motionOn) window.removeEventListener("devicemotion", onMotion);
-      mo.disconnect();
-      document.removeEventListener("visibilitychange", onVis);
-      window.removeEventListener("resize", markDirty);
-      document.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerleave", onLeaveWin);
-      window.removeEventListener("deviceorientation", onOrient);
-      window.removeEventListener("deviceorientationabsolute", onOrientAbs);
-      root.dataset.lookTilt = "off";
-      for (const el of document.querySelectorAll(MANAGED)) {
-        el.style.transform = "";
-        el.style.willChange = "";
-        el.style.removeProperty("--mx");
-        el.style.removeProperty("--my");
-      }
-      if (G) G.want = false;
-    };
-  }, [look.tilt, look.glow]); // r29: tiltDeg/animSpd ride lookDynRef — slider steps must NOT rebuild the engine
+    document.addEventListener("pointermove", onMove, { passive: true });
+    return () => document.removeEventListener("pointermove", onMove);
+  }, [look.glow]);
 
   // ── formatter preview (Task 374: INSTANT — the SAME engine ships to the
   // browser as public/formatter-engine.js and renders locally in ~1ms; the

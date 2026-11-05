@@ -2028,8 +2028,17 @@
 
       /* aurora glow (three drifting radial blobs behind the app) — z-index -2:
          ABOVE the fixed gradient layer (-3), BELOW the content, exactly the
-         reference stack (#bg -3 → .aur -2 → content). */
-      .look-aur { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; opacity: var(--lk-aur, 0); transition: opacity .6s ease; }
+         reference stack (#bg -3 → .aur -2 → content).
+         Task 472 (fast-scroll glitch hardening): the layer renders
+         unconditionally, but its orbs carry will-change:transform + an
+         infinite compositor animation — permanent compositor work and layer
+         memory even at the default --lk-aur:0, competing with content-tile
+         rasterization on iOS during fast flings (the owner's img_5403/5405/
+         5407 blank-pane reports). The layer is DISPLAY-GATED on the setting
+         actually being on (data-look-aur, set by applyLookToDom): aurora-on
+         rendering is byte-identical, aurora-off users carry zero orb layers. */
+      .look-aur { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; opacity: var(--lk-aur, 0); transition: opacity .6s ease; display: none; }
+      html[data-look-aur="on"] .look-aur { display: block; }
       .look-aur i { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; will-change: transform; animation: lookDrift 22s ease-in-out infinite alternate; }
       .look-aur i:nth-child(1) { background: radial-gradient(circle, var(--accent), transparent 62%); top: -28vmax; left: -18vmax; }
       .look-aur i:nth-child(2) { background: radial-gradient(circle, var(--accent-2), transparent 62%); bottom: -34vmax; right: -18vmax; animation-delay: -7s; }
@@ -2271,9 +2280,10 @@
       html[data-look] .overview-grid, html[data-look] .stack { gap: var(--lk-gap, 12px); }
       html[data-look] .kpi-grid { gap: var(--lk-gap, 12px); }
 
-      /* hover glow — the radial follows --mx/--my (set by the tilt runtime).
-         Strictly gated on data-look-glow="on": position:relative must never
-         change the layout context of sections while the feature is off. */
+      /* hover glow — the radial follows --mx/--my (set by the glow runtime:
+         one passive pointermove listener in configure.js). Strictly gated on
+         data-look-glow="on": position:relative must never change the layout
+         context of sections while the feature is off. */
       html[data-look-glow="on"] .section,
       html[data-look-glow="on"] .summary-panel,
       html[data-look-glow="on"] .kpi-card { position: relative; }
@@ -2398,21 +2408,18 @@
       .look-sw:last-child { border-bottom: 0; }
       .look-sw .l b { display: block; font-size: 0.88rem; }
       .look-sw .l small { color: var(--muted); font-size: 0.74rem; }
-      /* r28: live device-tilt status row (Themes → Motion, under 3D tilt) */
-      .tilt-status { display: flex; align-items: center; gap: 8px; padding: 10px 0 2px; flex-wrap: wrap; }
-      .tilt-status .provider-status-dot { flex: 0 0 auto; }
-      .tilt-status small { color: var(--muted); font-size: 0.74rem; line-height: 1.45; flex: 1; min-width: 200px; }
-      .tilt-status .button { padding: 5px 12px; font-size: 0.72rem; flex: 0 0 auto; }
+      /* Task 472: the .tilt-status row styles are GONE with the r28 row (the
+         3D tilt feature was removed end to end — no tilt surface remains). */
       .lk-chip { border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font: inherit; font-weight: 700; font-size: 0.78rem; padding: 7px 14px; border-radius: 99px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; transition: .2s; }
       .lk-chip:hover { color: var(--text); transform: translateY(-1px); }
       .lk-chip.on { background: var(--accent); color: var(--lk-on, #111827); border-color: transparent; }
       .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
       .mut { color: var(--muted); }
-      /* r27: the 3D-tilt engine writes transforms per-frame (rAF + damping).
-         A CSS transition on the same property fought every write (lag +
-         spring overshoot = the old "not smooth / not working" feel), so
-         transform is NO LONGER transitioned here; surface changes still
-         animate border/background. */
+      /* r27 → Task 472: the 3D-tilt engine that wrote per-frame transforms
+         is REMOVED (user order) — no inline transform/will-change is ever
+         written on cards anymore, so nothing fights a transition. The rule
+         keeps animating the surface changes only (border/background): the
+         look-at-defaults byte-parity contract. */
       html[data-look] .section, html[data-look] .kpi-card, html[data-look] .summary-panel {
         transition: border-color .3s, background .4s;
       }
