@@ -1667,6 +1667,27 @@ const SUB_KEY_IDS = SUB_PROVIDERS_UI.map((p) => p.id);
 // Mirror of the server-side TR_PROVIDERS table (src/utils/subtitleTranslation.js).
 // One provider is ACTIVE (trProvider); its key box rides below the picker.
 // googletranslate needs no key; custom needs a base URL + model.
+// Task 468: UI mirror of the server's humanizeModelLabel — curated registry
+// ids and a saved pick outside the loaded catalog still get organized titles
+// ("gemini-3-flash-preview" → "Gemini 3 Flash (preview)") without a network
+// round trip; live catalog rows carry the provider's own label from the API.
+const TR_MODEL_HUMAN_EDGE = (w) => {
+  if (/^[\d.]+$/.test(w)) return w;
+  const brand = { openai: "OpenAI", xai: "xAI", deepseek: "DeepSeek", gemini: "Gemini" }[w.toLowerCase()];
+  if (brand) return brand;
+  if (/^(it|ai|gpt|hl|bge|sdxl|sd3|x0)$/i.test(w)) return w.toUpperCase();
+  return w.charAt(0).toUpperCase() + w.slice(1);
+};
+const humanizeModelLabel = (id) => {
+  const s = String(id || "").trim();
+  if (!s) return "";
+  let label = s.replace(/:free$/i, "");
+  label = label.replace(/\.(v\d+)/i, " $1");
+  label = label.split("/").map((seg) => seg.replace(/[-_]+/g, " ").trim().split(/\s+/).map(TR_MODEL_HUMAN_EDGE).join(" ")).join(" — ");
+  if (/preview/i.test(s)) label = `${label.replace(/\s*preview\s*$/i, "")} (preview)`;
+  if (/:free$/i.test(s)) label = `${label} (free)`;
+  return label || s;
+};
 const TR_PROVIDERS_UI = [
   // defaultModel mirrors the SERVER registry (src/utils/subtitleTranslation.js
   // TR_PROVIDERS — Task 437 refresh, memory §2165 model half-life). Task 466:
@@ -1689,6 +1710,10 @@ const TR_PROVIDERS_UI = [
   { id: "openrouter", label: "OpenRouter", configKey: "tr_openrouter_api_key", keyRequired: true, defaultModel: "openai/gpt-6-luna", models: ["openai/gpt-6-luna", "nvidia/nemotron-3.5-lightning:free", "recursive/flint-v1.0:free"], modelListable: true, keyUrl: "https://openrouter.ai/settings/keys", hint: "openrouter.ai — one key, many models" },
   { id: "cfworkers", label: "Cloudflare AI", configKey: "tr_cloudflare_api_key", keyRequired: true, defaultModel: "@cf/meta/llama-3.1-8b-instruct-fp8", models: ["@cf/meta/llama-3.1-8b-instruct-fp8"], modelListable: true, keyUrl: "https://dash.cloudflare.com/profile/api-tokens", hint: "key format: ACCOUNT_ID|API_TOKEN" },
   { id: "googletranslate", label: "Google Translate", configKey: "", keyRequired: false, defaultModel: "", models: [], modelListable: false, hint: "no key needed — unofficial free endpoint (Google IP-throttles some datacenter hosts; a keyed provider is the reliable path there)" },
+  // Task 468 (owner order): the subtitlecat.com translate engine as a keyless
+  // lane — their own measured method (translate.js dials the free Google web
+  // endpoint line-by-line); rides the server's 4-method walk.
+  { id: "subtitlecat", label: "SubtitleCat Translate", configKey: "", keyRequired: false, defaultModel: "", models: [], modelListable: false, hint: "no key — subtitlecat.com's translate engine (free Google web endpoint, line-by-line; covers ~all Google languages incl. Nepali)" },
   { id: "custom", label: "Custom (OpenAI-compatible)", configKey: "tr_custom_api_key", keyRequired: false, defaultModel: "", models: [], modelListable: true, hint: "Ollama / LM Studio / LocalAI — needs base URL + model" },
 ];
 const TR_PROVIDER_IDS_UI = TR_PROVIDERS_UI.map((p) => p.id);
@@ -10399,12 +10424,13 @@ function App() {
                           const live = trModelLists?.[p.id];
                           const opts = [];
                           const seen = new Set();
-                          const pushOpt = (m) => { if (m && !seen.has(m)) { seen.add(m); opts.push(m); } };
-                          pushOpt(p.defaultModel || "");
-                          (p.models || []).forEach(pushOpt);
-                          (Array.isArray(live?.models) ? live.models : []).forEach(pushOpt);
+                          // Task 468: rows are {id,label} — friendly organized titles
+                          // ("Gemini 3 Flash (preview)") instead of raw slugs.
+                          const pushOpt = (id, label) => { const s = String(id || "").trim(); if (s && !seen.has(s)) { seen.add(s); opts.push({ id: s, label: String(label || "").trim() || humanizeModelLabel(s) }); } };
+                          (p.models || []).forEach((m) => pushOpt(typeof m === "object" ? m.id : m, typeof m === "object" ? m.label : ""));
+                          (Array.isArray(live?.models) ? live.models : []).forEach((m) => pushOpt(typeof m === "object" ? m.id : m, typeof m === "object" ? m.label : ""));
                           const picked = String(trModels?.[p.id] || "");
-                          if (picked && !seen.has(picked)) opts.push(picked); // a saved pick outside the current catalog stays selectable
+                          if (picked && !seen.has(picked)) pushOpt(picked); // a saved pick outside the current catalog stays selectable
                           return h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
                             h("select", {
                               className: "tr-model-select",
@@ -10418,8 +10444,8 @@ function App() {
                               }),
                               style: { flex: "1 1 auto", minWidth: 0 },
                             },
-                              h("option", { value: "" }, p.defaultModel ? `Provider default (${p.defaultModel})` : "Provider default"),
-                              opts.filter(Boolean).map((m) => h("option", { key: m, value: m }, m)),
+                              h("option", { value: "" }, p.defaultModel ? `Provider default — ${humanizeModelLabel(p.defaultModel)}` : "Provider default"),
+                              opts.map((o) => h("option", { key: o.id, value: o.id }, o.label)),
                               live?.error ? h("option", { value: "", disabled: true }, `⚠ list failed: ${live.error.slice(0, 60)}`) : null,
                               trModelLoading?.[p.id] ? h("option", { value: "", disabled: true }, "Loading live models…") : null,
                             ),

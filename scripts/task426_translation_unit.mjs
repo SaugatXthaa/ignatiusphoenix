@@ -56,8 +56,8 @@ const ctx = {};
 trmod.__setTrTransportForTests((f, c, url, opts) => f.fetchWithTimeout(c, url, opts));
 
 // ── 1. registry integrity ────────────────────────────────────────────────
-ok(TR_PROVIDERS.length === 11, '11 providers registered');
-eq(TR_PROVIDERS.map((p) => p.id), ['gemini', 'openai', 'anthropic', 'deepl', 'deepseek', 'xai', 'mistral', 'openrouter', 'cfworkers', 'googletranslate', 'custom'], 'provider ids match the SubMaker set');
+ok(TR_PROVIDERS.length === 12, '12 providers registered (Task 468: subtitlecat keyless lane)');
+eq(TR_PROVIDERS.map((p) => p.id), ['gemini', 'openai', 'anthropic', 'deepl', 'deepseek', 'xai', 'mistral', 'openrouter', 'cfworkers', 'googletranslate', 'subtitlecat', 'custom'], 'provider ids match the SubMaker set + the Task-468 subtitlecat lane');
 ok(TR_PROVIDERS.every((p) => !p.configKey || /_api_key$/.test(p.configKey)), 'every secret configKey matches the export-strip regex');
 
 // ── 2. provider adapters (mock HTTP) ─────────────────────────────────────
@@ -345,6 +345,32 @@ const AI_ROUTES = [{ match: (u) => u.includes('generativelanguage.googleapis.com
 // job key stability
 eq(trJobKey({ src: { p: 'a', u: 'u' }, to: 'ko', w: 'x' }), trJobKey({ src: { p: 'a', u: 'u' }, to: 'ko', w: 'x' }), 'job key stable for identical refs');
 ok(trJobKey({ src: { p: 'a', u: 'u' }, to: 'ko', w: 'x' }) !== trJobKey({ src: { p: 'a', u: 'u' }, to: 'hi', w: 'x' }), 'job key differs per target');
+
+// ── Task 468: fast-lane thinking-off + the subtitlecat keyless lane ───────
+{
+  // gemini FAST lane (timeoutMs ≤ 8000): generationConfig.thinkingConfig
+  // .thinkingBudget = 0 — the owner's "test key shows error/busy + takes too
+  // long" root cause (a cold thinking round exceeds the 8s cap).
+  const fFast = mkFetcher([{ match: (u) => u.includes('generativelanguage'), reply: { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '<e id="0">Hallo Welt.</e>' } ] } }] }) } }]);
+  await translateCues(fFast, ctx, [{ id: 'e0', startMs: 0, endMs: 1000, text: 'Hello world.' }], { provider: 'gemini', targetLang: 'de', targetName: 'German', workflow: 'xml', trCfg: { provider: 'gemini', keys: { gemini: 'k' } }, timeoutMs: 8000, attempts: 1 });
+  const fastBody = JSON.parse(fFast.calls[0].data || '{}');
+  ok(fastBody.generationConfig?.thinkingConfig?.thinkingBudget === 0, '468: gemini fast lane disables thinking (thinkingBudget 0)');
+  const fJob = mkFetcher([{ match: (u) => u.includes('generativelanguage'), reply: { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '<e id="0">Hallo Welt.</e>' } ] } }] }) } }]);
+  await translateCues(fJob, ctx, [{ id: 'e0', startMs: 0, endMs: 1000, text: 'Hello world.' }], { provider: 'gemini', targetLang: 'de', targetName: 'German', workflow: 'xml', trCfg: { provider: 'gemini', keys: { gemini: 'k' } } });
+  const jobBody = JSON.parse(fJob.calls[0].data || '{}');
+  ok(!jobBody.generationConfig, '468: gemini job lane keeps the model default (no generationConfig)');
+}
+{
+  const p = TR_PROVIDERS.find((x) => x.id === 'subtitlecat');
+  ok(!!p && p.configKey === '' && p.keyRequired === false, '468: subtitlecat registered keyless (no configKey)');
+  const prov = effectiveProvider({ provider: 'subtitlecat', keys: {} }, 'subtitlecat');
+  ok(!!prov && prov.id === 'subtitlecat' && prov.key === '', '468: effectiveProvider treats subtitlecat as keyless');
+  const chain = effectiveProviderChain({ provider: 'subtitlecat', keys: {}, targets: ['de'] });
+  ok(chain.length === 1 && chain[0].id === 'subtitlecat', '468: subtitlecat-only config is Make-gate usable');
+  const f = mkFetcher([{ match: (u) => u.includes('translate_a/single'), reply: { status: 200, body: JSON.stringify([['Hallo Welt.', 'Hello world.'], null, 'en'] ) } }]);
+  const r = await translateCues(f, ctx, [{ id: 'e0', startMs: 0, endMs: 1000, text: 'Hello world.' }], { provider: 'subtitlecat', targetLang: 'de', targetName: 'German', workflow: 'xml', trCfg: { provider: 'subtitlecat', keys: {} } });
+  eq(r.cues.map((c) => c.text), ['Hallo Welt.'], '468: subtitlecat translates through the free-GT walk');
+}
 
 // ── 6. testTrProvider (mock) ─────────────────────────────────────────────
 {

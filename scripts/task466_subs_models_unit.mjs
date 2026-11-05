@@ -34,7 +34,7 @@ const trmod = await import('../src/utils/subtitleTranslation.js');
 const SP = await import('../src/utils/subtitleProviders.js');
 const {
   classifyTrVerdict, effectiveProvider, rememberTrConfig, getTrConfigFor,
-  envTrConfig, listProviderModels, TR_PROVIDERS, TR_CONFIG_KEYS, testTrProvider,
+  envTrConfig, humanizeModelLabel, listProviderModels, TR_PROVIDERS, TR_CONFIG_KEYS, testTrProvider,
   __setTrTransportForTests,
 } = trmod;
 
@@ -205,7 +205,7 @@ await t('testSubKey: empty key → verdictClass error (no network)', async () =>
 await t('listProviderModels: openai-compatible /models parses data[].id', async () => {
   const f = mkFetcher([{ match: (u) => u === 'https://api.openai.com/v1/models', reply: { status: 200, body: JSON.stringify({ data: [{ id: 'gpt-6-luna' }, { id: 'gpt-6-mini' }, { id: 'gpt-6-luna' }] }) } }]);
   const models = await listProviderModels(f, ctx, 'openai', { key: 'sk-x' });
-  assert.deepEqual(models, ['gpt-6-luna', 'gpt-6-mini']);
+  assert.deepEqual(models, [{ id: 'gpt-6-luna', label: 'GPT 6 Luna' }, { id: 'gpt-6-mini', label: 'GPT 6 Mini' }]);
 });
 await t('listProviderModels: gemini strips models/ + filters generateContent', async () => {
   const f = mkFetcher([{ match: (u) => u.startsWith('https://generativelanguage.googleapis.com/v1beta/models'), reply: { status: 200, body: JSON.stringify({ models: [
@@ -214,12 +214,42 @@ await t('listProviderModels: gemini strips models/ + filters generateContent', a
     { name: 'models/gemini-3.8-pro', supportedGenerationMethods: ['generateContent', 'countTokens'] },
   ] }) } }]);
   const models = await listProviderModels(f, ctx, 'gemini', { key: 'AQ.x' });
-  assert.deepEqual(models, ['gemini-3.8-flash', 'gemini-3.8-pro']);
+  assert.deepEqual(models, [{ id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' }, { id: 'gemini-3.8-pro', label: 'Gemini 3.8 Pro' }]);
+});
+await t('listProviderModels: Task 468 cuts image/tts/agent rows (text-only picker)', async () => {
+  const f = mkFetcher([{ match: (u) => u.startsWith('https://generativelanguage.googleapis.com/v1beta/models'), reply: { status: 200, body: JSON.stringify({ models: [
+    { name: 'models/gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-3-pro-image', displayName: 'Gemini 3 Pro Image', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-2.5-flash-preview-tts', displayName: 'Gemini 2.5 Flash Preview TTS', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-2.5-flash-image', displayName: 'Gemini 2.5 Flash Image', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/antigravity-preview-05-2026', displayName: 'Antigravity', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-embedding-001', displayName: 'Gemini Embedding', supportedGenerationMethods: ['embedContent'] },
+    { name: 'models/gemini-3-flash-preview', displayName: 'Gemini 3 Flash Preview', supportedGenerationMethods: ['generateContent'] },
+  ] }) } }]);
+  const models = await listProviderModels(f, ctx, 'gemini', { key: 'AQ.x' });
+  assert.deepEqual(models, [
+    { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview' },
+    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  ]);
 });
 await t('listProviderModels: anthropic rides x-api-key + version header', async () => {
   const f = mkFetcher([{ match: (u) => u.startsWith('https://api.anthropic.com/v1/models'), reply: (opts, u) => { assert.equal(opts.headers['anthropic-version'], '2023-06-01'); return { status: 200, body: JSON.stringify({ data: [{ id: 'claude-haiku-5-5' }, { id: 'claude-sonnet-6' }] }) }; } }]);
   const models = await listProviderModels(f, ctx, 'anthropic', { key: 'sk-ant-x' });
-  assert.deepEqual(models, ['claude-haiku-5-5', 'claude-sonnet-6']);
+  assert.deepEqual(models, [{ id: 'claude-haiku-5-5', label: 'Claude Haiku 5 5' }, { id: 'claude-sonnet-6', label: 'Claude Sonnet 6' }]);
+});
+await t('listProviderModels: openrouter drops ~aliases + image rows, labels free tier', async () => {
+  const f = mkFetcher([{ match: (u) => u === 'https://openrouter.ai/api/v1/models', reply: { status: 200, body: JSON.stringify({ data: [
+    { id: 'anthropic/claude-haiku-4.5', name: 'Claude Haiku 4.5', architecture: { output_modality: 'text' } },
+    { id: '~anthropic/claude-haiku-4.5', name: 'Claude Haiku 4.5', architecture: { output_modality: 'text' } },
+    { id: 'google/gemini-3-pro-image', name: 'Gemini 3 Pro Image', architecture: { output_modality: 'image' } },
+    { id: 'nvidia/nemotron-3.5-lightning:free', name: 'Nemotron 3.5 Lightning', architecture: { output_modality: 'text' } },
+    { id: 'openai/sora-2', name: 'Sora 2', architecture: { output_modality: 'video' } },
+  ] }) } }]);
+  const models = await listProviderModels(f, ctx, 'openrouter', { key: 'sk-or-x' });
+  assert.deepEqual(models, [
+    { id: 'anthropic/claude-haiku-4.5', label: 'Claude Haiku 4.5' },
+    { id: 'nvidia/nemotron-3.5-lightning:free', label: 'Nemotron 3.5 Lightning (free)' },
+  ]);
 });
 await t('listProviderModels: non-listable providers answer [] without network', async () => {
   for (const id of ['deepl', 'googletranslate']) {
@@ -266,6 +296,16 @@ await t('testKeylessProviders: a dead layer reports ok:false with its status', a
   assert.equal(out.tsdb.ok, false);
   assert.equal(out.tsdb.message, 'HTTP 503');
 });
+
+// ── Task 468: organized model titles (the owner's "Gemini 3.2 Flash(preview)"
+// example) — shared by the picker for curated ids and saved picks.
+{
+  assert.equal(humanizeModelLabel('gemini-3-flash-preview'), 'Gemini 3 Flash (preview)');
+  assert.equal(humanizeModelLabel('gemini-3.1-flash-lite'), 'Gemini 3.1 Flash Lite');
+  assert.equal(humanizeModelLabel('nvidia/nemotron-3.5-lightning:free'), 'Nvidia — Nemotron 3.5 Lightning (free)');
+  assert.equal(humanizeModelLabel('recursive/flint-v1.0:free'), 'Recursive — Flint V1.0 (free)');
+  assert.equal(humanizeModelLabel(''), '');
+}
 
 console.log(`\ntask466_subs_models_unit: ${pass} pass, ${fail} fail`);
 if (fail) { console.error('FAILURES:', fails.join(' | ')); process.exit(1); }

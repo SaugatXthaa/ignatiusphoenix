@@ -148,6 +148,20 @@ export const TR_PROVIDERS = Object.freeze([
   { id: 'openrouter', label: 'OpenRouter', configKey: 'tr_openrouter_api_key', keyRequired: true, defaultModel: 'openai/gpt-6-luna', models: ['openai/gpt-6-luna', 'nvidia/nemotron-3.5-lightning:free', 'recursive/flint-v1.0:free'], modelListable: true, keyHint: 'openrouter.ai — one key, many models' },
   { id: 'cfworkers', label: 'Cloudflare Workers AI', configKey: 'tr_cloudflare_api_key', keyRequired: true, defaultModel: '@cf/meta/llama-3.1-8b-instruct-fp8', models: ['@cf/meta/llama-3.1-8b-instruct-fp8'], modelListable: true, keyHint: 'format: ACCOUNT_ID|API_TOKEN' },
   { id: 'googletranslate', label: 'Google Translate', configKey: '', keyRequired: false, defaultModel: '', models: [], modelListable: false, keyHint: 'no key needed — unofficial free endpoint (walks 4 request methods; Google still IP-throttles some datacenter hosts — a keyed provider is the most reliable path)' },
+  // Task 468 (owner: "subtitlecat … has translate option in website where it
+  // translates to real working exact translation for all countries languages
+  // … make it add also for ai translation without needing for api keys. Do
+  // proper scraping"): the owner asked for subtitlecat.com's translate engine
+  // as a KEYLESS translation lane. MEASURED FIRST (their own js, fetched
+  // 2026-11-05): https://www.subtitlecat.com/js/translate.js —
+  // translate_one_line() dials
+  // https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=
+  // <lang>&dt=t&q=<line> line-by-line — exactly the free-GT walk this engine
+  // already ships (GT_METHODS). So this provider rides the same measured
+  // machinery under the owner's chosen name; ~all Google-supported languages
+  // (incl. Nepali, Sinhala, Khmer, Lao, Burmese — Dzongkha is NOT a Google
+  // language, AI lanes cover it), zero API spend, no key card.
+  { id: 'subtitlecat', label: 'SubtitleCat Translate', configKey: '', keyRequired: false, defaultModel: '', models: [], modelListable: false, keyHint: 'no key — the subtitlecat.com translate engine (their own measured method: free Google web endpoint, line-by-line scraping)' },
   { id: 'custom', label: 'Custom (OpenAI-compatible)', configKey: 'tr_custom_api_key', keyRequired: false, needsUrl: true, defaultModel: '', models: [], modelListable: true, keyHint: 'Ollama / LM Studio / LocalAI — needs base URL + model' },
 ]);
 
@@ -419,7 +433,7 @@ export function effectiveProvider(trCfg, providerId) {
   const p = TR_BY_ID.get(String(providerId || trCfg.provider || '').toLowerCase());
   if (!p) return null;
   let key = trCfg.keys?.[p.id] || '';
-  if (p.id === 'googletranslate') key = '';
+  if (p.id === 'googletranslate' || p.id === 'subtitlecat') key = ''; // Task 468: the subtitlecat lane is keyless too
   if (p.keyRequired && !key) return null;
   if (p.needsUrl && !String(trCfg.customUrl || '').trim()) return null;
   // Task 466: the install's per-provider pick (trCfg.models[id], from the
@@ -882,10 +896,24 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow, timeoutM
   const t = timeoutMs;
   switch (prov.id) {
     case 'gemini': {
+      // Task 468 (owner: "if i press the test key it shows error, busy again,
+      // and it takes too long to test keys"): the fast test lane (timeoutMs ≤
+      // TR_TEST_TIMEOUT_MS) rides thinkingBudget 0 — gemini-3.8-flash thinks
+      // by default and a cold thinking round exceeded the 8s fast cap on prod
+      // (measured twice: capacity at 8.0s) while the SAME key translated for
+      // real on the 90s job lane. Disabling thinking for the one-cue verdict
+      // is the documented API switch (generationConfig.thinkingConfig) and
+      // keeps the verdict REAL (official endpoint, real completion). Real
+      // jobs keep the model's default behavior — no quality change.
+      const fast = Number(t) <= TR_TEST_TIMEOUT_MS;
+      const genCfg = fast ? { thinkingConfig: { thinkingBudget: 0 } } : undefined;
       const r = await trFetch(fetcher, ctx, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(prov.model)}:generateContent`, {
         method: 'POST', timeoutMs: t,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': prov.key },
-        body: JSON.stringify({ contents: [{ parts: [{ text: `${system}\n\n${user}` }] }] }),
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: `${system}\n\n${user}` }] }],
+          ...(genCfg ? { generationConfig: genCfg } : {}),
+        }),
       });
       if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
       const j = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
@@ -948,7 +976,8 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow, timeoutM
       if (!Array.isArray(list) || list.length !== prov.texts.length) throw new Error('DeepL count mismatch');
       return JSON.stringify(list.map((t2, i) => ({ id: prov.ids[i], text: t2.text })));
     }
-    case 'googletranslate': {
+    case 'googletranslate':
+    case 'subtitlecat': { // Task 468: the same measured free-GT walk, under the owner's subtitlecat.com banner
       // Unofficial free endpoint — entries joined with a delimiter, one
       // request per ~1200 chars, split back on return (SubMaker's approach).
       // Task 430: the endpoint is METHOD-WALKED (owner: "Check why is it
@@ -1100,7 +1129,7 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
     let lastErr = null;
     for (let attempt = 0; attempt < laneAttempts; attempt++) {
       try {
-        if (prov.id === 'deepl' || prov.id === 'googletranslate') {
+        if (prov.id === 'deepl' || prov.id === 'googletranslate' || prov.id === 'subtitlecat') {
           // Aligned-API providers: ids ride through the adapter and the
           // response is a JSON [{id,text}] payload — no LLM parsing.
           const payload = JSON.parse(await callProvider(fetcher, ctx, {
@@ -1475,20 +1504,64 @@ export async function testTrProvider(fetcher, ctx, providerId, trCfg) {
 // option). Not-listable providers (deepl/googletranslate) never reach here —
 // the endpoint answers { models: [] } straight from the registry flag.
 const TR_MODEL_LIST_TIMEOUT_MS = 12_000;
+// ── Task 468 (owner: "Remove this image/video generator ai models from ai
+// model selections options for all ai providers … keep the working ai models
+// … keep titles to those models that has preview (eg. like Gemini 3.2
+// Flash(preview)) in organized way") ─────────────────────────────────────
+// The catalogs are now {id,label} rows and TEXT-CAPABLE ONLY: image/video
+// generators (imagen/dall-e/flux/sora/veo/…), TTS/speech (tts/whisper/…),
+// embeddings and specialized agents (antigravity/deep-research/computer-use)
+// can never carry a subtitle translation, so they must not appear in the
+// picker. Labels are the provider's own title where it exists (Gemini
+// displayName, OpenRouter/Anthropic name fields) and a humanized id
+// otherwise ("gemini-3-flash-preview" → "Gemini 3 Flash (preview)").
+const TR_MODEL_CUT_RE = /imagen|image|dall[-_ ]?e|flux|stable[-_ ]?diffusion|sdxl|sd3|sora|veo|kling|runway|luma|pixverse|hailuo|wan[-_ ]?(?:video|2\.)|midjourney|ideogram|recraft|photon|grok-\d[-_ ]?image|gpt-image|dall-e-\d|tts|voice|speech|audio|whisper|transcribe|diarize|music|lyria|elevenlabs|realtime|embedding|embed-|rerank|bge|clip|moderation|guard|antigravity|deep-research|computer-use|robotics|aqa$|learnlm|-vl-|vl-\d|ocr|vision-gen|multimod/i;
+const TR_MODEL_HUMAN_EDGE = (w) => {
+  if (/^[\d.]+$/.test(w)) return w;
+  const brand = { openai: 'OpenAI', xai: 'xAI', deepseek: 'DeepSeek', gemini: 'Gemini' }[w.toLowerCase()];
+  if (brand) return brand;
+  if (/^(it|ai|gpt|hl|bge|sdxl|sd3|x0)$/i.test(w)) return w.toUpperCase();
+  return w.charAt(0).toUpperCase() + w.slice(1);
+};
+export function humanizeModelLabel(id) {
+  const s = String(id || '').trim();
+  if (!s) return '';
+  let label = s.replace(/:free$/i, '');
+  label = label.replace(/\.(v\d+)/i, ' $1');
+  label = label.split('/').map((seg) => seg.replace(/[-_]+/g, ' ').trim().split(/\s+/).map(TR_MODEL_HUMAN_EDGE).join(' ')).join(' — ');
+  if (/preview/i.test(s)) label = `${label.replace(/\s*preview\s*$/i, '')} (preview)`;
+  if (/:free$/i.test(s)) label = `${label} (free)`;
+  return label || s;
+}
 export async function listProviderModels(fetcher, ctx, providerId, { key = '', customUrl = '' } = {}) {
   const p = TR_BY_ID.get(String(providerId || '').toLowerCase());
   if (!p || !p.modelListable) return [];
-  const list = (arr) => [...new Set(arr.map((s) => String(s || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)).slice(0, 400);
+  // One dedupe+sort contract: text-only rows, alphabetical by label, cap 400.
+  const list = (rows) => {
+    const seen = new Set();
+    const out = [];
+    for (const r of rows) {
+      const id = String(r?.id || '').trim();
+      if (!id || seen.has(id) || TR_MODEL_CUT_RE.test(id)) continue;
+      seen.add(id);
+      out.push({ id, label: String(r?.label || '').trim() || humanizeModelLabel(id) });
+    }
+    out.sort((a, b) => a.label.localeCompare(b.label) || a.id.localeCompare(b.id));
+    return out.slice(0, 400);
+  };
   const parseOpenAi = (body) => {
     const j = typeof body === 'string' ? JSON.parse(body) : body;
     const rows = Array.isArray(j?.data) ? j.data : (Array.isArray(j?.models) ? j.models : []);
-    return rows.map((m) => (typeof m === 'string' ? m : m?.id || m?.name || '')).filter(Boolean);
+    return rows.map((m) => ({ id: (typeof m === 'string' ? m : m?.id || m?.name || ''), label: (typeof m === 'string' ? '' : m?.display_name || '') }));
   };
   switch (p.id) {
     case 'gemini': {
       // v1beta/models with the caller's key; only generateContent-capable
       // models are translation candidates. The 'models/' prefix is stripped
-      // (the generateContent URL form our adapter calls).
+      // (the generateContent URL form our adapter calls). Google's own
+      // displayName is the label ("Gemini 3 Flash Preview"); the text-only
+      // cut drops image/tts/robotics rows even where they claim
+      // generateContent support.
       const r = await trFetch(fetcher, ctx, 'https://generativelanguage.googleapis.com/v1beta/models', {
         method: 'GET', timeoutMs: TR_MODEL_LIST_TIMEOUT_MS,
         headers: { 'x-goog-api-key': key },
@@ -1498,7 +1571,7 @@ export async function listProviderModels(fetcher, ctx, providerId, { key = '', c
       const rows = Array.isArray(j?.models) ? j.models : [];
       return list(rows
         .filter((m) => (Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods.includes('generateContent') : true))
-        .map((m) => String(m?.name || '').replace(/^models\//, '')));
+        .map((m) => ({ id: String(m?.name || '').replace(/^models\//, ''), label: String(m?.displayName || '') })));
     }
     case 'openai':
     case 'xai':
@@ -1515,13 +1588,29 @@ export async function listProviderModels(fetcher, ctx, providerId, { key = '', c
     case 'openrouter': {
       // The catalog endpoint is public — it answers for a zero-credit key
       // too (measured live 2026-11-05), so the picker works even when the
-      // account cannot yet fund a completion.
+      // account cannot yet fund a completion. Text-output rows only
+      // (architecture.output_modality); the '~variant' alias slugs are
+      // dropped — they duplicate the canonical ids and the owner's
+      // screenshot shows how confusing they are.
       const r = await trFetch(fetcher, ctx, 'https://openrouter.ai/api/v1/models', {
         method: 'GET', timeoutMs: TR_MODEL_LIST_TIMEOUT_MS,
         ...(key ? { headers: { Authorization: `Bearer ${key}` } } : {}),
       });
       if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
-      return list(parseOpenAi(r.body));
+      const j = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
+      const rows = Array.isArray(j?.data) ? j.data : (Array.isArray(j?.models) ? j.models : []);
+      return list(rows
+        .filter((m) => !String(m?.id || '').startsWith('~'))
+        .filter((m) => {
+          const outMod = String(m?.architecture?.output_modality || m?.output_modality || '').toLowerCase();
+          if (!outMod) return true; // fail-open to the id-pattern cut only
+          return outMod.split('+').every((x) => x === 'text');
+        })
+        .map((m) => {
+          const name = String(m?.name || '').trim();
+          const free = /:free$/i.test(String(m?.id || ''));
+          return { id: m?.id, label: free && name && !/free/i.test(name) ? `${name} (free)` : name };
+        }));
     }
     case 'anthropic': {
       const r = await trFetch(fetcher, ctx, 'https://api.anthropic.com/v1/models?limit=200', {
