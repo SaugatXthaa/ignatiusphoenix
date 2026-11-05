@@ -28,7 +28,7 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(
 
 const ROOT = '/home/z/my-project/phoenix-analysis';
 const BASE = 'http://127.0.0.1:7336';
-const EXPECTED = '1.9.265';
+const EXPECTED = '1.9.266';
 const PW = 'task474-verify-' + Math.random().toString(36).slice(2, 10);
 const WYZIE = 'wyzie-tp27lyf2kbnr2u16bpyl1pmpdo3zf4jf';
 const GEM = 'AQ.Ab8RN6LTE75N1vLEWn1dw7m91zM6tBm-xwzZuebU0tCouGatrg';

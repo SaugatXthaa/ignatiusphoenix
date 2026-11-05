@@ -36,6 +36,7 @@ import { gunzipSync } from 'node:zlib';
 // (refs are server-minted but the probe must never become an SSRF primitive
 // even if a searcher upstream lies about file URLs).
 import { isPublicHttpUrl } from './egress-guard.cjs';
+import { TooManyRequestsError } from '../error/index.js';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -3441,6 +3442,14 @@ export async function testSubKey(fetcher, ctx, providerId, key) {
     // a 401/403 IS the provider's live "invalid key" verdict, not a network
     // failure. Map it honestly (and arm the engine's auth cooldown so the
     // rejected key stops burning upstream rounds until re-armed).
+    // Task 474 (owner: "show real time valid/invalid without any mistakes"):
+    // TooManyRequestsError (the shared transport's 429 shape) carries url +
+    // retryAfter but NO status — the status-based branch below never saw it,
+    // so a provider's honest daily/rate cap (measured live: wyzie's free
+    // 1,000/day exhausted on 2026-11-06) landed as "Network error: Error"
+    // and the chip blamed the KEY with a red Error. Name it: amber Quota —
+    // the key is NOT the problem.
+    if (e instanceof TooManyRequestsError) return finish(false, `${pn} rate-limited the test (HTTP 429) — the key is fine; the provider's daily/rate cap is reached, try again later`, 'quota');
     const status = e?.status ?? e?.statusCode;
     if (status === 401 || status === 403) {
       authFail(providerId, k, `HTTP ${status} (test)`);

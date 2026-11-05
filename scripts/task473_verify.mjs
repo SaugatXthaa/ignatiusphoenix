@@ -21,7 +21,7 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(
 
 const ROOT = '/home/z/my-project/phoenix-analysis';
 const BASE = 'http://127.0.0.1:7335';
-const EXPECTED = '1.9.265';
+const EXPECTED = '1.9.266';
 const server = spawn('node', ['src/index.js'], { cwd: ROOT, env: { ...process.env, PORT: '7335' }, stdio: ['ignore', 'ignore', 'ignore'] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0, fail = 0;
@@ -112,7 +112,10 @@ try {
       return { meta, hasBtn: !!btn, btnLabel: btn?.getAttribute('aria-label') || '', title };
     });
     ok(hdr.title.includes('Provider status') && hdr.hasBtn, '③ embed header: title + reload button present', JSON.stringify(hdr));
-    ok(/Updated —|Updated .+/.test(hdr.meta), '③ embed header: Updated text present', hdr.meta);
+    // Task 474 re-aim: during the reveal-edge sweep the meta honestly reads the
+    // live counter — accept BOTH honest shapes (idle "Updated …" and the
+    // in-sweep "Live re-check running …").
+    ok(/Updated —|Updated .+|Live re-check running/.test(hdr.meta), '③ embed header: Updated text present (or the in-sweep counter)', hdr.meta);
 
     // press reload → POST /api/status/refresh + spin + counter
     // Task 474 re-aim (gate-hardening, no product change): the reveal-edge
@@ -127,7 +130,7 @@ try {
       const meta = document.querySelector('.section-meta-row .section-meta')?.textContent || '';
       const btn = document.querySelector('.section-meta-row button.icon-button');
       return !/Live re-check/.test(meta) && !!btn && !btn.hasAttribute('disabled');
-    }, { timeout: 180000 });
+    }, undefined, { timeout: 180000 });
     const reqP = page.waitForRequest((r) => r.url().includes('/api/status/refresh') && r.method() === 'POST', { timeout: 30000 });
     const clickP = frameHandle.click('.section-meta-row button.icon-button').catch(() => null);
     const req = await reqP.catch(() => null);

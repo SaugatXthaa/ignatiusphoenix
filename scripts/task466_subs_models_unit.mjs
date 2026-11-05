@@ -195,6 +195,15 @@ await t('testSubKey: 429 → quota class; 500 → capacity; net throw → error'
   const fnet = mkFetcher([{ match: (u) => u.includes('subsource'), reply: () => { throw new Error('ECONNRESET'); } }]);
   assert.equal((await SP.testSubKey(fnet, ctx, 'subsource', 'sk_x')).verdictClass, 'error');
 });
+await t('testSubKey: TooManyRequestsError (the transport 429 shape: url+retryAfter, NO status) → quota, never a red Error (Task 474b wyzie daily-cap truth)', async () => {
+  SP._resetAuthCooldownForTest();
+  const { TooManyRequestsError } = await import('../src/error/index.js');
+  const f = mkFetcher([{ match: (u) => u.includes('sub.wyzie.io/search'), reply: () => { throw new TooManyRequestsError(new URL('https://sub.wyzie.io/search?id=tt0111161'), 0); } }]);
+  const r = await SP.testSubKey(f, ctx, 'wyzie', 'wyzie-good');
+  assert.equal(r.valid, false);
+  assert.equal(r.verdictClass, 'quota');
+  assert.match(r.message, /HTTP 429/);
+});
 await t('testSubKey: empty key → verdictClass error (no network)', async () => {
   const r = await SP.testSubKey({}, {}, 'wyzie', '');
   assert.equal(r.valid, false);
