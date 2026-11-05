@@ -371,7 +371,11 @@ ok(trJobKey({ src: { p: 'a', u: 'u' }, to: 'ko', w: 'x' }) !== trJobKey({ src: {
   eq(cfg.subTranslation.targets, ['ko', 'hi'], 'targets DERIVED from the secondary selection');
   eq(cfg.subTranslation.sourceLangs, ['en', 'ja'], 'source gate DERIVED from the primary selection');
   eq(cfg.subTranslation.providers, ['deepseek', 'openai'], 'extra providers lowercased, deduped, primary dropped');
-  eq(cfg.subTranslation.keys.tr_gemini_api_key, 'gk', 'tr key admitted');
+  // Task 467: the normalizeConfig rung keys by PROVIDER ID like the vault/
+  // store/env rungs — effectiveProvider reads keys[p.id], so the old
+  // tr_gemini_api_key keying left config-sourced keys invisible to the
+  // picker gate ("error and busy with keys that work elsewhere").
+  eq(cfg.subTranslation.keys.gemini, 'gk', 'tr key admitted BY PROVIDER ID (Task 467)');
   eq(cfg.subTranslation.customUrl, 'https://x.dev/v1', 'custom URL admitted');
   ok(cfg.subTranslation.workflow === undefined && cfg.subTranslation.model === undefined && cfg.subTranslation.bypassCache === undefined && cfg.subTranslation.secondaryEnabled === undefined, 'removed fields absent from the shape entirely');
   // Task 429: learn rides the shape again (the owner re-added Learn Mode).

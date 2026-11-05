@@ -445,7 +445,20 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   const trKeys = {};
   for (const k of ['tr_gemini_api_key', 'tr_openai_api_key', 'tr_anthropic_api_key', 'tr_deepl_api_key', 'tr_deepseek_api_key', 'tr_xai_api_key', 'tr_mistral_api_key', 'tr_openrouter_api_key', 'tr_cloudflare_api_key', 'tr_custom_api_key']) {
     const v = raw[k];
-    if (typeof v === 'string' && v.trim()) trKeys[k] = v.trim().slice(0, 300);
+    // Task 467 (owner: "AI translation still showing error and busy" + prod
+    // e2e measured 0 "Make {Lang} (AI)" entries with a VALID OpenRouter key
+    // riding the query config): the ENGINE keys this map by PROVIDER ID —
+    // effectiveProvider reads keys[p.id], and the vault (rememberTrConfig),
+    // store (rememberTrConfigShape) and env (envTrConfig) rungs all key by
+    // id. This rung historically keyed by the FULL config-key name
+    // (tr_openrouter_api_key), so every config-sourced key was invisible to
+    // the picker gate (effectiveProviderChain → []) and the materializer's
+    // normalizeConfig rung: the exact "error and busy with the same keys
+    // working elsewhere" report. Key by the provider id like every other
+    // rung; the shape change is internal (the sole subTranslation consumer
+    // is the index.js picker gate, measured by grep).
+    const pid = /^tr_(.+)_api_key$/.exec(k)?.[1];
+    if (typeof v === 'string' && v.trim() && pid) trKeys[pid] = v.trim().slice(0, 300);
   }
   const trCustomUrl = typeof raw.tr_custom_url === 'string' ? raw.tr_custom_url.trim().slice(0, 300) : '';
   // Task 466: per-provider AI model picks (owner: "integrate the ai model
