@@ -3412,21 +3412,40 @@ function App() {
   const [look, setLookState] = useState(() => parseLookConfig(null));
   const [lookMsg, setLookMsg] = useState(null); // { ok, text } — Themes-tab status line
   const [animNonce, setAnimNonce] = useState(0); // Motion "Replay" bumps this to re-run the page animation
-  // r29: the mirror exists for the DEVICE-FLIP listener below (it re-runs
-  // applyLookToDom on prefers-color-scheme flips without being torn down).
-  // (It also used to serve the tilt engine's live dial reads — that engine
-  // was removed by Task 472; only the theme flip reads it now.)
-  const lookDynRef = useRef(look);
-  lookDynRef.current = look;
-  // Task 366: the device-flip listener reads the base theme through a ref so
-  // it can re-run the applier without being torn down/rebuilt on every toggle.
-  const themeDynRef = useRef(theme);
-  themeDynRef.current = theme;
+  // Task 475 (owner: "no need to do save configuration changes or show
+  // unsaved changes for just turning light bulb on and off, or
+  // reloading/refreshing the status section"): the bulb is a VIEWING
+  // preference, not a configuration change. Its flip used to write the REAL
+  // look/theme states — which ride buildConfig (config.look) — so every
+  // press lit "Unsaved changes" (measured live on 1.9.266,
+  // task475_repro_dirty: A login saved · B ⚡refresh saved · C embed reload
+  // saved · D bulb UNSAVED = the bug · E themes-edit UNSAVED = the Task-396
+  // law to KEEP). The flip now lives in this VOLATILE override slot:
+  // viewLook/viewTheme (override || real) drive every PAINT consumer
+  // (applyLookToDom effect, device-flip listener, the bulb's own decision,
+  // the embed theme-sync effect), while the REAL look/theme states stay
+  // untouched → the dirty compares never see the bulb. The Task-396 law is
+  // intact — the Themes pane still writes the real states, so a REAL look
+  // edit still lights "Save this change". Memory-only like every unsaved
+  // setting (r30): dies on reload; cleared by ANY explicit look write (the
+  // setLook wrapper: Themes pane edits, login restore, sign-out reset) and
+  // by opening the Themes tab (the editor must show the truth it saves).
+  // The ⚡ status refresh and the embed's reload never touched the config
+  // states (measured: B/C stay saved) — nothing to change there.
+  const [quickTone, setQuickTone] = useState(null); // null | { look, theme } — the bulb's volatile canvas
+  const viewLook = quickTone ? quickTone.look : look;
+  const viewTheme = quickTone ? quickTone.theme : theme;
+  // Mount-once listeners (the device tone flip below) read the VIEW pair
+  // through a ref so they re-run the applier without being torn down/rebuilt
+  // on every toggle (Task 366 shape).
+  const viewRef = useRef(null);
+  viewRef.current = { look: viewLook, theme: viewTheme };
   // Task 463: quickTheme memory — the LAST light/dark looks of this session
   // (the r24 reference behavior: "switches between the last dark/light").
   // Memory-only like every other unsaved setting (r30): dies on reload.
   const quickThemeMemRef = useRef(quickThemeMemEmpty());
   const setLook = useCallback((next, msg) => {
+    setQuickTone(null); // Task 475: an explicit look edit owns the canvas again
     setLookState((prev) => {
       const v = typeof next === "function" ? next(prev) : { ...prev, ...next };
       return parseLookConfig(JSON.stringify(v));
@@ -4594,10 +4613,14 @@ function App() {
   // a theme flip now re-themes the embed in place, no reload, no white.
   // try/catch parity: storage can be blocked (Task 396 class).
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#101114" : "#f4f6fa");
-    try { localStorage.setItem("phoenix-theme", theme); } catch { /* blocked storage — embed sync degrades to per-load ?theme= */ }
-  }, [theme]);
+    // Task 475: the VIEW theme paints — a bulb override re-themes the page
+    // AND the Status embed (same localStorage storage-event channel) exactly
+    // like a real theme flip did, while the REAL theme state stays untouched
+    // for the config/compare paths.
+    document.documentElement.dataset.theme = viewTheme;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", viewTheme === "dark" ? "#101114" : "#f4f6fa");
+    try { localStorage.setItem("phoenix-theme", viewTheme); } catch { /* blocked storage — embed sync degrades to per-load ?theme= */ }
+  }, [viewTheme]);
 
   // ── r24 THEMES: apply the look to the DOM on every change ──
   // The look engine owns the CSS custom properties; the dashboard's own
@@ -4605,8 +4628,16 @@ function App() {
   // r30: the localStorage mirror write is GONE — the look lives in memory
   // until Save (config.look) or login (applyServerConfig) makes it durable.
   useEffect(() => {
-    applyLookToDom(look, theme);
-  }, [look, theme]);
+    applyLookToDom(viewLook, viewTheme);
+  }, [viewLook, viewTheme]);
+
+  // Task 475: opening the Themes tab returns the canvas to the REAL look —
+  // the pane edits (and its on-markers preview) exactly what Save will
+  // store, so a live bulb override must not paint something the pane does
+  // not show. Any pane edit clears the override too (the setLook wrapper).
+  useEffect(() => {
+    if (activeTab === "themes") setQuickTone(null);
+  }, [activeTab]);
 
   // Task 366 (user img_5280: "auto follows your device … even if i put my
   // device on light mode its showing dark mode"): with look.theme = "auto"
@@ -4621,7 +4652,7 @@ function App() {
     if (!window.matchMedia) return undefined;
     const mq = window.matchMedia("(prefers-color-scheme: light)");
     const onSchemeFlip = () => {
-      if (lookDynRef.current.theme === "auto") applyLookToDom(lookDynRef.current, themeDynRef.current);
+      if (viewRef.current.look.theme === "auto") applyLookToDom(viewRef.current.look, viewRef.current.theme);
     };
     if (mq.addEventListener) mq.addEventListener("change", onSchemeFlip);
     else if (mq.addListener) mq.addListener(onSchemeFlip);
@@ -8920,34 +8951,40 @@ function App() {
           // switches between the last dark/light PRESETS (the reference's
           // behavior); on the stock design it keeps the plain dark/light flip.
           IconButton({
-            label: effectiveLookTone(look, theme) === "dark" ? "Use light mode" : "Use dark mode",
+            label: effectiveLookTone(viewLook, viewTheme) === "dark" ? "Use light mode" : "Use dark mode",
             onClick: () => {
               // Task 473 INSTANT FLIP: write the theme to the document THIS
               // TICK, before React schedules anything. Measured on 1.9.263
               // (task473_measure): the engine-level flip is ~2ms, but the
-              // attr write lives in the [theme] effect — AFTER the whole-tree
+              // attr write lives in the [viewTheme] effect — AFTER the whole-tree
               // commit — so on a loaded phone the visible canvas waits on the
               // full render. The pre-write paints the flip on the same frame
-              // as the tap; the [theme] effect then re-writes the exact same
-              // values (idempotent: same dataset value, same meta colors as
-              // the effect at the theme section below).
+              // as the tap; the post-commit effect then re-writes the exact
+              // same values (idempotent: same dataset value, same meta colors
+              // as the effect at the theme section above).
               const paintNow = (t) => {
                 try {
                   document.documentElement.dataset.theme = t;
                   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", t === "dark" ? "#101114" : "#f4f6fa");
                   // The canvas may be look-governed (html[data-look] body reads
                   // --lk-bgc, not --bg) — pre-apply the SAME applier the
-                  // [look, theme] effect runs, with the NEW tone. Idempotent:
-                  // the post-commit effect re-publishes identical values.
-                  applyLookToDom(look, t);
+                  // [viewLook, viewTheme] effect runs, with the NEW tone.
+                  // Idempotent: the post-commit effect re-publishes identical
+                  // values.
+                  applyLookToDom(viewLook, t);
                 } catch { /* nothing to skip — the setState path still applies */ }
               };
-              // Stock design (no look preset AND no canvas override): the plain
-              // dark/light flip — byte-identical to the pre-Task-463 behavior.
-              if (!look.theme && look.bg === "theme") {
-                const next = theme === "dark" ? "light" : "dark";
+              // Task 475 VOLATILE FLIP: the decision + paint math is unchanged
+              // (Task 463 byte-parity), but the result lands in the volatile
+              // quickTone slot — NEVER in the real look/theme states — so the
+              // config dirty compares never see the bulb (owner: no
+              // "Unsaved changes" for a tone flip; measured repro on
+              // 1.9.266). Stock design first (no preset, no canvas override
+              // on the PAINTED pair): the plain dark/light flip.
+              if (!viewLook.theme && viewLook.bg === "theme") {
+                const next = viewTheme === "dark" ? "light" : "dark";
                 paintNow(next);
-                setTheme(next);
+                setQuickTone({ look: viewLook, theme: next });
                 return;
               }
               // Preset or canvas override active: the r24 quickTheme contract —
@@ -8956,11 +8993,11 @@ function App() {
               // canvas tone (bgTone wins over preset/base — the same math
               // applyLookToDom publishes), so a bg override can no longer pin
               // the page while the state flips uselessly underneath it.
-              const nxt = quickThemeNext(look, theme, quickThemeMemRef.current);
+              const nxt = quickThemeNext(viewLook, viewTheme, quickThemeMemRef.current);
               quickThemeMemRef.current = nxt.mem;
               paintNow(nxt.uiTheme);
-              setLook(nxt.look, { ok: true, text: nxt.msg });
-              setTheme(nxt.uiTheme);
+              setQuickTone({ look: nxt.look, theme: nxt.uiTheme });
+              setLookMsg({ ok: true, text: nxt.msg });
             },
             // Task 411: one Edison-bulb glyph for both states (user request) —
             // the label below still announces the action; the fill adapts by theme.
@@ -10987,9 +11024,9 @@ function App() {
       statusMounted ? h("div", { className: "status-embed-host", style: activeTab === "status" ? null : { display: "none" } },
         h("div", { className: "status-embed-box", style: { overflow: "hidden", background: "var(--surface)" } },
           h("iframe", {
-            src: (statusSrcRef.current ||= `/status?embed=1&theme=${theme === "light" ? "light" : "dark"}&v=248`),
+            src: (statusSrcRef.current ||= `/status?embed=1&theme=${viewTheme === "light" ? "light" : "dark"}&v=248`),
             title: "PhoeniX status",
-            style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)", colorScheme: theme === "light" ? "light" : "dark" },
+            style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)", colorScheme: viewTheme === "light" ? "light" : "dark" },
           }),
         ),
       ) : null,

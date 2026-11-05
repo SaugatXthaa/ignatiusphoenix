@@ -83,25 +83,29 @@ const { LOOK_DEFAULTS, LOOK_THEMES, LOOK_BGS, lookBgStops, effectiveLookTone, qu
 
 // ── Part A: static pins ─────────────────────────────────────────────────────
 console.log('— Part A: static pins —');
-t('A1 label announces the CANVAS tone (effectiveLookTone), not the base state',
-  /label: effectiveLookTone\(look, theme\) === "dark" \? "Use light mode" : "Use dark mode"/.test(js),
+// Task 475 re-aim: the bulb flip is VOLATILE — it writes the quickTone slot
+// (viewLook/viewTheme), never the real look/theme states, so the config
+// dirty compares never see the bulb (owner: no "Unsaved changes" for a tone
+// flip). The decision/paint math (Task 463/473) is unchanged on the VIEW pair.
+t('A1 label announces the CANVAS tone (effectiveLookTone on the VIEW pair), not the base state',
+  /label: effectiveLookTone\(viewLook, viewTheme\) === "dark" \? "Use light mode" : "Use dark mode"/.test(js),
   'label not canvas-aware');
-t('A2 stock design keeps the plain flip (no preset AND bg=theme) — Task 473: with the same-tick pre-paint',
-  /if \(!look\.theme && look\.bg === "theme"\) \{\s*\n\s*const next = theme === "dark" \? "light" : "dark";\s*\n\s*paintNow\(next\);\s*\n\s*setTheme\(next\);\s*\n\s*return;/.test(js),
+t('A2 stock design keeps the plain flip (no preset AND bg=theme on the PAINTED pair) — Task 473: with the same-tick pre-paint',
+  /if \(!viewLook\.theme && viewLook\.bg === "theme"\) \{\s*\n\s*const next = viewTheme === "dark" \? "light" : "dark";\s*\n\s*paintNow\(next\);\s*\n\s*setQuickTone\(\{ look: viewLook, theme: next \}\);\s*\n\s*return;/.test(js),
   'stock early-return missing');
-t('A2b Task 473 INSTANT FLIP: paintNow writes dataset + theme-color BEFORE setState (same meta colors as the [theme] effect)',
+t('A2b Task 473 INSTANT FLIP: paintNow writes dataset + theme-color BEFORE setState (same meta colors as the [viewTheme] effect)',
   /const paintNow = \(t\) => \{/.test(js) &&
   /document\.documentElement\.dataset\.theme = t;/.test(js) &&
   /content", t === "dark" \? "#101114" : "#f4f6fa"\)/.test(js) &&
-  /paintNow\(next\);\s*\n\s*setTheme\(next\);/.test(js) &&
-  /paintNow\(nxt\.uiTheme\);\s*\n\s*setLook\(nxt\.look/.test(js),
+  /paintNow\(next\);\s*\n\s*setQuickTone\(\{ look: viewLook, theme: next \}\);/.test(js) &&
+  /paintNow\(nxt\.uiTheme\);\s*\n\s*setQuickTone\(\{ look: nxt\.look, theme: nxt\.uiTheme \}\);/.test(js),
   'paintNow pre-write shape missing');
-t('A3 handler decides via quickThemeNext with the session memory ref',
-  js.includes('quickThemeNext(look, theme, quickThemeMemRef.current)') && js.includes('quickThemeMemRef.current = nxt.mem'),
+t('A3 handler decides via quickThemeNext on the VIEW pair with the session memory ref',
+  js.includes('quickThemeNext(viewLook, viewTheme, quickThemeMemRef.current)') && js.includes('quickThemeMemRef.current = nxt.mem'),
   'handler wiring missing');
-t('A4 handler publishes setTheme(uiTheme) — Save stays coherent (config.look.uiTheme)',
-  /setLook\(nxt\.look, \{ ok: true, text: nxt\.msg \}\);\s*\n\s*setTheme\(nxt\.uiTheme\);/.test(js),
-  'setTheme(nxt.uiTheme) missing');
+t('A4 handler publishes into the VOLATILE slot + the Themes status line — Save stays coherent (config.look untouched by the bulb)',
+  /setQuickTone\(\{ look: nxt\.look, theme: nxt\.uiTheme \}\);\s*\n\s*setLookMsg\(\{ ok: true, text: nxt\.msg \}\);/.test(js),
+  'volatile publish missing');
 t('A5 memory ref is memory-only (useRef, no localStorage)',
   js.includes('const quickThemeMemRef = useRef(quickThemeMemEmpty());') &&
   !/quickThemeMemRef[^;]*localStorage/.test(js),
@@ -112,6 +116,31 @@ t('A6 effectiveLookTone guards window (Node-safe, auto resolves only in browser)
 t('A7 helper tone math mirrors the applier: bgTone || presetTone || baseTheme',
   /return bgTone \|\| \(th \? th\.tone : baseTheme\);/.test(js),
   'tone fallback chain wrong');
+// Task 475 THE VOLATILE LAW: the bulb handler must NEVER write the real
+// look/theme states (that is exactly the dirty-bug class), and every paint
+// consumer must ride the VIEW pair.
+{
+  const handler = extractBlock(js, 'onClick: () => {\n              // Task 473 INSTANT FLIP');
+  t('A8 bulb handler never writes the real states (no setTheme/setLook in the handler)',
+    !/setTheme\(/.test(handler) && !/setLook\(/.test(handler) && /setQuickTone\(/.test(handler),
+    'handler touches real states');
+  t('A9 view pair drives the paint effect + the embed theme sync (localStorage channel)',
+    /applyLookToDom\(viewLook, viewTheme\);\s*\n\s*\}, \[viewLook, viewTheme\]\);/.test(js) &&
+    /document\.documentElement\.dataset\.theme = viewTheme;/.test(js) &&
+    /localStorage\.setItem\("phoenix-theme", viewTheme\)/.test(js),
+    'paint consumers not view-paired');
+  t('A10 explicit look edits clear the override (setLook wrapper) + Themes tab entry returns the canvas to the real look',
+    /const setLook = useCallback\(\(next, msg\) => \{\s*\n\s*setQuickTone\(null\);/.test(js) &&
+    /if \(activeTab === "themes"\) setQuickTone\(null\);/.test(js),
+    'override-clearing law missing');
+  t('A11 the dirty compares keep look/theme deps — a REAL themes edit still dirties (Task-396 law)',
+    /committedFormatter, sourcesReady, look, theme, febboxToken\]\);/.test(js),
+    'configDirty deps lost look/theme');
+  t('A12 the quickTone slot is memory-only state (no persistence anywhere)',
+    /const \[quickTone, setQuickTone\] = useState\(null\);/.test(js) &&
+    !/quickTone[^;]*localStorage/.test(js),
+    'quickTone persistence leaked');
+}
 
 // ── Part B: behavioral (the real code, executed) ───────────────────────────
 console.log('— Part B: behavioral (extracted code executed) —');
