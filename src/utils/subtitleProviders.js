@@ -54,7 +54,9 @@ import dualMerge from '../vendor/dualsub/dualMerge.cjs';
 const { mergePhoenixCues, QUALITY_GATE_THRESHOLD, MAX_PAIR_ATTEMPTS } = dualMerge;
 // Task 426: AI translation engine (StremioSubMaker feature port) — the
 // xlat materialization arm + the install translation-config vault.
-import { materializeTranslatedTrack, rememberTrConfig, getTrConfigFor } from './subtitleTranslation.js';
+// Task 466: classifyTrVerdict rides the sub-key tests too (the configure
+// UI's verdict chips get the same honest classes the AI tests carry).
+import { materializeTranslatedTrack, rememberTrConfig, getTrConfigFor, classifyTrVerdict } from './subtitleTranslation.js';
 // Task 427: the reference repo's extended language table merges into the
 // known-language set below (owner order verbatim in the SUB_LANGUAGES note).
 import { TR_EXT_LANGUAGES } from './trLanguages.js';
@@ -3372,7 +3374,16 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
 
 export async function testSubKey(fetcher, ctx, providerId, key) {
   const t0 = Date.now();
-  const finish = (valid, message) => ({ provider: providerId, valid: Boolean(valid), message: String(message || '').slice(0, 140), latencyMs: Date.now() - t0 });
+  // Task 466: every verdict carries its honest class (valid/auth/quota/
+  // restricted/capacity/error) — the UI chip reads the CLASS, not a message
+  // guess, so "Wyzie rejected the key" headlines Invalid (red) rather than
+  // Error, a 429 headlines Quota (amber), and a 5xx headlines Busy. The
+  // hint argument is authoritative where the branch KNOWS the status (the
+  // message text alone can't carry it).
+  const finish = (valid, message, classHint) => {
+    const msg = String(message || '').slice(0, 140);
+    return { provider: providerId, valid: Boolean(valid), message: msg, verdictClass: classHint || classifyTrVerdict(valid, msg), latencyMs: Date.now() - t0 };
+  };
   if (!key || typeof key !== 'string' || !key.trim()) return finish(false, 'No key provided');
   const k = key.trim();
   const pn = (SUB_PROVIDERS.find((p) => p.id === providerId)?.name) || providerId;
@@ -3383,8 +3394,8 @@ export async function testSubKey(fetcher, ctx, providerId, key) {
         const r = await fget(fetcher, ctx, 'https://api.subsource.net/api/v1/movies/search?searchType=text&q=inception',
           { headers: { ...headers, 'X-API-Key': k } });
         if (r.status === 200) { authClear('subsource'); return finish(true, 'Key accepted by SubSource'); }
-        if (r.status === 401 || r.status === 403) { authFail('subsource', k, `HTTP ${r.status} (test)`); return finish(false, `SubSource rejected the key (HTTP ${r.status})`); }
-        return finish(false, `SubSource responded HTTP ${r.status}`);
+        if (r.status === 401 || r.status === 403) { authFail('subsource', k, `HTTP ${r.status} (test)`); return finish(false, `SubSource rejected the key (HTTP ${r.status})`, 'auth'); }
+        return finish(false, `SubSource responded HTTP ${r.status}`, r.status === 429 ? 'quota' : (r.status >= 500 ? 'capacity' : undefined));
       }
       case 'subdl': {
         const r = await fget(fetcher, ctx, 'https://api.subdl.com/api/v1/subtitles?api_key=' + encodeURIComponent(k) + '&imdb_id=tt0111161&type=movie',
@@ -3397,21 +3408,21 @@ export async function testSubKey(fetcher, ctx, providerId, key) {
         // answer exactly this, which read as "the addon lost my key".
         if (body?.error === 'not_authorized' || r.status === 403) {
           authFail('subdl', k, `HTTP ${r.status} not_authorized (test)`);
-          return finish(false, 'SubDL rejected the key (not authorized) — key invalid or the free tier is out (2,000 searches / 50 downloads per day, resets daily)');
+          return finish(false, 'SubDL rejected the key (not authorized) — key invalid or the free tier is out (2,000 searches / 50 downloads per day, resets daily)', 'auth');
         }
-        return finish(false, `SubDL responded HTTP ${r.status}`);
+        return finish(false, `SubDL responded HTTP ${r.status}`, r.status === 429 ? 'quota' : (r.status >= 500 ? 'capacity' : undefined));
       }
       case 'wyzie': {
         const r = await fget(fetcher, ctx, 'https://sub.wyzie.io/search?id=tt0111161&key=' + encodeURIComponent(k), { headers });
         if (r.status === 200) { authClear('wyzie'); return finish(true, 'Key accepted by Wyzie'); }
-        if (r.status === 401 || r.status === 403) { authFail('wyzie', k, `HTTP ${r.status} (test)`); return finish(false, 'Wyzie rejected the key (invalid or expired — get a free key at sub.wyzie.io)'); }
-        return finish(false, `Wyzie responded HTTP ${r.status}`);
+        if (r.status === 401 || r.status === 403) { authFail('wyzie', k, `HTTP ${r.status} (test)`); return finish(false, 'Wyzie rejected the key (invalid or expired — get a free key at sub.wyzie.io)', 'auth'); }
+        return finish(false, `Wyzie responded HTTP ${r.status}`, r.status === 429 ? 'quota' : (r.status >= 500 ? 'capacity' : undefined));
       }
       case 'jimaku': {
         const r = await fget(fetcher, ctx, 'https://jimaku.cc/api/entries/search?query=naruto', { headers: { ...headers, Authorization: k } });
         if (r.status === 200) { authClear('jimaku'); return finish(true, 'Key accepted by Jimaku'); }
-        if (r.status === 401 || r.status === 403) { authFail('jimaku', k, `HTTP ${r.status} (test)`); return finish(false, `Jimaku rejected the key (HTTP ${r.status})`); }
-        return finish(false, `Jimaku responded HTTP ${r.status}`);
+        if (r.status === 401 || r.status === 403) { authFail('jimaku', k, `HTTP ${r.status} (test)`); return finish(false, `Jimaku rejected the key (HTTP ${r.status})`, 'auth'); }
+        return finish(false, `Jimaku responded HTTP ${r.status}`, r.status === 429 ? 'quota' : (r.status >= 500 ? 'capacity' : undefined));
       }
       case 'subsro': {
         // Task 426: Subs.ro speaks the key through the X-Subs-Api-Key header;
@@ -3419,8 +3430,8 @@ export async function testSubKey(fetcher, ctx, providerId, key) {
         const r = await fget(fetcher, ctx, 'https://subs.ro/api/v1.0/search/imdbid/1375666?language=en', { headers: { ...headers, 'X-Subs-Api-Key': k } });
         const body = (() => { try { return JSON.parse(r.body); } catch { return {}; } })();
         if (r.status === 200 && body?.status === 200) { authClear('subsro'); return finish(true, 'Key accepted by Subs.ro'); }
-        if (r.status === 401 || r.status === 403 || body?.status === 401 || body?.status === 403) { authFail('subsro', k, `HTTP ${r.status} (test)`); return finish(false, 'Subs.ro rejected the key (invalid or expired)'); }
-        return finish(false, `Subs.ro responded HTTP ${r.status}`);
+        if (r.status === 401 || r.status === 403 || body?.status === 401 || body?.status === 403) { authFail('subsro', k, `HTTP ${r.status} (test)`); return finish(false, 'Subs.ro rejected the key (invalid or expired)', 'auth'); }
+        return finish(false, `Subs.ro responded HTTP ${r.status}`, r.status === 429 ? 'quota' : (r.status >= 500 ? 'capacity' : undefined));
       }
       default:
         return finish(false, 'Unknown provider');
@@ -3433,11 +3444,79 @@ export async function testSubKey(fetcher, ctx, providerId, key) {
     const status = e?.status ?? e?.statusCode;
     if (status === 401 || status === 403) {
       authFail(providerId, k, `HTTP ${status} (test)`);
-      return finish(false, `${pn} rejected the key (HTTP ${status})`);
+      return finish(false, `${pn} rejected the key (HTTP ${status})`, 'auth');
     }
-    if (status === 429) return finish(false, `${pn} rate-limited the test (HTTP 429) — try again shortly`);
+    if (status === 429) return finish(false, `${pn} rate-limited the test (HTTP 429) — try again shortly`, 'quota');
+    if (status >= 500) return finish(false, `${pn} upstream error (HTTP ${status}) — try again shortly`, 'capacity');
     return finish(false, `Network error: ${e?.message || e?.code || (status ? `HTTP ${status}` : String(e?.name || e))}`);
   }
+}
+
+// ─── Task 466: keyless-layer live check (configure UI) ────────────────────
+// The built-in keyless providers (The Subtitle Database, Stremio Community
+// Subtitles, OpenSubtitles V3 mirror, anonymous OS XML-RPC, granite,
+// natsuki, subtitlecat) ride every install with zero keys — the UI now
+// SHOWS them with honest real-time status instead of hiding the layer.
+// Probe title: The Shawshank Redemption (tt0111161 / tmdb 278) in en —
+// dense inventory on every layer. tsdb/scs/osv3 are probed DIRECTLY (their
+// searchers swallow non-200 into honest empties, which would read "Ready · 0"
+// during an outage — the direct probe reads the real status); the scraper
+// rungs (granite/natsuki/subtitlecat) and the XML-RPC osub run through their
+// exact searchers, where ok = the search completed (a throw = layer down).
+const KEYLESS_PROBE_Q = Object.freeze({
+  imdbId: 'tt0111161', tmdbId: 278, type: 'movie',
+  season: undefined, episode: undefined,
+  releaseName: 'The Shawshank Redemption 1994',
+  langSet: new Set(['en']), keys: {},
+});
+export const KEYLESS_CHECK_IDS = Object.freeze(['tsdb', 'scs', 'osv3', 'osub', 'granite', 'natsuki', 'subtitlecat']);
+export async function testKeylessProviders(fetcher, ctx) {
+  const log = () => {};
+  const probe = async (id) => {
+    const t0 = Date.now();
+    const fail = (message) => ({ id, ok: false, candidates: 0, latencyMs: Date.now() - t0, message: String(message).slice(0, 80) });
+    try {
+      if (id === 'tsdb') {
+        // DIRECT: the searcher maps non-200 → [], so the probe reads status.
+        const r = await fget(fetcher, ctx, 'https://api.thesubtitledb.org/v1/by-imdb/tt0111161?lang=eng&limit=100', { headers: { Accept: 'application/json' }, timeoutMs: 12_000 });
+        if (r.status !== 200) return fail(`HTTP ${r.status}`);
+        const j = JSON.parse(r.body);
+        const items = Array.isArray(j?.subtitles?.items) ? j.subtitles.items : [];
+        return { id, ok: true, candidates: items.length, latencyMs: Date.now() - t0, message: '' };
+      }
+      if (id === 'scs') {
+        const token = String(process.env.SCS_MANIFEST_TOKEN || '').trim() || SCS_COMMUNITY_TOKEN;
+        const r = await fget(fetcher, ctx, `${SCS_API_BASE}/${token}/subtitles/movie/tt0111161/.json`, { headers: { Accept: 'application/json' }, timeoutMs: 14_000 });
+        if (r.status !== 200) return fail(`HTTP ${r.status}`);
+        const j = JSON.parse(r.body);
+        const rows = Array.isArray(j?.subtitles) ? j.subtitles : [];
+        return { id, ok: true, candidates: rows.length, latencyMs: Date.now() - t0, message: '' };
+      }
+      if (id === 'osv3') {
+        const r = await fget(fetcher, ctx, 'https://opensubtitles-v3.strem.io/subtitles/movie/tt0111161.json', { headers: { Accept: 'application/json' }, timeoutMs: 12_000 });
+        if (r.status !== 200) return fail(`HTTP ${r.status}`);
+        const j = JSON.parse(r.body);
+        const rows = Array.isArray(j?.subtitles) ? j.subtitles : [];
+        return { id, ok: true, candidates: rows.length, latencyMs: Date.now() - t0, message: '' };
+      }
+      const idx = KEYLESS_PROVIDER_IDS.indexOf(id);
+      const run = idx >= 0 ? KEYLESS_SEARCHERS[idx] : null;
+      if (!run) return fail('searcher missing');
+      const rows = await Promise.race([
+        run(fetcher, ctx, { ...KEYLESS_PROBE_Q, langSet: new Set(KEYLESS_PROBE_Q.langSet) }, log),
+        new Promise((resolve) => setTimeout(() => resolve(null), 15_000)),
+      ]);
+      if (rows === null) return fail('probe timed out (15s)');
+      return { id, ok: true, candidates: Array.isArray(rows) ? rows.length : 0, latencyMs: Date.now() - t0, message: '' };
+    } catch (e) {
+      const st = e?.status ?? e?.statusCode;
+      return fail(st ? `HTTP ${st}` : String(e?.code || e?.message || e));
+    }
+  };
+  const settled = await Promise.all(KEYLESS_CHECK_IDS.map(probe));
+  const out = {};
+  for (const r of settled) out[r.id] = r;
+  return out;
 }
 
 // Validate every configured language list against SUB_LANGUAGES (config

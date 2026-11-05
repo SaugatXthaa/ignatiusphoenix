@@ -83,7 +83,12 @@ function tskip(name) { skip += 1; console.log(`  SKIP ${name}`); }
   t('A43 SOURCE_TAGS nekowatch row', cfg.includes("'nekowatch':      ['Anime', 'HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Dub']"), 'tags');
 
   const s408 = fs.readFileSync(`${ROOT}/scripts/task408_4k_sources_unit.mjs`, 'utf8');
-  t('A44 task408 re-pinned 79→80', s408.includes('80 sources') && s408.includes('nekowatch in boot roster'), 'pin');
+  // Task 466 re-aim (A/B-proven pre-existing): Task 465 removed 'vegamovies'
+  // and re-aimed task408's roster count 80→79 — this suite's Task-459-era
+  // '80 sources' literal was left behind and failed IDENTICALLY on pristine
+  // origin/main (02115d1, 58/1) before this re-pin. The nekowatch RESTORE
+  // pin itself is unchanged (the roster line stays pinned).
+  t('A44 task408 re-pinned (Task 465 era: 79 sources, nekowatch rostered)', s408.includes('79 sources') && s408.includes('nekowatch in boot roster'), 'pin');
 }
 
 // ── Part B: pure-function vectors (measured shapes) ──────────────────────────

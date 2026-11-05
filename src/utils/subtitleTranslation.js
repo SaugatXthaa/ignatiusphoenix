@@ -122,27 +122,44 @@ const UA_PHOENIX = 'PhoeniX Stremio Addon (github.com/SaugatXthaa/ignatiusphoeni
 //       for new projects — while gemini-3.8-flash passes auth and reports
 //       the honest free-tier verdict (20 RPD). New-format keys get a green
 //       Valid chip on a fresh day instead of a dead model error).
+// Task 466 (owner: "there is no any option for any of the provider to choose
+// the ai model where the real repo has an option to choose ai model for each
+// of the ai providers"): per-provider MODEL SELECTION returns. Every keyed
+// provider can carry a curated `models` fallback list (only entries MEASURED
+// against the provider's own catalog/API this session — never guessed), a
+// `modelListable` flag (the /api/subtitles/tr-models endpoint lists the
+// provider's LIVE catalog through the user's own key), and the install's
+// per-provider pick rides tr_model_<id> (trCfg.models — see
+// rememberTrConfig/effectiveProvider). The registry default stays the
+// single source of truth when the install never picked.
+//   gemini — gemini-3.8-flash verified live (Task 453 prod verdict +
+//     Google's own 'use models/gemini-3.8-flash' error text);
+//   openrouter — openai/gpt-6-luna default rides; the live catalog
+//     (openrouter.ai/api/v1/models, public) is the real list, the curated
+//     entries are the free-tier models measured 200 OK this session.
 export const TR_PROVIDERS = Object.freeze([
-  { id: 'gemini', label: 'Google Gemini', configKey: 'tr_gemini_api_key', keyRequired: true, defaultModel: 'gemini-3.8-flash', keyHint: 'aistudio.google.com — free tier available' },
-  { id: 'openai', label: 'OpenAI', configKey: 'tr_openai_api_key', keyRequired: true, defaultModel: 'gpt-6-luna', keyHint: 'platform.openai.com' },
-  { id: 'anthropic', label: 'Anthropic Claude', configKey: 'tr_anthropic_api_key', keyRequired: true, defaultModel: 'claude-haiku-5-5', keyHint: 'console.anthropic.com' },
-  { id: 'deepl', label: 'DeepL', configKey: 'tr_deepl_api_key', keyRequired: true, defaultModel: '', keyHint: 'free keys end with :fx' },
-  { id: 'deepseek', label: 'DeepSeek', configKey: 'tr_deepseek_api_key', keyRequired: true, defaultModel: 'deepseek-flash', keyHint: 'platform.deepseek.com' },
-  { id: 'xai', label: 'xAI (Grok)', configKey: 'tr_xai_api_key', keyRequired: true, defaultModel: 'grok-4.7', keyHint: 'console.x.ai' },
-  { id: 'mistral', label: 'Mistral', configKey: 'tr_mistral_api_key', keyRequired: true, defaultModel: 'mistral-small-latest', keyHint: 'console.mistral.ai' },
-  { id: 'openrouter', label: 'OpenRouter', configKey: 'tr_openrouter_api_key', keyRequired: true, defaultModel: 'openai/gpt-6-luna', keyHint: 'openrouter.ai — one key, many models' },
-  { id: 'cfworkers', label: 'Cloudflare Workers AI', configKey: 'tr_cloudflare_api_key', keyRequired: true, defaultModel: '@cf/meta/llama-3.1-8b-instruct-fp8', keyHint: 'format: ACCOUNT_ID|API_TOKEN' },
-  { id: 'googletranslate', label: 'Google Translate', configKey: '', keyRequired: false, defaultModel: '', keyHint: 'no key needed — unofficial free endpoint (walks 4 request methods; Google still IP-throttles some datacenter hosts — a keyed provider is the most reliable path)' },
-  { id: 'custom', label: 'Custom (OpenAI-compatible)', configKey: 'tr_custom_api_key', keyRequired: false, needsUrl: true, defaultModel: '', keyHint: 'Ollama / LM Studio / LocalAI — needs base URL + model' },
+  { id: 'gemini', label: 'Google Gemini', configKey: 'tr_gemini_api_key', keyRequired: true, defaultModel: 'gemini-3.8-flash', models: ['gemini-3.8-flash'], modelListable: true, keyHint: 'aistudio.google.com — free tier available' },
+  { id: 'openai', label: 'OpenAI', configKey: 'tr_openai_api_key', keyRequired: true, defaultModel: 'gpt-6-luna', models: ['gpt-6-luna'], modelListable: true, keyHint: 'platform.openai.com' },
+  { id: 'anthropic', label: 'Anthropic Claude', configKey: 'tr_anthropic_api_key', keyRequired: true, defaultModel: 'claude-haiku-5-5', models: ['claude-haiku-5-5'], modelListable: true, keyHint: 'console.anthropic.com' },
+  { id: 'deepl', label: 'DeepL', configKey: 'tr_deepl_api_key', keyRequired: true, defaultModel: '', models: [], modelListable: false, keyHint: 'free keys end with :fx' },
+  { id: 'deepseek', label: 'DeepSeek', configKey: 'tr_deepseek_api_key', keyRequired: true, defaultModel: 'deepseek-flash', models: ['deepseek-flash'], modelListable: true, keyHint: 'platform.deepseek.com' },
+  { id: 'xai', label: 'xAI (Grok)', configKey: 'tr_xai_api_key', keyRequired: true, defaultModel: 'grok-4.7', models: ['grok-4.7'], modelListable: true, keyHint: 'console.x.ai' },
+  { id: 'mistral', label: 'Mistral', configKey: 'tr_mistral_api_key', keyRequired: true, defaultModel: 'mistral-small-latest', models: ['mistral-small-latest'], modelListable: true, keyHint: 'console.mistral.ai' },
+  { id: 'openrouter', label: 'OpenRouter', configKey: 'tr_openrouter_api_key', keyRequired: true, defaultModel: 'openai/gpt-6-luna', models: ['openai/gpt-6-luna', 'nvidia/nemotron-3.5-lightning:free', 'recursive/flint-v1.0:free'], modelListable: true, keyHint: 'openrouter.ai — one key, many models' },
+  { id: 'cfworkers', label: 'Cloudflare Workers AI', configKey: 'tr_cloudflare_api_key', keyRequired: true, defaultModel: '@cf/meta/llama-3.1-8b-instruct-fp8', models: ['@cf/meta/llama-3.1-8b-instruct-fp8'], modelListable: true, keyHint: 'format: ACCOUNT_ID|API_TOKEN' },
+  { id: 'googletranslate', label: 'Google Translate', configKey: '', keyRequired: false, defaultModel: '', models: [], modelListable: false, keyHint: 'no key needed — unofficial free endpoint (walks 4 request methods; Google still IP-throttles some datacenter hosts — a keyed provider is the most reliable path)' },
+  { id: 'custom', label: 'Custom (OpenAI-compatible)', configKey: 'tr_custom_api_key', keyRequired: false, needsUrl: true, defaultModel: '', models: [], modelListable: true, keyHint: 'Ollama / LM Studio / LocalAI — needs base URL + model' },
 ]);
 
 export const TR_PROVIDER_IDS = Object.freeze(TR_PROVIDERS.map((p) => p.id));
 const TR_BY_ID = new Map(TR_PROVIDERS.map((p) => [p.id, p]));
 
 // The translation config keys (the export-exclusion regex /_api_?key$/ must
-// match every secret here — it does: each ends with _api_key).
+// match every secret here — it does: each ends with _api_key). Task 466: the
+// per-provider model picks (tr_model_<id>) ride too — model NAMES are not
+// secrets and MUST sync/export with the config.
 export const TR_CONFIG_KEYS = Object.freeze(TR_PROVIDERS.map((p) => p.configKey).filter(Boolean)
-  .concat(['tr_custom_url', 'tr_custom_model']));
+  .concat(['tr_custom_url', 'tr_custom_model', ...TR_PROVIDERS.filter((p) => p.defaultModel || p.modelListable).map((p) => `tr_model_${p.id}`)]));
 
 // Operator env rung (same doctrine as ENV_KEY_FIELDS — the owner can arm
 // translation server-side for every keyless install).
@@ -222,6 +239,15 @@ export function rememberTrConfig(syncId, rawConfig) {
     const v = rawConfig[p.configKey];
     if (typeof v === 'string' && v.trim()) keys[p.id] = v.trim().slice(0, 400);
   }
+  // Task 466: per-provider model picks (tr_model_<id>) — registry-valid ids
+  // only, trimmed to 120 (the same cap customModel rides). A pick for an id
+  // with no registry default still rides (a custom-openai-compatible id may
+  // name any model its endpoint serves).
+  const models = {};
+  for (const p of TR_PROVIDERS) {
+    const v = rawConfig[`tr_model_${p.id}`];
+    if (typeof v === 'string' && v.trim()) models[p.id] = v.trim().slice(0, 120);
+  }
   // Task 428: the multi-provider tick (tr_multi) + extra providers csv
   // (tr_providers) replace the Task-427 fallback pair — shape-sanitized here
   // (registry-valid ids only, dedup, primary dropped); the chain is
@@ -242,10 +268,11 @@ export function rememberTrConfig(syncId, rawConfig) {
     learnEnabled,
     learnLangs: learnEnabled ? learnLangs : [],
     keys,
+    models,
     customUrl: typeof rawConfig.tr_custom_url === 'string' ? rawConfig.tr_custom_url.trim().slice(0, 300) : '',
     customModel: typeof rawConfig.tr_custom_model === 'string' ? rawConfig.tr_custom_model.trim().slice(0, 120) : '',
   };
-  if (!cfg.enabled && !Object.keys(keys).length && !cfg.customUrl) return; // nothing to remember
+  if (!cfg.enabled && !Object.keys(keys).length && !cfg.customUrl && !Object.keys(models).length) return; // nothing to remember
   if (trVault.size >= TR_VAULT_MAX) trVault.delete(trVault.keys().next().value);
   trVault.set(sid, cfg);
 }
@@ -270,6 +297,14 @@ export function envTrConfig() {
     const v = process.env[env];
     if (typeof v === 'string' && v.trim()) keys[pid] = v.trim().slice(0, 400);
   }
+  // Task 466: the operator's per-provider model rung (TR_MODEL_<ID> upper-
+  // snake: TR_MODEL_GEMINI, TR_MODEL_OPENROUTER, …) — same shape as the
+  // config rung's models map.
+  const models = {};
+  for (const p of TR_PROVIDERS) {
+    const v = process.env[`TR_MODEL_${p.id.toUpperCase()}`];
+    if (typeof v === 'string' && v.trim()) models[p.id] = v.trim().slice(0, 120);
+  }
   const multi = ['1', 'true', 'on'].includes(String(process.env.TR_MULTI || '').trim().toLowerCase());
   const providersRaw = String(process.env.TR_PROVIDERS || '').split(',');
   const providers = [...new Set(providersRaw.map((s) => sanitizeProvider(s)).filter((id) => id && id !== sanitizeProvider(process.env.TR_PROVIDER)))];
@@ -288,6 +323,7 @@ export function envTrConfig() {
     learnEnabled: ['1', 'true', 'on'].includes(String(process.env.TR_LEARN_ENABLED || '').trim().toLowerCase()),
     learnLangs: sanitizeTargets(process.env.TR_LEARN_LANGS, 6),
     keys,
+    models,
     customUrl: String(process.env.TR_CUSTOM_URL || '').trim().slice(0, 300),
     customModel: String(process.env.TR_CUSTOM_MODEL || '').trim().slice(0, 120),
   };
@@ -301,13 +337,15 @@ export function resolveTrConfigFor(sid, storeLookup) {
     for (const [k, v] of Object.entries(over || {})) {
       if (v == null) continue;
       if (k === 'keys') out.keys = { ...(out.keys || {}), ...v };
+      // Task 466: the model picks merge rung-over-runge exactly like keys.
+      else if (k === 'models') out.models = { ...(out.models || {}), ...v };
       else if (typeof v === 'string' && v.trim()) out[k] = v.trim();
       else if (Array.isArray(v) && v.length) out[k] = v;
       else if (typeof v === 'boolean') out[k] = v;
     }
     return out;
   };
-  let cfg = merge({ provider: null, targets: [], multi: false, providers: [], sourceLangs: [], learnEnabled: false, learnLangs: [], keys: {}, customUrl: '', customModel: '' }, envTrConfig());
+  let cfg = merge({ provider: null, targets: [], multi: false, providers: [], sourceLangs: [], learnEnabled: false, learnLangs: [], keys: {}, models: {}, customUrl: '', customModel: '' }, envTrConfig());
   cfg = merge(cfg, getTrConfigFor(sid));
   if (typeof storeLookup === 'function' && sid) {
     try {
@@ -346,6 +384,12 @@ function rememberTrConfigShape(raw) {
     const v = raw[p.configKey];
     if (typeof v === 'string' && v.trim()) keys[p.id] = v.trim().slice(0, 400);
   }
+  // Task 466: the store row's model picks — same admission as the vault rung.
+  const models = {};
+  for (const p of TR_PROVIDERS) {
+    const v = raw[`tr_model_${p.id}`];
+    if (typeof v === 'string' && v.trim()) models[p.id] = v.trim().slice(0, 120);
+  }
   const multi = raw.tr_multi === 'on' || raw.tr_multi === '1' || raw.tr_multi === 'true' || raw.tr_multi === true;
   const providersRaw = Array.isArray(raw.tr_providers) ? raw.tr_providers : String(raw.tr_providers ?? '').split(',');
   const providers = [...new Set(providersRaw.map((s) => sanitizeProvider(s)).filter((id) => id && id !== provider))];
@@ -362,14 +406,15 @@ function rememberTrConfigShape(raw) {
     learnEnabled,
     learnLangs: learnEnabled ? learnLangs : [],
     keys,
+    models,
     customUrl: typeof raw.tr_custom_url === 'string' ? raw.tr_custom_url.trim().slice(0, 300) : '',
     customModel: typeof raw.tr_custom_model === 'string' ? raw.tr_custom_model.trim().slice(0, 120) : '',
   };
 }
 
-// Effective provider settings for one job (per-provider model defaults; the
-// Task-428 config surface has NO model override — the removed tr_model key
-// is gone, so the registry default or the custom provider's model wins).
+// Effective provider settings for one job (per-provider model; Task 466: the
+// install's tr_model_<id> pick rides FIRST, the registry default (or the
+// custom provider's own model) stays the fallback).
 export function effectiveProvider(trCfg, providerId) {
   const p = TR_BY_ID.get(String(providerId || trCfg.provider || '').toLowerCase());
   if (!p) return null;
@@ -377,7 +422,12 @@ export function effectiveProvider(trCfg, providerId) {
   if (p.id === 'googletranslate') key = '';
   if (p.keyRequired && !key) return null;
   if (p.needsUrl && !String(trCfg.customUrl || '').trim()) return null;
-  const model = p.defaultModel
+  // Task 466: the install's per-provider pick (trCfg.models[id], from the
+  // tr_model_<id> config keys / the test endpoint's model override) rides
+  // FIRST; the registry default (or the custom provider's own model) stays
+  // the fallback — installs that never picked change nothing.
+  const model = String(trCfg.models?.[p.id] || '').trim().slice(0, 120)
+    || p.defaultModel
     || (p.id === 'custom' ? String(trCfg.customModel || '').trim() : '');
   if (p.id === 'custom' && !model) return null;
   return { ...p, key, model };
@@ -647,7 +697,16 @@ async function callOpenAiCompatible(fetcher, ctx, { base, key, model, system, us
       ...(key ? { Authorization: `Bearer ${key}` } : {}),
       ...extraHeaders,
     },
-    body: JSON.stringify({ model, temperature: 0.3, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
+    // Task 466: an EXPLICIT max_tokens rides every OpenAI-compatible request.
+    // When the field is absent, OpenRouter defaults it to the model's FULL
+    // output ceiling (65536 on the big models) and PRE-RESERVES the credits
+    // for it — a low-credit account 402s on a translation that actually costs
+    // a few dozen tokens (measured live 2026-11-05: the owner's key answered
+    // 402 'You requested up to 65536 tokens'). 8192 is far above any real cue
+    // batch (the xml workflow's largest measured completion is <2k tokens)
+    // and inside every current model's output cap (verified live on the
+    // OpenRouter free tier: 200 OK with max_tokens 8192).
+    body: JSON.stringify({ model, max_tokens: 8192, temperature: 0.3, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] }),
   });
   if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
   const j = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
@@ -1373,8 +1432,13 @@ export function classifyTrVerdict(valid, message) {
   if (valid) return 'valid';
   const m = String(message || '');
   if (/HTTP 401\b|API_KEY_INVALID|API key not valid/i.test(m)) return 'auth';
-  if (/HTTP 429\b|\bquota/i.test(m)) return 'quota';
-  if (/HTTP 403\b|PERMISSION_DENIED|has not been used in project|is disabled|location is not supported/i.test(m)) return 'restricted';
+  // Task 466: HTTP 402 is OpenRouter's own "insufficient credits" verdict —
+  // the KEY is authenticated and fine; the account just cannot fund the
+  // request (measured live 2026-11-05: a zero-credit OpenRouter key answered
+  // 402 'requires more credits, or fewer max_tokens'). Quota class, not
+  // error — the chip must never blame the key for an empty balance.
+  if (/HTTP 429\b|\bquota\b|HTTP 402\b|insufficient credits|more credits/i.test(m)) return 'quota';
+  if (/HTTP 403\b|PERMISSION_DENIED|has not been used in project|is disabled|location is not supported|not available in your region/i.test(m)) return 'restricted';
   if (/HTTP 5\d\d\b|high demand|aborted due to timeout|timed out|timeout/i.test(m)) return 'capacity';
   return 'error';
 }
@@ -1397,5 +1461,99 @@ export async function testTrProvider(fetcher, ctx, providerId, trCfg) {
     return finish(true, `translated: "${out.slice(0, 60)}"`);
   } catch (e) {
     return finish(false, String(e?.message || e).replace(/DeepL-Auth-Key [^\s]+/g, 'DeepL-Auth-Key ***').replace(/x-goog-api-key: [^\s]+/gi, '***').replace(/\bAQ\.[A-Za-z0-9_-]{8,}/g, '***'));
+  }
+}
+
+// ─── Task 466: LIVE per-provider model catalog (the "choose ai model" UI) ─
+// One catalog read per call, through the USER'S OWN key exactly like the
+// reference repo's fetchProviderModels — the list the provider would really
+// serve this account (region/plan differences are real: the owner's Gemini
+// key authenticates on Render while a datacenter egress elsewhere rides
+// Google's location gate). Every adapter shares ONE contract: an array of
+// model-id strings, deduped + sorted, capped at 400; a listing failure
+// throws the honest upstream reason (the UI shows it in the select's error
+// option). Not-listable providers (deepl/googletranslate) never reach here —
+// the endpoint answers { models: [] } straight from the registry flag.
+const TR_MODEL_LIST_TIMEOUT_MS = 12_000;
+export async function listProviderModels(fetcher, ctx, providerId, { key = '', customUrl = '' } = {}) {
+  const p = TR_BY_ID.get(String(providerId || '').toLowerCase());
+  if (!p || !p.modelListable) return [];
+  const list = (arr) => [...new Set(arr.map((s) => String(s || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b)).slice(0, 400);
+  const parseOpenAi = (body) => {
+    const j = typeof body === 'string' ? JSON.parse(body) : body;
+    const rows = Array.isArray(j?.data) ? j.data : (Array.isArray(j?.models) ? j.models : []);
+    return rows.map((m) => (typeof m === 'string' ? m : m?.id || m?.name || '')).filter(Boolean);
+  };
+  switch (p.id) {
+    case 'gemini': {
+      // v1beta/models with the caller's key; only generateContent-capable
+      // models are translation candidates. The 'models/' prefix is stripped
+      // (the generateContent URL form our adapter calls).
+      const r = await trFetch(fetcher, ctx, 'https://generativelanguage.googleapis.com/v1beta/models', {
+        method: 'GET', timeoutMs: TR_MODEL_LIST_TIMEOUT_MS,
+        headers: { 'x-goog-api-key': key },
+      });
+      if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
+      const j = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
+      const rows = Array.isArray(j?.models) ? j.models : [];
+      return list(rows
+        .filter((m) => (Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods.includes('generateContent') : true))
+        .map((m) => String(m?.name || '').replace(/^models\//, '')));
+    }
+    case 'openai':
+    case 'xai':
+    case 'deepseek':
+    case 'mistral': {
+      const base = { openai: 'https://api.openai.com/v1', xai: 'https://api.x.ai/v1', deepseek: 'https://api.deepseek.com/v1', mistral: 'https://api.mistral.ai/v1' }[p.id];
+      const r = await trFetch(fetcher, ctx, `${base}/models`, {
+        method: 'GET', timeoutMs: TR_MODEL_LIST_TIMEOUT_MS,
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
+      return list(parseOpenAi(r.body));
+    }
+    case 'openrouter': {
+      // The catalog endpoint is public — it answers for a zero-credit key
+      // too (measured live 2026-11-05), so the picker works even when the
+      // account cannot yet fund a completion.
+      const r = await trFetch(fetcher, ctx, 'https://openrouter.ai/api/v1/models', {
+        method: 'GET', timeoutMs: TR_MODEL_LIST_TIMEOUT_MS,
+        ...(key ? { headers: { Authorization: `Bearer ${key}` } } : {}),
+      });
+      if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
+      return list(parseOpenAi(r.body));
+    }
+    case 'anthropic': {
+      const r = await trFetch(fetcher, ctx, 'https://api.anthropic.com/v1/models?limit=200', {
+        method: 'GET', timeoutMs: TR_MODEL_LIST_TIMEOUT_MS,
+        headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
+      });
+      if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
+      return list(parseOpenAi(r.body));
+    }
+    case 'cfworkers': {
+      const sep = String(key || '').indexOf('|');
+      if (sep <= 0) throw new Error('key must be ACCOUNT_ID|TOKEN');
+      const accountId = key.slice(0, sep).trim();
+      const token = key.slice(sep + 1).trim();
+      const r = await trFetch(fetcher, ctx, `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/v1/models`, {
+        method: 'GET', timeoutMs: TR_MODEL_LIST_TIMEOUT_MS,
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
+      return list(parseOpenAi(r.body));
+    }
+    case 'custom': {
+      const v = validateCustomBaseUrl(customUrl || '');
+      if (!v.valid) throw new Error(`custom URL refused: ${v.error}`);
+      const r = await trFetch(fetcher, ctx, `${v.base.replace(/\/+$/, '')}/models`, {
+        method: 'GET', timeoutMs: TR_MODEL_LIST_TIMEOUT_MS,
+        ...(key ? { headers: { Authorization: `Bearer ${key}` } } : {}),
+      });
+      if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
+      return list(parseOpenAi(r.body));
+    }
+    default:
+      return [];
   }
 }

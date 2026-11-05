@@ -1630,6 +1630,24 @@
         background: color-mix(in srgb, var(--warn) 14%, transparent);
       }
 
+      /* Task 466: per-provider AI model select — the same field look as the
+         key inputs it sits beside (the scenario-field vocabulary), with a
+         native dark dropdown (color-scheme handles the popup). */
+      .tr-model-select {
+        width: 100%;
+        min-width: 0;
+        padding: 7px 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--surface-3);
+        color: var(--text);
+        font-size: 0.86rem;
+      }
+      .tr-model-select:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+
       /* Task 267: language dropdown (Select language + Secondary preferred
          language) — closed box shows the chosen country languages; the open
          panel lists every language alphabetically with an accent tick beside

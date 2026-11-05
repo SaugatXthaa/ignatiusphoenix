@@ -448,6 +448,16 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     if (typeof v === 'string' && v.trim()) trKeys[k] = v.trim().slice(0, 300);
   }
   const trCustomUrl = typeof raw.tr_custom_url === 'string' ? raw.tr_custom_url.trim().slice(0, 300) : '';
+  // Task 466: per-provider AI model picks (owner: "integrate the ai model
+  // selections for all the ai providers") — registry-valid ids only, ≤120
+  // each, keyed WITHOUT the tr_model_ prefix (the engine's trCfg.models
+  // shape). Model names are not secrets — they ride exports + sync.
+  const trModelIds = ['gemini', 'openai', 'anthropic', 'deepseek', 'xai', 'mistral', 'openrouter', 'cfworkers', 'custom', 'googletranslate'];
+  const trModels = {};
+  for (const tid of trModelIds) {
+    const v = raw[`tr_model_${tid}`];
+    if (typeof v === 'string' && v.trim()) trModels[tid] = v.trim().slice(0, 120);
+  }
   // Task 428 (owner: "for ai language translation, add a option for tick box
   // with multiple providers … when multiple providers is tick make it choose
   // able multiple providers"): tr_multi + tr_providers REPLACE the Task-427
@@ -469,7 +479,7 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   const trLearnEnabled = on2(raw.tr_learn_enabled) === true;
   const trLearnLangs = trLearnEnabled ? langList(raw.tr_learn_langs).slice(0, 6) : [];
   if (raw.tr_enabled != null || trProviderRaw || trProviders.length || Object.keys(trKeys).length || trCustomUrl || raw.tr_multi != null
-    || raw.tr_learn_enabled != null || raw.tr_learn_langs != null || raw.tr_target_langs != null) {
+    || raw.tr_learn_enabled != null || raw.tr_learn_langs != null || raw.tr_target_langs != null || Object.keys(trModels).length) {
     cfg.subTranslation = {
       // enabled is ONLY true when something actionable rides along — a stray
       // tr_enabled=on without provider/targets/keys must never mint Make
@@ -491,6 +501,8 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
       learnEnabled: trLearnEnabled,
       learnLangs: trLearnLangs,
       keys: trKeys,
+      // Task 466: the per-provider model picks (tr_model_<id> → models map).
+      models: trModels,
       customUrl: trCustomUrl,
       customModel: typeof raw.tr_custom_model === 'string' ? raw.tr_custom_model.trim().slice(0, 120) : '',
     };

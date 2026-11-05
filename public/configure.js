@@ -1669,28 +1669,46 @@ const SUB_KEY_IDS = SUB_PROVIDERS_UI.map((p) => p.id);
 // googletranslate needs no key; custom needs a base URL + model.
 const TR_PROVIDERS_UI = [
   // defaultModel mirrors the SERVER registry (src/utils/subtitleTranslation.js
-  // TR_PROVIDERS — Task 437 refresh, memory §2165 model half-life). Display
-  // data only (the Task-428 surface has no model override — the server
-  // default always rides); kept in sync so dashboard and engine tell the
-  // same truth.
+  // TR_PROVIDERS — Task 437 refresh, memory §2165 model half-life). Task 466:
+  // `models` = the curated fallback list (verified entries only — the LIVE
+  // catalog loads through /api/subtitles/tr-models with the user's own key
+  // and is the real list); `modelListable` mirrors the server flag so the
+  // select renders only where a catalog can actually be listed.
   // Task 445 (owner: "add get key option like subtitles providers, make it
   // directly redirect to their real, correct official website for all the
   // providers"): keyUrl = the provider's OFFICIAL API-key page (the exact
   // page where a key is issued — not the marketing site). googletranslate
   // and custom are keyless by design and carry none.
-  { id: "gemini", label: "Google Gemini", configKey: "tr_gemini_api_key", keyRequired: true, defaultModel: "gemini-3.8-flash", keyUrl: "https://aistudio.google.com/apikey", hint: "aistudio.google.com — free tier available" },
-  { id: "openai", label: "OpenAI", configKey: "tr_openai_api_key", keyRequired: true, defaultModel: "gpt-6-luna", keyUrl: "https://platform.openai.com/api-keys", hint: "platform.openai.com" },
-  { id: "anthropic", label: "Anthropic Claude", configKey: "tr_anthropic_api_key", keyRequired: true, defaultModel: "claude-haiku-5-5", keyUrl: "https://console.anthropic.com/settings/keys", hint: "console.anthropic.com" },
-  { id: "deepl", label: "DeepL", configKey: "tr_deepl_api_key", keyRequired: true, defaultModel: "", keyUrl: "https://www.deepl.com/your-account/keys", hint: "free keys end with :fx" },
-  { id: "deepseek", label: "DeepSeek", configKey: "tr_deepseek_api_key", keyRequired: true, defaultModel: "deepseek-flash", keyUrl: "https://platform.deepseek.com/api_keys", hint: "platform.deepseek.com" },
-  { id: "xai", label: "xAI (Grok)", configKey: "tr_xai_api_key", keyRequired: true, defaultModel: "grok-4.7", keyUrl: "https://console.x.ai", hint: "console.x.ai" },
-  { id: "mistral", label: "Mistral", configKey: "tr_mistral_api_key", keyRequired: true, defaultModel: "mistral-small-latest", keyUrl: "https://console.mistral.ai/api-keys", hint: "console.mistral.ai" },
-  { id: "openrouter", label: "OpenRouter", configKey: "tr_openrouter_api_key", keyRequired: true, defaultModel: "openai/gpt-6-luna", keyUrl: "https://openrouter.ai/settings/keys", hint: "openrouter.ai — one key, many models" },
-  { id: "cfworkers", label: "Cloudflare AI", configKey: "tr_cloudflare_api_key", keyRequired: true, defaultModel: "@cf/meta/llama-3.1-8b-instruct-fp8", keyUrl: "https://dash.cloudflare.com/profile/api-tokens", hint: "key format: ACCOUNT_ID|API_TOKEN" },
-  { id: "googletranslate", label: "Google Translate", configKey: "", keyRequired: false, defaultModel: "", hint: "no key needed — unofficial free endpoint (Google IP-throttles some datacenter hosts; a keyed provider is the reliable path there)" },
-  { id: "custom", label: "Custom (OpenAI-compatible)", configKey: "tr_custom_api_key", keyRequired: false, defaultModel: "", hint: "Ollama / LM Studio / LocalAI — needs base URL + model" },
+  { id: "gemini", label: "Google Gemini", configKey: "tr_gemini_api_key", keyRequired: true, defaultModel: "gemini-3.8-flash", models: ["gemini-3.8-flash"], modelListable: true, keyUrl: "https://aistudio.google.com/apikey", hint: "aistudio.google.com — free tier available" },
+  { id: "openai", label: "OpenAI", configKey: "tr_openai_api_key", keyRequired: true, defaultModel: "gpt-6-luna", models: ["gpt-6-luna"], modelListable: true, keyUrl: "https://platform.openai.com/api-keys", hint: "platform.openai.com" },
+  { id: "anthropic", label: "Anthropic Claude", configKey: "tr_anthropic_api_key", keyRequired: true, defaultModel: "claude-haiku-5-5", models: ["claude-haiku-5-5"], modelListable: true, keyUrl: "https://console.anthropic.com/settings/keys", hint: "console.anthropic.com" },
+  { id: "deepl", label: "DeepL", configKey: "tr_deepl_api_key", keyRequired: true, defaultModel: "", models: [], modelListable: false, keyUrl: "https://www.deepl.com/your-account/keys", hint: "free keys end with :fx" },
+  { id: "deepseek", label: "DeepSeek", configKey: "tr_deepseek_api_key", keyRequired: true, defaultModel: "deepseek-flash", models: ["deepseek-flash"], modelListable: true, keyUrl: "https://platform.deepseek.com/api_keys", hint: "platform.deepseek.com" },
+  { id: "xai", label: "xAI (Grok)", configKey: "tr_xai_api_key", keyRequired: true, defaultModel: "grok-4.7", models: ["grok-4.7"], modelListable: true, keyUrl: "https://console.x.ai", hint: "console.x.ai" },
+  { id: "mistral", label: "Mistral", configKey: "tr_mistral_api_key", keyRequired: true, defaultModel: "mistral-small-latest", models: ["mistral-small-latest"], modelListable: true, keyUrl: "https://console.mistral.ai/api-keys", hint: "console.mistral.ai" },
+  { id: "openrouter", label: "OpenRouter", configKey: "tr_openrouter_api_key", keyRequired: true, defaultModel: "openai/gpt-6-luna", models: ["openai/gpt-6-luna", "nvidia/nemotron-3.5-lightning:free", "recursive/flint-v1.0:free"], modelListable: true, keyUrl: "https://openrouter.ai/settings/keys", hint: "openrouter.ai — one key, many models" },
+  { id: "cfworkers", label: "Cloudflare AI", configKey: "tr_cloudflare_api_key", keyRequired: true, defaultModel: "@cf/meta/llama-3.1-8b-instruct-fp8", models: ["@cf/meta/llama-3.1-8b-instruct-fp8"], modelListable: true, keyUrl: "https://dash.cloudflare.com/profile/api-tokens", hint: "key format: ACCOUNT_ID|API_TOKEN" },
+  { id: "googletranslate", label: "Google Translate", configKey: "", keyRequired: false, defaultModel: "", models: [], modelListable: false, hint: "no key needed — unofficial free endpoint (Google IP-throttles some datacenter hosts; a keyed provider is the reliable path there)" },
+  { id: "custom", label: "Custom (OpenAI-compatible)", configKey: "tr_custom_api_key", keyRequired: false, defaultModel: "", models: [], modelListable: true, hint: "Ollama / LM Studio / LocalAI — needs base URL + model" },
 ];
 const TR_PROVIDER_IDS_UI = TR_PROVIDERS_UI.map((p) => p.id);
+// Task 466 (owner: "integrate the their built in subtitles provider that
+// doesn't need any api keys like the subtitles database and stremio community
+// subs"): the keyless layer rendered as REAL provider cards with live status
+// chips (the engine has served them since Task 426 — they now SHOW, with an
+// honest up/down probe per layer instead of a silent rider). The other four
+// built-in layers ride the same probe group.
+const KEYLESS_PROVIDERS_UI = [
+  { id: "tsdb", name: "The Subtitle Database", site: "https://api.thesubtitledb.org", hint: "built-in — no key needed · api.thesubtitledb.org (imdb/tmdb lookup, multi-language)" },
+  { id: "scs", name: "Stremio Community Subs", site: "https://stremio-community-subtitles.top", hint: "built-in — no key needed · community hash/filename-matched subs for all languages" },
+];
+const KEYLESS_GROUP_UI = [
+  { id: "osv3", name: "OpenSubtitles V3 (Stremio mirror)" },
+  { id: "osub", name: "OpenSubtitles (anonymous XML-RPC)" },
+  { id: "granite", name: "Granite (keyless scraper)" },
+  { id: "natsuki", name: "Natsuki (keyless scraper)" },
+  { id: "subtitlecat", name: "SubtitleCat (keyless scraper)" },
+];
 
 // Task 450: verdict classes for the test chips — the old binary shape
 // headlined EVERY failure "Invalid", which blamed the owner's VALID Gemini
@@ -3758,6 +3776,21 @@ function App() {
   const [subLangQueryT, setSubLangQueryT] = useState("");
   const [trTest, setTrTest] = useState({});   // per-provider verdict map { [providerId]: {valid,message,latencyMs} }
   const [trTesting, setTrTesting] = useState(null); // Task 453: SET of provider ids currently testing { [id]: true } (null when idle) — the parallel Test button runs several at once
+  // Task 466 (owner: "integrate the ai model selections for all the ai
+  // providers"): per-provider model picks + their LIVE catalogs. trModels
+  // rides the saved config as tr_model_<id> (server: addonConfig
+  // subTranslation.models — the engine's effectiveProvider resolves the pick
+  // ahead of the registry default). trModelLists holds what
+  // /api/subtitles/tr-models loaded through the user's own key; the select
+  // merges curated defaults + the live list.
+  const [trModels, setTrModels] = useState({});
+  const [trModelLists, setTrModelLists] = useState({});
+  const [trModelLoading, setTrModelLoading] = useState({});
+  // Task 466: the keyless-layer live check (The Subtitle Database + Stremio
+  // Community Subtitles + the other built-in layers) — one probe per layer
+  // through its REAL searcher, status chips beside each card.
+  const [keylessCheck, setKeylessCheck] = useState(null);
+  const [keylessChecking, setKeylessChecking] = useState(false);
   // Task 445 (owner): the ONE unified "Test API key" button — true while it
   // walks the whole selected chain provider by provider.
   const [trBatchTesting, setTrBatchTesting] = useState(false);
@@ -4678,6 +4711,17 @@ function App() {
   // (+ borders + slack), the full provider list renders, and the OUTER page
   // scrolls — no inner scrollbar, no cut, no dead strip. The r29 full-bleed
   // CSS (edge-to-edge, no radius) is unchanged.
+  // Task 466: the keyless-layer probe auto-runs ONCE per session the first
+  // time the Subtitles tab opens (one bounded POST — the user sees live
+  // up/down chips without pressing anything; Re-check stays manual after).
+  const keylessAutoRef = useRef(false);
+  useEffect(() => {
+    if (activeTab !== "subtitles" || subtitlesDisabled) return;
+    if (keylessAutoRef.current) return;
+    keylessAutoRef.current = true;
+    checkKeylessLayers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab, subtitlesDisabled]);
   useEffect(() => {
     if (activeTab !== "status") return;
     embedTalkedRef.current = false;
@@ -6023,6 +6067,13 @@ function App() {
     }
     if (String(trCustomUrl || "").trim()) config.tr_custom_url = String(trCustomUrl).trim();
     if (String(trCustomModel || "").trim()) config.tr_custom_model = String(trCustomModel).trim();
+    // Task 466: the per-provider model picks ride as tr_model_<id> — names,
+    // not secrets; they export/sync with the config and the engine resolves
+    // them ahead of the registry defaults.
+    for (const p of TR_PROVIDERS_UI) {
+      const m = String(trModels?.[p.id] || "").trim();
+      if (m && (p.defaultModel || p.modelListable)) config[`tr_model_${p.id}`] = m.slice(0, 120);
+    }
     if (disableDirect) config.disable_direct = "on";
     if (minSizeGb !== "" && Number(minSizeGb) > 0) config.min_size_gb = Number(minSizeGb);
     if (maxSizeGb !== "" && Number(maxSizeGb) > 0) config.max_size_gb = Number(maxSizeGb);
@@ -6175,11 +6226,13 @@ function App() {
     return JSON.stringify(SUB_KEY_IDS.map((id) => (subKeys?.[id] || "").trim()));
   }
   async function runLiveKeyTest() {
+    // Task 466: the test lane rides a BOUNDED fetch (2 attempts, 15s) — the
+    // generic 8×30s ladder let one hung request pin the chips for minutes.
     const r = await fetchResilient("/api/subtitles/test-keys", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, subKeys?.[id] || ""]))),
-    });
+    }, { attempts: 2, timeoutMs: 15000 });
     const data = await r.json();
     const verdicts = data?.results || {};
     setSubTest(verdicts);
@@ -6195,11 +6248,13 @@ function App() {
     subAutoSeqRef.current[id] = seq;
     setSubTestingId(id);
     try {
+      // Task 466: bounded lane (2 attempts / 15s) — a dead network can never
+      // pin the chip past the server's own 9s verdict race.
       const r = await fetchResilient("/api/subtitles/test-keys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ [id]: value }),
-      });
+      }, { attempts: 2, timeoutMs: 15000 });
       const data = await r.json();
       if (subAutoSeqRef.current[id] !== seq) return;
       setSubTest((prev) => ({ ...(prev || {}), [id]: data?.results?.[id] || { provider: id, valid: false, message: "Test request failed", latencyMs: 0 } }));
@@ -6252,20 +6307,26 @@ function App() {
   const trAutoTimersRef = useRef({});
   const trAutoSeqRef = useRef({});
   const trTestedSigsRef = useRef({});
+  const trModelAutoRef = useRef({}); // Task 466: per-provider model-catalog auto-load timers
   function trSigOf(id) {
-    if (id === "custom") return `custom:${trCustomUrl || ""}|${trCustomModel || ""}|${String(trKeys?.[id] || "").trim()}`;
-    return `${id}:${String(trKeys?.[id] || "").trim()}`;
+    // Task 466: the model pick rides the signature — changing the selected
+    // model drops the old verdict and re-verifies against the NEW model.
+    if (id === "custom") return `custom:${trCustomUrl || ""}|${trCustomModel || ""}|${String(trKeys?.[id] || "").trim()}|${String(trModels?.[id] || "").trim()}`;
+    return `${id}:${String(trKeys?.[id] || "").trim()}|${String(trModels?.[id] || "").trim()}`;
   }
   async function autoTestTrProvider(id, keyVal, urlVal, modelVal) {
     const seq = (trAutoSeqRef.current[id] || 0) + 1;
     trAutoSeqRef.current[id] = seq;
     setTrTesting((cur) => ({ ...(cur || {}), [id]: true }));
     try {
+      // Task 466: the SELECTED model rides the test (body.model — the server
+      // builds trCfg.models[id] from it), and the lane is bounded (2 attempts
+      // / 35s — the server's own 30s cap plus one cold-start retry).
       const r = await fetchResilient("/api/subtitles/test-translation", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ provider: id, key: keyVal || "", customUrl: urlVal || "", customModel: modelVal || "" }),
-      });
+        body: JSON.stringify({ provider: id, key: keyVal || "", customUrl: urlVal || "", customModel: modelVal || "", model: String(trModels?.[id] || "").trim() }),
+      }, { attempts: 2, timeoutMs: 35000 });
       const data = await r.json();
       if (trAutoSeqRef.current[id] !== seq) return;
       setTrTest((prev) => ({ ...(prev || {}), [id]: data?.result || { valid: false, message: "Test request failed" } }));
@@ -6279,6 +6340,53 @@ function App() {
         delete next[id];
         return Object.keys(next).length ? next : null;
       });
+    }
+  }
+  // Task 466: the LIVE per-provider model catalog (the real repo's
+  // fetchProviderModels). One /api/subtitles/tr-models call through the
+  // user's own key; the select merges curated + live. Failures surface in
+  // the list as an error entry — never a silent empty.
+  async function loadTrModels(id) {
+    const p = TR_PROVIDERS_UI.find((x) => x.id === id);
+    if (!p || !p.modelListable) return;
+    const keyVal = String(trKeys?.[id] || "").trim();
+    if (p.keyRequired && !keyVal) return;
+    if (id === "custom" && !String(trCustomUrl || "").trim()) return;
+    setTrModelLoading((cur) => ({ ...(cur || {}), [id]: true }));
+    try {
+      const r = await fetchResilient("/api/subtitles/tr-models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ provider: id, key: keyVal, customUrl: String(trCustomUrl || "").trim() }),
+      }, { attempts: 2, timeoutMs: 20000 });
+      const data = await r.json();
+      setTrModelLists((prev) => ({ ...(prev || {}), [id]: { models: Array.isArray(data?.models) ? data.models : [], error: data?.error || "" } }));
+    } catch {
+      setTrModelLists((prev) => ({ ...(prev || {}), [id]: { models: [], error: "Model list request failed" } }));
+    } finally {
+      setTrModelLoading((cur) => {
+        const next = { ...(cur || {}) };
+        delete next[id];
+        return next;
+      });
+    }
+  }
+  // Task 466: the keyless-layer probe (The Subtitle Database + Stremio
+  // Community Subs + the other built-ins) — one REAL search per layer.
+  async function checkKeylessLayers() {
+    if (keylessChecking) return;
+    setKeylessChecking(true);
+    try {
+      const r = await fetchResilient("/api/subtitles/test-keyless", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }, { attempts: 2, timeoutMs: 22000 });
+      const data = await r.json();
+      setKeylessCheck(data?.results || {});
+    } catch {
+      setKeylessCheck({});
+    } finally {
+      setKeylessChecking(false);
     }
   }
   useEffect(() => {
@@ -6307,7 +6415,26 @@ function App() {
       }, 800);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trKeys, trCustomUrl, trCustomModel, trProvider, trProviders, trMulti, trEnabled]);
+  }, [trKeys, trCustomUrl, trCustomModel, trProvider, trProviders, trMulti, trEnabled, trModels]);
+  // Task 466: a model change with NO key change still re-verifies (the sig
+  // includes the pick) — and the catalog for a listable provider auto-loads
+  // once its key is usable (the reference repo's silent fetchProviderModels).
+  useEffect(() => {
+    if (!trEnabled) return;
+    const ids = new Set([trProvider, ...(trMulti ? trProviders : [])]);
+    ids.forEach((id) => {
+      const p = TR_PROVIDERS_UI.find((x) => x.id === id);
+      if (!p || !p.modelListable) return;
+      if (trModelLists?.[id]) return; // already loaded this session
+      const keyVal = String(trKeys?.[id] || "").trim();
+      if (p.keyRequired && !keyVal) return;
+      if (id === "custom" && !String(trCustomUrl || "").trim()) return;
+      const t = setTimeout(() => loadTrModels(id), 600);
+      clearTimeout(trModelAutoRef.current[id]);
+      trModelAutoRef.current[id] = t;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trKeys, trCustomUrl, trProvider, trProviders, trMulti, trEnabled, trModelLists]);
   function ensureSubtitleWipeGuard() {
     // Task 423 WIPE GUARD — first save that would ERASE saved subtitle
     // settings asks once (the codebase's press-then-confirm pattern). The
@@ -8755,6 +8882,17 @@ function App() {
     })());
     setTrCustomUrl(typeof config.tr_custom_url === "string" ? config.tr_custom_url : "");
     setTrCustomModel(typeof config.tr_custom_model === "string" ? config.tr_custom_model : "");
+    // Task 466: the per-provider model picks restore with the AI state —
+    // a saved pick re-selects itself in the model dropdown (catalog lists
+    // re-load lazily; the pick itself needs no catalog).
+    setTrModels((() => {
+      const next = {};
+      for (const p of TR_PROVIDERS_UI) {
+        const v = typeof config[`tr_model_${p.id}`] === "string" ? config[`tr_model_${p.id}`].trim().slice(0, 120) : "";
+        if (v) next[p.id] = v;
+      }
+      return next;
+    })());
     // Task 429: the learn pair restores with the AI state (same full-shape
     // rule — absent fields are the defaults; codes filter against the table).
     setTrLearnEnabled(config.tr_learn_enabled === "on" || config.tr_learn_enabled === true);
@@ -9908,8 +10046,17 @@ function App() {
                               ? h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" } }, "Testing…")
                               : subTest?.[p.id]?.valid
                                 ? h("span", { className: "subkey-chip is-ok", title: `${subTest[p.id].message}${subTest[p.id].latencyMs ? ` · ${subTest[p.id].latencyMs}ms` : ""}` }, "Valid")
+                                // Task 466: a set key with NO verdict yet reads
+                                // honest grey "Untested" — the old shape
+                                // headlined it red "Invalid" (a lie during
+                                // the auto-test window and after any request
+                                // hiccup); real verdicts now carry the
+                                // server's own class (Invalid/Quota/Busy/
+                                // Restricted/Error).
                                 : (subKeys?.[p.id] || "").trim()
-                                ? h("span", { className: `subkey-chip ${subTest?.[p.id] ? (TR_CHIP_CLASS[trVerdictClass(subTest[p.id])] || "is-bad") : "is-bad"}`, title: subTest?.[p.id] ? subTest[p.id].message : "Testing failed or not yet tested — paste the key again to retest" }, subTest?.[p.id] ? (TR_CHIP_TEXT[trVerdictClass(subTest[p.id])] || "Invalid") : "Invalid")
+                                ? (subTest?.[p.id]
+                                  ? h("span", { className: `subkey-chip ${TR_CHIP_CLASS[trVerdictClass(subTest[p.id])] || "is-bad"}`, title: `${subTest[p.id].message || ""}${subTest[p.id].latencyMs ? ` · ${subTest[p.id].latencyMs}ms` : ""}` }, TR_CHIP_TEXT[trVerdictClass(subTest[p.id])] || "Invalid")
+                                  : h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" }, title: "Real-time test runs automatically (or press Test API key)" }, "Untested"))
                                 : h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" }, title: "Optional — the built-in keyless layers already serve every language; a key only deepens coverage" }, "Optional"),
                             h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Get key"),
                           ),
@@ -9924,6 +10071,51 @@ function App() {
                         h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, p.hint),
                       ),
                     ),
+                  ),
+                  // ── Task 466: the built-in KEYLESS layer as visible cards
+                  // (owner: "integrate the their built in subtitles provider
+                  // that doesn't need any api keys like the subtitles database
+                  // and stremio community subs. Make sure it works and returns
+                  // subtitles for all languages"). The engine has served these
+                  // layers on every install since Task 426 — they now SHOW
+                  // with honest real-time status (one REAL search per layer
+                  // through the Check button) instead of riding silently.
+                  // No key box — there is nothing to paste; the chip is the
+                  // layer's live health.
+                  h("div", { style: { display: "grid", gap: "10px", marginTop: "12px" } },
+                    h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", flexWrap: "wrap" } },
+                      h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.8rem", color: "var(--subtle)", fontWeight: 600, textTransform: "uppercase", letterSpacing: "0.04em" } }, "Built-in keyless providers — no key needed"),
+                      h("button", {
+                        className: "button", type: "button", disabled: keylessChecking || subtitlesDisabled,
+                        onClick: checkKeylessLayers,
+                      }, keylessChecking ? "Checking layers…" : keylessCheck ? "Re-check layers" : "Check layers"),
+                    ),
+                    KEYLESS_PROVIDERS_UI.map((p) => {
+                      const v = keylessCheck?.[p.id];
+                      const cls = !v ? null : v.ok ? "is-ok" : "is-bad";
+                      const text = !v ? "Ready" : v.ok ? (v.candidates > 0 ? `Ready · ${v.candidates}` : "Ready") : "Error";
+                      return h("div", { key: p.id, style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },
+                        h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
+                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } }, p.name),
+                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0 } },
+                            h("span", {
+                              className: `subkey-chip${cls ? ` ${cls}` : ""}`,
+                              style: !v ? { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" } : undefined,
+                              title: v ? (v.ok ? `upstream answered in ${v.latencyMs}ms — ${v.candidates} candidate(s) for the probe title` : v.message || "layer unreachable") : "Press Check layers for a live probe",
+                            }, text),
+                            h("a", { href: p.site, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Site"),
+                          ),
+                        ),
+                        h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, p.hint),
+                      );
+                    }),
+                    keylessCheck ? h("span", { style: { color: "var(--subtle)", fontSize: "0.72rem" } },
+                      `Also riding every install: ${KEYLESS_GROUP_UI.map((g) => {
+                        const v = keylessCheck[g.id];
+                        return `${g.name} ${v ? (v.ok ? "up" : "down") : "…"}`;
+                      }).join(" · ")}`,
+                    ) : h("span", { style: { color: "var(--subtle)", fontSize: "0.72rem" } },
+                      `Also riding every install: ${KEYLESS_GROUP_UI.map((g) => g.name).join(" · ")}`),
                   ),
                   // ── Test API key — after ALL provider key boxes, above the
                   // language lists (user order). Real-time verdicts: the
@@ -9944,7 +10136,7 @@ function App() {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, subKeys?.[id] || ""]))),
-                          });
+                          }, { attempts: 2, timeoutMs: 15000 }); // Task 466: bounded lane
                           const data = await r.json();
                           setSubTest(data?.results || {});
                           setSubTestSig(subKeysSignature()); // Task 267: save gate freshness
@@ -10194,6 +10386,50 @@ function App() {
                           h("input", { type: "text", value: trCustomModel, placeholder: "Model name (e.g. qwen2.5:7b)", "aria-label": "Custom provider model", onChange: (e) => setTrCustomModel(e.target.value) }),
                           h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, "Private/loopback addresses are refused; https required."),
                         ) : null,
+                        // ── Task 466: per-provider AI MODEL SELECTION (owner:
+                        // "integrate the ai model selections for all the ai
+                        // providers … selectable for different ai models for
+                        // each of the ai providers") — the exact feature the
+                        // real repo has. "" rides the registry default; a pick
+                        // saves as tr_model_<id> and BOTH the test button and
+                        // real jobs translate with it. The list = curated
+                        // defaults + the LIVE catalog loaded through the user's
+                        // own key (Load button; auto-loads once per session).
+                        (p.defaultModel || p.modelListable) && p.id !== "custom" ? (() => {
+                          const live = trModelLists?.[p.id];
+                          const opts = [];
+                          const seen = new Set();
+                          const pushOpt = (m) => { if (m && !seen.has(m)) { seen.add(m); opts.push(m); } };
+                          pushOpt(p.defaultModel || "");
+                          (p.models || []).forEach(pushOpt);
+                          (Array.isArray(live?.models) ? live.models : []).forEach(pushOpt);
+                          const picked = String(trModels?.[p.id] || "");
+                          if (picked && !seen.has(picked)) opts.push(picked); // a saved pick outside the current catalog stays selectable
+                          return h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
+                            h("select", {
+                              className: "tr-model-select",
+                              value: picked,
+                              "aria-label": `${p.label} AI model`,
+                              onChange: (e) => setTrModels((prev) => {
+                                const next = { ...(prev || {}) };
+                                const v = String(e.target.value || "").trim();
+                                if (v) next[p.id] = v; else delete next[p.id];
+                                return next;
+                              }),
+                              style: { flex: "1 1 auto", minWidth: 0 },
+                            },
+                              h("option", { value: "" }, p.defaultModel ? `Provider default (${p.defaultModel})` : "Provider default"),
+                              opts.filter(Boolean).map((m) => h("option", { key: m, value: m }, m)),
+                              live?.error ? h("option", { value: "", disabled: true }, `⚠ list failed: ${live.error.slice(0, 60)}`) : null,
+                              trModelLoading?.[p.id] ? h("option", { value: "", disabled: true }, "Loading live models…") : null,
+                            ),
+                            p.modelListable ? h("button", {
+                              className: "button", type: "button", title: "Load this provider's live model list (uses your key server-side, never stored in the page)",
+                              disabled: !!trModelLoading?.[p.id] || (p.keyRequired && !String(trKeys?.[p.id] || "").trim()) || (p.id === "custom" && !String(trCustomUrl || "").trim()),
+                              onClick: () => loadTrModels(p.id),
+                            }, trModelLoading?.[p.id] ? "Loading…" : (live ? "Reload" : "Load models")) : null,
+                          );
+                        })() : null,
                         h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, p.hint),
                       )),
                     // ── Task 445 (owner: "add test Api key option for all
