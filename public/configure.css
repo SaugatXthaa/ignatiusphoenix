@@ -1636,6 +1636,13 @@
         color: var(--warn);
         background: color-mix(in srgb, var(--warn) 14%, transparent);
       }
+      /* Task 474: "Retry" — the test could not COMPLETE (network drop, shared
+         burst guard, waking instance). Muted grey like Testing…/Untested: an
+         honest non-verdict, never a red lie about the key. */
+      .subkey-chip.is-muted {
+        color: var(--muted);
+        background: color-mix(in srgb, var(--muted) 12%, transparent);
+      }
 
       /* Task 466: per-provider AI model select — the same field look as the
          key inputs it sits beside (the scenario-field vocabulary), with a

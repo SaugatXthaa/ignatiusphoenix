@@ -508,7 +508,7 @@ ok(idx.includes("makeCount ? `make=${makeCount}` : null"), 'route: debug header 
 const ui = readFileSync(join(ROOT, 'public/configure.js'), 'utf8');
 ok(ui.includes('subsro: ""') && ui.includes('"AI Translation"') && ui.includes('test-translation'), 'UI: Subs.ro box + AI Translation section + test route');
 ok(ui.includes('"Multiple providers"') && ui.includes('"Multiple AI providers"'), 'UI: the Multiple-providers tick box present');
-ok(ui.includes('(primary)') && !ui.includes('(failover)'), 'UI: per-provider key boxes carry (primary) labels — Task 470 multi-primary, the failover wording is GONE');
+ok(!ui.includes('(primary)') && !ui.includes('(failover)') && ui.includes('`${p.label} API key`'), 'UI: per-provider key boxes carry PLAIN "X API key" labels — Task 474 removed the old primary-suffix tag (every picked provider is primary by design); the failover wording stays GONE');
 ok(!ui.includes('Model override (default:') && !ui.includes('"Fallback provider"') && !ui.includes('"Translation workflow"') && !ui.includes('"Bypass cache"') && !ui.includes('Source languages (translate from)'), 'UI: the five REMOVED Task-428 detail groups stay GONE (432: Target languages is back — pinned present in section 16)');
 ok(ui.includes('"Learn mode on/off"') && ui.includes('"Select learn languages"'), 'UI: the Task-429 Learn Mode toggle + chooser present (below the Secondary language)');
 ok(ui.indexOf('"Learn mode on/off"') > ui.indexOf('"Select secondary languages"') && ui.indexOf('"Learn mode on/off"') < ui.indexOf('"Dual subtitles on/off"'), 'UI: learn block sits between the Secondary dropdown and the Dual row');
@@ -779,8 +779,8 @@ ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their 
   // The UI renders the class headlines from the stamped verdict (or classifies
   // from the message itself for subtitle-provider verdicts / cached servers).
   const ui = readFileSync(join(ROOT, 'public', 'configure.js'), 'utf8');
-  ok(ui.includes('const TR_CHIP_TEXT = { valid: "Valid", auth: "Invalid", quota: "Quota", capacity: "Busy", restricted: "Restricted", error: "Error" }'), '450 UI: headline map is pinned');
-  ok(ui.includes('const TR_CHIP_CLASS = { valid: "is-ok", auth: "is-bad", quota: "is-warn", capacity: "is-warn", restricted: "is-warn", error: "is-bad" }'), '450 UI: chip color map is pinned');
+  ok(ui.includes('const TR_CHIP_TEXT = { valid: "Valid", auth: "Invalid", quota: "Quota", capacity: "Busy", restricted: "Restricted", error: "Error", retry: "Retry" }'), '450 UI: headline map is pinned (474: + retry)');
+  ok(ui.includes('const TR_CHIP_CLASS = { valid: "is-ok", auth: "is-bad", quota: "is-warn", capacity: "is-warn", restricted: "is-warn", error: "is-bad", retry: "is-muted" }'), '450 UI: chip color map is pinned (474: + retry/is-muted)');
   ok(ui.includes('TR_CHIP_TEXT[trVerdictClass(trTest[p.id])]'), '450 UI: the AI chip renders the class headline');
   ok(ui.includes('TR_CHIP_CLASS[trVerdictClass(subTest[p.id])]'), '450 UI: the subtitle chip renders the class color');
   ok(ui.includes('API key not valid/i.test(m)'), '450 UI: client fallback classifier covers the auth shape');

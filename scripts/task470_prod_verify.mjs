@@ -11,7 +11,7 @@ const RANGES = { ne: [0x0900, 0x097f], dz: [0x0f00, 0x0fff] };
 // ① UI markers
 const cfg = await fetch(`${BASE}/public/configure.js?v=${Date.now()}`, { signal: AbortSignal.timeout(30000) }).catch(() => null);
 const ct = cfg ? await cfg.text().catch(() => '') : '';
-console.log(`1 served-configure   : ${ct.length}B tooltip-noFailover=${ct.includes('no failover, no substitution')} primaryLabels=${ct.includes('(primary)')} failoverGone=${!ct.includes('(failover)')}`);
+console.log(`1 served-configure   : ${ct.length}B tooltip-noFailover=${ct.includes('no failover, no substitution')} primaryTagsGone=${!ct.includes('(primary)')} failoverGone=${!ct.includes('(failover)')}`);
 
 // ② mint multi (owner-default store rung supplies the sid; query carries keys + chain)
 const q = new URLSearchParams({

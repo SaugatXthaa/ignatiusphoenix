@@ -69,7 +69,7 @@ function tskip(name) { skip += 1; console.log(`  SKIP ${name}`); }
   t('A33 extractor registered in createExtractors', ewiring.includes('new GotakuExtractor(fetcher, logger)'), 'wiring');
   const registry = fs.readFileSync(`${ROOT}/src/utils/sourceRegistry.cjs`, 'utf8');
   t('A34 SOURCE_ADDED_AT carries gotaku', registry.includes("gotaku: '2026-11-04T00:00:00Z'"), 'added-at');
-  t('A35 version bumped to 1.9.264', fs.readFileSync(`${ROOT}/src/index.js`, 'utf8').includes("const VERSION = '1.9.264';"), 'version');
+  t('A35 version bumped to 1.9.265', fs.readFileSync(`${ROOT}/src/index.js`, 'utf8').includes("const VERSION = '1.9.265';"), 'version');
 }
 
 // ── Part B: offline crypto vectors (MEASURED, task448_gotaku_*.mjs) ──────────

@@ -1585,8 +1585,8 @@ const trVerdictClass = (v) => {
   if (/HTTP 5\d\d\b|high demand|aborted due to timeout|timed out|timeout/i.test(m)) return "capacity";
   return "error";
 };
-const TR_CHIP_TEXT = { valid: "Valid", auth: "Invalid", quota: "Quota", capacity: "Busy", restricted: "Restricted", error: "Error" };
-const TR_CHIP_CLASS = { valid: "is-ok", auth: "is-bad", quota: "is-warn", capacity: "is-warn", restricted: "is-warn", error: "is-bad" };
+const TR_CHIP_TEXT = { valid: "Valid", auth: "Invalid", quota: "Quota", capacity: "Busy", restricted: "Restricted", error: "Error", retry: "Retry" };
+const TR_CHIP_CLASS = { valid: "is-ok", auth: "is-bad", quota: "is-warn", capacity: "is-warn", restricted: "is-warn", error: "is-bad", retry: "is-muted" };
 // Task 268 (user): the Subtitles save-gate warning shows this EXACT text,
 // same to same, never reworded — "for subtitle warning only" (no other
 // warning text in the app may change).
@@ -5808,11 +5808,15 @@ function App() {
   async function runLiveKeyTest() {
     // Task 466: the test lane rides a BOUNDED fetch (2 attempts, 15s) — the
     // generic 8×30s ladder let one hung request pin the chips for minutes.
+    // Task 474: a non-200 reply (429 burst guard / waking instance / 5xx)
+    // throws — a transport failure must never wipe the boards into fake
+    // verdicts; the callers' catches now paint honest "Retry" chips.
     const r = await fetchResilient("/api/subtitles/test-keys", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, subKeys?.[id] || ""]))),
     }, { attempts: 2, timeoutMs: 15000 });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const data = await r.json();
     const verdicts = data?.results || {};
     setSubTest(verdicts);
@@ -5823,10 +5827,22 @@ function App() {
   // Only that provider's verdict is merged back — a partial response can
   // never clobber the other providers' verdicts. A per-provider sequence
   // guard means an older in-flight reply never overwrites a newer verdict.
-  async function autoTestSubKey(id, value) {
+  async function autoTestSubKey(id, value, attempt = 0) {
     const seq = (subAutoSeqRef.current[id] || 0) + 1;
     subAutoSeqRef.current[id] = seq;
     setSubTestingId(id);
+    // Task 474 (owner: "fix this valid/invalid ... to show real time valid/
+    // invalid ... without any mistakes"): a test that never COMPLETED is not
+    // a verdict. A transport failure (HTTP non-200 — the shared 429 burst
+    // guard, a waking instance, 5xx — or a dropped mobile connection) used to
+    // land as a red "Error" chip that was marked tested BEFORE the fetch, so
+    // it never self-corrected and read as a lie until the manual Test press.
+    // Now: bounded self-heal — two spaced retries while the chip honestly
+    // reads "Testing…"; if all attempts fail the chip reads muted "Retry"
+    // (never a fake Invalid/Error) and the tested signature stays cleared so
+    // the next trigger re-verifies. Real server verdicts (valid/auth/quota/
+    // capacity/restricted/error) are untouched and always win.
+    let failed = false;
     try {
       // Task 466: bounded lane (2 attempts / 15s) — a dead network can never
       // pin the chip past the server's own 9s verdict race.
@@ -5835,15 +5851,23 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ [id]: value }),
       }, { attempts: 2, timeoutMs: 15000 });
-      const data = await r.json();
-      if (subAutoSeqRef.current[id] !== seq) return;
-      setSubTest((prev) => ({ ...(prev || {}), [id]: data?.results?.[id] || { provider: id, valid: false, message: "Test request failed", latencyMs: 0 } }));
+      const data = await r.json().catch(() => null);
+      if (subAutoSeqRef.current[id] !== seq) return; // a newer test owns this chip
+      if (r.ok && data?.results?.[id]) {
+        setSubTest((prev) => ({ ...(prev || {}), [id]: data.results[id] }));
+      } else failed = true;
     } catch {
       if (subAutoSeqRef.current[id] !== seq) return;
-      setSubTest((prev) => ({ ...(prev || {}), [id]: { provider: id, valid: false, message: "Test request failed", latencyMs: 0 } }));
-    } finally {
-      if (subAutoSeqRef.current[id] === seq) setSubTestingId((cur) => (cur === id ? null : cur));
+      failed = true;
     }
+    if (failed) {
+      if (attempt < 2) {
+        setTimeout(() => { if (subAutoSeqRef.current[id] === seq) autoTestSubKey(id, value, attempt + 1); }, attempt === 0 ? 4000 : 10000);
+        return; // the chip stays "Testing…" — a test genuinely is still running
+      }
+      setSubTest((prev) => ({ ...(prev || {}), [id]: { provider: id, valid: false, verdictClass: "retry", message: "Couldn't complete the live test (network or server busy) — press Test API key to try again", latencyMs: 0 } }));
+    }
+    if (subAutoSeqRef.current[id] === seq) setSubTestingId((cur) => (cur === id ? null : cur));
   }
   // Task 268: key edits (paste/type/clear/restore) drive the chip in real
   // time — 900ms after the last keystroke the key is tested against its
@@ -5894,10 +5918,18 @@ function App() {
     if (id === "custom") return `custom:${trCustomUrl || ""}|${trCustomModel || ""}|${String(trKeys?.[id] || "").trim()}|${String(trModels?.[id] || "").trim()}`;
     return `${id}:${String(trKeys?.[id] || "").trim()}|${String(trModels?.[id] || "").trim()}`;
   }
-  async function autoTestTrProvider(id, keyVal, urlVal, modelVal) {
+  async function autoTestTrProvider(id, keyVal, urlVal, modelVal, attempt = 0) {
     const seq = (trAutoSeqRef.current[id] || 0) + 1;
     trAutoSeqRef.current[id] = seq;
     setTrTesting((cur) => ({ ...(cur || {}), [id]: true }));
+    // Task 474: the twin of the subtitle-side honest retry — a transport
+    // failure (HTTP non-200 or a dropped connection) is NOT a verdict. Two
+    // spaced self-heal retries keep the chip on "Testing…"; after that the
+    // chip reads muted "Retry" with the reason in its title, never a fake
+    // red "Error", and the tested signature stays cleared so the next
+    // trigger (edit, login, reopen) re-verifies. Real server verdicts
+    // (valid/auth/quota/capacity/restricted/error) land unchanged.
+    let failed = false;
     try {
       // Task 466: the SELECTED model rides the test (body.model — the server
       // builds trCfg.models[id] from it), and the lane is bounded (2 attempts
@@ -5907,20 +5939,105 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ provider: id, key: keyVal || "", customUrl: urlVal || "", customModel: modelVal || "", model: String(trModels?.[id] || "").trim() }),
       }, { attempts: 2, timeoutMs: 35000 });
-      const data = await r.json();
-      if (trAutoSeqRef.current[id] !== seq) return;
-      setTrTest((prev) => ({ ...(prev || {}), [id]: data?.result || { valid: false, message: "Test request failed" } }));
+      const data = await r.json().catch(() => null);
+      if (trAutoSeqRef.current[id] !== seq) return; // a newer test owns this chip
+      if (r.ok && data?.result) {
+        setTrTest((prev) => ({ ...(prev || {}), [id]: data.result }));
+      } else failed = true;
     } catch {
       if (trAutoSeqRef.current[id] !== seq) return;
-      setTrTest((prev) => ({ ...(prev || {}), [id]: { valid: false, message: "Test request failed" } }));
-    } finally {
-      if (trAutoSeqRef.current[id] === seq) setTrTesting((cur) => {
-        if (!cur || !cur[id]) return cur;
-        const next = { ...cur };
-        delete next[id];
-        return Object.keys(next).length ? next : null;
-      });
+      failed = true;
     }
+    if (failed) {
+      if (attempt < 2) {
+        setTimeout(() => { if (trAutoSeqRef.current[id] === seq) autoTestTrProvider(id, keyVal, urlVal, modelVal, attempt + 1); }, attempt === 0 ? 4000 : 10000);
+        return; // the chip stays "Testing…" — a test genuinely is still running
+      }
+      setTrTest((prev) => ({ ...(prev || {}), [id]: { valid: false, verdictClass: "retry", message: "Couldn't complete the live test (network or server busy) — press Test API key to try again" } }));
+    }
+    if (trAutoSeqRef.current[id] === seq) setTrTesting((cur) => {
+      if (!cur || !cur[id]) return cur;
+      const next = { ...cur };
+      delete next[id];
+      return Object.keys(next).length ? next : null;
+    });
+  }
+  // ── Task 474 (owner: "when user login the uuid credentials, make it
+  // automatically test api keys for all subtitles providers, and ai
+  // translation providers that are configured once every time user login …
+  // show real time valid/invalid without any mistakes") ──
+  // ONE deterministic verification pass fired from the login success path:
+  // the five subtitle keys ride ONE batched request (the exact Test-button
+  // lane) and every SELECTED keyed AI provider verifies through its own lane,
+  // staggered 250ms apart (a paced sequence, never a same-instant burst).
+  // Signatures are pre-marked FROM THE SERVER CONFIG MAP — the only truthful
+  // source here (the closure's state is still the pre-restore copy) — so the
+  // hydration effects' pending timers stand down instead of double-firing;
+  // each configured key is tested exactly once per login. Failures self-heal
+  // through the auto-test retry law; nothing here can fake a verdict.
+  function scheduleLoginKeyTests(cfg) {
+    if (!cfg || typeof cfg !== "object") return;
+    // Subtitles: one batched request for all five keys (skipped when the tab
+    // is disabled — the chips are greyed and the auto-test law skips them).
+    const subDisabled = cfg.subtitles_disabled === "on" || cfg.subtitles_disabled === true;
+    const subBody = Object.fromEntries(SUB_PROVIDERS_UI.map((p) => [p.id, typeof cfg[p.configKey] === "string" ? cfg[p.configKey] : ""]));
+    if (!subDisabled && Object.values(subBody).some((v) => String(v || "").trim())) {
+      SUB_KEY_IDS.forEach((id) => {
+        clearTimeout(subAutoTimersRef.current[id]);
+        subTestedSigsRef.current[id] = `${id}:${String(subBody[id] || "").trim()}`;
+      });
+      const runLoginSubBatch = async (attempt = 0) => {
+        setSubTesting(true);
+        try {
+          const r = await fetchResilient("/api/subtitles/test-keys", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(subBody),
+          }, { attempts: 2, timeoutMs: 15000 });
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          const data = await r.json();
+          setSubTest(data?.results || {});
+          // Task 474: the freshness sig derives from the SERVER config map,
+          // NOT subKeysSignature() — this closure still holds the pre-restore
+          // state, and the batch lands seconds before React re-renders.
+          setSubTestSig(JSON.stringify(SUB_KEY_IDS.map((id) => String(subBody[id] || "").trim())));
+          setSubTesting(false);
+        } catch {
+          // transport failure: two spaced self-heal retries while the chips
+          // honestly read Testing…; exhausted → the boards stay empty (grey
+          // Untested) — a failed probe never paints fake verdicts.
+          if (attempt < 2) { setTimeout(() => { void runLoginSubBatch(attempt + 1); }, attempt === 0 ? 4000 : 10000); return; }
+          setSubTesting(false);
+        }
+      };
+      runLoginSubBatch();
+    }
+    // AI translation: only when the feature is on; every SELECTED provider
+    // with a usable key verifies (leader + multi extras), 250ms apart.
+    const trOn = cfg.tr_enabled === "on" || cfg.tr_enabled === true;
+    if (!trOn) return;
+    const leader = TR_PROVIDER_IDS_UI.includes(String(cfg.tr_provider || "")) ? String(cfg.tr_provider) : "gemini";
+    const multi = cfg.tr_multi === "on" || cfg.tr_multi === true;
+    const extras = (Array.isArray(cfg.tr_providers) ? cfg.tr_providers : String(cfg.tr_providers || "").split(","))
+      .map((s) => String(s || "").trim().toLowerCase()).filter((s) => TR_PROVIDER_IDS_UI.includes(s));
+    const customReady = String(cfg.tr_custom_url || "").trim() && String(cfg.tr_custom_model || "").trim();
+    let delay = 0;
+    [...new Set([leader, ...(multi ? extras : [])])].forEach((id) => {
+      const p = TR_PROVIDERS_UI.find((x) => x.id === id);
+      if (!p || !p.configKey) return; // keyless providers — the chip already reads Keyless
+      const keyVal = typeof cfg[p.configKey] === "string" ? cfg[p.configKey].trim() : "";
+      if (!keyVal && !(id === "custom" && customReady)) return; // nothing to verify
+      const modelVal = typeof cfg[`tr_model_${id}`] === "string" ? cfg[`tr_model_${id}`].trim().slice(0, 120) : "";
+      // the sig MUST byte-match what trSigOf computes from the POST-render
+      // state, or the hydration effect would drop the verdict and re-fire
+      const sig = id === "custom"
+        ? `custom:${String(cfg.tr_custom_url || "")}|${String(cfg.tr_custom_model || "")}|${keyVal}|${modelVal}`
+        : `${id}:${keyVal}|${modelVal}`;
+      clearTimeout(trAutoTimersRef.current[id]);
+      trTestedSigsRef.current[id] = sig;
+      setTimeout(() => { if (trTestedSigsRef.current[id] === sig) autoTestTrProvider(id, keyVal, String(cfg.tr_custom_url || ""), String(cfg.tr_custom_model || "")); }, delay);
+      delay += 250;
+    });
   }
   // Task 466: the LIVE per-provider model catalog (the real repo's
   // fetchProviderModels). One /api/subtitles/tr-models call through the
@@ -6638,6 +6755,13 @@ function App() {
       // the saved config's formatter templates, versions and activated
       // marker (server copy only).
       applyServerConfig(restoreConfig || {}, { libraries: true });
+      // Task 474 (owner): EVERY UUID login verifies all configured keys once —
+      // subtitle providers through one batched lane, the selected AI
+      // translation providers through their staggered lanes — so the chips
+      // carry real-time Valid/Invalid the moment the screen lands, with no
+      // manual Test press. Sig pre-marking keeps the hydration effects from
+      // double-firing the same tests.
+      scheduleLoginKeyTests(restoreConfig || {});
       // Task 285 r14: stash the account's stored security email — the Account
       // tab's field shows THIS ("Not set" when null) and edits save through
       // the dedicated /api/account/security-email endpoint.
@@ -9633,11 +9757,17 @@ function App() {
                   h("div", { style: { display: "grid", gap: "10px" } },
                     SUB_PROVIDERS_UI.map((p) =>
                       h("div", { key: p.id, style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },
-                        h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
-                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } },
+                        // Task 474 (owner: valid/invalid must "show exactly in
+                        // vertical line from providers name"): flex-START pins
+                        // the badge cluster to the name's FIRST line — a long
+                        // name that wraps no longer drags its chip half a row
+                        // down — and the cluster never shrinks, so every chip
+                        // sits on one clean vertical edge across all cards.
+                        h("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "8px" } },
+                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.9rem", color: "var(--text)", fontWeight: 600, flex: "1 1 auto", minWidth: 0 } },
                             p.name,
                           ),
-                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0 } },
+                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0, flexShrink: 0 } },
                             // Task 268 (user): the verdict lives HERE — beside
                             // Get key INSIDE the box. "Valid" only when the
                             // live test passed; "Invalid" when the key is
@@ -9740,11 +9870,14 @@ function App() {
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, subKeys?.[id] || ""]))),
                           }, { attempts: 2, timeoutMs: 15000 }); // Task 466: bounded lane
+                          if (!r.ok) throw new Error(`HTTP ${r.status}`); // Task 474: transport failure ≠ verdict
                           const data = await r.json();
                           setSubTest(data?.results || {});
                           setSubTestSig(subKeysSignature()); // Task 267: save gate freshness
                         } catch {
-                          setSubTest(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, { provider: id, valid: false, message: "Test request failed", latencyMs: 0 }])));
+                          // Task 474: honest "Retry" chips — a failed probe never
+                          // reads as a red Invalid/Error lie about the keys.
+                          setSubTest(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, { provider: id, valid: false, verdictClass: "retry", message: "Couldn't complete the live test (network or server busy) — try again", latencyMs: 0 }])));
                           setSubTestSig(subKeysSignature());
                         } finally {
                           setSubTesting(false);
@@ -9961,9 +10094,15 @@ function App() {
                       .map((id) => TR_PROVIDERS_UI.find((x) => x.id === id))
                       .filter(Boolean)
                       .map((p) => h("div", { key: p.id, style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },
-                        h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
-                          h("span", { style: { fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } },
-                            `${p.label} API key${trMulti ? " (primary)" : ""}`),
+                        // Task 474: the old primary-suffix tag is REMOVED (owner order)
+                        // — every picked provider is already primary by design,
+                        // the label is just the provider's own. The badge cluster
+                        // pins to the name's FIRST line (flex-start + no
+                        // shrink), the same vertical-edge law as the five
+                        // subtitle cards above.
+                        h("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "8px" } },
+                          h("span", { style: { fontSize: "0.9rem", color: "var(--text)", fontWeight: 600, flex: "1 1 auto", minWidth: 0 } },
+                            `${p.label} API key`),
                           // Task 445 (owner: "add get key option like subtitles
                           // providers"): the verdict chip + the official Get
                           // key link live in the box header — the SAME
@@ -9971,9 +10110,20 @@ function App() {
                           // (chip beside Get key INSIDE the box). googletranslate
                           // and custom are keyless: honest Keyless chip, no
                           // link (there is no official key page).
-                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0 } },
-                            h("span", { className: `subkey-chip${trTest?.[p.id] ? ` ${TR_CHIP_CLASS[trVerdictClass(trTest[p.id])] || "is-bad"}` : ""}`, title: trTest?.[p.id]?.message || "" },
-                              trTesting?.[p.id] ? "Testing\u2026" : trTest?.[p.id] ? (TR_CHIP_TEXT[trVerdictClass(trTest[p.id])] || "Invalid") : (p.configKey ? (String(trKeys?.[p.id] || "").trim() ? "Untested" : "Optional") : "Keyless")),
+                          // Task 474: the old optional placeholder chip is REMOVED
+                          // (owner order) — a keyed box with nothing pasted
+                          // simply carries no chip; Untested/Keyless/real
+                          // verdicts unchanged.
+                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0, flexShrink: 0 } },
+                            trTesting?.[p.id]
+                              ? h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" } }, "Testing\u2026")
+                              : trTest?.[p.id]
+                                ? h("span", { className: `subkey-chip ${TR_CHIP_CLASS[trVerdictClass(trTest[p.id])] || "is-bad"}`, title: trTest[p.id].message || "" }, TR_CHIP_TEXT[trVerdictClass(trTest[p.id])] || "Invalid")
+                                : (!p.configKey)
+                                  ? h("span", { className: "subkey-chip", title: "No key needed — this provider rides keyless" }, "Keyless")
+                                  : (String(trKeys?.[p.id] || "").trim()
+                                    ? h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" }, title: "Real-time test runs automatically (or press Test API key)" }, "Untested")
+                                    : null),
                             p.keyUrl ? h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Get key") : null,
                           ),
                         ),
