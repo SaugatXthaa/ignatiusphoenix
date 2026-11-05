@@ -10327,7 +10327,7 @@ function App() {
                     // providers"). Unticking clears the extra picks — the
                     // single-provider state stays honest.
                     h("div", { className: "option-row" },
-                      h("span", { className: "option-label" }, "Multiple providers", h("span", { className: "help-icon", "data-tooltip": "Tick to pick several AI providers: a failed translation batch fails over to the next picked provider, in picked order. Every picked provider carries its own API key box below." }, "?")),
+                      h("span", { className: "option-label" }, "Multiple providers", h("span", { className: "help-icon", "data-tooltip": "Tick to pick several AI providers: EVERY picked provider is primary — each returns its own translated subtitle track per target language (Task 470: no failover, no substitution). Every picked provider carries its own API key box below." }, "?")),
                       h("input", { type: "checkbox", "aria-label": "Multiple AI providers", checked: trMulti, onChange: (e) => { const on = e.target.checked; setTrMulti(on); if (!on) setTrProviders([]); }, style: { width: "18px", height: "18px", accentColor: "var(--accent, #60a5fa)", cursor: "pointer", flexShrink: 0 } }),
                     ),
                     // Provider picker — pill cards. Single-select while the
@@ -10385,7 +10385,7 @@ function App() {
                       .map((p) => h("div", { key: p.id, style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },
                         h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
                           h("span", { style: { fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } },
-                            `${p.label} API key${trMulti && p.id !== trProvider ? " (failover)" : ""}`),
+                            `${p.label} API key${trMulti ? " (primary)" : ""}`),
                           // Task 445 (owner: "add get key option like subtitles
                           // providers"): the verdict chip + the official Get
                           // key link live in the box header — the SAME

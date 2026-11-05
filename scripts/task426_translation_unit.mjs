@@ -23,7 +23,7 @@ const eq = (a, b, name) => ok(JSON.stringify(a) === JSON.stringify(b), `${name} 
 
 const trmod = await import('../src/utils/subtitleTranslation.js');
 const {
-  TR_PROVIDERS, translateCues, materializeTranslatedTrack, trJobKey, trJobPending,
+  TR_PROVIDERS, translateCues, materializeTranslatedTrack, trJobKey, trJobPending, trJobState,
   rememberTrConfig, getTrConfigFor, resolveTrConfigFor, envTrConfig,
   effectiveProvider, effectiveProviderChain, mergeLearnCues,
   validateCustomBaseUrl, testTrProvider,
@@ -346,6 +346,72 @@ const AI_ROUTES = [{ match: (u) => u.includes('generativelanguage.googleapis.com
 eq(trJobKey({ src: { p: 'a', u: 'u' }, to: 'ko', w: 'x' }), trJobKey({ src: { p: 'a', u: 'u' }, to: 'ko', w: 'x' }), 'job key stable for identical refs');
 ok(trJobKey({ src: { p: 'a', u: 'u' }, to: 'ko', w: 'x' }) !== trJobKey({ src: { p: 'a', u: 'u' }, to: 'hi', w: 'x' }), 'job key differs per target');
 
+// ── Task 470: MULTI-PRIMARY — every chosen provider is primary, no failover ──
+{
+  // 470.1 job key hashes pr: per-provider caches, legacy pr-less stable
+  const ka = trJobKey({ src: { p: 'granite', u: 'https://x/t470.vtt', l: 'en' }, to: 'de', w: 'x' });
+  const kg = trJobKey({ src: { p: 'granite', u: 'https://x/t470.vtt', l: 'en' }, to: 'de', w: 'x', pr: 'gemini' });
+  const ko = trJobKey({ src: { p: 'granite', u: 'https://x/t470.vtt', l: 'en' }, to: 'de', w: 'x', pr: 'openrouter' });
+  ok(ka !== kg && kg !== ko && ka !== ko, '470: job keys differ per provider (multi-primary caches)');
+  eq(trJobKey({ src: { p: 'granite', u: 'https://x/t470.vtt', l: 'en' }, to: 'de', w: 'x', pr: 'OpenRouter' }), ko, '470: pr keying is case-stable');
+  ok(ka === trJobKey({ src: { p: 'granite', u: 'https://x/t470.vtt', l: 'en' }, to: 'de', w: 'x', pr: '' }), '470: pr-less refs ride the legacy key shape (stable)');
+
+  // 470.2 two-usable-provider vault — the mint gate rides BOTH, the pr job rides ONE
+  rememberTrConfig('sid-470', { tr_enabled: 'on', tr_provider: 'gemini', tr_gemini_api_key: 'gk', tr_multi: 'on', tr_providers: 'openai', tr_openai_api_key: 'ok', sub_langs_primary: 'en', sub_langs_secondary: 'de' });
+  const chain470 = effectiveProviderChain(getTrConfigFor('sid-470'));
+  eq(chain470.map((p) => p.id), ['gemini', 'openai'], '470: the mint gate chain carries BOTH usable providers');
+  const helpers470 = { ...helpersBase, sidForToken: (t) => (t === 'tok-470' ? 'sid-470' : '') };
+
+  // 470.3 NO-FAILOVER PROOF: a pr=openai job whose openai lane 500s NEVER
+  // dials gemini (old behavior: the failed batch walked to the extra
+  // provider and silently served its translation). The openai verdict rides
+  // the track honestly; gemini's translation never substitutes.
+  const fFail = mkFetcher([
+    { match: (u) => u.includes('api.openai.com'), reply: { status: 500, body: 'boom' } },
+    { match: (u) => u.includes('generativelanguage'), reply: { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '<e id="0">Hallo Welt.</e>' } ] } }] }) } },
+  ]);
+  const refFail = { p: 'xlat', src: { p: 'granite', u: 'https://cache.vdrk.site/t470-fail.vtt', l: 'en' }, to: 'de', w: 'x', k: 'tok-470', pr: 'openai' };
+  const rFail1 = await materializeTranslatedTrack(refFail, { ...helpers470, fetcher: fFail });
+  ok(rFail1.pending === true, '470: pr job starts (pending)');
+  let failVerdict = null;
+  for (let i = 0; i < 40 && !failVerdict; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    const st = trJobState(refFail);
+    if (st === 'error') {
+      const rFail2 = await materializeTranslatedTrack(refFail, { ...helpers470, fetcher: fFail });
+      failVerdict = rFail2;
+    }
+  }
+  ok(failVerdict && failVerdict.pending === false && /openai/i.test(failVerdict.error || ''), '470: the openai track errors with openai\u0027s OWN verdict (honest)');
+  ok(failVerdict && !/gemini/i.test(failVerdict.error || ''), '470: no gemini substitution rides the error');
+  ok(!fFail.calls.some((c) => c.url.includes('generativelanguage')), '470: the failing pr job NEVER dialed the other provider (no failover)');
+
+  // 470.4 POSITIVE PATH: a pr job rides its own provider to a finished track
+  const fOk = mkFetcher([
+    { match: (u) => u.includes('api.openai.com'), reply: { status: 200, body: JSON.stringify({ choices: [{ message: { content: '<e id="0">Hallo Welt.</e>' } }] }) } },
+    { match: (u) => u.includes('generativelanguage'), reply: { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '<e id="0">Gemini-Antwort.</e>' } ] } }] }) } },
+  ]);
+  const refOk = { p: 'xlat', src: { p: 'granite', u: 'https://cache.vdrk.site/t470-ok.vtt', l: 'en' }, to: 'de', w: 'x', k: 'tok-470', pr: 'openai' };
+  await materializeTranslatedTrack(refOk, { ...helpers470, fetcher: fOk });
+  for (let i = 0; i < 40 && trJobState(refOk) === 'pending'; i++) await new Promise((r) => setTimeout(r, 300));
+  const rOk = await materializeTranslatedTrack(refOk, { ...helpers470, fetcher: fOk });
+  ok(rOk.pending === false && rOk.vtt.includes('Hallo Welt.'), '470: the pr=openai track serves openai\u0027s own translation');
+  ok(!fOk.calls.some((c) => c.url.includes('generativelanguage')), '470: the healthy pr job NEVER dialed the other provider');
+
+  // 470.5 unknown/unusable pr → honest error payload, job never starts
+  const fUk = mkFetcher([{ match: () => true, reply: { status: 200, body: '{}' } }]);
+  const rUk = await materializeTranslatedTrack({ p: 'xlat', src: { p: 'granite', u: 'https://cache.vdrk.site/t470-uk.vtt', l: 'en' }, to: 'de', w: 'x', k: 'tok-470', pr: 'nope' }, { ...helpers470, fetcher: fUk });
+  ok(rUk.vtt === null && /not configured or unusable/.test(rUk.error || ''), '470: unknown pr → honest error, no substitution');
+  ok(fUk.calls.length === 0, '470: unknown pr dialed NOTHING');
+
+  // 470.6 static needles: the materializer + mint code carry the contract
+  const trsrc470 = readFileSync(join(ROOT, 'src/utils/subtitleTranslation.js'), 'utf8');
+  ok(trsrc470.includes('pr: String(ref.pr'), '470: the job key hashes pr (per-provider caches)');
+  ok(trsrc470.includes('not configured or unusable'), '470: the honest unknown-pr error ships');
+  ok(trsrc470.includes('...(prId ? { provider: prId } : {})'), '470: pr jobs scope translateCues to ONE provider');
+  ok(trsrc470.includes("const prId = String(ref.pr || '').trim().toLowerCase().slice(0, 32)"), '470: pr is sanitized before use');
+}
+
 // ── Task 468: fast-lane thinking-off + the subtitlecat keyless lane ───────
 {
   // gemini FAST lane (timeoutMs ≤ 8000): generationConfig.thinkingConfig
@@ -442,7 +508,7 @@ ok(idx.includes("makeCount ? `make=${makeCount}` : null"), 'route: debug header 
 const ui = readFileSync(join(ROOT, 'public/configure.js'), 'utf8');
 ok(ui.includes('subsro: ""') && ui.includes('"AI Translation"') && ui.includes('test-translation'), 'UI: Subs.ro box + AI Translation section + test route');
 ok(ui.includes('"Multiple providers"') && ui.includes('"Multiple AI providers"'), 'UI: the Multiple-providers tick box present');
-ok(ui.includes('(failover)'), 'UI: per-provider key boxes below the first one (failover labels)');
+ok(ui.includes('(primary)') && !ui.includes('(failover)'), 'UI: per-provider key boxes carry (primary) labels — Task 470 multi-primary, the failover wording is GONE');
 ok(!ui.includes('Model override (default:') && !ui.includes('"Fallback provider"') && !ui.includes('"Translation workflow"') && !ui.includes('"Bypass cache"') && !ui.includes('Source languages (translate from)'), 'UI: the five REMOVED Task-428 detail groups stay GONE (432: Target languages is back — pinned present in section 16)');
 ok(ui.includes('"Learn mode on/off"') && ui.includes('"Select learn languages"'), 'UI: the Task-429 Learn Mode toggle + chooser present (below the Secondary language)');
 ok(ui.indexOf('"Learn mode on/off"') > ui.indexOf('"Select secondary languages"') && ui.indexOf('"Learn mode on/off"') < ui.indexOf('"Dual subtitles on/off"'), 'UI: learn block sits between the Secondary dropdown and the Dual row');
@@ -599,7 +665,8 @@ ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their 
   // index.js minting: learn labels + ln refs (static needles — the live probe
   // exercises the real route)
   ok(idx.includes("const learnLangs = (tr.learnEnabled && Array.isArray(tr.learnLangs)) ? tr.learnLangs : [];"), 'minting: learn targets join the set only when learnEnabled');
-  ok(idx.includes("${isLearn ? 'Learn' : 'Make'} ${tName} (AI) — from ${srcLabel}"), 'minting: Learn {Language} (AI) label rides the learn set');
+  ok(idx.includes("${isLearn ? 'Learn' : 'Make'} ${tName} (AI · ${prov.label || prov.id}) — from ${srcLabel}"), 'minting: Learn/Make {Language} (AI · Provider) labels name the provider (Task 470 multi-primary)');
+  ok(idx.includes("pr: prov.id, ...(isLearn ? { ln: 1 } : {})"), 'minting: every minted ref carries pr=<provider id> (Task 470 multi-primary)');
   ok(idx.includes("...(isLearn ? { ln: 1 } : {})"), 'minting: the ln=1 code rides the minted refs');
   const trsrc = readFileSync(join(ROOT, 'src/utils/subtitleTranslation.js'), 'utf8');
   ok(trsrc.includes('ln: ref.ln ? 1 : 0'), 'materializer: the job key hashes ln (learn ≠ plain caches)');

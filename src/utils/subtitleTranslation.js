@@ -1178,6 +1178,10 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
       // attempts first, then each ticked extra provider in order; every
       // provider's verdict rides the final error (the repo's
       // buildCombinedError wording, generalized to N entries).
+      // Task 470: multi-primary refs scope the chain to ONE provider (opts
+      // .provider set by the materializer) — this walk then has a single
+      // entry, so a failed batch NEVER substitutes another provider's work.
+      // The multi-provider walk remains only for legacy pr-less refs.
       let lastErrs = null;
       for (const prov of chain) {
         try { await runBatch(b, prov); lastErrs = null; break; }
@@ -1256,8 +1260,12 @@ export function trJobKey(ref) {
   const src = (ref.src && typeof ref.src === 'object') ? { ...ref.src, k: '' } : ref.src;
   // Task 429: ln rides the hash again — a learn track (dual-language output)
   // and its plain translated sibling are DIFFERENT caches for the same source.
+  // Task 470: pr rides the hash — multi-primary (owner: "make it return
+  // subtitles from all providers that are chosen") gives every chosen provider
+  // its OWN cache/job: Gemini's Nepali and OpenRouter's Nepali are different
+  // tracks, never shared. Legacy pr-less refs hash pr:'' and stay stable.
   return crypto.createHash('sha256').update(JSON.stringify({
-    p: src, to: ref.to, w: ref.w || 'x', ln: ref.ln ? 1 : 0,
+    p: src, to: ref.to, w: ref.w || 'x', ln: ref.ln ? 1 : 0, pr: String(ref.pr || '').trim().toLowerCase(),
   })).digest('hex');
 }
 
@@ -1338,7 +1346,17 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
   // sink a job when a ticked extra is usable.
   const chain = effectiveProviderChain(trCfg);
   if (!chain.length) return { vtt: null, pending: false, error: 'translation provider not configured' };
-  const prov = chain[0];
+  // Task 470: refs minted by the multi-primary picker carry pr — the job rides
+  // THAT provider ONLY (no chain substitution; owner: "don't keep fall over").
+  // An unknown/unusable pr is an HONEST error, never a silent fallback to
+  // another provider's translation.
+  let prov = chain[0];
+  const prId = String(ref.pr || '').trim().toLowerCase().slice(0, 32);
+  if (prId) {
+    const scoped = effectiveProvider(trCfg, prId);
+    if (!scoped) return { vtt: null, pending: false, error: `translation provider (${prId}) not configured or unusable` };
+    prov = scoped;
+  }
 
   // Task 428: the workflow selector is REMOVED — every job runs the xml
   // default (the best-sync workflow; old refs carrying w keep their job-key
@@ -1349,7 +1367,10 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
   const learn = Boolean(ref.ln) || (Array.isArray(trCfg.learnLangs) && trCfg.learnLangs.includes(to));
 
   trJobSweep();
-  const key = trJobKey({ src, to, w: ref.w, ln: learn ? 1 : 0 });
+  // Task 470: pr rides the job key (per-provider caches) — the materializer
+  // MUST hash the SAME pr the serving route's trJobState(ref) hashes, or the
+  // player's reselect would never see the job's terminal state.
+  const key = trJobKey({ src, to, w: ref.w, ln: learn ? 1 : 0, pr: prId });
   const existing = trJobs.get(key);
   if (existing) {
     if (existing.status === 'done') return { vtt: existing.vtt, pending: false };
@@ -1401,9 +1422,10 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
       const cues = parseCues(srcVtt).filter((c) => c && typeof c.text === 'string');
       if (!cues.length) throw new Error('source subtitle has no cues');
       const r = await translateCues(fetcher, ctx, cues, {
-        // No opts.provider — the FULL configured chain (primary + extras)
-        // is the failover lane for a real job (the Test button is the only
-        // single-provider scope).
+        // Task 470: minted refs carry pr → the job is scoped to THAT provider
+        // (multi-primary: every chosen provider translates its own track, no
+        // failover). Legacy pr-less refs keep the full-chain lane below.
+        ...(prId ? { provider: prId } : {}),
         targetLang: to, targetName: langName(to) || to,
         workflow: 'xml', trCfg,
         // Task 462: checkpoint in / checkpoint out.
