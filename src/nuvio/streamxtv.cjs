@@ -355,4 +355,4 @@ function getStreamsShared(tmdbId, type, season, episode) {
   return promise;
 }
 
-module.exports = { getStreams: getStreamsShared, getStreamsRaw: getStreams, normalizeQuality, ALL_PROVIDERS, API_BASE };
+module.exports = { getStreams: getStreamsShared, normalizeQuality, ALL_PROVIDERS, API_BASE };

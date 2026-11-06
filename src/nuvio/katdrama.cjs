@@ -84,7 +84,6 @@ function logTransport(msg) {
   if (_transportLog.length > 12) _transportLog.shift();
 }
 function resetLog() { _transportLog = []; }
-function getLog() { return _transportLog.slice(); }
 
 async function fetchText(url, extraHeaders) {
   const headers = Object.assign({
@@ -1221,5 +1220,4 @@ module.exports = {
   // test/probe hooks
   parseQuality,
   tokenizeTitle,
-  getTransportLog: getLog,
 };

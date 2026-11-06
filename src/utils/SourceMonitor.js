@@ -866,11 +866,6 @@ export function startSourceMonitor(sources, animeOnlyIds) {
   if (monitorTimer.unref) monitorTimer.unref();
 }
 
-export function stopSourceMonitor() {
-  started = false;
-  if (monitorTimer) { clearTimeout(monitorTimer); monitorTimer = null; }
-}
-
 // ── Task 130: user-forced sweep ──
 // The configure UI's refresh button must do a REAL live re-check of every
 // source, not just re-render cached telemetry. requestForcedSweep probes all

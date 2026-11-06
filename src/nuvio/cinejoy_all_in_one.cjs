@@ -617,7 +617,6 @@ async function getStreams(tmdbId, type, season, episode) {
 
 module.exports = {
   getStreams: getStreams,
-  listServers: function () { return FALLBACK_SERVERS.slice(); },
   getTMDBInfo: getTMDBInfo,
   fetchFromServer: fetchFromServer,
   validateStreamUrl: validateStreamUrl,

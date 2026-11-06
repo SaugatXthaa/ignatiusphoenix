@@ -190,6 +190,3 @@ export class Waaw extends Extractor {
     }];
   }
 }
-
-// Test surface (task179_unit): the obf_link decoder is the only pure logic.
-export const __testables = { unObfLink };

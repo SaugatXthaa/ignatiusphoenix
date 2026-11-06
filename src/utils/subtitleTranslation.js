@@ -172,7 +172,6 @@ export const TR_PROVIDERS = Object.freeze([
   { id: 'custom', label: 'Custom (OpenAI-compatible)', configKey: 'tr_custom_api_key', keyRequired: false, needsUrl: true, defaultModel: '', models: [], modelListable: true, keyHint: 'Ollama / LM Studio / LocalAI — needs base URL + model' },
 ]);
 
-export const TR_PROVIDER_IDS = Object.freeze(TR_PROVIDERS.map((p) => p.id));
 const TR_BY_ID = new Map(TR_PROVIDERS.map((p) => [p.id, p]));
 
 // The translation config keys (the export-exclusion regex /_api_?key$/ must
