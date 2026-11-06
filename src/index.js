@@ -225,7 +225,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.278';  // Task 484 (user: 'clean the unwanted and unused codes and files, first check and verify the references and everything before concluding, don't guess and don't break anything'): full dead-code census over src/+public with every loader shape mapped (static import, require/require_, createRequire call-style, path.join(__dirname,...), no-interp template literals, html script tags, /public/ URL strings), then a symbol-level export scan — scanner output was CANDIDATES ONLY, every removal verified by raw grep across src+scripts+public (the scanner's comment-stripper produced false 'dead' verdicts — authenticateUserAccount + createUserAccount looked dead and are LIVE, so scanner trust was never granted). REMOVED (each grep-verified zero refs incl. scripts/+public/): error logErrorAndReturnNiceString; SourceMonitor stopSourceMonitor (monitor is process-lifetime, zero stop callers); streamxtv exports alias getStreamsRaw (internal getStreams alive); katdrama alias getTransportLog + its dead reader getLog (logTransport/resetLog weave stays); cinejoy listServers accessor; subtitleTranslation TR_PROVIDER_IDS (the UI's TR_PROVIDER_IDS_UI is a separate symbol); subtitleProviders _resetEnvKeysCacheForTest (zero battery refs; the battery-referenced sibling seams stay); Waaw __testables (its comment referenced the already-removed task179_unit); .github/workflows/deploy.yml (born-broken trigger 'branches: ain]' — never fired in repo history, Render auto-deploy-on-push is the real deploy path). KEPT (adjudicated, not guessed): subtitleMerge.js (battery imports — Task-420d verdict), vendored verbatim trees (aioformatter AIOStreams port, dualsub, cinecat-engine pinned chunks), every battery-referenced test seam, vidly proxy-lane internals (shipped default-off infra), Task-420d keeps (hindmovie guard, DirectStream nhdapi row, LICENSEs), scripts/+specs/+security-audit/+docs/.specify (audit/test infra, .dockerignore keeps them out of the image), package.json version field (stale 1.9.229 vs src VERSION — metadata-only, lock-sync churn for zero runtime value: flagged, not changed).
+const VERSION = '1.9.279';  // Task 485 (owner: 'Complete this task, the remaining audit items (UUID login flow deep-dive, performance/latency pass). Also fix this error, when i tried to save configuration after i changed the settings and option, its showing this error [Failed to update configuration]. Fix it to save in any multiple mobile, any multiple tabs or any other multiple devices, but it should be logged in using same uuid credentials and password no matter which device. Fix also why our server is not working properly, showing this error for most of the time [Server waking up — not responding]. Also fix this i selected blizzard looks and its selected, it shows selected box and disappears, fix it to show the selected same box glow/line to those which user selects only this issue for looks section, other are showing.'). FOUR FIXES, all verified before a line of code: ① the 500 'Failed to update configuration' — the signed-in PUT /api/config/update was the ONE account write path left without the Task-453 withStoreRetry transport retry (login+creation had it), so a transient Turso blip on a freshly woken/throttled instance surfaced as a raw 500; verify+trusted and the durable write now ride the same ONE-400ms-retry transient-only doctrine (SAVE_CAS_CONFLICT text matches nothing in STORE_TRANSIENT_RE → rethrows untouched). ② MULTI-DEVICE SAVE (409 auto-heal) — the stale-save 409 (accountRejectStaleSave, 'This configuration was changed in another tab or device after this page loaded') used to dead-end the Save press behind a manual page reload; the client now auto-heals with ONE retry anchored to the configVersion hint the 409 body itself carries — the last explicit Save press wins on any device/tab, no reload, other device's bytes stay in its version-library snapshots; a second 409 still falls through to the honest error. ③ SERVER SLEEP ('Server waking up — not responding') — a ~30-min monitor-ring gap (17:18→17:49Z) proved suspension DESPITE the armed 10-min self-ping (one throttled/lost ping starts Render's 15-min idle clock and the next ping lands 10 min later, inside the window); interval 10→5 min puts 3 pings per idle window (2 spare), cost-neutral on the always-on free tier. ④ LOOKS SELECTED STATE (img_5434/5435) — the Looks preset cards hardcoded className 'lk' with NO selected state (only the CSS press-flash showed, then the highlight vanished): cards now carry the `.on` accent border mirroring the Theme grid, computed by comparing every field the preset sets against the live look (honest clearing on Random/Reset/background override). Prior task:  // Task 484 (user: 'clean the unwanted and unused codes and files, first check and verify the references and everything before concluding, don't guess and don't break anything'): full dead-code census over src/+public with every loader shape mapped (static import, require/require_, createRequire call-style, path.join(__dirname,...), no-interp template literals, html script tags, /public/ URL strings), then a symbol-level export scan — scanner output was CANDIDATES ONLY, every removal verified by raw grep across src+scripts+public (the scanner's comment-stripper produced false 'dead' verdicts — authenticateUserAccount + createUserAccount looked dead and are LIVE, so scanner trust was never granted). REMOVED (each grep-verified zero refs incl. scripts/+public/): error logErrorAndReturnNiceString; SourceMonitor stopSourceMonitor (monitor is process-lifetime, zero stop callers); streamxtv exports alias getStreamsRaw (internal getStreams alive); katdrama alias getTransportLog + its dead reader getLog (logTransport/resetLog weave stays); cinejoy listServers accessor; subtitleTranslation TR_PROVIDER_IDS (the UI's TR_PROVIDER_IDS_UI is a separate symbol); subtitleProviders _resetEnvKeysCacheForTest (zero battery refs; the battery-referenced sibling seams stay); Waaw __testables (its comment referenced the already-removed task179_unit); .github/workflows/deploy.yml (born-broken trigger 'branches: ain]' — never fired in repo history, Render auto-deploy-on-push is the real deploy path). KEPT (adjudicated, not guessed): subtitleMerge.js (battery imports — Task-420d verdict), vendored verbatim trees (aioformatter AIOStreams port, dualsub, cinecat-engine pinned chunks), every battery-referenced test seam, vidly proxy-lane internals (shipped default-off infra), Task-420d keeps (hindmovie guard, DirectStream nhdapi row, LICENSEs), scripts/+specs/+security-audit/+docs/.specify (audit/test infra, .dockerignore keeps them out of the image), package.json version field (stale 1.9.229 vs src VERSION — metadata-only, lock-sync churn for zero runtime value: flagged, not changed).
 const LOGO_CACHE_V = '1';  // Task 476: manifest logo cache-buster — bumped BY HAND only when public/logo.png bytes change. Per-deploy ?v=VERSION busting made every phone re-download the 42KB logo after each release (owner: "logo it takes alot of times to show up in addon").
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
@@ -270,7 +270,8 @@ const logger = console;
 // monitor-only behavior; a non-Render deployment (no RENDER_EXTERNAL_URL)
 // never pings.
 const SELF_PING_URL = process.env.RENDER_EXTERNAL_URL || '';
-const SELF_PING_INTERVAL_MS = 10 * 60 * 1000; // Render idles at 15 min — 5 min of margin
+// Task 485 (owner: "fix why our server is not working properly, showing this error for most of the time"): a ~30-min monitor-ring gap (17:18→17:49Z) proved the service WAS suspended despite the armed 10-min self-ping — one throttled/lost ping starts Render's 15-min idle clock and the next ping lands 10 min later, inside the window. 5 min puts 3 pings inside every idle window (2 spare after any single miss). Cost-neutral on the free tier (the service was already trying to be always-on).
+const SELF_PING_INTERVAL_MS = 5 * 60 * 1000; // Render idles at 15 min — 3 pings per idle window
 let selfPingCount = 0;
 let lastSelfPingAt = null;
 let lastSelfPingStatus = null;
@@ -6974,10 +6975,16 @@ app.put('/api/config/update/:userUUID', ...accountTier, async (req, res) => {
     // migrated to bcrypt inside the verify, so the reused hash is effective.
     const updateLock = loginLockState(userUUID);
     if (updateLock.locked) return loginLockGate429(res, updateLock);
-    const [verified, isTrusted] = await Promise.all([
+    // Task 485 (owner: "Failed to update configuration" on Save): this was the
+    // ONE account write path left without the Task-453 transparent transport
+    // retry (login + creation had it) — a transient Turso blip on a freshly
+    // woken/throttled instance surfaced as a raw 500 and the client stashed
+    // the save. Same doctrine as login: ONE 400ms retry on the transient
+    // class only; auth verdicts and logic errors never retry.
+    const [verified, isTrusted] = await withStoreRetry(() => Promise.all([
       userStore.verifyUserGetConfigAndHash(userUUID, password),
       userStore.isUUIDTrusted(userUUID),
-    ]);
+    ]), 'update-verify');
     if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
       if (!addonPasswordMatches(addonPassword)) {
         return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
@@ -7004,7 +7011,10 @@ app.put('/api/config/update/:userUUID', ...accountTier, async (req, res) => {
     // a client can no longer persist a config-less version row here.
     if (config.local_versions !== undefined) configWithTimestamp.local_versions = normalizeLocalVersionsForEmbed(config.local_versions);
     // Task 337: CAS anchor = the hash this verify proved (run-10 no-cas fix).
-    const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, configWithTimestamp, securityEmailNorm, verified.passwordHash).catch((e) => { if (e?.code === 'SAVE_CAS_CONFLICT') { res.status(409).json({ error: 'Account credential changed during save — please retry.' }); return null; } throw e; });
+    // Task 485: withStoreRetry here too (the durable write itself). The
+    // SAVE_CAS_CONFLICT error text matches nothing in STORE_TRANSIENT_RE, so
+    // it rethrows untouched to the .catch below — CAS semantics unchanged.
+    const persistedConfig = await withStoreRetry(() => userStore.saveUserConfig(userUUID, verified.passwordHash, configWithTimestamp, securityEmailNorm, verified.passwordHash), 'update-save').catch((e) => { if (e?.code === 'SAVE_CAS_CONFLICT') { res.status(409).json({ error: 'Account credential changed during save — please retry.' }); return null; } throw e; });
 
     // Task 200: cost downgrade for legacy cost-12 hashes — fired AFTER the
     // upsert so the two writes can never race (the downgrade always wins).
@@ -8243,10 +8253,10 @@ app.listen(PORT, HOST, () => {
   logger.log(`[${ADDON_NAME}] Sources: ${sources.length} (${sources.map(s => s.id).join(', ')})`);
   logger.log(`[${ADDON_NAME}] Extractors: ${extractors.length} (${extractors.map(e => e.id).join(', ')})`);
   // r21 anti-hibernate self-ping: first ping 60s after boot (covers the
-  // deploy-followed-by-silence case), then every 10 minutes — Render's idle
-  // detector needs 15 quiet minutes, so hibernation can never begin.
+  // deploy-followed-by-silence case), then every 5 minutes (Task 485, was 10) —
+  // Render's idle detector needs 15 quiet minutes, so hibernation can never begin.
   if (process.env.SELF_PING !== 'off' && SELF_PING_URL) {
-    logger.log(`[${ADDON_NAME}] self-ping armed: ${SELF_PING_URL}/manifest.json every 10 min (anti-hibernate)`);
+    logger.log(`[${ADDON_NAME}] self-ping armed: ${SELF_PING_URL}/manifest.json every ${SELF_PING_INTERVAL_MS / 60000} min (anti-hibernate)`);
     const firstPing = setTimeout(() => { selfPingOnce('first'); }, 60 * 1000);
     firstPing.unref?.();
     const pingTimer = setInterval(() => { selfPingOnce('interval'); }, SELF_PING_INTERVAL_MS);

@@ -3065,6 +3065,8 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
   ];
   const themeEntries = [[null, { n: "PhoeniX", d: "Our own default" }], ...Object.entries(LOOK_THEMES), ["auto", { n: "Auto", d: "Follows your device" }]];
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  // Task 485 (owner img_5434/5435: "i selected blizzard looks and its selected, it shows selected box and disappears — fix it to show the selected same box glow/line to those which user selects only this issue for looks section, other are showing"): the Looks cards never carried a selected state — className was hardcoded "lk", so only the CSS press-flash showed and the highlight vanished the moment the state settled. Mirror the Theme grid's `.on` highlight exactly: a preset card is ON when every field that preset sets matches the live look (tapping another preset, Random, Reset, or overriding the background honestly clears it).
+  const looksPresetActive = (n) => { const p = LOOKS[n]; return !!p && Object.keys(p).every((k) => look[k] === p[k]); };
   return h("div", null,
     h("div", { className: "tab-head" },
       h("div", null, h("h2", null, "Themes"), h("p", null, "Make PhoeniX yours. Everything here changes the whole app instantly and syncs on Save.")),
@@ -3091,7 +3093,7 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       h("h3", { className: "lk-h3" }, "Looks"),
       h("p", { className: "lk-sub" }, "One tap sets theme, accent, font and surfaces together."),
       h("div", { className: "lk-grid lk-grid-3" },
-        Object.entries(LOOKS).map(([n, l]) => h("button", { key: n, className: "lk", type: "button", onClick: () => setLook({ ...LOOK_DEFAULTS, ...l }, { ok: true, text: n + " look applied" }) },
+        Object.entries(LOOKS).map(([n, l]) => h("button", { key: n, className: `lk${looksPresetActive(n) ? " on" : ""}`, "aria-pressed": looksPresetActive(n), type: "button", onClick: () => setLook({ ...LOOK_DEFAULTS, ...l }, { ok: true, text: n + " look applied" }) },
           h("div", { className: "sw3", style: { background: `linear-gradient(90deg,hsl(${l.hue} ${l.sat}% ${l.lit}%),hsl(${(l.hue + l.shift) % 360} ${l.sat}% ${l.lit}%))` } }),
           h("b", null, n),
           h("small", null, `${LOOK_THEMES[l.theme].n} · ${LOOK_FONTS[l.font].n}`))),
@@ -6567,11 +6569,24 @@ function App() {
         setAccountMsg({ kind: "err", text: `Configuration too large to save — the request is ${(updateReq.bytes / 1048576).toFixed(1)}MB, over the ${Math.round(MAX_REQUEST_CONFIG_BYTES / 1048576)}MB limit. Shorten templates or trim config-version snapshots, then save again.` });
         setChipNote({ kind: "err", text: "Config too large" }); setSavingCfg(false); return;
       }
-      const res = await fetchResilient(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
+      let res = await fetchResilient(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
         method: "PUT", headers: updateReq.headers,
         body: updateReq.body,
       }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
-      const j = await res.json().catch(() => ({}));
+      let j = await res.json().catch(() => ({}));
+      // Task 485 (owner: "fix it to save in any multiple mobile, any multiple tabs or any other multiple devices, but it should be logged in using same uuid credentials and password no matter which device"): the stale-save 409 used to dead-end the Save press — a second device/tab that saved first forced a manual page reload before ANY save could land. The 409 body carries the server's current configVersion (accountRejectStaleSave), so the SAME explicit Save now auto-heals: ONE retry anchored to that fresh base — the user's last Save press wins, no reload, and the other device's bytes stay in its version-library snapshots. A second 409 (another save raced the heal itself) falls through to the honest error below.
+      let autoHealed = false;
+      if (res.status === 409 && Number(j?.configVersion) > 0) {
+        const healReq = await buildJsonRequest(JSON.stringify({ config, password: account.password, baseVersion: Number(j.configVersion) }));
+        if (healReq.bytes <= MAX_REQUEST_CONFIG_BYTES) {
+          setAccountMsg({ kind: "warn", text: "Another device saved newer settings — applying your save as the latest…" });
+          const healed = await fetchResilient(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
+            method: "PUT", headers: healReq.headers,
+            body: healReq.body,
+          }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
+          if (healed.status !== 409) { res = healed; j = await healed.json().catch(() => ({})); autoHealed = res.ok; }
+        }
+      }
       if (res.status === 409) { setAccountMsg({ kind: "err", text: j?.error || "This configuration changed on another device — load it first, then save again." }); setChipNote({ kind: "err", text: "Changed elsewhere — load it first" }); setSavingCfg(false); return; }
       if (res.status === 413) {
         // Task 384: a size refusal is DETERMINISTIC — the payload can never
@@ -6626,7 +6641,7 @@ function App() {
       // may now reach the server ledger — open the one-shot push gate.
       activityPushGateRef.current = true;
       scheduleActivitySync(800);
-      setAccountMsg({ kind: "ok", text: `Configuration saved — every device using this UUID is up to date.${subSummary}` });
+      setAccountMsg({ kind: "ok", text: `Configuration saved — every device using this UUID is up to date.${autoHealed ? " Your save is the latest — another device had saved newer settings meanwhile." : ""}${subSummary}` });
       setChipNote({ kind: "ok", text: "Saved ✓" });
       if (subSaveWarnRef.current) { setAccountMsg({ kind: "warn", text: subSaveWarnRef.current }); subSaveWarnRef.current = null; }
     } catch (e) {

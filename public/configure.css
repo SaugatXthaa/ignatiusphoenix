@@ -2361,6 +2361,7 @@
       .lk-grid-4 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); }
       .lk { padding: 14px; text-align: left; cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 12px; transition: transform .25s var(--ease), border-color .2s; display: flex; flex-direction: column; gap: 3px; }
       .lk:hover { transform: translateY(-3px); border-color: var(--accent); }
+      .lk.on { border-color: var(--accent); } /* Task 485: Looks preset selected state — mirrors .thm.on exactly (owner img_5434/5435) */
       .lk .sw3 { height: 10px; border-radius: 99px; margin-bottom: 6px; }
       .lk small { color: var(--muted); font-size: 0.72rem; }
       .lk b { font-size: 0.84rem; }
