@@ -211,7 +211,12 @@ function vidyRelayPrefix() {
 //   disables the builtin chain entirely (operator law from 416c).
 const BUILTIN_RELAY_PREFIX = 'https://cors.eu.org/';
 const RELAY_RECHECK_MS = 10 * 60 * 1000;
+// Task 476 relay budget: sweep starts under the builtin relay are spaced at
+// least this far apart (the free worker rate-limits per client IP; measured
+// window > 90s). Stale-serve covers users in between.
+const RELAY_SWEEP_GAP_MS = 90 * 1000;
 let relayPreferredUntil = 0;
+let lastRelaySweepStartAt = 0;
 function isCfBlockResponse(status, body) {
   // The gate answers 403 with a ~4.5-5KB Cloudflare HTML page; every real API
   // verdict (seed JSON, enc payload, 401 seed-consumed) is JSON/binary text.
@@ -240,6 +245,7 @@ function vidyEgressMode() {
 function vidyProxyLogTag() {
   const mode = vidyEgressMode();
   if (mode === 'direct') return null;
+  if (mode === 'relay (builtin)') return `${BUILTIN_RELAY_PREFIX.replace(/^https?:\/\//, '')} (builtin)`;
   const raw = mode === 'relay'
     ? String(process.env.VIDY_RELAY_URL || process.env.EGRESS_RELAY_URL || '').trim()
     : vidyProxyUrl();
@@ -782,6 +788,29 @@ async function getStreams(opts) {
     }
     return []; // honest fast-zero when nothing was ever fetched for this key
   }
+  // Task 476 relay-budget law: the builtin relay is a FREE public worker that
+  // rate-limits per client IP (measured live: {"error":"rate_limited"} after a
+  // burst; window > 90s). The source monitor sweeps every source every ~5min
+  // and each sweep costs seed+N city calls — left unbounded it pins the
+  // budget so REAL users' sweeps land 429s. Under the builtin relay (no
+  // operator egress armed), sweep STARTS are spaced ≥ RELAY_SWEEP_GAP_MS
+  // apart; users in between ride the stale-serve cache, and a cache-less
+  // request in the gap is an honest fast-zero (same shape as the cooldown
+  // fast-path above). Operator-armed VIDY_RELAY_URL/VIDY_PROXY_URL/direct
+  // egress is NOT throttled (their budget is the operator's own).
+  if (Date.now() < relayPreferredUntil && !vidyRelayPrefix() && !vidyProxyUrl()) {
+    const since = Date.now() - lastRelaySweepStartAt;
+    if (since < RELAY_SWEEP_GAP_MS) {
+      const hit = sweepCache.get(cacheKey);
+      if (hit) {
+        console.log(`[vidy] relay budget — serving ${hit.rows.length} cached row(s) (${Math.round((RELAY_SWEEP_GAP_MS - since) / 1000)}s until the next relay sweep)`);
+        return hit.rows;
+      }
+      console.log(`[vidy] relay budget — standing down ${Math.round((RELAY_SWEEP_GAP_MS - since) / 1000)}s (no cached rows for this key)`);
+      return [];
+    }
+  }
+  if (Date.now() < relayPreferredUntil && !vidyRelayPrefix() && !vidyProxyUrl()) lastRelaySweepStartAt = Date.now();
   const deadline = Date.now() + SWEEP_DEADLINE_MS;
 
   const baseParams = {
