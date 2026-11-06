@@ -278,23 +278,30 @@
          status in status section opposite side of provider status section ...
          And show updated just now in middle after updated, and keep the reload
          icon logo beside of it"): the reload control lives in the section
-         header itself — [Provider status] ..... [Updated just now] [⟳] —
-         so it is reachable INSIDE the dashboard embed too (the topbar refresh
-         is standalone-page chrome only). Same liveRecheck, same spin law. */
+         header itself so it is reachable INSIDE the dashboard embed too (the
+         topbar refresh is standalone-page chrome only). Same liveRecheck,
+         same spin law.
+         Task 477 (owner: "move the reload option right side of the provider
+         status written text with same vertical line, make reload icon a
+         little bit bigger in size"): the button moved OUT of the right-edge
+         meta row INTO the title flex line — [⚡ Provider status] [⟳] ·····
+         [Updated just now] — riding the .section-title flex (gap 9px, items
+         center) so it sits on the SAME vertical line, right after the text;
+         the glyph grows 15px → 18px while the 34px touch target stays. */
       .section-meta-row {
         display: flex;
         align-items: center;
         gap: 10px;
         min-width: 0;
       }
-      .section-meta-row .icon-button {
+      .section-title .icon-button {
         width: 34px;
         min-height: 34px;
         flex: none;
       }
-      .section-meta-row .icon-button svg {
-        width: 15px;
-        height: 15px;
+      .section-title .icon-button svg {
+        width: 18px;
+        height: 18px;
       }
       .preset-chip {
         border: 1px solid var(--line);
@@ -1014,13 +1021,13 @@ function buildChrome() {
   // r24 (user order: "change the icon of status section same to same from that
   // website"): the section title now carries the reference's pulse-line icon.
   const title = h("h1", { class: "section-title" }); title.innerHTML = ICONS.pulse; title.append(document.createTextNode("Provider status"));
-  headRow.append(title);
   const sectionMeta = h("span", { class: "section-meta", text: "Updated —" });
-  // Task 473: the header reload button — the real-time re-check affordance
-  // BESIDE the Updated text, on the opposite side of the section title.
+  // Task 473: the header reload button — the real-time re-check affordance.
   // Same handler + same spinning/disabled law as the topbar refresh
   // (updateData toggles both); unlike the topbar it also renders in embed
   // mode, where the dashboard's Status tab had no re-check control at all.
+  // Task 477: it rides INSIDE the title (right of the "Provider status"
+  // text, same flex line) instead of the far edge of the header row.
   const reloadBtn = h("button", {
     class: "icon-button", type: "button",
     "aria-label": sweeping ? "Live re-check running — probing every source…" : "Reload real-time status — re-check every source now",
@@ -1028,7 +1035,9 @@ function buildChrome() {
   });
   reloadBtn.innerHTML = ICONS.refresh;
   reloadBtn.addEventListener("click", liveRecheck);
-  const metaRow = h("div", { class: "section-meta-row" }, sectionMeta, reloadBtn);
+  title.append(reloadBtn);
+  headRow.append(title);
+  const metaRow = h("div", { class: "section-meta-row" }, sectionMeta);
   headRow.append(metaRow);
 
   // r24 status redesign — the reference control row: search box (magnifier

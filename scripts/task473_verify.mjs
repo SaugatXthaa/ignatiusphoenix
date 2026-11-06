@@ -21,7 +21,7 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(
 
 const ROOT = '/home/z/my-project/phoenix-analysis';
 const BASE = 'http://127.0.0.1:7335';
-const EXPECTED = '1.9.266';
+const EXPECTED = '1.9.269';
 const server = spawn('node', ['src/index.js'], { cwd: ROOT, env: { ...process.env, PORT: '7335' }, stdio: ['ignore', 'ignore', 'ignore'] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0, fail = 0;
@@ -103,15 +103,19 @@ try {
   const frameHandle = page.frames().find((f) => f.url().includes('/status'));
   ok(!!frameHandle, '③ status embed frame found', String(frameHandle?.url()));
   if (frameHandle) {
-    await frameHandle.waitForSelector('.section-meta-row', { timeout: 20000 });
+    await frameHandle.waitForSelector('.section-title .icon-button', { timeout: 20000 });
     const hdr = await frameHandle.evaluate(() => {
       const row = document.querySelector('.section-meta-row');
       const meta = row?.querySelector('.section-meta')?.textContent || '';
-      const btn = row?.querySelector('button.icon-button');
+      // Task 477 re-aim: the reload button moved INTO the title flex line —
+      // right of the "Provider status" text, same vertical line.
+      const btn = document.querySelector('.section-title button.icon-button');
       const title = document.querySelector('.section-title')?.textContent || '';
-      return { meta, hasBtn: !!btn, btnLabel: btn?.getAttribute('aria-label') || '', title };
+      const inTitle = !!btn && btn.closest('.section-title') === document.querySelector('.section-title');
+      return { meta, hasBtn: !!btn, btnLabel: btn?.getAttribute('aria-label') || '', title, inTitle };
     });
     ok(hdr.title.includes('Provider status') && hdr.hasBtn, '③ embed header: title + reload button present', JSON.stringify(hdr));
+    ok(hdr.inTitle, '③ Task 477: reload button rides the title line (right of the Provider status text)', String(hdr.inTitle));
     // Task 474 re-aim: during the reveal-edge sweep the meta honestly reads the
     // live counter — accept BOTH honest shapes (idle "Updated …" and the
     // in-sweep "Live re-check running …").
@@ -128,18 +132,18 @@ try {
     // rejection), and give the wait 30s.
     await frameHandle.waitForFunction(() => {
       const meta = document.querySelector('.section-meta-row .section-meta')?.textContent || '';
-      const btn = document.querySelector('.section-meta-row button.icon-button');
+      const btn = document.querySelector('.section-title button.icon-button');
       return !/Live re-check/.test(meta) && !!btn && !btn.hasAttribute('disabled');
     }, undefined, { timeout: 180000 });
     const reqP = page.waitForRequest((r) => r.url().includes('/api/status/refresh') && r.method() === 'POST', { timeout: 30000 });
-    const clickP = frameHandle.click('.section-meta-row button.icon-button').catch(() => null);
+    const clickP = frameHandle.click('.section-title button.icon-button').catch(() => null);
     const req = await reqP.catch(() => null);
     await clickP;
     ok(!!req, '③ reload press fires POST /api/status/refresh');
     await sleep(300);
     const spin = await frameHandle.evaluate(() => ({
-      btnSpinning: document.querySelector('.section-meta-row button.icon-button')?.classList.contains('is-spinning') || false,
-      btnDisabled: document.querySelector('.section-meta-row button.icon-button')?.hasAttribute('disabled') || false,
+      btnSpinning: document.querySelector('.section-title button.icon-button')?.classList.contains('is-spinning') || false,
+      btnDisabled: document.querySelector('.section-title button.icon-button')?.hasAttribute('disabled') || false,
       meta: document.querySelector('.section-meta')?.textContent || '',
     }));
     // Task 474 re-aim: the server accepts ONE forced sweep per 3 minutes, and
@@ -166,9 +170,9 @@ try {
   // ── ③b standalone /status: BOTH buttons, header cluster present ──
   const sp = await ctx.newPage();
   await sp.goto(`${BASE}/status`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-  await sp.waitForSelector('.section-meta-row', { timeout: 20000 });
+  await sp.waitForSelector('.section-title .icon-button', { timeout: 20000 });
   const std = await sp.evaluate(() => ({
-    headerBtns: document.querySelectorAll('.section-meta-row button.icon-button').length,
+    headerBtns: document.querySelectorAll('.section-title button.icon-button').length,
     topbarBtns: [...document.querySelectorAll('.top-actions .icon-button')].length,
     meta: document.querySelector('.section-meta')?.textContent || '',
   }));

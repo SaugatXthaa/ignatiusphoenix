@@ -61,12 +61,18 @@ const parts = ['const LOOK_DEFAULTS = ', 'const LOOK_THEMES = ', 'const LOOK_BGS
 for (const n of ['lookHsl2rgb', 'lookLum', 'lookRgb2hex', 'lookHexNow', 'lookHex2rgb', 'lookBgStops', 'effectiveLookTone', 'quickThemeNext']) parts.push(`function ${n}(`);
 parts.push('const mix = ');
 parts.push('const quickThemeMemEmpty = ');
+// Task 477: quickThemeNext reads LOOK_GEO_KEYS — a brace-less array line, so
+// it gets its own line-match (extractBlock would swallow quickThemeNext's
+// braces and double-declare the function in the sandbox).
+const geoLine = js.match(/const LOOK_GEO_KEYS = \[[^\]]*\];/);
+if (!geoLine) { console.log('  FAIL helper extraction: LOOK_GEO_KEYS line not found'); process.exit(1); }
 
 let sandboxSrc = '';
 try {
   for (const p of parts) {
     sandboxSrc += (p.startsWith('const mix') || p.startsWith('const quickThemeMemEmpty')) ? extractStmt(js, p) + '\n' : extractBlock(js, p) + '\n';
   }
+  sandboxSrc += geoLine[0] + '\n';
 } catch (e) {
   console.log(`  FAIL helper extraction: ${e.message}`);
   process.exit(1);
@@ -83,29 +89,30 @@ const { LOOK_DEFAULTS, LOOK_THEMES, LOOK_BGS, lookBgStops, effectiveLookTone, qu
 
 // ── Part A: static pins ─────────────────────────────────────────────────────
 console.log('— Part A: static pins —');
-// Task 475 re-aim: the bulb flip is VOLATILE — it writes the quickTone slot
-// (viewLook/viewTheme), never the real look/theme states, so the config
-// dirty compares never see the bulb (owner: no "Unsaved changes" for a tone
-// flip). The decision/paint math (Task 463/473) is unchanged on the VIEW pair.
-t('A1 label announces the CANVAS tone (effectiveLookTone on the VIEW pair), not the base state',
-  /label: effectiveLookTone\(viewLook, viewTheme\) === "dark" \? "Use light mode" : "Use dark mode"/.test(js),
+// Task 477 re-aim (owner: "Revert back for the only bulb on and off not to
+// show unsaved changes fixed to before of that fix… It broke the bulb on and
+// off"): Task 475's volatile quickTone layer is REVERTED — the bulb writes
+// the REAL look/theme states again (pre-475 law, Task 463 shape). The
+// decision/paint math (Task 463/473) is byte-preserved.
+t('A1 label announces the CANVAS tone (effectiveLookTone), not the base state',
+  /label: effectiveLookTone\(look, theme\) === "dark" \? "Use light mode" : "Use dark mode"/.test(js),
   'label not canvas-aware');
-t('A2 stock design keeps the plain flip (no preset AND bg=theme on the PAINTED pair) — Task 473: with the same-tick pre-paint',
-  /if \(!viewLook\.theme && viewLook\.bg === "theme"\) \{\s*\n\s*const next = viewTheme === "dark" \? "light" : "dark";\s*\n\s*paintNow\(next\);\s*\n\s*setQuickTone\(\{ look: viewLook, theme: next \}\);\s*\n\s*return;/.test(js),
+t('A2 stock design keeps the plain flip (no preset AND bg=theme) — Task 473: with the same-tick pre-paint',
+  /if \(!look\.theme && look\.bg === "theme"\) \{\s*\n\s*const next = theme === "dark" \? "light" : "dark";\s*\n\s*paintNow\(next\);\s*\n\s*setTheme\(next\);\s*\n\s*return;/.test(js),
   'stock early-return missing');
-t('A2b Task 473 INSTANT FLIP: paintNow writes dataset + theme-color BEFORE setState (same meta colors as the [viewTheme] effect)',
+t('A2b Task 473 INSTANT FLIP: paintNow writes dataset + theme-color BEFORE setState (same meta colors as the [theme] effect)',
   /const paintNow = \(t\) => \{/.test(js) &&
   /document\.documentElement\.dataset\.theme = t;/.test(js) &&
   /content", t === "dark" \? "#101114" : "#f4f6fa"\)/.test(js) &&
-  /paintNow\(next\);\s*\n\s*setQuickTone\(\{ look: viewLook, theme: next \}\);/.test(js) &&
-  /paintNow\(nxt\.uiTheme\);\s*\n\s*setQuickTone\(\{ look: nxt\.look, theme: nxt\.uiTheme \}\);/.test(js),
+  /paintNow\(next\);\s*\n\s*setTheme\(next\);/.test(js) &&
+  /paintNow\(nxt\.uiTheme\);\s*\n\s*setLook\(nxt\.look/.test(js),
   'paintNow pre-write shape missing');
-t('A3 handler decides via quickThemeNext on the VIEW pair with the session memory ref',
-  js.includes('quickThemeNext(viewLook, viewTheme, quickThemeMemRef.current)') && js.includes('quickThemeMemRef.current = nxt.mem'),
+t('A3 handler decides via quickThemeNext with the session memory ref',
+  js.includes('quickThemeNext(look, theme, quickThemeMemRef.current)') && js.includes('quickThemeMemRef.current = nxt.mem'),
   'handler wiring missing');
-t('A4 handler publishes into the VOLATILE slot + the Themes status line — Save stays coherent (config.look untouched by the bulb)',
-  /setQuickTone\(\{ look: nxt\.look, theme: nxt\.uiTheme \}\);\s*\n\s*setLookMsg\(\{ ok: true, text: nxt\.msg \}\);/.test(js),
-  'volatile publish missing');
+t('A4 handler publishes setTheme(uiTheme) — Save stays coherent (config.look.uiTheme)',
+  /setLook\(nxt\.look, \{ ok: true, text: nxt\.msg \}\);\s*\n\s*setTheme\(nxt\.uiTheme\);/.test(js),
+  'setTheme(nxt.uiTheme) missing');
 t('A5 memory ref is memory-only (useRef, no localStorage)',
   js.includes('const quickThemeMemRef = useRef(quickThemeMemEmpty());') &&
   !/quickThemeMemRef[^;]*localStorage/.test(js),
@@ -116,30 +123,27 @@ t('A6 effectiveLookTone guards window (Node-safe, auto resolves only in browser)
 t('A7 helper tone math mirrors the applier: bgTone || presetTone || baseTheme',
   /return bgTone \|\| \(th \? th\.tone : baseTheme\);/.test(js),
   'tone fallback chain wrong');
-// Task 475 THE VOLATILE LAW: the bulb handler must NEVER write the real
-// look/theme states (that is exactly the dirty-bug class), and every paint
-// consumer must ride the VIEW pair.
+// Task 477 (owner, with the revert: "Make all themes and options to follow
+// all the settings and option in themes section… roundness and everything as
+// per the settings and options for all themes, backgrounds, looks and other
+// all option"): the GEOMETRY LAW — every quickTheme result carries the LIVE
+// pane settings; the Task-396 dirty law stays pinned too.
 {
-  const handler = extractBlock(js, 'onClick: () => {\n              // Task 473 INSTANT FLIP');
-  t('A8 bulb handler never writes the real states (no setTheme/setLook in the handler)',
-    !/setTheme\(/.test(handler) && !/setLook\(/.test(handler) && /setQuickTone\(/.test(handler),
-    'handler touches real states');
-  t('A9 view pair drives the paint effect + the embed theme sync (localStorage channel)',
-    /applyLookToDom\(viewLook, viewTheme\);\s*\n\s*\}, \[viewLook, viewTheme\]\);/.test(js) &&
-    /document\.documentElement\.dataset\.theme = viewTheme;/.test(js) &&
-    /localStorage\.setItem\("phoenix-theme", viewTheme\)/.test(js),
-    'paint consumers not view-paired');
-  t('A10 explicit look edits clear the override (setLook wrapper) + Themes tab entry returns the canvas to the real look',
-    /const setLook = useCallback\(\(next, msg\) => \{\s*\n\s*setQuickTone\(null\);/.test(js) &&
-    /if \(activeTab === "themes"\) setQuickTone\(null\);/.test(js),
-    'override-clearing law missing');
+  t('A8 LOOK_GEO_KEYS covers every Themes-section control (fs/font/surf/rad/dens/anim/animSpd/glow/aur)',
+    js.includes('const LOOK_GEO_KEYS = ["fs", "font", "surf", "rad", "dens", "anim", "animSpd", "glow", "aur"];'),
+    'geometry key list wrong');
+  t('A9 synth branch spreads the live geometry AFTER the tone fields (LOOK_DEFAULTS + glacier/oled + ...geo)',
+    /\{ \.\.\.LOOK_DEFAULTS, theme: target === "light" \? "glacier" : "oled", \.\.\.geo, uiTheme: target \}/.test(js),
+    'synth shape wrong');
+  t('A10 remembered branch re-rides the live geometry (remembered tone + current settings)',
+    /\{ \.\.\.remembered, \.\.\.geo, uiTheme: target \}/.test(js),
+    'remembered shape wrong');
   t('A11 the dirty compares keep look/theme deps — a REAL themes edit still dirties (Task-396 law)',
     /committedFormatter, sourcesReady, look, theme, febboxToken\]\);/.test(js),
     'configDirty deps lost look/theme');
-  t('A12 the quickTone slot is memory-only state (no persistence anywhere)',
-    /const \[quickTone, setQuickTone\] = useState\(null\);/.test(js) &&
-    !/quickTone[^;]*localStorage/.test(js),
-    'quickTone persistence leaked');
+  t('A12 the volatile quickTone layer is fully GONE (Task-475 revert is complete)',
+    !js.includes('setQuickTone') && !js.includes('viewLook') && !js.includes('viewTheme') && !js.includes('viewRef'),
+    'volatile layer leftover');
 }
 
 // ── Part B: behavioral (the real code, executed) ───────────────────────────
@@ -224,6 +228,37 @@ t('B3 override wins over preset tone too (white over oled)',
   const w1 = quickThemeNext(whiteLook, 'light', quickThemeMemEmpty());
   t('B9 white canvas flips dark (oled synth)', w1.uiTheme === 'dark' && w1.look.theme === 'oled', `${w1.uiTheme}/${w1.look.theme}`);
   t('B9 white look snapshotted into light slot', w1.mem.light && w1.mem.light.bg === 'white', '');
+}
+
+// B10→B12 Task 477 THE GEOMETRY LAW: the opposite-tone look carries the LIVE
+// Themes-section settings — the measured 1.9.268 bug was a 38px/Liquid/Roomy
+// canvas snapping to stock 10px/Solid/Cozy on the first opposite-tone flip.
+{
+  const styled = { ...D, rad: 38, surf: 'liquid', dens: 'roomy', font: 'tech', fs: 110, anim: 'breathe', animSpd: 150, glow: true, aur: 55, bg: 'grey', uiTheme: 'light' };
+  // B10 synthesis: stock glacier tone, user geometry intact, tone fields per-side.
+  const g1 = quickThemeNext(styled, 'light', quickThemeMemEmpty());
+  t('B10 synth keeps rad 38', g1.look.rad === 38, g1.look.rad);
+  t('B10 synth keeps surf liquid + dens roomy', g1.look.surf === 'liquid' && g1.look.dens === 'roomy', `${g1.look.surf}/${g1.look.dens}`);
+  t('B10 synth keeps font tech + fs 110', g1.look.font === 'tech' && g1.look.fs === 110, `${g1.look.font}/${g1.look.fs}`);
+  t('B10 synth keeps anim breathe @150 + glow + aur 55', g1.look.anim === 'breathe' && g1.look.animSpd === 150 && g1.look.glow === true && g1.look.aur === 55, '');
+  t('B10 synth still rides the stock light tone (glacier, bg=theme — flip visible)', g1.look.theme === 'glacier' && g1.look.bg === 'theme', `${g1.look.theme}/${g1.look.bg}`);
+  t('B10 synth accent is the stock DEFAULT (preset-owned, not carried from a bg-override look)',
+    g1.look.hue === LOOK_DEFAULTS.hue && g1.look.sat === LOOK_DEFAULTS.sat, `${g1.look.hue}/${g1.look.sat}`);
+  t('B10 snapshot keeps the user look byte-exact (grey override pins dark → dark slot)',
+    JSON.stringify(g1.mem.dark) === JSON.stringify({ ...styled, uiTheme: 'dark' }), JSON.stringify(g1.mem.dark));
+  // B11 remembered restore re-rides the CURRENT geometry after a slider move.
+  const moved = { ...g1.look, rad: 20, dens: 'cozy' }; // user drags roundness 38→20 while light
+  const g2 = quickThemeNext(moved, g1.uiTheme, g1.mem);
+  t('B11 remembered restore takes the NEW rad 20 (no stale snapshot geometry)', g2.look.rad === 20, g2.look.rad);
+  t('B11 remembered restore takes the NEW dens cozy', g2.look.dens === 'cozy', g2.look.dens);
+  t('B11 remembered restore brings back the user TONE (grey override)', g2.look.bg === 'grey' && g2.uiTheme === 'dark', `${g2.look.bg}/${g2.uiTheme}`);
+  t('B11 the moved look is snapshotted into the light slot for the next flip',
+    g2.mem.light && g2.mem.light.rad === 20, '');
+  // B12 preset lane geometry: a preset look flips with its geometry intact.
+  const preset = { ...D, ...{ theme: 'midnight', hue: 278, sat: 95, lit: 76, rad: 30, surf: 'glass' }, uiTheme: 'dark' };
+  const p1 = quickThemeNext(preset, 'dark', quickThemeMemEmpty());
+  t('B12 preset flip keeps rad 30 + surf glass', p1.look.rad === 30 && p1.look.surf === 'glass', `${p1.look.rad}/${p1.look.surf}`);
+  t('B12 preset flip to stock glacier (preset tone not carried into the synth)', p1.look.theme === 'glacier', p1.look.theme);
 }
 
 console.log(`\ntask463_bulb_unit: ${pass} pass, ${fail} fail`);
