@@ -21,7 +21,7 @@ try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require(
 
 const ROOT = '/home/z/my-project/phoenix-analysis';
 const BASE = 'http://127.0.0.1:7335';
-const EXPECTED = '1.9.274';
+const EXPECTED = '1.9.275';
 const server = spawn('node', ['src/index.js'], { cwd: ROOT, env: { ...process.env, PORT: '7335' }, stdio: ['ignore', 'ignore', 'ignore'] });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let pass = 0, fail = 0;
