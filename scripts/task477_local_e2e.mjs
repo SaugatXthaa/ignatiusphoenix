@@ -3,7 +3,7 @@
 // server has no account DB; the logged-in dirty law runs on production in
 // task477_prod_verify). Reproduces the OWNER'S EXACT broken flow on 1.9.268
 // and proves the Task-477 revert + geometry law end to end:
-//   A. boot: version 1.9.270, served bytes carry the revert + geometry law
+//   A. boot: version 1.9.271, served bytes carry the revert + geometry law
 //      markers and NOT one byte of the Task-475 volatile layer
 //   B. Themes pane: OLED preset card + roundness slider → 38px
 //   C. bulb press → canvas flips LIGHT instantly (same-tick pre-paint) and
@@ -38,8 +38,8 @@ try {
   for (let i = 0; i < 40 && !up; i++) { await sleep(500); try { const r = await fetch(`${BASE}/manifest.json`, { signal: AbortSignal.timeout(1500) }); up = r.ok; } catch {} }
   if (!up) { console.log('SERVER FAILED'); process.exit(1); }
   const man = await (await fetch(`${BASE}/manifest.json`)).json();
-  if (man.version !== '1.9.270') { console.log(`FATAL: manifest version ${man.version} ≠ 1.9.270 — stale server trap`); server.kill('SIGKILL'); process.exit(2); }
-  ok(true, `server up: ${man.version} (pin 1.9.270)`);
+  if (man.version !== '1.9.271') { console.log(`FATAL: manifest version ${man.version} ≠ 1.9.271 — stale server trap`); server.kill('SIGKILL'); process.exit(2); }
+  ok(true, `server up: ${man.version} (pin 1.9.271)`);
 
   // A. served bytes carry the laws
   const js = await (await fetch(`${BASE}/public/configure.js?v=${Date.now()}`)).text();

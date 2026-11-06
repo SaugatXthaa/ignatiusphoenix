@@ -2480,7 +2480,28 @@ export class StreamResolver {
     // construction). Warm resolves still return the instant everything
     // settles.
     const EARLY_SHIP_AFTER_MS = Math.max(0, parseInt(process.env.STREAM_EARLY_SHIP_AFTER_MS, 10) || 20000);
-    const EARLY_SHIP_MAX_REMAINING = Math.max(0, parseInt(process.env.STREAM_EARLY_SHIP_MAX_REMAINING, 10) || 10);
+    const EARLY_SHIP_MAX_REMAINING_BASE = Math.max(0, parseInt(process.env.STREAM_EARLY_SHIP_MAX_REMAINING, 10) || 10);
+    // Task 479 (owner: "do an optimization for speeds and performance, latency
+    // and everything that matters" — measured on live 1.9.269 + 1.9.270, not
+    // guessed): the flat ≤10 threshold is inert on the modern 79-source
+    // registry. /debug/stream telemetry across a full audit day: 43 sources
+    // scheduled for a movie, 15-20 outstanding at the 20s gate EVERY round —
+    // even with 32/43 pre-resolved from the durable cache (11 scheduled, still
+    // >10) — so the early ship NEVER fired and every warm re-open rode to the
+    // 30s late-window / 28s hard-ship line anyway (measured 35.7-45.9s warm).
+    // The threshold scales with the scheduled set: max(10, ceil(35% of
+    // scheduled)) — 15 at today's 43-source movie field, floor 10 for small
+    // configs, env override still wins outright. The Task-70 wave-0 hard gate
+    // above is UNCHANGED (a wave-0 deliverer still blocks any early ship), the
+    // 20s floor is unchanged, the Task-391 late-window +1s/s widening rides
+    // on top of this value exactly as before, and partial responses stay
+    // no-store (Task 69) so the tail still converges for the next open.
+    // Safety evidence: Task 391 has shipped rounds with 15-25 outstanding via
+    // its widening for weeks (measured 'widenedMaxRemaining' log lines), and
+    // the audited worst case (desiflix-class) bought only ~4 cards for the
+    // extra 14-16s of stare time.
+    const EARLY_SHIP_MAX_REMAINING = Math.max(EARLY_SHIP_MAX_REMAINING_BASE,
+      Math.ceil(scheduledSources.length * 0.35));
     // Task 171: LATE early-ship. Production timing evidence (Oct 2026): on
     // cold contended titles the wave-0 members (cinewave 40.5s, uhdmovies
     // 35-38.5s, cinejoyaio 35.1s — all count=0 AT THE CUT, their cards only
