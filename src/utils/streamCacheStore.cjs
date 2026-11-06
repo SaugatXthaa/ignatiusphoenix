@@ -229,7 +229,18 @@ async function loadBundle(type, id, timeoutMs = parseInt(process.env.STREAM_CACH
 // Task 325: 90min → 60min — still 4× Render's ~15min idle spin-down plus a
 // deploy window, so its restart-warm purpose is intact; every expired row is
 // one the 30-min sweep would have deleted anyway.
-const PERSIST_TTL_CAP_MS = Math.max(5 * 60_000, Number(process.env.STREAM_CACHE_TTL_MS) || 60 * 60_000);
+// Task 479 (owner: "do an optimization for speeds and performance, latency and
+// everything that matters"): 60min → 180min. MEASURED FIRST (live 1.9.269): a
+// fully-converged title (104-116 cards) re-opened minutes later still rode the
+// full 35-46s sweep — only 2/43 sources hydrated because the bundle TTL had
+// already expired between opens; the hydrated set is what lets a re-open
+// satisfy the 20s early-ship gate (hydrated sources are REMOVED from the
+// scheduled race, StreamResolver preResolved) or the allSettled fast path.
+// 3h covers a typical evening re-watch window; still 12× the restart-bridge
+// purpose. Storage stays bounded by MAX_BYTES below + the 30-min cleanup +
+// incremental vacuum (measured DB 7.16MB total with 6.5MB free pages — the
+// Task-325 storage panic era is over). Env-tunable; 5min floor kept.
+const PERSIST_TTL_CAP_MS = Math.max(5 * 60_000, Number(process.env.STREAM_CACHE_TTL_MS) || 180 * 60_000);
 // r24: the durable table's row ceiling. Oldest-beyond-cap rows are deleted by
 // cleanupExpired, so worst-case durable bytes stay bounded regardless of
 // traffic volume.
@@ -245,7 +256,15 @@ const PERSIST_TTL_CAP_MS = Math.max(5 * 60_000, Number(process.env.STREAM_CACHE_
 // single user ever hits — while the worst-case table drops to ≈2MB. The
 // hydration value only ever decayed with AGE (ttl); recency coverage for one
 // user is unchanged in practice.
-const MAX_ROWS = Math.max(50, Number(process.env.STREAM_CACHE_MAX_ROWS) || 240);
+// Task 479 (owner latency order, measured on live 1.9.269): 240 → 600 rows.
+// The measured hydration hit rate on a warm title was 2/43 sources — the
+// 240-row table churned against concurrent titles/scopes (my audit probes:
+// 292 writes vs the 240 cap). ~50 rows/round → 600 ≈ 10-12 recent titles,
+// which is what a small multi-user instance actually needs for the re-open
+// fast path to fire. Worst case stays byte-capped by MAX_BYTES (6MB); live
+// table today is 124 rows ≈ 0.2MB inside a 7.16MB DB (6.5MB free). The env
+// override wins as always.
+const MAX_ROWS = Math.max(50, Number(process.env.STREAM_CACHE_MAX_ROWS) || 600);
 // Task 322: the row ceiling alone cannot bound BYTES (one row can hold a
 // 100-card round). STREAM_CACHE_MAX_BYTES (default 24MB) caps the table's
 // total gzipped payload: cleanupExpired evicts oldest-ts rows in bounded
@@ -256,8 +275,13 @@ const MAX_ROWS = Math.max(50, Number(process.env.STREAM_CACHE_MAX_ROWS) || 240);
 // Task 325: bytes ceiling 24MB → 2MB — with the 240-row cap above the table's
 // true worst case is already ≈2MB; the byte cap becomes the belt to the row
 // ceiling's braces (a handful of huge multi-card rows can still trip it first).
+// Task 479 (owner latency order): 2MB → 6MB alongside the row ceiling 240→600
+// — the belt stays on, just sized for the wider coverage (measured live DB
+// 7.16MB total; +6MB worst case keeps the file in the same order of magnitude
+// the owner accepted before the Task-325 panic, and cleanup + incremental
+// vacuum keep freed pages leaving the file).
 const MAX_BYTES = Math.max(4 * 1024,
-  Number(process.env.STREAM_CACHE_MAX_BYTES) || 2 * 1024 * 1024);
+  Number(process.env.STREAM_CACHE_MAX_BYTES) || 6 * 1024 * 1024);
 
 // Fire-and-forget batched write. entries: Array<{sourceId, cards, ts, ttl}>.
 // Never throws; never awaited by the resolver.
