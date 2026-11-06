@@ -1485,7 +1485,7 @@ const timeoutOptions = [
 const SUB_PROVIDERS_UI = [
   { id: "subsource", name: "SubSource", site: "https://subsource.net", keyUrl: "https://subsource.net/", configKey: "subsource_api_key", hint: "subsource.net" },
   { id: "subdl", name: "SubDL", site: "https://subdl.com", keyUrl: "https://subdl.com/", configKey: "subdl_api_key", hint: "subdl.com" },
-  { id: "wyzie", name: "Wyzie Subs", site: "https://sub.wyzie.io", keyUrl: "https://sub.wyzie.io/", configKey: "wyzie_api_key", hint: "free key at sub.wyzie.io" },
+  { id: "wyzie", name: "Wyzie Subs", site: "https://sub.wyzie.io", keyUrl: "https://store.wyzie.io/redeem", configKey: "wyzie_api_key", hint: "free key at store.wyzie.io/redeem" },
   { id: "jimaku", name: "Jimaku", site: "https://jimaku.cc", keyUrl: "https://jimaku.cc/", configKey: "jimaku_api_key", hint: "jimaku.cc (anime subs — romaji/english/japanese titles)" },
   // Task 426 (StremioSubMaker port): the fifth keyed provider — Subs.ro,
   // Romanian-focused inventory (ro/en/ita/fra/ger/ung/gre/por/spa).
@@ -5911,7 +5911,12 @@ function App() {
       const sig = `${id}:${value}`;
       if (subTestedSigsRef.current[id] === sig) return;
       clearTimeout(subAutoTimersRef.current[id]);
-      if (!value) {
+      if (!value && id !== "wyzie") {
+        // Task 476: wyzie graduates from the Optional chip — its API now
+        // REQUIRES a key (measured 401), so an EMPTY wyzie box still gets the
+        // real auto-test (the server probes the service keyless → honest
+        // Invalid/auth verdict). Every other provider keeps the drop-verdict
+        // + Optional law untouched.
         subTestedSigsRef.current[id] = sig;
         setSubTest((prev) => {
           if (!prev || !(id in prev)) return prev;
@@ -9823,7 +9828,7 @@ function App() {
                                 // hiccup); real verdicts now carry the
                                 // server's own class (Invalid/Quota/Busy/
                                 // Restricted/Error).
-                                : (subKeys?.[p.id] || "").trim()
+                                : ((subKeys?.[p.id] || "").trim() || p.id === "wyzie")
                                 ? (subTest?.[p.id]
                                   ? h("span", { className: `subkey-chip ${TR_CHIP_CLASS[trVerdictClass(subTest[p.id])] || "is-bad"}`, title: `${subTest[p.id].message || ""}${subTest[p.id].latencyMs ? ` · ${subTest[p.id].latencyMs}ms` : ""}` }, TR_CHIP_TEXT[trVerdictClass(subTest[p.id])] || "Invalid")
                                   : h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" }, title: "Real-time test runs automatically (or press Test API key)" }, "Untested"))

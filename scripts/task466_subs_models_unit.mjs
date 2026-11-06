@@ -204,10 +204,20 @@ await t('testSubKey: TooManyRequestsError (the transport 429 shape: url+retryAft
   assert.equal(r.verdictClass, 'quota');
   assert.match(r.message, /HTTP 429/);
 });
-await t('testSubKey: empty key → verdictClass error (no network)', async () => {
-  const r = await SP.testSubKey({}, {}, 'wyzie', '');
-  assert.equal(r.valid, false);
-  assert.equal(r.verdictClass, 'error');
+await t('testSubKey: empty key → honest verdict, no network for keyed providers (Task 476 re-aim: wyzie probes for real — 401 mock → auth)', async () => {
+  // Task 476: the four keyed providers keep the old no-network law...
+  for (const id of ['subsource', 'subdl', 'jimaku', 'subsro']) {
+    const r = await SP.testSubKey({}, {}, id, '');
+    assert.equal(r.valid, false);
+    assert.equal(r.verdictClass, 'error');
+  }
+  // ...while wyzie's empty box earns the REAL verdict (its API requires a key,
+  // measured 401 'API key required' 2026-11-06): the mock mirrors the live
+  // upstream and the verdict is auth-class with the redeem hint.
+  const mock = { fetchWithTimeout: async () => ({ status: 401, headers: {}, data: '{"code":401,"message":"API key required"}' }) };
+  const w = await SP.testSubKey(mock, {}, 'wyzie', '');
+  assert.equal(w.valid, false);
+  assert.equal(w.verdictClass, 'auth');
 });
 
 // ── ⑥ listProviderModels ─────────────────────────────────────────────────

@@ -113,8 +113,13 @@ const MAX_SUBTITLES = 20;          // deduped by language (repo convention)
 // the extended wave.
 const PRIMARY_CITIES = ['miami', 'boise', 'seattle', 'phoenix', 'atlanta', 'reno'];
 // Wave 2 — bonus audio servers; only swept while a primary city already
-// delivered (protects the 429 budget when the upstream is throttling us)
-const EXTENDED_CITIES = ['austin', 'munich', 'berlin', 'paris', 'delhi', 'cancun', 'portland', 'vegas'];
+// delivered (protects the 429 budget when the upstream is throttling us).
+// Task 476 adds dallas + nashville from the CURRENT movy.sx bundle (the same
+// api.wecollege.net backend — dallas measured live this session: majorplay
+// source + a real subtitle track; nashville: finalsignal fine/ Auto; BOTH
+// answered through the builtin relay). chicago (401) and oakland (500) were
+// measured failing this session — NOT added (only-add-if-it-works law).
+const EXTENDED_CITIES = ['dallas', 'nashville', 'austin', 'munich', 'berlin', 'paris', 'delhi', 'cancun', 'portland', 'vegas'];
 // (madrid dropped — Task 263 measured Route GET:/madrid/sources 404, the
 // endpoint no longer exists upstream)
 
@@ -187,6 +192,36 @@ function vidyRelayPrefix() {
     return u.href;
   } catch { return null; }
 }
+
+// ── Task 476 — BUILT-IN RELAY (measured end to end, prod + sandbox) ──────────
+// Task 417 concluded "the free public relays are blocked too" — this session
+// MEASURED one that is NOT: cors.eu.org (a public cors-anywhere worker)
+// forwards the CALLER'S Referer downstream, and CF admits the call:
+//   • prod rawfetch proof: api.wecollege.net/seed via cors.eu.org + Referer
+//     https://vidy.st/ → 200 {seed,…} (direct stays 403 from this egress);
+//   • sandbox got-scraping proof: seed→miami/sources→decrypt → 4 qualities
+//     incl 2160p, no cookie jar needed (keep-alive carries the session).
+// The fallback is a bounded PER-CALL chain with self-heal:
+//   direct first (a CF-edge 403 costs ~75-300ms) → on a CF BLOCK PAGE ONLY
+//   (403 + <!DOCTYPE html>; the API's own errors are JSON) → remember for
+//   RELAY_RECHECK_MS and retry via the relay; while fresh, the relay goes
+//   FIRST (no doomed direct hop). Direct re-probes every 10 min so an
+//   upstream unblock self-heals without a redeploy. Operator env (above)
+//   keeps ABSOLUTE precedence — an armed VIDY_RELAY_URL/VIDY_PROXY_URL
+//   disables the builtin chain entirely (operator law from 416c).
+const BUILTIN_RELAY_PREFIX = 'https://cors.eu.org/';
+const RELAY_RECHECK_MS = 10 * 60 * 1000;
+let relayPreferredUntil = 0;
+function isCfBlockResponse(status, body) {
+  // The gate answers 403 with a ~4.5-5KB Cloudflare HTML page; every real API
+  // verdict (seed JSON, enc payload, 401 seed-consumed) is JSON/binary text.
+  if (status !== 403) return false;
+  const s = String(body || '');
+  return /<!doctype html/i.test(s.slice(0, 400)) && /cloudflare|cf-ray|attention required/i.test(s);
+}
+function vidyRelayState() {
+  return { builtinPrefix: BUILTIN_RELAY_PREFIX, preferredForMs: Math.max(0, relayPreferredUntil - Date.now()) };
+}
 function vidyProxyUrl() {
   const raw = String(process.env.VIDY_PROXY_URL || process.env.EGRESS_PROXY_URL || '').trim();
   if (!raw) return null;
@@ -199,6 +234,7 @@ function vidyProxyUrl() {
 function vidyEgressMode() {
   if (vidyRelayPrefix()) return 'relay';
   if (vidyProxyUrl()) return 'proxy';
+  if (Date.now() < relayPreferredUntil) return 'relay (builtin)';
   return 'direct';
 }
 function vidyProxyLogTag() {
@@ -310,21 +346,38 @@ async function fetchText(path, { query, timeout = REQUEST_TIMEOUT_MS } = {}) {
   }
   const headers = { 'User-Agent': UA, 'Referer': REFERER, 'Accept': '*/*' };
   const proxyUrl = vidyProxyUrl(); // Task 416c: alternate egress when armed
-  const relayPrefix = vidyRelayPrefix(); // Task 417: URL-relay mode (e.g. a free CF Worker) — takes precedence
-  const requestUrl = relayPrefix ? relayPrefix + encodeURIComponent(url.href) : url.href;
-  if (gs) {
-    assertPublicProbeEntry(relayPrefix ? (new URL(relayPrefix)).href : url.href); // Task 390: got rung carries the same entry policy (assert the host we CONNECT to)
-    const res = await gs.get(requestUrl, {
-      headers, timeout: { request: timeout }, throwHttpErrors: false, http2: false,
-      ...(relayPrefix ? {} : (proxyUrl ? { proxyUrl } : {})),
-    });
-    assertPublicFinalHopUrl(res && res.url);
-    return { status: res.statusCode, body: res.body };
+  const envRelay = vidyRelayPrefix(); // Task 417: operator URL-relay — absolute precedence
+  // One got-scraping (or guarded rung) hop. `relayed` hops connect to the
+  // relay host and must not carry the proxy option (Task 417 law preserved).
+  const runGs = async (requestUrl, relayed) => {
+    if (gs) {
+      assertPublicProbeEntry(requestUrl); // Task 390: assert the host we CONNECT to
+      const res = await gs.get(requestUrl, {
+        headers, timeout: { request: timeout }, throwHttpErrors: false, http2: false,
+        ...(relayed || !proxyUrl ? {} : { proxyUrl }),
+      });
+      assertPublicFinalHopUrl(res && res.url);
+      return { status: res.statusCode, body: res.body };
+    }
+    // Task 416c: the guarded-probe fallback rung cannot carry a proxy — direct
+    // egress there (unchanged behavior); the got rung is the primary path.
+    const r = await guardedProbeFetch(requestUrl, { headers, signal: AbortSignal.timeout(timeout) });
+    return { status: r.status, body: await boundedFetchText(r) };
+  };
+  const viaRelay = (prefix) => runGs(prefix + encodeURIComponent(url.href), true);
+
+  if (envRelay) return viaRelay(envRelay);
+  // Task 476: no operator egress armed → the measured builtin chain.
+  // Relay-first while the gate is freshly seen; otherwise probe direct (a
+  // block page costs ~100-300ms at CF's edge) and flip only on a REAL CF
+  // block page — never on an API verdict.
+  if (Date.now() >= relayPreferredUntil) {
+    const direct = await runGs(url.href, false);
+    if (!isCfBlockResponse(direct.status, direct.body)) return direct;
+    relayPreferredUntil = Date.now() + RELAY_RECHECK_MS;
+    console.log('[vidy] direct egress CF-blocked — builtin relay (cors.eu.org) takes over for 10min');
   }
-  // Task 416c: the guarded-probe fallback rung cannot carry a proxy — direct
-  // egress there (unchanged behavior); the got rung is the primary path.
-  const r = await guardedProbeFetch(requestUrl, { headers, signal: AbortSignal.timeout(timeout) });
-  return { status: r.status, body: await boundedFetchText(r) };
+  return viaRelay(BUILTIN_RELAY_PREFIX);
 }
 
 const seedInflight = new Map();
@@ -825,15 +878,25 @@ async function getStreams(opts) {
   // is still early enough (the 429 budget is shared; hammering a throttled
   // upstream poisons every later request for minutes). The sweep seed rides
   // along; retries fetch fresh ones when it hits its 30s ttl mid-wave.
-  if (primaryRows.length > 0 && Date.now() - (deadline - SWEEP_DEADLINE_MS) < EXTENDED_ENTRY_MS) {
+  // Task 476 ZERO-FALLBACK: when every primary city answered honest-empty
+  // (window NOT throttled) the sweep gets ONE extended batch (the first
+  // BATCH_SIZE cities — dallas/nashville/austin/munich). Measured live:
+  // Arcane S1E1 answered "No streams available" on ALL SIX primaries while
+  // the SITE itself played it via nashville — gating the bonus wave on
+  // primary success ships zero where the site plays. The one-batch cap keeps
+  // the throttle protection (a poisoned window still never runs all ten).
+  const zeroFallback = primaryRows.length === 0 && results.length === 0 && !isRateLimited();
+  if ((primaryRows.length > 0 || zeroFallback) && (zeroFallback || Date.now() - (deadline - SWEEP_DEADLINE_MS) < EXTENDED_ENTRY_MS)) {
+    const extendedList = zeroFallback ? EXTENDED_CITIES.slice(0, BATCH_SIZE) : EXTENDED_CITIES;
+    if (zeroFallback) console.log('[vidy] primary wave empty (window healthy) — one fallback batch of bonus cities');
     await sleep(BATCH_DELAY_MS);
-    for (let i = 0; i < EXTENDED_CITIES.length; i += BATCH_SIZE) {
+    for (let i = 0; i < extendedList.length; i += BATCH_SIZE) {
       if (Date.now() > deadline || isRateLimited()) break;
-      const batch = EXTENDED_CITIES.slice(i, i + BATCH_SIZE);
+      const batch = extendedList.slice(i, i + BATCH_SIZE);
       const rows = await Promise.all(batch.map((c) => probeCity(c, baseParams, tmdbId, deadline, sweepSeed)));
       pushAll(rows.flat());
       if (isRateLimited()) break;
-      if (i + BATCH_SIZE < EXTENDED_CITIES.length) await sleep(BATCH_DELAY_MS);
+      if (i + BATCH_SIZE < extendedList.length) await sleep(BATCH_DELAY_MS);
     }
   }
 
@@ -859,7 +922,7 @@ async function getStreams(opts) {
       // tail (the env fix) is silently cut. Measured: both branches ≤284.
       const note = proxyTag
         ? `vidy's API (api.wecollege.net) refuses this egress (${vidyEgressMode()}: ${proxyTag}) — ${parts.join(', ')}; the same request works from other networks. Fix: try another VIDY_RELAY_URL/VIDY_PROXY_URL or ask vidy's operators to whitelist it.`
-        : `vidy's API (api.wecollege.net) IP-gates this egress — ${parts.join(', ')}; the same request works from other networks (free public relays measured blocked too). Fix: set VIDY_RELAY_URL or VIDY_PROXY_URL in the Render env, or ask vidy's operators to whitelist these ranges.`;
+        : `vidy's API (api.wecollege.net) refuses every egress — direct AND the builtin cors.eu.org relay — ${parts.join(', ')}; the same request works from other networks. Fix: set VIDY_RELAY_URL or VIDY_PROXY_URL in the Render env, or ask vidy's operators to whitelist these ranges.`;
       noteSweepFailure(note);
     }
   }
@@ -867,4 +930,4 @@ async function getStreams(opts) {
   return results;
 }
 
-module.exports = { getStreams, vidyDecrypt, normalizeQuality, parseAnikotoPayload, pickAnimeRow, seasonMarkRe, resolveAniListMedia, sweepCacheKey, sweepCache, getLastSweepNote, _proxyInternals: { vidyProxyUrl, vidyRelayPrefix, vidyEgressMode, vidyProxyLogTag, fetchText } };
+module.exports = { getStreams, vidyDecrypt, normalizeQuality, parseAnikotoPayload, pickAnimeRow, seasonMarkRe, resolveAniListMedia, sweepCacheKey, sweepCache, getLastSweepNote, _proxyInternals: { vidyProxyUrl, vidyRelayPrefix, vidyEgressMode, vidyProxyLogTag, fetchText, isCfBlockResponse, vidyRelayState, EXTENDED_CITIES, PRIMARY_CITIES } };

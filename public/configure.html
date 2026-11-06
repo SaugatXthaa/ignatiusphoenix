@@ -81,31 +81,55 @@
       // silent eternal black page the watchdog could not see. Fire on an
       // EMPTY #root too. A legitimately slow boot keeps the splash (label
       // visible) and is never killed — this only ever DISPLAYS an error.
+      // Task 476 (owner: "our addon keeps reloading in configuration ui
+      // loading page and doesn't opens"): the single 20s verdict lied on
+      // phone-grade connections — the app graph (~280KB brotli across 8+
+      // files) legitimately boots past 20s on slow mobile networks, the
+      // watchdog swapped the label for "failed to load — Reload", the user
+      // reloaded mid-download, and the loop read as "keeps reloading and
+      // never opens". TWO STAGES now: 20s → the splash stays, the label
+      // becomes an honest "still loading on a slow connection" reassurance
+      // (spinner untouched, NO error); 45s → only then the failure box with
+      // Reload. The empty-root CRASH signal (mounted-then-died) still errors
+      // at 20s exactly as r19 built it.
       window.setTimeout(function () {
         var root = document.getElementById('root');
         var s = document.getElementById('boot-splash');
         var splashVisible = s && root && root.contains(s);
         var emptyRoot = root && root.childElementCount === 0;
-        if (splashVisible || emptyRoot) {
-          var lbl = document.getElementById('boot-label');
-          var err = document.getElementById('boot-err');
-          if (lbl) lbl.style.display = 'none';
-          if (err) {
-            err.style.display = 'block';
-            if (emptyRoot && !splashVisible) {
-              // Splash gone + empty root = the app mounted then crashed.
-              // Re-parent the message so it is actually visible.
-              err.style.position = 'fixed';
-              err.style.inset = '0';
-              err.style.display = 'flex';
-              err.style.flexDirection = 'column';
-              err.style.alignItems = 'center';
-              err.style.justifyContent = 'center';
-              err.style.background = '#101114';
-              err.style.zIndex = '9';
-              document.body.appendChild(err);
-            }
+        if (emptyRoot && !splashVisible) {
+          // The app mounted and then crashed — honest error at 20s (r19 law).
+          var lbl0 = document.getElementById('boot-label');
+          var err0 = document.getElementById('boot-err');
+          if (lbl0) lbl0.style.display = 'none';
+          if (err0) {
+            err0.style.display = 'block';
+            err0.style.position = 'fixed';
+            err0.style.inset = '0';
+            err0.style.display = 'flex';
+            err0.style.flexDirection = 'column';
+            err0.style.alignItems = 'center';
+            err0.style.justifyContent = 'center';
+            err0.style.background = '#101114';
+            err0.style.zIndex = '9';
+            document.body.appendChild(err0);
           }
+          return;
+        }
+        if (splashVisible) {
+          // Still legitimately booting — reassure, escalate only at 45s.
+          var lbl = document.getElementById('boot-label');
+          if (lbl) lbl.textContent = 'Still loading — the app is large and your connection looks slow…';
+          window.setTimeout(function () {
+            var root2 = document.getElementById('root');
+            var s2 = document.getElementById('boot-splash');
+            var lbl2 = document.getElementById('boot-label');
+            var err2 = document.getElementById('boot-err');
+            if (s2 && root2 && root2.contains(s2)) {
+              if (lbl2) lbl2.style.display = 'none';
+              if (err2) err2.style.display = 'block';
+            }
+          }, 25000);
         }
       }, 20000);
     </script>

@@ -242,7 +242,11 @@ async function runtimeCases() {
     setEnv('EGRESS_PROXY_URL', 'https://generic.example:3128');
     ok(vidyProxyUrl() === 'https://generic.example:3128/', 'generic EGRESS_PROXY_URL fallback works');
     const src = readFileSync(new URL('../src/nuvio/vidy.cjs', import.meta.url), 'utf8');
-    ok(/\.\.\.\(relayPrefix \? \{\} : \(proxyUrl \? \{ proxyUrl \} : \{\}\)\)/.test(src), 'fetchText passes proxyUrl into got-scraping (relay takes precedence)');
+    // Task 476 re-aim: the chain runs one hop through runGs — proxyUrl rides
+    // only non-relayed hops; relay hops never carry it (417 law preserved).
+    ok(/\.\.\.\(relayed \|\| !proxyUrl \? \{\} : \{ proxyUrl \}\)/.test(src), 'fetchText passes proxyUrl into got-scraping on direct hops only (relay hops bare)');
+    ok(/isCfBlockResponse\(direct\.status, direct\.body\)/.test(src), 'Task 476: builtin relay chain flips only on a real CF block page');
+    ok(/BUILTIN_RELAY_PREFIX = 'https:\/\/cors\.eu\.org\/'/.test(src), 'Task 476: measured builtin relay constant');
     ok(/refuses this egress|IP-gates this egress/.test(src), 'sweep note names the egress in use (armed names it, direct says IP-gates)');
     // Task 417: VIDY_RELAY_URL prefix-relay mode (free CF-Worker shape)
     const { vidyRelayPrefix, vidyEgressMode } = vidy._proxyInternals;
@@ -266,8 +270,8 @@ async function runtimeCases() {
       setEnv('VIDY_RELAY_URL', 'https://relay.example/?url=');
       setEnv('VIDY_PROXY_URL', 'http://p.example:8080');
       ok(vidyEgressMode() === 'relay', 'precedence: relay wins over proxy when both armed');
-      ok(/relayPrefix \+ encodeURIComponent\(url\.href\)/.test(src), 'fetchText appends the encoded target to the relay prefix');
-      ok(/assertPublicProbeEntry\(relayPrefix \? \(new URL\(relayPrefix\)\)\.href : url\.href\)/.test(src), 'entry assert guards the RELAY host when relayed (Task 390 parity)');
+      ok(/viaRelay = \(prefix\) => runGs\(prefix \+ encodeURIComponent\(url\.href\), true\)/.test(src), 'fetchText appends the encoded target to the relay prefix (Task 476 chain shape)');
+      ok(/assertPublicProbeEntry\(requestUrl\)/.test(src), 'entry assert guards the CONNECT host — relay prefix or target (Task 390 parity, Task 476 chain)');
     } finally {
       RKEYS.forEach((k, i) => setEnv(k, rsaved[i] === undefined ? undefined : rsaved[i]));
     }

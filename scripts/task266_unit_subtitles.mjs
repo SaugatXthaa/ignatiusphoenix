@@ -281,8 +281,11 @@ t('SUB_PROVIDERS carries the five official integrations with key boxes (Task 270
   }
   // Task 270: the Get key URLs are EXACTLY the user-specified targets;
   // Task 426: Subs.ro's API docs page rides the same slot.
+  // Task 476: wyzie's Get key URL points at the REAL claim page — the API
+  // rejects keyless searches with HTTP 401 (measured 2026-11-06) and the
+  // upstream message names store.wyzie.io/redeem as the claim page.
   assert.deepEqual(SP.SUB_PROVIDERS.map((p) => p.keyUrl),
-    ['https://subsource.net/', 'https://subdl.com/', 'https://sub.wyzie.io/', 'https://jimaku.cc/', 'https://subs.ro/api']);
+    ['https://subsource.net/', 'https://subdl.com/', 'https://store.wyzie.io/redeem', 'https://jimaku.cc/', 'https://subs.ro/api']);
   assert.equal(SP.SUB_LANGUAGES.length >= 60, true);
 });
 
@@ -433,10 +436,23 @@ t('materializeTrack rejects non-allowlisted hosts (SSRF guard)', async () => {
   assert.equal(vtt, null);
 });
 
-t('testSubKey: empty key → honest invalid without network', async () => {
-  const r = await SP.testSubKey({}, {}, 'wyzie', '');
-  assert.equal(r.valid, false);
-  assert.equal(r.message, 'No key provided');
+t('testSubKey: empty key → honest invalid without network (Task 476 re-aim: other providers keep the law; wyzie probes for real)', async () => {
+  // Task 476: the OTHER four providers still answer 'No key provided' with a
+  // fetcher that would fail loudly on any network call.
+  const guard = { fetchWithTimeout: async () => { throw new Error('network call must not happen for empty keys'); } };
+  for (const id of ['subsource', 'subdl', 'jimaku', 'subsro']) {
+    const r = await SP.testSubKey(guard, {}, id, '');
+    assert.equal(r.valid, false);
+    assert.equal(r.message, 'No key provided');
+  }
+  // wyzie now earns a REAL verdict on the empty box — its API requires a key
+  // (measured 401 'API key required'). The unit mock answers 401 like the live
+  // upstream; the verdict is honest auth-class Invalid with the redeem hint.
+  const mock = { fetchWithTimeout: async () => ({ status: 401, headers: {}, data: '{"code":401,"message":"API key required"}' }) };
+  const w = await SP.testSubKey(mock, {}, 'wyzie', '');
+  assert.equal(w.valid, false);
+  assert.equal(w.verdictClass, 'auth');
+  assert.match(w.message, /store\.wyzie\.io\/redeem/);
 });
 
 // ─── Task 267: SCC / SBV / TTML format parsers + subsource preferences ──

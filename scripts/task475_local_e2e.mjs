@@ -32,7 +32,7 @@ try {
   for (let i = 0; i < 40 && !up; i++) { await sleep(500); try { const r = await fetch(`${BASE}/manifest.json`, { signal: AbortSignal.timeout(1500) }); up = r.ok; } catch {} }
   if (!up) { console.log('SERVER FAILED'); process.exit(1); }
   const man = await (await fetch(`${BASE}/manifest.json`)).json();
-  ok(man.version === '1.9.267', `server up: ${man.version} (pin 1.9.267)`);
+  ok(man.version === '1.9.268', `server up: ${man.version} (pin 1.9.268)`);
 
   // G0. served bytes carry the volatile law
   const js = await (await fetch(`${BASE}/public/configure.js?v=${Date.now()}`)).text();
