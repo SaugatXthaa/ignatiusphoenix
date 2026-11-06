@@ -83,7 +83,7 @@ t('NO COOP/COEP/CORP (contract untouched)', !rm.headers.get('cross-origin-opener
 t('CORS * kept', rm.headers.get('access-control-allow-origin') === '*');
 t('HSTS still global', (rm.headers.get('strict-transport-security') || '').includes('31536000'));
 let man = {}; try { man = await rm.json(); } catch { /* reported below */ }
-t('manifest version 1.9.271', man.version === '1.9.271', String(man.version));
+t('manifest version 1.9.272', man.version === '1.9.272', String(man.version));
 
 console.log('— security.txt —');
 for (const p of ['/security.txt', '/.well-known/security.txt']) {
