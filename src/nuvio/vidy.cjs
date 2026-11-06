@@ -215,6 +215,8 @@ const RELAY_RECHECK_MS = 10 * 60 * 1000;
 // least this far apart (the free worker rate-limits per client IP; measured
 // window > 90s). Stale-serve covers users in between.
 const RELAY_SWEEP_GAP_MS = 90 * 1000;
+const BOOT_GRACE_MS = 15 * 60 * 1000; // post-restart cold-cache window — the only span the gap guards
+const MODULE_LOAD_AT = Date.now();
 let relayPreferredUntil = 0;
 let lastRelaySweepStartAt = 0;
 function isCfBlockResponse(status, body) {
@@ -798,7 +800,18 @@ async function getStreams(opts) {
   // request in the gap is an honest fast-zero (same shape as the cooldown
   // fast-path above). Operator-armed VIDY_RELAY_URL/VIDY_PROXY_URL/direct
   // egress is NOT throttled (their budget is the operator's own).
-  if (Date.now() < relayPreferredUntil && !vidyRelayPrefix() && !vidyProxyUrl()) {
+  // The gap applies ONLY during the post-boot cold-cache window — that is
+  // where the damage was measured (every deploy restarts the instance, the
+  // in-memory sweepCache empties, and the monitor's first full pass would
+  // burst ~10 titles × ~7 relay calls and pin the free worker's ~hourly
+  // budget before any real user arrives). After BOOT_GRACE_MS the cache is
+  // warm (the monitor's fixed basket rides cached rows at zero relay cost)
+  // and real users' new-title queries flow without standing down — a user
+  // landing in a post-monitor gap shipped honest zeros for their title, the
+  // exact failure the first prod verify caught (query 80s after the monitor's
+  // sweep → stand-down → 0 vidy cards while status said up).
+  const inBootGrace = Date.now() - MODULE_LOAD_AT < BOOT_GRACE_MS;
+  if (inBootGrace && Date.now() < relayPreferredUntil && !vidyRelayPrefix() && !vidyProxyUrl()) {
     const since = Date.now() - lastRelaySweepStartAt;
     if (since < RELAY_SWEEP_GAP_MS) {
       const hit = sweepCache.get(cacheKey);
@@ -810,7 +823,7 @@ async function getStreams(opts) {
       return [];
     }
   }
-  if (Date.now() < relayPreferredUntil && !vidyRelayPrefix() && !vidyProxyUrl()) lastRelaySweepStartAt = Date.now();
+  if (inBootGrace && Date.now() < relayPreferredUntil && !vidyRelayPrefix() && !vidyProxyUrl()) lastRelaySweepStartAt = Date.now();
   const deadline = Date.now() + SWEEP_DEADLINE_MS;
 
   const baseParams = {
