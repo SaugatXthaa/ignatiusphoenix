@@ -2111,9 +2111,20 @@ export class StreamResolver {
       // 3s is still a small slice of the 40s budget, the race resolves early
       // when the DB is healthy (200-400ms), and STREAM_CACHE_HYDRATE_TIMEOUT_MS
       // tunes the store's own bound independently.
+      // Task 479 r4 (owner latency order — measured on live 1.9.272 after the
+      // r3 keep-warm tick): hydrate hits were STILL coin-flip (prod
+      // /debug/streamcache: 3/5 then 0/2, lastError 'loadBundle bound') because
+      // Turso's multi-tenant latency from Render swings 200ms → 6s+; a miss
+      // means the round runs unhydrated and rides the hard-ship line (32-40s
+      // measured). The bound is now env-tunable (STREAM_RESOLVE_HYDRATE_WAIT_MS)
+      // and the default rises 3s → 4.5s: the +1.5s worst-case pre-race cost is
+      // trivial against the 25-30s it saves when the bundle lands (30-40
+      // sources pre-resolved → the race settles or the scaled early-ship gate
+      // fires), and every stage stays inside the Task-439 anchored budget.
+      const HYDRATE_WAIT_MS = Math.max(500, parseInt(process.env.STREAM_RESOLVE_HYDRATE_WAIT_MS, 10) || 4500);
       const bundle = await Promise.race([
         hydrationP,
-        new Promise(resolve => setTimeout(() => resolve(null), 3000)),
+        new Promise(resolve => setTimeout(() => resolve(null), HYDRATE_WAIT_MS)),
       ]);
       if (bundle && bundle.size) {
         for (const s of sortedSources) {
