@@ -609,13 +609,46 @@ export class Nexa extends Source {
       const probe = probed[i];
       const isHls = isM3u8ish(r);
       if (!isHls) {
-        // 'file'-format lanes (fuji MP4 via indiacdn.sbs/mp4-proxy) — the
-        // /proxy buffered rewrite path caps bodies at 12MB, so a feature-length
-        // MP4 through it is a guaranteed 502; the raw-URL routes (direct +
-        // proxyHeaders) can't carry the Referer on header-ignoring clients.
-        // Skipped honestly in v1 (the lane is weather anyway: 404/502 most
-        // probes); HLS lanes cover the fleet.
-        console.log(`[nexa] skipping ${r.server} file-format lane (no header-safe route)`);
+        // Task 486 r2: 'file'-format lanes (fuji MP4 via indiacdn.sbs/mp4-proxy
+        // — and MEASURED on Render's egress 2026-11-07: ANY server can answer
+        // format:'file' for datacenter IPs while the same query answers hls
+        // elsewhere) were skipped in v1 because the buffered /proxy rewrite
+        // path caps bodies at 12MB and raw URLs can't carry the Referer on
+        // header-ignoring clients. MEASURED playable: the same URL with
+        // Referer + Range answers 206 video/mp4 (ftyp verified from the
+        // sandbox). Ship the lane as a /proxy wrap WITHOUT hls=1 — the proxy's
+        // STREAMING path relays it unbuffered with Referer + Range passthrough
+        // (no body cap), exactly the shape every other MP4 card uses.
+        const proxiedFile = new URL('/proxy', hostUrl);
+        proxiedFile.searchParams.set('url', r.url);
+        proxiedFile.searchParams.set('referer', NEXA_REFERER);
+        const isDubF = r.audio === 'dub';
+        const audioLabelF = (Array.isArray(r.audioOptions) && r.audioOptions.length > 1) || (isTv && isAnimeLane)
+          ? (isDubF ? 'DUB (English)' : 'SUB (Japanese audio)')
+          : '';
+        const bitsF = ['Nexa', serverNameOf(r.server)];
+        if (audioLabelF) bitsF.push(audioLabelF);
+        const tF = `${title} — ${bitsF.join(' ')}`;
+        const descF = [`Nexa ${serverNameOf(r.server)} cloud server`, 'MP4 direct'];
+        const countryCodesF = isDubF
+          ? [CountryCode.multi, CountryCode.en]
+          : (isTv && isAnimeLane && audioLabelF)
+            ? [CountryCode.multi, CountryCode.ja]
+            : [CountryCode.multi, CountryCode.en];
+        results.push({
+          url: proxiedFile,
+          format: Format.mp4,
+          meta: {
+            countryCodes: countryCodesF,
+            title: tF,
+            description: descF.join(' · '),
+            sourceId: this.id,
+            sourceLabel: this.label,
+            serverName: `${serverNameOf(r.server)}${audioLabelF ? ` · ${isDubF ? 'DUB' : 'SUB'}` : ''}`,
+            nuvioProvider: true,
+          },
+        });
+        console.log(`[nexa] shipping ${r.server} file-format lane via streaming proxy (MP4)`);
         continue;
       }
       const isDub = r.audio === 'dub';
