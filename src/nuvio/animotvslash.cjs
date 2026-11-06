@@ -41,12 +41,42 @@ const PROVIDER_NAME = 'AniMoTVSlash';
 
 // megaplay decrypt helper (same AES-256-CBC scheme as animesuge's backend)
 const { decryptMegaplayEnc } = require('./megaplay_decrypt.cjs');
-const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { boundedFetchJson, boundedFetchText, boundedGotBuffer } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
+const { loadGotScraping } = require('./got_scraping_helper.cjs');
 
 // ─── HTTP helpers ────────────────────────────────────────────────────────────
 
 async function fetchText(url, headers = {}, timeoutMs = 12000) {
+  // Task 483 (owner: "Animotvash.org is also working perfectly"): the site's
+  // CF edge challenges Node's undici TLS fingerprint EVEN with a browser UA —
+  // measured same-moment from sandbox: undici fetch (adapter shape) 403
+  // challenge page vs got-scraping chrome 200 real JSON on the identical
+  // wp-json URL. Own-host rungs dial with the curl-impersonate chrome shape;
+  // other hosts (TMDB) keep the byte-identical plain-fetch path.
+  if (url.startsWith(BASE)) {
+    try {
+      const gs = await loadGotScraping();
+      if (gs) {
+        const res = await boundedGotBuffer(url, {
+          headers: { 'User-Agent': UA, ...headers },
+          timeout: { request: timeoutMs },
+          retry: { limit: 0 },
+          followRedirect: true,
+          headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
+        });
+        if (!res || res.statusCode >= 400) {
+          console.log(`[${PROVIDER_NAME}] HTTP ${res ? res.statusCode : 'no-res'} ${url.slice(0, 100)}`);
+          return '';
+        }
+        const rb = res.body;
+        return rb == null ? '' : (Buffer.isBuffer(rb) ? rb.toString('utf8') : String(rb));
+      }
+    } catch (e) {
+      console.log(`[${PROVIDER_NAME}] gs fetch err ${url.slice(0, 80)}: ${e?.message || e}`);
+      return '';
+    }
+  }
   try {
     const res = await fetch(url, {
       headers: { 'User-Agent': UA, ...headers },

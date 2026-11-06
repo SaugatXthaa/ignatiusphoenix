@@ -48,6 +48,37 @@ const BASE = 'https://animelover.site';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const TIMEOUT_MS = 20000;
 
+// Task 483 (owner: "Animelover.site and animelover.in both are working
+// perfectly"): measured — the API middleware requires the al_v cookie the
+// /watch page middleware sets (bogus /watch/anime/episode-1 sets it; any
+// page path under /watch works). Without it every /api/stream* rung answers
+// 403 {"error":"reload"} (their own gate, not Cloudflare); with it the SAME
+// rungs answer 200 from the same egress (verified end-to-end: check +
+// /api/stream/s1/151807/sub|dub/1?provider=HD-1 → type:hls + url).
+let alCookie = null;   // "al_v=…" flat cookie
+let alCookieAt = 0;
+const AL_COOKIE_TTL_MS = 24 * 60 * 60 * 1000;
+
+async function refreshAlCookie(force = false) {
+  if (!force && alCookie && Date.now() - alCookieAt < AL_COOKIE_TTL_MS) return alCookie;
+  assertPublicProbeEntry(BASE + '/watch/anime/episode-1'); // policy before the socket
+  const { gotScraping } = await import('got-scraping');
+  const r = await gotScraping({
+    url: BASE + '/watch/anime/episode-1',
+    headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
+    headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
+    throwHttpErrors: false,
+    timeout: { request: TIMEOUT_MS },
+  });
+  assertPublicFinalHopUrl(r && r.url);
+  const sc = r.headers['set-cookie'];
+  const flat = (Array.isArray(sc) ? sc : sc ? [sc] : [])
+    .map((c) => String(c).split(';')[0])
+    .find((c) => c.startsWith('al_v='));
+  if (flat) { alCookie = flat; alCookieAt = Date.now(); }
+  return alCookie;
+}
+
 // Direct-play + extractor-covered servers only — honest ship list.
 const SERVERS = [
   { id: 'tsuki', langs: ['sub', 'dub'] },  // direct HLS + subtitle files
@@ -72,13 +103,24 @@ const anilistCache_MAX = 400;
 async function apiGet(path) {
   assertPublicProbeEntry(BASE + path); // Task 394: policy before the socket
   const { gotScraping } = await import('got-scraping');
-  const r = await gotScraping({
+  await refreshAlCookie().catch(() => { /* honest zero path below */ });
+  const call = () => gotScraping({
     url: BASE + path,
     headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
-    headers: { 'User-Agent': UA, Accept: 'application/json', Referer: BASE + '/home' },
+    headers: {
+      'User-Agent': UA, Accept: 'application/json', Referer: BASE + '/home',
+      ...(alCookie ? { Cookie: alCookie } : {}),
+    },
     throwHttpErrors: false,
     timeout: { request: TIMEOUT_MS },
   });
+  let r = await call();
+  // the "reload" verdict means the cookie aged out server-side — one forced
+  // refresh + retry, then the honest null path
+  if (r.statusCode === 403 && /reload/i.test(String(r.body || ''))) {
+    await refreshAlCookie(true).catch(() => {});
+    r = await call();
+  }
   assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
   if (r.statusCode !== 200) return null;
   try { return JSON.parse(String(r.body)); } catch { return null; }
@@ -186,17 +228,34 @@ export class AnimeLover extends Source {
     const avail = await apiGet(`/api/stream/check/${al.id}/${episode}`);
     const byId = new Map((avail?.sources || []).map((s) => [s.id, s]));
 
+    // Task 483: the check reply is the server authority now — ids rotated
+    // (tsuki/gigi/rai → s1/s2/…) and the stream rung wants ?provider=<name>
+    // (e.g. HD-1 from providers:{sub:['HD-1'],dub:['HD-1']}). Drive the rung
+    // from the reply; the static SERVERS list stays as the old-shape fallback
+    // when the reply is absent. Bounded to 6 stream rungs (the old 3×2 shape).
+    const replySources = (avail?.sources || []).filter((s) => s && s.id);
+    const rungServers = replySources.length
+      ? replySources.map((s) => ({ id: s.id, providers: (s.providers && typeof s.providers === 'object') ? s.providers : null }))
+      : SERVERS.map((s) => ({ id: s.id, providers: null }));
+
     const results = [];
-    for (const srv of SERVERS) {
-      const a = byId.get(srv.id);
-      if (!a) continue;
-      for (const lang of srv.langs) {
-        if (a[lang] === false) continue;
-        let data = null;
-        try {
-          data = await apiGet(`/api/stream/${srv.id}/${al.id}/${lang}/${episode}`);
-        } catch { data = null; }
-        if (!data || !data.url) continue;
+    let streamCalls = 0;
+    outer:
+    for (const srv of rungServers) {
+      for (const lang of srv.id === 'gigi' ? ['sub'] : ['sub', 'dub']) {
+        if (streamCalls >= 6) break outer;
+        const a = byId.get(srv.id);
+        if (a && a[lang] === false) continue;
+        const provList = (srv.providers && Array.isArray(srv.providers[lang])) ? srv.providers[lang] : [null];
+        for (const prov of provList.slice(0, 1)) {
+          if (streamCalls >= 6) break outer;
+          streamCalls++;
+          const provQ = prov ? `?provider=${encodeURIComponent(prov)}` : '';
+          let data = null;
+          try {
+            data = await apiGet(`/api/stream/${srv.id}/${al.id}/${lang}/${episode}${provQ}`);
+          } catch { data = null; }
+          if (!data || !data.url) continue;
 
         const langTag = lang === 'dub' ? ' [DUB]' : ' [SUB]';
         const subs = (data.subtitles || []).map((s, i) => ({
@@ -223,17 +282,18 @@ export class AnimeLover extends Source {
             _lang: lang,
             _kind: data.type,
           });
-        } else if (data.type === 'embed' && srv.id === 'rai' && /megaplay\.buzz/.test(data.url)) {
-          // Megaplay extractor expands this family at play time.
+        } else if (data.type === 'embed' && /megaplay\.buzz/.test(data.url)) {
+          // Megaplay extractor expands this family at play time (rai, old shape).
           results.push({
             url: data.url,
             quality: '1080p',
-            title: `[AnimeLover rai] Megaplay${langTag}`,
-            name: 'AnimeLover - rai',
-            _serverName: `AnimeLover rai${langTag}`,
+            title: `[AnimeLover ${srv.id}] Megaplay${langTag}`,
+            name: 'AnimeLover - ' + srv.id,
+            _serverName: `AnimeLover ${srv.id}${langTag}`,
             _lang: lang,
             _kind: 'embed',
           });
+        }
         }
       }
     }
