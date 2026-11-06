@@ -58,6 +58,22 @@
 // are routed through /proxy with forceHls — the proxy buffers the m3u8 and
 // rewrites any relative variant/segment URLs. Subtitles: WEBVTT tracks are
 // shipped as Stremio subtitle entries; .ass-only tracks are skipped.
+//
+// ══ 2026-11-06 RE (Task 481 r2) — egress IP-reputation gate, measured ══
+// The site is FULLY ALIVE and this adapter's flow is FULLY CORRECT — the
+// owner reported "anichan is completely working" (true on residential IPs)
+// and a sandbox-egress run of the exact flow (scripts/task481_anichan_probe.mjs)
+// succeeded first try: chunk heal → mint → search (26 links) → episodes 28
+// → servers envelope DECRYPTED (6 servers). Production (Render egress) ran
+// 23/24 monitor probes DOWN the same day, then flipped UP in a clean-IP
+// window and the SAME code delivered 4/5 titles (16/4/5/12 streams) — the
+// gate is the session-mint IP-reputation class, INTERMITTENT by IP weather,
+// not a code defect and not a hard block. No code path lifts an upstream IP
+// gate; the honest lever is operator-owned alternate egress:
+// ANICHAN_PROXY_URL | EGRESS_PROXY_URL (below, the vidy Task-416c shape).
+// Free CORS relays are NOT viable here: cors.eu.org 429 rate-limited,
+// corsproxy.io 401 (keyed now), codetabs 522 — measured the same day, and
+// header-filtering relays break the session-cookie flow anyway.
 
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
@@ -75,9 +91,15 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 // class). Runtime values below; when the site rotates again, healSiteKeys()
 // re-extracts them from the site's own frontend chunk (self-healing — no
 // code edit needed), with these measured values as the fallback seed.
-const XWK_SEED = 'e575c4d3';
-const AC_P_SEED = Buffer.from('sdbVqbc9H/L0v74AWUih1hgbGQeat/EsYTrqPwApl2w=', 'base64');
-const AC_I_SEED = Buffer.from('gGBor1uJajZ1LEWRJtgV2mn8/1Fq44mV4rYDQFP6l04=', 'base64');
+// Task 481 r2 (measured 2026-11-06): seed refresh to the CURRENT bundle
+// (chunk 7621-b1ea616ea66494ab.js; X-Wk const O; k/b pair read via =G(k),G(b))
+// — the previous seeds predate another site rotation, so every cold boot
+// burned a full heal cycle (servers-empty → chunk scan → re-mint → retry)
+// before its first working resolution. Values verified end-to-end from
+// egress: mint → episodes 28 (dub) → servers envelope decrypted, 6 servers.
+const XWK_SEED = '9b80a6b7';
+const AC_P_SEED = Buffer.from('Mxbkd/TEtk9wVh1fzX7ClqwG70t/9thN4fyj14OqK/c=', 'base64');
+const AC_I_SEED = Buffer.from('0fggdbI3Rs5YnBAo85LAWxUp6B/dxKS+m55lK/qXA7U=', 'base64');
 let XWK = XWK_SEED;
 let AC_P = AC_P_SEED;
 let AC_I = AC_I_SEED;
@@ -86,6 +108,25 @@ function xorKeys(a, b) {
   const out = Buffer.alloc(a.length);
   for (let i = 0; i < a.length; i++) out[i] = a[i] ^ b[i];
   return out;
+}
+
+// ── Task 481 r2 — operator egress lane (the vidy Task-416c shape) ──
+// ANICHAN_PROXY_URL | EGRESS_PROXY_URL → got-scraping proxyUrl: a real
+// CONNECT tunnel, so POST + Set-Cookie survive (unlike header-filtering CORS
+// relays). Precedence ANICHAN_PROXY_URL > EGRESS_PROXY_URL > direct.
+// Fail-open law identical to vidy 416c: unset or malformed → null → direct
+// egress, exactly the 1.9.275 behavior. Armed → absolute precedence: every
+// anichan.to rung rides the proxy (the AniList GQL rung stays direct — it is
+// not gated and needs no lane). Proxy URLs may carry credentials — never
+// logged.
+function anichanProxyUrl() {
+  const raw = String(process.env.ANICHAN_PROXY_URL || process.env.EGRESS_PROXY_URL || '').trim();
+  if (!raw) return null;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return u.href;
+  } catch { return null; }
 }
 // ── Self-healing key extraction (Task 301) ──
 // The site's watch chunk (the one carrying 'anichan_ws_exp') declares the
@@ -101,10 +142,12 @@ async function healSiteKeys() {
   _healing = (async () => {
     try {
       const { gotScraping } = await import('got-scraping');
+      const proxyUrl = anichanProxyUrl();
       assertPublicProbeEntry(`${BASE}/`);
       const home = await gotScraping.get(`${BASE}/`, {
         headers: { 'User-Agent': UA, Accept: 'text/html' },
         timeout: { request: 12000 }, throwHttpErrors: false, http2: false,
+        ...(proxyUrl ? { proxyUrl } : {}),
       });
       assertPublicFinalHopUrl(home && home.url);
       if (home.statusCode !== 200) return false;
@@ -123,6 +166,7 @@ async function healSiteKeys() {
           const res = await gotScraping.get(chunkUrl, {
             headers: { 'User-Agent': UA },
             timeout: { request: 12000 }, throwHttpErrors: false, http2: false,
+            ...(proxyUrl ? { proxyUrl } : {}),
           });
           assertPublicFinalHopUrl(res && res.url);
           if (res.statusCode !== 200) continue;
@@ -185,6 +229,7 @@ const normalize = (s) => (s || '').toLowerCase()
 async function mintSession() {
   try {
     const { gotScraping } = await import('got-scraping');
+    const proxyUrl = anichanProxyUrl();
     assertPublicProbeEntry(`${BASE}/api/watch/session`);
     const res = await gotScraping.post(`${BASE}/api/watch/session`, {
       headers: { 'User-Agent': UA, 'Content-Type': 'application/json', Origin: BASE, Referer: `${BASE}/` },
@@ -192,6 +237,7 @@ async function mintSession() {
       timeout: { request: 15000 },
       throwHttpErrors: false,
       http2: false,
+      ...(proxyUrl ? { proxyUrl } : {}),
     });
     assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return null;
@@ -230,6 +276,7 @@ async function decryptServersEnvelope(env, n) {
 // { __status } marker objects so callers can distinguish failure modes.
 async function apiGet(path, session) {
   const { gotScraping } = await import('got-scraping');
+  const proxyUrl = anichanProxyUrl();
   try {
     assertPublicProbeEntry(`${BASE}${path}`);
     const res = await gotScraping.get(`${BASE}${path}`, {
@@ -246,6 +293,7 @@ async function apiGet(path, session) {
       throwHttpErrors: false,
       followRedirect: true,
       http2: false, // Avoid GOAWAY errors from AniChan's HTTP/2 server
+      ...(proxyUrl ? { proxyUrl } : {}),
     });
     assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return { __status: res.statusCode, __body: String(res.body).slice(0, 120) };
@@ -260,10 +308,12 @@ const isSessionRejected = (r) => r && r.__status === 401 && String(r.__body || '
 async function resolveViaAniChanSearch(name) {
   try {
     const { gotScraping } = await import('got-scraping');
+    const proxyUrl = anichanProxyUrl();
     assertPublicProbeEntry(`${BASE}/search?q=${encodeURIComponent(name)}`);
     const res = await gotScraping.get(`${BASE}/search?q=${encodeURIComponent(name)}`, {
       headers: { 'User-Agent': UA, Accept: 'text/html' },
       timeout: { request: 10000 }, throwHttpErrors: false, http2: false,
+      ...(proxyUrl ? { proxyUrl } : {}),
     });
     assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return null;
