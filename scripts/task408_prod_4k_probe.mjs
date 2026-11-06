@@ -25,10 +25,15 @@ function qualOf(text) {
 }
 
 function sourceOf(name) {
-  // Label format observed in prod: "PhoeniX · 720p · <Source> · <extra...>"
+  // Task 486 name format: "🐦‍🔥 <Source> · <Server> · <quality> · PhoeniX"
+  // (provider first — the card badge renders the head). Legacy format was
+  // "🐦‍🔥 PhoeniX · <quality> · <Source> · <extra...>" — detect by whether
+  // the first segment carries the PhoeniX token.
   const parts = String(name || '').split('·').map(s => s.trim());
-  if (parts.length >= 3) return parts[2];
-  if (parts.length === 2) return parts[1];
+  if (parts.length >= 3) {
+    return /phoenix/i.test(parts[0]) ? (parts[2] || 'unknown') : (parts[0].replace(/^[\u{1F426}\u{1F525}\u200D\s]+/u, '') || parts[0]);
+  }
+  if (parts.length === 2) return /phoenix/i.test(parts[0]) ? (parts[1] || 'unknown') : parts[0];
   return parts[0] || 'unknown';
 }
 

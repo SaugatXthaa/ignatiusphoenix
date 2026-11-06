@@ -108,12 +108,21 @@ console.log('§2 census closure');
   t('census script ships (the sweep is re-runnable)', census.includes('UNGUARDED files with outbound dials'));
   // The ONLY acceptable unguarded files after the wave — the audit's blocked
   // unit (obfuscated) + the wasm loader. Anything else re-opens the backlog.
+  // Task 486 re-aim: source/Nexa.js + vendor/nexa/sources.mjs join the
+  // documented blocked set — Nexa (Task 485 r2) dials providers.nexa.mov /
+  // backend.nexa.mov (the anibridge mapping) / graphql.anilist.co with bare
+  // fetch by design (the WASM-sealed playlist plane and the vendored verbatim
+  // runtime — Task 484 keep-verbatim — cannot take the guarded Fetcher
+  // without editing the vendored tree), and its data-plane targets are all
+  // public nexa/anilist origins pinned by URL construction.
   const allowed = [
     'nuvio/cinecat-engine/Dibo53rH.js',
     'nuvio/cinecat-engine/Qz09uYWU.js',
     'nuvio/hindmoviez.cjs',
     'nuvio/movieblast.cjs',
     'nuvio/playimdb.cjs',
+    'source/Nexa.js',
+    'vendor/nexa/sources.mjs',
   ];
   const { execSync } = await import('child_process');
   let out = '';

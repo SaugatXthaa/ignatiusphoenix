@@ -55,12 +55,25 @@
 // /proxy, which re-injects the Referer + browser UA + CORS on the master,
 // every variant and every segment (the Task-167 mapple whole-tree pattern).
 //
-// Episode-mapping honesty (v1 scope): the anilist branch is used ONLY for
-// season-1 anime (TMDB season 1, episode ≤ the AniList entry's episode
-// count) where TMDB S1E<N> = AniList ep N exactly. Multi-season TMDB anime
-// (One Piece S21-style absolute-vs-season drift) stays on the tmdb-platform
-// servers rather than risking wrong-episode streams — nexa's own
-// anibridge mapping (/v1/mapping/anilist-tmdb) is the r2 candidate for that.
+// Episode mapping (r3, Task 486 — owner: "the multi-season anime mapping
+// (One Piece-class absolute-episode drift) decoded from nexa's anibridge
+// file"): nexa's own bridge is `GET backend.nexa.mov/v1/mapping/anilist-tmdb`
+// (schema "anilist-tmdb/1", ~300KB, regenerated daily — the file's own
+// "anibridge" field is its generation stamp). DECODED + STRUCTURALLY
+// VALIDATED 2026-11-07: rows `[anilistId, format, tuples[]]`, tuple
+// `[kind(0=tmdb movie,1=tmdb tv), tmdbId, tmdbSeason, "absEpRange"]` where
+// absEpRange = the ANILIST ABSOLUTE episode span that TMDB season covers
+// ("1-61" closed, "1089-" open for ongoing). VALIDATION: One Piece (AniList
+// 21 → TMDB 37854) S1-S21 — every TMDB season episode_count equals the
+// bridge span exactly (21/21); Naruto (20 → 46260) S1-S4 same. The decode
+// law: TMDB S<season>E<ep> → AniList absolute ep = rangeStart + (ep - 1).
+// The anilist wire accepts the ABSOLUTE episode directly (measured:
+// {platform:'anilist', id:'21', episode:892} plans kyoto/tokyo/hokkaido/fuji
+// and POST→open returns real One Piece Wano-arc masters). ~1193/9989 tuples
+// carry drifted sub-ranges (">"/"|"/"," shapes) — SKIPPED honestly rather
+// than risk wrong-episode streams; (tmdb,season) collisions (96) prefer the
+// candidate matching the AniList GraphQL hit. Season-1 shows without a
+// bridge entry keep the v1 honesty gate (S1 = AniList ep N exactly).
 
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -227,6 +240,124 @@ async function anilistLookup(title, wantMovie = false) {
   }
 }
 
+// ── anibridge mapping (r3: TMDB season/episode → AniList absolute episode) ──
+// backend.nexa.mov/v1/mapping/anilist-tmdb — nexa's own bridge file (see the
+// file header for the decoded schema). Cached 6h (the file regenerates
+// daily), single-flight, ~300KB. Failure → null: multi-season anime then
+// falls back to the v1 honesty gate instead of guessing.
+const MAPPING_URL = 'https://backend.nexa.mov/v1/mapping/anilist-tmdb';
+const MAPPING_TTL_MS = 6 * 60 * 60 * 1000;
+const MAPPING_FETCH_TIMEOUT = 15_000;
+let mappingState = null; // { index: Map, ts }
+let mappingRefresh = null; // in-flight promise (single-flight)
+
+function parseMappingRange(rng) {
+  // simple-law only: "N" | "N-M" | "N-" (open-ended). Drifted sub-range
+  // shapes (">"/"|"/",) return null — honest skip (wrong-episode risk).
+  const m = /^(\d+)(?:-(\d+)?-?)?$/.exec(String(rng || '').trim());
+  if (!m) return null;
+  const start = Number(m[1]);
+  const end = m[2] !== undefined && m[2] !== '' ? Number(m[2]) : Infinity;
+  if (!Number.isFinite(start) || start < 1 || end < start) return null;
+  return { start, end };
+}
+
+function buildMappingIndex(d) {
+  const index = new Map(); // `${tmdbTvId}:${season}` → [{ anilistId, start, end }]
+  for (const row of Array.isArray(d?.a) ? d.a : []) {
+    const anilistId = Number(row?.[0]);
+    if (!Number.isFinite(anilistId) || anilistId <= 0) continue;
+    for (const t of Array.isArray(row?.[2]) ? row[2] : []) {
+      // t = [kind, tmdbId, tmdbSeason, absEpRange]; kind 1 = TMDB TV
+      if (Number(t?.[0]) !== 1) continue;
+      const tmdbId = Number(t?.[1]);
+      const season = Number(t?.[2]);
+      const rng = parseMappingRange(t?.[3]);
+      if (!Number.isFinite(tmdbId) || tmdbId <= 0 || !Number.isFinite(season) || !rng) continue;
+      // specials (season 0) are not addressable via TMDB season requests
+      // the resolver sees — index S≥1 only.
+      if (season < 1) continue;
+      const key = `${tmdbId}:${season}`;
+      if (!index.has(key)) index.set(key, []);
+      index.get(key).push({ anilistId, start: rng.start, end: rng.end });
+    }
+  }
+  return index;
+}
+
+async function loadMapping() {
+  const now = Date.now();
+  if (mappingState && now - mappingState.ts < MAPPING_TTL_MS) return mappingState.index;
+  if (mappingRefresh) return mappingRefresh;
+  mappingRefresh = (async () => {
+    try {
+      const res = await fetch(MAPPING_URL, {
+        headers: { 'user-agent': BROWSER_UA, referer: NEXA_REFERER },
+        signal: AbortSignal.timeout(MAPPING_FETCH_TIMEOUT),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const d = await res.json();
+      const index = buildMappingIndex(d);
+      if (index.size > 0) {
+        mappingState = { index, ts: now };
+        console.log(`[nexa] anibridge mapping loaded: ${index.size} (tmdb,season) keys`);
+      }
+    } catch (e) {
+      console.log(`[nexa] anibridge mapping fetch failed (${e?.message || e}) — v1 honesty gate stays`);
+    }
+    return mappingState ? mappingState.index : null;
+  })().finally(() => { mappingRefresh = null; });
+  return mappingRefresh;
+}
+
+// Resolve (tmdbTvId, season, episode) → { anilistId, absEpisode } via the
+// bridge, or null (honest miss). Collisions prefer the AniList id the title
+// search already matched.
+function mapToAbsolute(index, tmdbNum, season, episode, preferAnilistId) {
+  if (!index || !Number.isFinite(tmdbNum) || !Number.isFinite(season) || !Number.isFinite(episode)) return null;
+  const cands = index.get(`${tmdbNum}:${season}`);
+  if (!Array.isArray(cands) || !cands.length) return null;
+  const cand = (preferAnilistId && cands.find((c) => c.anilistId === preferAnilistId)) || cands[0];
+  if (episode < 1) return null;
+  if (Number.isFinite(cand.end) && cand.start + episode - 1 > cand.end) return null;
+  return { anilistId: cand.anilistId, absEpisode: cand.start + episode - 1 };
+}
+
+// r3: anilist lookup by id (the anibridge points at an AniList id the title
+// search may not have returned — fetch its meta for the wire query). Same
+// cache, `i:<id>` keys.
+async function anilistLookupById(id) {
+  const key = `i:${id}`;
+  const cached = anilistCache.get(key);
+  if (cached && Date.now() - cached.ts < ANILIST_TTL_MS) return cached;
+  if (anilistCache.size > 200) anilistCache.clear();
+  try {
+    const q = 'query($id:Int){Media(id:$id,type:ANIME){id title{romaji english} episodes format}}';
+    const res = await fetch(ANILIST_GRAPHQL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'user-agent': BROWSER_UA },
+      body: JSON.stringify({ query: q, variables: { id: Number(id) } }),
+      signal: AbortSignal.timeout(6_000),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const d = await res.json();
+    const media = d?.data?.Media;
+    if (!media?.id) { anilistCache.set(key, null); return null; }
+    const out = {
+      id: String(media.id),
+      english: media.title?.english || undefined,
+      romaji: media.title?.romaji || undefined,
+      episodes: Number.isFinite(media.episodes) ? media.episodes : undefined,
+      format: typeof media.format === 'string' ? media.format : undefined,
+      ts: Date.now(),
+    };
+    anilistCache.set(key, out);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 // Anime detection: TMDB details (Animation genre + Japanese original
 // language) — the same gate the resolver's isAnimeTitle uses. One bounded
 // details fetch per title, cached 6h in a bounded module map.
@@ -337,9 +468,32 @@ export class Nexa extends Source {
       .then(async (isAnime) => {
         if (!isAnime) return null;
         const al = await anilistLookup(name, !isTv);
-        if (!al || (isTv && !(season === 1 && episode <= (al.episodes || 999)))) return null;
-        const alQuery = { platform: 'anilist', id: al.id, title };
         if (isTv) {
+          // r3: multi-season absolute-episode drift via nexa's own anibridge
+          // file. A bridge hit for (tmdbId, season) maps TMDB S<season>E<ep>
+          // → AniList absolute ep — the wire accepts the absolute episode
+          // directly (measured; see the file header). Meta rides the AniList
+          // entry the bridge points at (GraphQL by id, cached).
+          const index = await loadMapping();
+          const mapped = mapToAbsolute(index, Number(tmdbId.id), season, episode, al ? Number(al.id) : undefined);
+          if (mapped) {
+            let alMeta = (al && Number(al.id) === mapped.anilistId) ? al : null;
+            if (!alMeta) {
+              try { alMeta = await anilistLookupById(mapped.anilistId); } catch { alMeta = null; }
+            }
+            const alQuery = { platform: 'anilist', id: String(mapped.anilistId), title, episode: mapped.absEpisode };
+            alQuery.meta = {
+              ...(alMeta?.english ? { english: alMeta.english } : {}),
+              ...(alMeta?.romaji ? { romaji: alMeta.romaji } : {}),
+              ...(alMeta?.episodes ? { episodes: alMeta.episodes } : {}),
+              ...(alMeta?.format ? { format: alMeta.format } : {}),
+            };
+            return alQuery;
+          }
+          // No bridge entry — the v1 honesty gate: season-1 only, where TMDB
+          // S1E<N> = AniList ep N exactly.
+          if (!(season === 1 && episode <= (al?.episodes || 999))) return null;
+          const alQuery = { platform: 'anilist', id: al.id, title };
           alQuery.season = 1;
           alQuery.episode = episode;
           alQuery.meta = {
@@ -348,7 +502,10 @@ export class Nexa extends Source {
             ...(al.episodes ? { episodes: al.episodes } : {}),
             ...(al.format ? { format: al.format } : {}),
           };
+          return alQuery;
         }
+        if (!al) return null;
+        const alQuery = { platform: 'anilist', id: al.id, title };
         return alQuery;
       })
       .catch(() => null);

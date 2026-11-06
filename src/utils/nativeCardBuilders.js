@@ -23,30 +23,44 @@ import { formatSmartBitrate } from './aioformatter/index.js';
 
 export function buildNativeName(urlResult) {
   const meta = urlResult.meta || {};
-  const parts = ['🐦‍🔥 PhoeniX'];
 
   // Quality label (phoenix emoji for all resolutions)
   const height = meta.height;
-  if (height >= 2160) parts.push('4K');
-  else if (height >= 1440) parts.push('1440p');
-  else if (height >= 1080) parts.push('1080p');
-  else if (height >= 720) parts.push('720p');
-  else if (height >= 480) parts.push('480p');
-  else if (height > 0) parts.push(getClosestResolution(height));
+  const qualityLabel = height >= 2160 ? '4K'
+    : height >= 1440 ? '1440p'
+    : height >= 1080 ? '1080p'
+    : height >= 720 ? '720p'
+    : height >= 480 ? '480p'
+    : height > 0 ? getClosestResolution(height)
+    : null;
 
   // Source label + subsource (server name, provider, HubCloud server type, etc.)
+  // Prefer serverName (set by the source — e.g. "Orbit", "Valenox", "Nova") over
+  // extractorLabel (set by the extractor — e.g. "Nuvio"). The source knows
+  // the specific server, while the extractor only knows the routing type.
+  let sourcePart = null;
   if (meta.sourceLabel) {
-    // Use extractor label (e.g. "HubCloud (FSL)", "HubCloud (FSLv2)",
-    // "HubCloud (10Gbps)", "HubCloud (Download)") as subSource if available
-    // Prefer serverName (set by the source — e.g. "Orbit", "Valenox") over
-    // extractorLabel (set by the extractor — e.g. "Nuvio"). The source knows
-    // the specific server, while the extractor only knows the routing type.
     const subSource = meta.serverName || meta.extractorLabel || meta.provider || meta.subSource;
-    if (subSource && subSource !== meta.sourceLabel) {
-      parts.push(`${meta.sourceLabel} · ${subSource}`);
-    } else {
-      parts.push(meta.sourceLabel);
-    }
+    sourcePart = (subSource && subSource !== meta.sourceLabel)
+      ? `${meta.sourceLabel} · ${subSource}`
+      : meta.sourceLabel;
+  }
+
+  // Task 486 (owner: "fix movies drives formats only its showing our addon
+  // name for provider or servers, fix only the formats without breaking the
+  // playable streams"): the player renders the HEAD of this name as the
+  // card badge — it must lead with the REAL provider/server, not the addon
+  // name. New order: 🐦‍🔥 <Source · Server> · <quality> · PhoeniX; cards
+  // with no source label keep the legacy shape byte-identically. Display
+  // strings only — url/meta/behaviorHints untouched.
+  const parts = [];
+  if (sourcePart) {
+    parts.push(`🐦‍🔥 ${sourcePart}`);
+    if (qualityLabel) parts.push(qualityLabel);
+    parts.push('PhoeniX');
+  } else {
+    parts.push('🐦‍🔥 PhoeniX');
+    if (qualityLabel) parts.push(qualityLabel);
   }
 
   // Download indicator for file-hosting sources
