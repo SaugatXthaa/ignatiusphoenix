@@ -204,6 +204,14 @@ import { DesiFlix } from './DesiFlix.js';
 //   /proxy (relative /api/v/ trees need UA injection + CORS), site-synced
 //   VTT subtitles on every card. Non-anime TV is embed-only there → honest [].
 import { Dexter } from './Dexter.js';
+// nexa.mov — Task 485: WASM-sealed provider plane (providers.nexa.mov):
+//   5 TMDB-platform servers (nova/orion up to 4K, flux, sylver + subs) +
+//   4 AniList-platform anime servers (kyoto/tokyo SUB+DUB, embedded
+//   multi-language soft subs). Runtime vendored in src/vendor/nexa/ and
+//   self-updating via /v1/runtime.json configVersion. Cards ride
+//   nuvioReferer (nova's CDN is empty without Referer) through the
+//   NuvioExtractor /proxy whole-tree wrap.
+import { Nexa } from './Nexa.js';
 // persianstremio — Persian-language movies/TV with dual-audio (🇺🇸|🇮🇷)
 //   Direct MP4/MKV from cinamadownload.top, aslmd.sbs, abrtech.top
 // Task 97: RESTORED at user request — the vercel.app CF gate has cleared
@@ -430,6 +438,10 @@ export const createSources = (fetcher) => {
     // dexter.pw — movies 4K direct CDN tiers + anime SUB/DUB proxied masters
     //   (Task 166 RE: /api/{movie,tv,subs/*}, UA-gated /api/v/ trees)
     new Dexter(fetcher),
+    // nexa.mov — Task 485: sealed-envelope provider plane, 9 servers, 4K
+    //   (nova/orion) + anime sub/dub (kyoto/tokyo) via the vendored WASM
+    //   runtime; whole-tree /proxy referer wrap on every card.
+    new Nexa(fetcher),
     // movix.cash — French multi-host aggregator (Task 178 onboarding wave 1):
     //   uqload embeds extract to signed HLS through /proxy; the remaining
     //   embed hosts drop in the registry until their extractors land.

@@ -1236,6 +1236,16 @@ const WAVE1_SOURCE_ORDER = [
   // exact anisnatch Task-120 starvation signature. Wave-0 light batch →
   // first free slots, sub-2s work lands inside any budget.
   'dexter',
+  // Task 485 r2: nexa.mov — light API chain (runtime plan() is local WASM;
+  // the envelope POSTs + master probes run in parallel, measured 3-14s
+  // isolated across movie/series/anime with 4-9 cards incl 4K ladders and
+  // SUB/DUB lanes). Left unclassified it took the Task-120 starvation
+  // signature IDENTICALLY: merged 80-source round measured queueMs 17.4s
+  // (nexa status ok count 4 durationMs 4.0s in the /debug/stream echo)
+  // before the budget cut — bare /stream shipped zero nexa cards while
+  // every /debug/source isolated run passed. Wave-0 light batch → first
+  // free slots, sub-2s POST work lands inside any budget.
+  'nexa',
   // Task 209: animecube — light API chain (sitemap+RSC+registry+sources →
   // signed Dailymotion/Rumble masters), measured ~2-4s isolated on sandbox.
   // Unclassified sources start wave-1 and structurally miss the budget on
