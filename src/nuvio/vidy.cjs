@@ -215,6 +215,7 @@ const RELAY_RECHECK_MS = 10 * 60 * 1000;
 // least this far apart (the free worker rate-limits per client IP; measured
 // window > 90s). Stale-serve covers users in between.
 const RELAY_SWEEP_GAP_MS = 90 * 1000;
+const SWEEP_FRESH_MS = 10 * 60 * 1000; // happy-path freshness window (matches the wrapper's playlist lifetime)
 const BOOT_GRACE_MS = 15 * 60 * 1000; // post-restart cold-cache window — the only span the gap guards
 const MODULE_LOAD_AT = Date.now();
 let relayPreferredUntil = 0;
@@ -824,6 +825,21 @@ async function getStreams(opts) {
     }
   }
   if (inBootGrace && Date.now() < relayPreferredUntil && !vidyRelayPrefix() && !vidyProxyUrl()) lastRelaySweepStartAt = Date.now();
+  // Task 476 happy-path freshness: the sweepCache was only read by the
+  // cooldown/gap guards — every NORMAL user query re-swept all cities
+  // (~7-13 relay calls), and the measured prod behavior was exactly that:
+  // two identical Dark Knight queries 5 minutes apart = first 13 vidy cards,
+  // second ZERO (the relay window had re-closed). A sweep younger than
+  // SWEEP_FRESH_MS is now served WITHOUT touching the relay — the wrapper
+  // itself declares ~10-minute playlist lifetimes, so this is the same
+  // staleness trade the cooldown stale-serve already makes. Players that
+  // re-resolve on every play and the 5-minute monitor now cost ZERO relay
+  // calls for any title swept in the last 10 minutes.
+  const freshHit = sweepCache.get(cacheKey);
+  if (freshHit && Date.now() - freshHit.ts < SWEEP_FRESH_MS) {
+    console.log(`[vidy] fresh cache (${Math.round((Date.now() - freshHit.ts) / 1000)}s old) — serving ${freshHit.rows.length} row(s) without a sweep`);
+    return freshHit.rows;
+  }
   const deadline = Date.now() + SWEEP_DEADLINE_MS;
 
   const baseParams = {
