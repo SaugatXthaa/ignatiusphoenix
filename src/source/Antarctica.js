@@ -1,0 +1,587 @@
+// src/source/Antarctica.js — Antarctica (direct-file aggregator) — Task 489
+//
+// Source package supplied by the owner (upload/antarctica-source.zip — the
+// Sootio addon's "Antarctica" provider package: lib/http-streams/providers/
+// pixeldrain + r2mirror). Verified BEFORE a line of integration code:
+//
+//   • the package's lanes are INDEX-DRIVEN (no site scraping): Pixeldrain
+//     direct files via (a) a local SQLite index, (b) remote JSON indexes,
+//     (c) curated pixeldrain lists; Cloudflare R2 direct files via a JSON
+//     index / static URL template. With no index data every lane returns
+//     zero — so "make it work" required building the content seed ourselves.
+//   • the package's third lane, VapLayer (streamdata.vaplayer.ru/api.php), is
+//     the SAME API our existing PlayImdb source already rides — Task 487
+//     measured it as a duplicate and rejected it; the verdict stands here
+//     (adding it would ship duplicate cards under a second name).
+//   • SEED (verified live 2026-11-08, scripts/task489_*.py): One Pace — the
+//     fan recut of One Piece — publishes every arc on pixeldrain. The
+//     onepace.net/watch catalog was extracted (38 arcs) and ALL 192 pixeldrain
+//     list ids were verified live via the pixeldrain API (0 failures):
+//     101 sub + 85 dub packs across 480p/720p/1080p. Per-episode bindings come
+//     from the site's own "Covered anime episodes" data (475 episodes with
+//     exact original-episode ranges; the one unnumbered row is the "Episode of
+//     East Blue" special). TMDB season offsets for One Piece (37854) were
+//     verified against the live TMDB season counts (S2E1=62, S4E1=92).
+//     The April-fools gag arc + the fan-letter special are EXCLUDED (no
+//     honest episode binding). Seed = src/vendor/antarctica/onepace-catalog.json.
+//   • pixeldrain direct files: HTTP 206 Range-seekable, NO Referer (the
+//     buildStreamResults NO_REFERER_HOSTS class — direct-play CDN). The
+//     ?download param flips Content-Disposition to attachment — our Task-92
+//     law strips it, the card url is bare https://pixeldrain.dev/api/file/{id}.
+//   • SELF-GROWN INDEX (the Sootio pd-index design, ported): src/utils/
+//     antarcticaIndex.cjs observes pixeldrain api/file URLs in OUR OWN
+//     resolved cards (StreamResolver ship boundary) and records
+//     (fileId, name, size, quality, contentId, s/e) in Turso. Antarctica
+//     serves those files as instant direct-file cards even when the origin
+//     source is slow/dead. Fire-and-forget, fail-open, row-ceilinged.
+//   • SUBTITLES / DUB honesty: One Pace packs are MP4s — "En Sub" packs carry
+//     burned-in English hardsubs with the Japanese audio; "En Dub" packs carry
+//     the English dub track. Cards label audioTracks (Japanese / English) and
+//     the sub/dub face in the description. No fake sidecar tracks are invented.
+//     Remote-index/R2 rows that DO carry a subUrl ship real sidecar tracks.
+//   • 4K honesty: the quality parser handles 2160p/4K names and any self-grown
+//     or index row claiming 2160p ships a 4K badge; the seed's ceiling is
+//     1080p, so the source never claims 4K the seed cannot deliver (the same
+//     law Task 452 applied to vidly's "upto 4K" request).
+//
+// Env lanes (operator-configurable, Sootio schema):
+//   ANTARCTICA_INDEX_URLS      comma-separated remote JSON indexes
+//                              (rows: fileId|url, imdbId, tmdbId, type,
+//                              season, episode, title, name, size, quality,
+//                              languages, subUrl?)
+//   ANTARCTICA_LIST_URLS       comma-separated pixeldrain list ids/urls
+//                              (runtime title-binding match, Sootio law)
+//   ANTARCTICA_R2_INDEX_URLS   comma-separated R2 JSON indexes (rows carry url)
+//   ANTARCTICA_R2_URL_TEMPLATE static R2 layout, e.g.
+//                              https://pub-xxx.r2.dev/{type}/{imdbId}/{quality}.mkv
+
+import { createRequire } from 'module';
+import { CountryCode, Format } from '../types.js';
+import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
+import { Source } from './Source.js';
+import { assertPublicProbeUrl } from '../utils/guardedProbe.cjs';
+
+const require_ = createRequire(import.meta.url);
+const antarcticaIndex = require_('../utils/antarcticaIndex.cjs');
+
+let _seed = null;
+function loadSeed() {
+  if (_seed) return _seed;
+  try { _seed = require_('../vendor/antarctica/onepace-catalog.json'); }
+  catch (e) { console.error(`[antarctica] seed load failed: ${e?.message || e}`); _seed = null; }
+  return _seed;
+}
+
+const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const PD_API_BASE = (process.env.ANTARCTICA_PD_API_BASE || 'https://pixeldrain.com/api').replace(/\/+$/, '');
+const PD_STREAM_HOST = process.env.ANTARCTICA_PD_STREAM_HOST || 'pixeldrain.dev';
+const FETCH_TIMEOUT = 8000;
+const INTERNAL_BUDGET_MS = 15000;
+const MAX_CARDS = 30;
+
+// ─── pixeldrain API (lists + file info), cached + single-flight ───
+const listCache = new Map();   // listId → { data, ts }
+const listInflight = new Map();
+const LIST_TTL = 6 * 60 * 60 * 1000;      // lists are near-immutable
+const infoCache = new Map();   // fileId → { name, size } | null
+const INFO_TTL = 24 * 60 * 60 * 1000;
+
+async function pdFetch(path) {
+  const url = `${PD_API_BASE}${path}`;
+  try { assertPublicProbeUrl(url); } catch { return null; }
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' },
+      signal: AbortSignal.timeout(FETCH_TIMEOUT),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch { return null; }
+}
+
+async function pdList(listId) {
+  const cached = listCache.get(listId);
+  if (cached && Date.now() - cached.ts < LIST_TTL) return cached.data;
+  const running = listInflight.get(listId);
+  if (running) return running;
+  const p = (async () => {
+    try {
+      const d = await pdFetch(`/list/${encodeURIComponent(listId)}`);
+      const data = d && d.files ? d : null;
+      if (data) listCache.set(listId, { data, ts: Date.now() });
+      if (listCache.size > 400) listCache.clear();
+      return data;
+    } finally { listInflight.delete(listId); }
+  })();
+  listInflight.set(listId, p);
+  return p;
+}
+
+async function pdFileInfo(fileId) {
+  const cached = infoCache.get(fileId);
+  if (cached !== undefined) return cached;
+  const d = await pdFetch(`/file/${encodeURIComponent(fileId)}/info`);
+  const out = d && d.success !== false && d.name ? { name: String(d.name), size: Number(d.size) || null } : null;
+  if (infoCache.size > 2000) infoCache.clear();
+  infoCache.set(fileId, out);
+  return out;
+}
+
+// ─── name parsing (Sootio utils/pixeldrain.js laws, trimmed to what we use) ───
+function parseQuality(name) {
+  const n = String(name || '').toLowerCase();
+  if (n.includes('2160p') || /\b4k\b/.test(n) || n.includes('uhd')) return '2160p';
+  if (n.includes('1440p')) return '1440p';
+  if (n.includes('1080p')) return '1080p';
+  if (n.includes('720p')) return '720p';
+  if (n.includes('540p')) return '540p';
+  if (n.includes('480p')) return '480p';
+  if (n.includes('360p')) return '360p';
+  return null;
+}
+
+function detectLangs(name) {
+  const n = String(name || '').toLowerCase();
+  const out = [];
+  const map = [['multi', 'multi'], ['dual', 'dual audio'], ['dub', 'dub'], ['hindi', 'hindi'],
+    ['tamil', 'tamil'], ['telugu', 'telugu'], ['japanese', 'japanese'], ['english', 'english'],
+    ['korean', 'korean'], ['spanish', 'spanish'], ['french', 'french'], ['german', 'german'],
+    ['russian', 'russian'], ['chinese', 'chinese'], ['italian', 'italian'], ['portuguese', 'portuguese']];
+  for (const [needle, lang] of map) if (n.includes(needle) && !out.includes(lang)) out.push(lang);
+  return out;
+}
+
+function parseSeasonEpisode(name) {
+  const n = String(name || '');
+  let m = n.match(/S(\d{1,2})\s*[.\-_ ]?\s*E(?:P)?(\d{1,3})/i);
+  if (m) return { season: parseInt(m[1], 10), episode: parseInt(m[2], 10) };
+  m = n.match(/\b(\d{1,2})x(\d{1,3})\b/i);
+  if (m) return { season: parseInt(m[1], 10), episode: parseInt(m[2], 10) };
+  m = n.match(/Season\s*(\d{1,2})\s*Episode\s*(\d{1,3})/i);
+  if (m) return { season: parseInt(m[1], 10), episode: parseInt(m[2], 10) };
+  m = n.match(/\bE(?:P)?(\d{1,3})\b/i);
+  if (m) return { season: null, episode: parseInt(m[1], 10) };
+  m = n.match(/\[(\d{1,3})(?:-(\d{1,3}))?\]/);
+  if (m) {
+    const num = parseInt(m[1], 10);
+    if (num >= 1 && num <= 999) return { season: null, episode: num, episodeEnd: m[2] ? parseInt(m[2], 10) : null };
+  }
+  return { season: null, episode: null };
+}
+
+const heightOf = (q) => ({ '2160p': 2160, '1440p': 1440, '1080p': 1080, '720p': 720, '540p': 540, '480p': 480, '360p': 360 }[q] || null);
+
+// ─── seed (One Pace) matching ───
+
+// Requested TMDB (S,E) → original absolute episode via the VERIFIED offsets
+// (bundled from the live TMDB season counts; see the seed header).
+function absoluteEpisodeOf(seed, season, episode) {
+  if (!Number.isFinite(Number(season))) return null;
+  const offs = seed?.tmdb?.seasonOffsets || {};
+  const s = Number(season);
+  if (s <= 1) return Number(episode) || null; // S1 has no offset
+  const off = Number(offs[String(s)]);
+  if (!Number.isFinite(off)) return null;
+  return off + (Number(episode) || 0);
+}
+
+function rangesContain(ranges, ep) {
+  if (!Number.isFinite(ep)) return false;
+  for (const [a, b] of (ranges || [])) {
+    const na = Number(a), nb = Number(b == null ? a : b);
+    if (Number.isFinite(na) && Number.isFinite(nb) && ep >= na && ep <= nb) return true;
+  }
+  return false;
+}
+
+// find the One Pace episode of an arc whose covered range contains `ep`
+// (first match in arc order — One Pace's own overlap convention).
+function episodeFor(arc, ep) {
+  for (const e of (arc.episodes || [])) {
+    if (rangesContain(e.covers, ep)) return e;
+  }
+  return null;
+}
+
+function bestListFor(arc, kind) {
+  const prefs = [kind, `${kind}-extended`];
+  const qOrder = ['1080p', '720p', '480p'];
+  for (const b of prefs) {
+    const bucket = arc.lists?.[b];
+    if (!bucket) continue;
+    for (const q of qOrder) if (bucket[q]) return { id: bucket[q], quality: q, kind: b };
+    // any quality present
+    const firstQ = Object.keys(bucket)[0];
+    if (firstQ) return { id: bucket[firstQ], quality: firstQ, kind: b };
+  }
+  return null;
+}
+
+function escapeReg(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+// Match a pack file to the requested One Pace episode ordinal.
+// Files look like: "[One Pace][69-71] Arlong Park 01 [1080p][En Sub][HASH].mp4"
+// — arc title + zero-padded ordinal as separate words; "01.5" specials carry a
+// dot (must NOT match a plain "01" request and vice versa); extended cuts run
+// "02 - Extended Cut".
+function ordinalRegex(arcTitle, ordinal) {
+  const num = parseFloat(String(ordinal));
+  if (!Number.isFinite(num)) return null;
+  const isFloat = !Number.isInteger(num);
+  // zero-padding: 0*(num); "01" request must not match "01.5" (the (?![\d.])
+  // lookahead rejects a trailing dot) and never "10"/"11" (the word boundary
+  // is enforced by the lookahead, not by \b, so "0*1(?![\d.])" rejects "10").
+  const ord = isFloat ? `0*${String(num).replace('.', '\\.')}(?![\\d.])` : `0*${num}(?![\\d.])`;
+  try { return new RegExp(`${escapeReg(arcTitle)}\\s+${ord}`, 'i'); }
+  catch { return null; }
+}
+
+// ─── card building (OneTouchTV shape — the measured merged-pipeline contract) ───
+
+function pdFileUrl(fileId) {
+  return `https://${PD_STREAM_HOST}/api/file/${encodeURIComponent(fileId)}`;
+}
+
+function buildCard({ fileId, url, name, size, quality, langs, audio, kindLabel, title, description, subtitles }) {
+  const finalUrl = url || pdFileUrl(fileId);
+  let u;
+  try { u = new URL(finalUrl); } catch { return null; }
+  try { assertPublicProbeUrl(u.href); } catch { return null; }
+  const q = quality || parseQuality(name) || null;
+  const height = heightOf(q);
+  const detected = (langs && langs.length ? langs : detectLangs(name)) || [];
+  // The Audio: card line renders from countryCodes — make it FACE-ACCURATE
+  // when the audio face is known (One Pace En Sub packs = Japanese audio with
+  // burned-in subs; En Dub packs = English dub). Unknown-face lanes keep the
+  // source-level multi/en/ja set.
+  const countryCodes = Array.isArray(audio) && audio.length
+    ? [CountryCode.multi, ...audio.map((a) => (/^english$/i.test(a) ? CountryCode.en : /^japanese$/i.test(a) ? CountryCode.ja : null)).filter(Boolean)]
+    : [CountryCode.multi, CountryCode.en, CountryCode.ja];
+  const meta = {
+    countryCodes,
+    title: `${title} — Antarctica · Pixeldrain${q ? ` · ${q}` : ''}${kindLabel ? ` · ${kindLabel}` : ''}`,
+    description,
+    sourceId: 'antarctica',
+    sourceLabel: 'Antarctica',
+    nuvioProvider: true,          // NuvioExtractor no-Referer direct pass-through
+    serverName: 'Pixeldrain',
+    ...(height && { height }),
+    ...(Number(size) > 0 && { bytes: Number(size) }),
+    ...(name && { releaseName: name }),   // enrichMeta codec/sourceType/audio grammar
+    ...(detected.length && { detectedLanguages: detected }),
+    ...(Array.isArray(audio) && audio.length && { audioTracks: audio }),
+    ...(Array.isArray(subtitles) && subtitles.length && {
+      subtitles: subtitles
+        .filter((s) => s && s.url && /^https?:\/\//i.test(s.url))
+        .slice(0, 12)
+        .map((s, i) => ({ id: `antarctica-${i}`, url: s.url, lang: s.lang || 'en' })),
+    }),
+  };
+  return { url: u, format: Format.mp4, meta };
+}
+
+// ─── remote JSON index lanes (Sootio schema) ───
+const remoteCache = new Map(); // url → { rows, ts }
+const REMOTE_TTL = 30 * 60 * 1000;
+
+async function fetchRemoteJson(url, timeoutMs = 8000) {
+  const cached = remoteCache.get(url);
+  if (cached && Date.now() - cached.ts < REMOTE_TTL) return cached.rows;
+  try { assertPublicProbeUrl(url); } catch { return []; }
+  try {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!res.ok) { remoteCache.set(url, { rows: [], ts: Date.now() }); return []; }
+    const json = await res.json();
+    const entries = Array.isArray(json) ? json : (Array.isArray(json?.items) ? json.items : []);
+    const rows = entries.filter((e) => e && (e.fileId || e.file_id || e.url || e.listId || e.list_id));
+    if (remoteCache.size > 20) remoteCache.clear();
+    remoteCache.set(url, { rows, ts: Date.now() });
+    return rows;
+  } catch {
+    remoteCache.set(url, { rows: [], ts: Date.now() });
+    return [];
+  }
+}
+
+function rowMatchesMedia(row, { rawId, tmdbNum, type, season, episode, titleNorm }) {
+  const rowImdb = String(row.imdbId || row.imdb_id || '').toLowerCase();
+  const rowTmdb = Number(row.tmdbId || row.tmdb_id);
+  const idHit = (rawId && rowImdb && rowImdb === String(rawId).toLowerCase()) ||
+    (tmdbNum && rowTmdb && rowTmdb === Number(tmdbNum));
+  if (!idHit) return false;
+  const rowType = String(row.type || '').toLowerCase();
+  if (rowType === 'movie' && type !== 'movie') return false;
+  if (rowType === 'series') {
+    if (type !== 'series') return false;
+    if (Number.isFinite(Number(season)) && row.season != null && Number(row.season) !== Number(season)) return false;
+    if (Number.isFinite(Number(episode)) && row.episode != null && Number(row.episode) !== Number(episode)) return false;
+  }
+  if (!rowType && titleNorm) {
+    const rowTitle = String(row.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (rowTitle && !(rowTitle.includes(titleNorm) || titleNorm.includes(rowTitle))) return false;
+  }
+  return true;
+}
+
+// static R2 URL template expansion (Sootio r2mirror law)
+function templateRows(template, { rawId, tmdbNum, type, season, episode, title }) {
+  if (!template) return [];
+  const out = [];
+  for (const q of ['2160p', '1080p', '720p', '480p']) {
+    let url = template
+      .replace('{type}', type === 'series' ? 'series' : 'movies')
+      .replace('{imdbId}', String(rawId || ''))
+      .replace('{tmdbId}', tmdbNum != null ? String(tmdbNum) : '')
+      .replace('{title}', String(title || '').toLowerCase().replace(/[^a-z0-9]+/g, '-'))
+      .replace('{season}', String(season ?? 1).padStart(2, '0'))
+      .replace('{episode}', String(episode ?? 1).padStart(2, '0'))
+      .replace('{quality}', q);
+    if (/[{}]/.test(url)) continue;
+    out.push({
+      url,
+      name: `${title || rawId} ${q}${type === 'series' ? ` S${String(season ?? 1).padStart(2, '0')}E${String(episode ?? 1).padStart(2, '0')}` : ''}.mkv`,
+      quality: q,
+      type,
+      season, episode,
+    });
+  }
+  return out;
+}
+
+export class Antarctica extends Source {
+  constructor(fetcher) {
+    super();
+    this.id = 'antarctica';
+    this.label = 'Antarctica';
+    this.contentTypes = ['movie', 'series'];
+    this.countryCodes = [CountryCode.multi, CountryCode.en, CountryCode.ja];
+    this.baseUrl = 'https://pixeldrain.com';
+    this.fetcher = fetcher;
+    // Direct-file URLs are stable (no tokens); the self-grown index refreshes
+    // per resolve. 15min non-empty TTL (Source base cap) is plenty.
+    this.ttl = 15 * 60 * 1000;
+    this.tags = ['Direct', '1080p', 'Anime', 'Subtitles', 'Dub'];
+    this.animeOnly = false;
+    // The merged card pipeline needs the Nuvio routing flag (Task 487 law):
+    // pixeldrain answers bare (no Referer) — NuvioExtractor ships it DIRECT.
+    this.usesNuvioExtractor = true;
+  }
+
+  async handleInternal(ctx, type, id) {
+    const rawId = id?.id || String(id || '');
+    if (!rawId) return [];
+    const seed = loadSeed();
+
+    // Resolve the TMDB identity (cheap; also drives the One Piece seed match).
+    let tmdbId = null;
+    try { tmdbId = await getTmdbId(this.fetcher, ctx, id); } catch { tmdbId = null; }
+    if (tmdbId && !tmdbId.id) tmdbId = null;
+    const [name, year] = tmdbId ? await getTmdbNameAndYear(this.fetcher, ctx, tmdbId) : [null, null];
+    const isTv = Boolean(tmdbId?.season);
+    const season = isTv ? (tmdbId.season || 1) : undefined;
+    const episode = isTv ? (tmdbId.episode || 1) : undefined;
+    const title = name
+      ? (name + (isTv ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year || ''})`)).trim()
+      : String(rawId);
+    const tmdbNum = tmdbId ? Number(tmdbId.id) : NaN;
+
+    const cards = [];
+    const seenFiles = new Set();
+
+    // ── Lane 1: One Pace seed (the verified content path) ──
+    // Binds when the request IS One Piece (raw imdb form or the tmdb form).
+    if (seed && (String(rawId).toLowerCase() === String(seed.tmdb?.imdb || '').toLowerCase()
+        || tmdbNum === Number(seed.tmdb?.onePiece))) {
+      try {
+        const abs = isTv ? absoluteEpisodeOf(seed, season, episode) : null;
+        const arcs = [];
+        if (isTv && Number.isFinite(abs)) {
+          for (const arc of (seed.arcs || [])) {
+            if (rangesContain(arc.arcEps, abs) && arc.lists && Object.keys(arc.lists).length) arcs.push(arc);
+          }
+        }
+        for (const arc of arcs.slice(0, 2)) {
+          const ep = episodeFor(arc, abs);
+          if (!ep) continue;
+          for (const kind of ['sub', 'dub']) {
+            const best = bestListFor(arc, kind);
+            if (!best) continue;
+            const list = await pdList(best.id);
+            const files = Array.isArray(list?.files) ? list.files : [];
+            const re = ordinalRegex(arc.title, ep.n);
+            let hit = null;
+            if (re) {
+              for (const f of files) {
+                if (!f?.id || seenFiles.has(f.id)) continue;
+                if (re.test(String(f.name || ''))) { hit = f; break; }
+              }
+            }
+            // single-file packs (Gaimon class) serve for any episode of the arc
+            if (!hit && files.length === 1 && files[0]?.id && !seenFiles.has(files[0].id)) hit = files[0];
+            if (!hit) continue;
+            seenFiles.add(hit.id);
+            const kindLabel = kind === 'dub' ? 'En Dub' : 'En Sub (hardsub)';
+            const audio = kind === 'dub' ? ['English'] : ['Japanese'];
+            const card = buildCard({
+              fileId: hit.id,
+              name: String(hit.name || ''),
+              size: Number(hit.size) || null,
+              quality: best.quality,
+              audio,
+              kindLabel,
+              title,
+              description: `One Pace recut · ${arc.title}${ep.title ? ` — “${ep.title}”` : ''} · direct pixeldrain file (seekable) · ${kind === 'dub' ? 'English dubbed audio' : 'Japanese audio with burned-in English subs'}`,
+            });
+            if (card) cards.push(card);
+          }
+        }
+        if (!cards.length) {
+          console.log(`[antarctica] seed: no One Pace file for ${title} (abs ep ${abs})`);
+        }
+      } catch (e) {
+        console.log(`[antarctica] seed lane error: ${e?.message || e}`);
+      }
+    }
+
+    // ── Lane 2: self-grown index (pixeldrain files observed in our own rounds) ──
+    try {
+      const rows = await antarcticaIndex.query(rawId, type, season, episode);
+      for (const r of rows.slice(0, 12)) {
+        if (!r?.file_id || seenFiles.has(r.file_id)) continue;
+        let name = r.name;
+        let size = r.size;
+        if (!name) {
+          const info = await pdFileInfo(r.file_id);
+          if (info) { name = info.name; size = size || info.size; }
+        }
+        seenFiles.add(r.file_id);
+        const card = buildCard({
+          fileId: r.file_id,
+          name: name || undefined,
+          size,
+          quality: r.quality,
+          langs: r.langs ? r.langs.split(',') : undefined,
+          title,
+          description: 'Direct pixeldrain file (seekable) · learned from this addon\'s own resolved streams (self-grown index)',
+        });
+        if (card) cards.push(card);
+      }
+    } catch (e) {
+      console.log(`[antarctica] index lane error: ${e?.message || e}`);
+    }
+
+    // ── Lane 3: remote JSON indexes (env-configured) ──
+    const indexUrls = (process.env.ANTARCTICA_INDEX_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const titleNorm = name ? String(name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() : null;
+    for (const u of indexUrls.slice(0, 4)) {
+      try {
+        const rows = await fetchRemoteJson(u);
+        for (const row of rows) {
+          if (!rowMatchesMedia(row, { rawId, tmdbNum, type, season, episode, titleNorm })) continue;
+          const fileId = row.fileId || row.file_id || null;
+          const url = row.url || null;
+          if (!fileId && !url) continue;
+          const dedupeKey = fileId || url;
+          if (seenFiles.has(dedupeKey)) continue;
+          seenFiles.add(dedupeKey);
+          const card = buildCard({
+            fileId,
+            url,
+            name: row.name || null,
+            size: row.size != null ? Number(row.size) : null,
+            quality: row.quality || null,
+            langs: Array.isArray(row.languages) ? row.languages : undefined,
+            title,
+            description: 'Direct file (seekable) · Antarctica remote index',
+            subtitles: row.subUrl ? [{ url: row.subUrl, lang: row.subLang || 'en' }] : undefined,
+          });
+          if (card) cards.push(card);
+        }
+      } catch { /* fail-open lane */ }
+    }
+
+    // ── Lane 4: R2 mirror (env JSON index + static template) ──
+    const r2Urls = (process.env.ANTARCTICA_R2_INDEX_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
+    for (const u of r2Urls.slice(0, 4)) {
+      try {
+        const rows = await fetchRemoteJson(u);
+        for (const row of rows) {
+          if (!row?.url) continue;
+          if (!rowMatchesMedia(row, { rawId, tmdbNum, type, season, episode, titleNorm })) continue;
+          if (seenFiles.has(row.url)) continue;
+          seenFiles.add(row.url);
+          const card = buildCard({
+            url: row.url,
+            name: row.name || null,
+            size: row.size != null ? Number(row.size) : null,
+            quality: row.quality || null,
+            langs: Array.isArray(row.languages) ? row.languages : undefined,
+            title,
+            description: 'Direct file (seekable) · Antarctica R2 mirror',
+            subtitles: row.subUrl ? [{ url: row.subUrl, lang: row.subLang || 'en' }] : undefined,
+          });
+          if (card) cards.push(card);
+        }
+      } catch { /* fail-open lane */ }
+    }
+    const r2Template = process.env.ANTARCTICA_R2_URL_TEMPLATE || '';
+    if (r2Template) {
+      for (const row of templateRows(r2Template, { rawId, tmdbNum, type, season, episode, title: name })) {
+        if (seenFiles.has(row.url)) continue;
+        seenFiles.add(row.url);
+        const card = buildCard({
+          url: row.url, name: row.name, quality: row.quality,
+          title, description: 'Direct file (seekable) · Antarctica R2 mirror (static layout)',
+        });
+        if (card) cards.push(card);
+      }
+    }
+
+    // ── Lane 5: env-configured pixeldrain lists (Sootio title-binding law) ──
+    const envLists = (process.env.ANTARCTICA_LIST_URLS || '')
+      .split(',').map((s) => s.trim()).filter(Boolean);
+    for (const entry of envLists.slice(0, 6)) {
+      try {
+        const listId = String(entry).match(/pixeldrain\.[a-z]+\/l\/([A-Za-z0-9]+)/i)?.[1] || entry;
+        if (!/^[A-Za-z0-9]{4,16}$/.test(listId)) continue;
+        const list = await pdList(listId);
+        if (!list || !Array.isArray(list.files)) continue;
+        const listNorm = String(list.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+        const bound = Boolean(titleNorm && listNorm && (
+          titleNorm === listNorm ||
+          listNorm.includes(titleNorm) ||
+          titleNorm.includes(listNorm.split(' ').slice(0, 2).join(' '))
+        ));
+        if (!bound) continue;
+        for (const f of list.files) {
+          if (!f?.id || seenFiles.has(f.id)) continue;
+          const se = parseSeasonEpisode(f.name);
+          if (type === 'series') {
+            if (Number.isFinite(Number(season)) && se.season != null && Number(se.season) !== Number(season)) continue;
+            if (Number.isFinite(Number(episode)) && se.episode != null) {
+              const start = se.episode;
+              const end = se.episodeEnd != null ? se.episodeEnd : start;
+              if (Number(episode) < start || Number(episode) > end) continue;
+            }
+          }
+          seenFiles.add(f.id);
+          const card = buildCard({
+            fileId: f.id,
+            name: String(f.name || ''),
+            size: Number(f.size) || null,
+            title,
+            description: 'Direct pixeldrain file (seekable) · Antarctica curated list',
+          });
+          if (card) cards.push(card);
+        }
+      } catch { /* fail-open lane */ }
+    }
+
+    const out = cards.slice(0, MAX_CARDS);
+    console.log(`[antarctica] ${type} ${title} → ${out.length} direct-file card(s) (seed ${tmdbNum === Number(seed?.tmdb?.onePiece) || String(rawId).toLowerCase() === String(seed?.tmdb?.imdb || '').toLowerCase() ? 'bound' : 'n/a'})`);
+    return out;
+  }
+}

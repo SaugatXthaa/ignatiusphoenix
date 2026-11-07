@@ -71,6 +71,9 @@ const SOURCE_TAGS = {
   'vidy':           ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime'],
   // Task 452 — vidly.pro sealed multi-server aggregator (7+6 servers measured)
   'vidly':          ['HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime'],
+  // Task 489 — Antarctica direct-file aggregator (pixeldrain 206-seekable
+  // direct files; One Pace seed sub+dub, self-grown index, env R2 lanes)
+  'antarctica':     ['Direct', '1080p', 'Anime', 'Subtitles', 'Dub'],
   // Task 455 — nekowatch.xyz anime aggregator (5 measured live servers)
   'nekowatch':      ['Anime', 'HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Dub'],
   'watchseries':    ['HLS', '1080p', 'Series', 'Classic TV'],

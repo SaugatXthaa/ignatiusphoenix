@@ -77,6 +77,11 @@ import { Gotaku } from './Gotaku.js';
 // injection, streamrip hosts ship headerless-direct (see src/nuvio/vidly.cjs
 // header for the full measured trail)
 import { Vidly } from './Vidly.js';
+// Antarctica — direct-file aggregator (Task 489): pixeldrain direct files —
+// the vendored One Pace seed (192/192 lists verified live) + the self-grown
+// index of our own resolved pixeldrain files + env remote-index/R2 lanes
+// (Sootio package port; VapLayer lane skipped — duplicate of PlayImdb, Task 487)
+import { Antarctica } from './Antarctica.js';
 // NekoWatch — nekowatch.xyz (Task 455): anime aggregator over the site's own
 // signed /proxy/hls gateway — Konbanwa/Konichiwa direct-resolve (AniList-exact
 // identity) + Arigato/Yoru/Ramen behind the measured matchScore gate; cards
@@ -545,6 +550,11 @@ export const createSources = (fetcher) => {
     // soft-sub sidecars + dub anime leg; direct playable + /proxy split by
     // measured host header policy
     new Vidly(fetcher),
+    // Antarctica — Task 489: direct-file lanes (pixeldrain 206-seekable, no
+    //   Referer → NuvioExtractor direct pass-through). Seed = One Pace recut
+    //   catalog (sub+dub packs, per-episode original-episode bindings);
+    //   self-grown index captures pixeldrain finals from our own rounds.
+    new Antarctica(fetcher),
     // NekoWatch — nekowatch.xyz (Task 455): anime-only aggregator, 5 measured
     // live servers (sub+dub), soft-sub sidecars, 1080p ladders — the wrong-
     // title class fenced by the matchScore gate (see nekowatch.cjs header)

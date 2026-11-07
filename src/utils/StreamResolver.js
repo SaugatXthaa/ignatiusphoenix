@@ -44,6 +44,9 @@ import { recordSourceOutcome, productiveSourceIds } from './SourceStatus.js';
 // Task 225: persistent per-source stream cache (Turso tier) — cross-restart
 // warm rounds. Fail-open everywhere; the resolve pipeline never notices.
 const streamCacheStore = createRequire(import.meta.url)('./streamCacheStore.cjs');
+// Task 489: Antarctica self-grown index — observes pixeldrain api/file finals
+// in the extracted cards below (fire-and-forget capture; fail-open).
+const antarcticaIndex = createRequire(import.meta.url)('./antarcticaIndex.cjs');
 import { createRequire } from 'module';
 // Task 460 — badge engine (owner's gist badge set, 221 filters): boot-loaded
 // + compiled once, LRU-memoized matcher; the request path never dials the
@@ -1252,6 +1255,13 @@ const WAVE1_SOURCE_ORDER = [
   // unclassified (wave-100) it never landed a card in merged rounds while
   // every isolation probe passed — wave-0 light batch → first free slots.
   'onetouchtv',
+  // Task 489: antarctica — the LIGHTEST source in the registry (no scraping:
+  // one Turso index read + ≤2 pixeldrain API list calls, measured ~1-2s
+  // isolated). Same starvation signature as nexa/onetouchtv measured locally:
+  // unclassified (wave-100) it ran in ZERO merged 82-source rounds (rounds
+  // settled 21/79 inside the 40s budget while [antarctica] isolated probes
+  // returned 2 cards every time) — wave-0 light batch → first free slots.
+  'antarctica',
   // Task 209: animecube — light API chain (sitemap+RSC+registry+sources →
   // signed Dailymotion/Rumble masters), measured ~2-4s isolated on sandbox.
   // Unclassified sources start wave-1 and structurally miss the budget on
@@ -2369,6 +2379,11 @@ export class StreamResolver {
         // Task 225: persist the extracted cards for the NEXT instance lifetime
         // (cross-restart warm rounds — hydrated sources skip scrape+extract).
         if (status === 'ok') queueDbWrite(source.id, flatResults);
+        // Task 489: Antarctica self-grown index — record pixeldrain direct-file
+        // finals (file id + name hints + this request's identity) so the
+        // Antarctica source can serve them as instant direct-file cards later.
+        // Fire-and-forget + internally debounced; zero card bytes change.
+        try { antarcticaIndex.capture(type, id.id || id, id.season, id.episode, flatResults, source.id); } catch { /* fail-open */ }
         // Task 42: fire-and-forget liveness probes for gated hosts
         // (pixeldrain files that are zips/decoys, vimeos.* 403-HTML fronts,
         // peakstorm/vidbolt dead-tree playlists, nexabloom/nhdapi html pages).

@@ -35,11 +35,14 @@ function t(name, ok, got) {
   // pins failed IDENTICALLY on pristine 1.9.280 before this re-aim.
   // Task 487 re-pin 31→32: onetouchtv joined the light batch (pmor-repo
   // integration; light AES API chain measured 4-7s productive).
-  t('wave-0 roster: 32 members (post onetouchtv wave-0 promotion)', ids.length === 32, ids.length);
+  // Task 489 re-pin 32→33: antarctica joined the light batch (pixeldrain
+  // direct-file lanes — one index read + ≤2 list calls, the lightest source
+  // in the registry; zero merged-round deliveries measured before promotion).
+  t('wave-0 roster: 33 members (post antarctica wave-0 promotion)', ids.length === 33, ids.length);
   // Task 410: movieshuntv2 REVIVED into the measured 4K group (position 16).
   t('wave-0: movieshuntv2 revived', ids.includes('movieshuntv2'), ids.join(','));
   t('wave-0: movieshuntv2 rides the 4K group (after atlantic, before cinewave)', idx('movieshuntv2') > idx('atlantic') && idx('movieshuntv2') < idx('cinewave'), idx('movieshuntv2'));
-  const light = ids.slice(0, 10);
+  const light = ids.slice(0, 11);
   // Task 465 re-pin (A/B-proven pre-existing drift): Task 462 removed
   // 'vegamovies' (owner-authorized verify-then-delete; family-covered by
   // vegamovies2) and the wave repacked MEASURED: uhdmovies promoted into the
@@ -47,8 +50,11 @@ function t(name, ok, got) {
   // Task 487 re-pin: onetouchtv rides the light batch at position 9 (pmor
   // integration — light AES chain, starvation signature measured then
   // promoted), pushing animecube/cinecat/uhdmovies down one more.
-  t('wave-0: light batch (positions 1-10, onetouchtv promoted Task 487)',
-    JSON.stringify(light) === JSON.stringify(['moviebox', 'vidlink2', 'vidfast', 'vidsrcsbs', 'anisnatch', 'devideosrc', 'dexter', 'nexa', 'onetouchtv', 'animecube']),
+  // Task 489 re-pin: antarctica rides the light batch right after onetouchtv
+  // (pixeldrain direct-file lanes; the same starvation signature measured —
+  // zero merged-round deliveries before promotion).
+  t('wave-0: light batch (positions 1-11, antarctica promoted Task 489)',
+    JSON.stringify(light) === JSON.stringify(['moviebox', 'vidlink2', 'vidfast', 'vidsrcsbs', 'anisnatch', 'devideosrc', 'dexter', 'nexa', 'onetouchtv', 'antarctica', 'animecube']),
     light.join(','));
   // Task 465 re-pin: uhdmovies rides the light tail now; movieshuntv2 (Task 410
   // revival) rides the measured 4K group (after atlantic, before cinewave).
@@ -59,7 +65,9 @@ function t(name, ok, got) {
   // Task 487 re-pin: the 4K group still sits as one block right after the
   // light batch (uhdmovies idx 11, group at idx 12-16 0-based — nexa's and
   // onetouchtv's insertions shifted everything +1 each).
-  t('wave-0: 4K group occupies positions 13-17 (shifted +2 by nexa+onetouchtv)', fourKGroup.every((g) => idx(g) >= 10 && idx(g) <= 16), fourKGroup.map((g) => idx(g)).join(','));
+  // Task 489 re-pin: antarctica's insertion shifts the group one more
+  // (0-based 13-17 → 14-18; 1-based 15-19).
+  t('wave-0: 4K group occupies positions 14-18 (shifted +3 by nexa+onetouchtv+antarctica)', fourKGroup.every((g) => idx(g) >= 11 && idx(g) <= 17), fourKGroup.map((g) => idx(g)).join(','));
   t('wave-0: bollyflix at the TAIL (after hindmoviez)', idx('bollyflix') > idx('hindmoviez'), `${idx('bollyflix')} vs ${idx('hindmoviez')}`);
   t('wave-0: bollyflix still wave-0 (in-request)', idx('bollyflix') !== -1, idx('bollyflix'));
   t('wave-0: no duplicate entries', ids.length === new Set(ids).size, 'dups');
@@ -156,7 +164,7 @@ try {
     // is 79 since that session; this suite's Task-459-era 80-pin was never
     // re-aimed (dropped silently from the floor listings) and failed
     // IDENTICALLY on pristine HEAD before this re-pin.
-    t('health: 81 sources (onetouchtv joined Task 487)', (health.sources || []).length === 81, (health.sources || []).length);
+    t('health: 82 sources (antarctica joined Task 489)', (health.sources || []).length === 82, (health.sources || []).length);
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
     t('health: animesalt in boot roster (Task 446)', (health.sources || []).includes('animesalt'), 'roster');
     t('health: gotaku in boot roster (Task 448)', (health.sources || []).includes('gotaku'), 'roster');
@@ -166,7 +174,9 @@ try {
     const sj = await (await fetch(`${BASE}/sources.json`)).json();
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
-    t('/sources.json: 81 rows (onetouchtv row auto-synced Task 487)', arr.length === 81, arr.length);
+    t('/sources.json: 82 rows (antarctica row auto-synced Task 489)', arr.length === 82, arr.length);
+    const antx = arr.find((s) => s.id === 'antarctica');
+    t('/sources.json: antarctica row present (Task 489)', !!antx, 'row');
     t('/sources.json: movieshuntv2 row present', arr.some((s) => s.id === 'movieshuntv2'), 'row');
     const asx = arr.find((s) => s.id === 'animesalt');
     t('/sources.json: animesalt row present (Task 446)', !!asx, 'row');

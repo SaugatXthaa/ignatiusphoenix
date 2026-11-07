@@ -205,6 +205,9 @@ const SOURCE_ADDED_AT = {
   // Task 455 (2026-11-04): nekowatch.xyz integration — anime aggregator over
   // the site's own signed /proxy/hls gateway (5 measured live servers).
   nekowatch: '2026-11-04T00:00:00Z',
+  // Task 489 (2026-11-08): Antarctica direct-file aggregator — pixeldrain
+  // direct files (One Pace seed verified live 192/192 lists; self-grown index).
+  antarctica: '2026-11-08T00:00:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {
