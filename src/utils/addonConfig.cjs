@@ -73,7 +73,7 @@ const SOURCE_TAGS = {
   'vidly':          ['HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime'],
   // Task 489 — Antarctica direct-file aggregator (pixeldrain 206-seekable
   // direct files; One Pace seed sub+dub, self-grown index, env R2 lanes)
-  'antarctica':     ['Direct', '1080p', 'Anime', 'Subtitles', 'Dub'],
+  'antarctica':     ['Direct', '1080p', 'Anime', 'Subtitles', 'Dub', 'OnePace'],
   // Task 455 — nekowatch.xyz anime aggregator (5 measured live servers)
   'nekowatch':      ['Anime', 'HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Dub'],
   'watchseries':    ['HLS', '1080p', 'Series', 'Classic TV'],
@@ -132,7 +132,10 @@ const SOURCE_TAGS = {
   // DEPLOYMENT_DISABLED); upstream deployment killed by Vercel.
   'rivestream':     ['4K', 'HLS', '1080p', 'Multi-Server', 'Anime'],
   'movieblast':     ['HLS', '1080p', 'Mainstream'],
-  'uhdmovies':      ['4K', '1080p', 'Direct', 'Movies Only', 'Dual Audio'],
+  // Task 490: uhdmovies gained the series lane (per-episode REMUX/x264/x265
+  // release blocks on the same DriveSeed chain) — 'Movies Only' → 'Multi',
+  // honest 'Remux' tag for the release class the site carries.
+  'uhdmovies':      ['4K', '1080p', 'Direct', 'Multi', 'Dual Audio', 'Remux'],
   // (multishows tags REMOVED Task 264 — source removed: Livewire/relay collapse.)
 };
 

@@ -1,11 +1,10 @@
 // src/source/UHDMovies.js
-// uhdmovies — movies-only with 4K and 1080p direct MP4/MKV streams
+// uhdmovies — movies + TV series with 4K / 1080p direct MP4/MKV streams
+// (Task 490: series lane added — per-episode REMUX/x264/x265 release blocks
+// resolved through the same sid→DriveSeed→direct chain as movies)
 //
 // Uses the Nuvio provider (src/nuvio/uhdmovies.cjs) which returns direct URLs
 // from video-downloads.googleusercontent.com. Requires Referer: driveseed.org
-//
-// Movies-only provider — does not support TV series.
-//
 // The obfuscated scraper returns stream names with invisible BOM (U+FEFF) and
 // zero-width-space (U+200B) chars for anti-debugging, and titles that contain
 // the full post text concatenated. We clean these up for proper display.
@@ -88,7 +87,7 @@ export class UHDMovies extends Source {
     super();
     this.id = 'uhdmovies';
     this.label = 'UHDMovies';
-    this.contentTypes = ['movie']; // movies-only
+    this.contentTypes = ['movie', 'series']; // Task 490: series lane added
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
     // 2026-10-12 Task 254: uhdmovies.co times out (domain lamed) — the site
     // lives at uhdmovies.my (verified live; .autos 302s there too; the
@@ -103,14 +102,13 @@ export class UHDMovies extends Source {
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
 
-    // UHDMovies is movies-only — skip if this is a TV series request
-    if (tmdbId.season) return [];
-
     // Use direct require (cached) instead of callNuvioProvider — the
     // obfuscated uhdmovies scraper has initialization that breaks when loaded
     // via createRequire(providerPath) in callNuvioProvider.
     const mod = getScraperModule();
     if (!mod || typeof mod.getStreams !== 'function') return [];
+
+    const isSeries = !!tmdbId.season;
 
     let streams;
     try {
@@ -126,7 +124,18 @@ export class UHDMovies extends Source {
       // ~15s bad window where BOTH attempts failed → 0 cards → 60s negative
       // cache amplified it (user-visible "uhdmovies not returning streams").
       // A 3rd attempt inside the same 30s budget rides out the window.
-      streams = await withRetryOnEmpty(() => mod.getStreams(tmdbId.id, 'movie', null, null, { title: name, year: String(year || '') }), { attempts: 3, maxTotalMs: 30000, tag: 'uhdmovies' });
+      // Task 490: series requests ride the module's series lane (season/
+      // episode already parsed by TmdbId) — same retry/progress law as movies.
+      streams = await withRetryOnEmpty(
+        () => mod.getStreams(
+          tmdbId.id,
+          isSeries ? 'series' : 'movie',
+          isSeries ? tmdbId.season : null,
+          isSeries ? tmdbId.episode : null,
+          { title: name, year: String(year || '') }
+        ),
+        { attempts: 3, maxTotalMs: 30000, tag: 'uhdmovies' }
+      );
     } catch (e) {
       console.error(`[uhdmovies] getStreams error: ${e?.message || e}`);
       return [];

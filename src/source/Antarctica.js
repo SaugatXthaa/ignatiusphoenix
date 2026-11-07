@@ -363,7 +363,13 @@ export class Antarctica extends Source {
     // Direct-file URLs are stable (no tokens); the self-grown index refreshes
     // per resolve. 15min non-empty TTL (Source base cap) is plenty.
     this.ttl = 15 * 60 * 1000;
-    this.tags = ['Direct', '1080p', 'Anime', 'Subtitles', 'Dub'];
+    // Task 490: the 'OnePace' tag selects the monitor's One Pace probe pool
+    // (SourceMonitor ONEPACE_PROBES — the Task-416 tag-driven pool precedent).
+    // Without it the general basket structurally zeroed on this content-scoped
+    // source (it carries ONLY One Pace / One Piece direct files — 0/8 on the
+    // standard probes) and the /stream monitor-down gate then skipped the
+    // source in EVERY real round while isolated probes kept delivering.
+    this.tags = ['Direct', '1080p', 'Anime', 'Subtitles', 'Dub', 'OnePace'];
     this.animeOnly = false;
     // The merged card pipeline needs the Nuvio routing flag (Task 487 law):
     // pixeldrain answers bare (no Referer) — NuvioExtractor ships it DIRECT.

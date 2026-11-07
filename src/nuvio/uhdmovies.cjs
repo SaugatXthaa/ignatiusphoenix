@@ -128,6 +128,15 @@ async function fetchMetadata(tmdbId) {
     year: String(j.release_date || '').slice(0, 4),
   };
 }
+// Task 490: TV metadata for the series lane — same shape as fetchMetadata.
+async function fetchTvMetadata(tmdbId) {
+  const j = await tmdbGet(`/tv/${tmdbId}`);
+  return {
+    title: j.name || j.original_name || '',
+    originalTitle: j.original_name || '',
+    year: String(j.first_air_date || '').slice(0, 4),
+  };
+}
 
 // ── Domains (phisher98 list, 1h cache) ───────────────────────────────────────
 let _domainCache = null;
@@ -158,6 +167,225 @@ async function domainCandidates() {
   _domainCache = [...new Set(domains.map(d => d.replace(/\/+$/, '')))];
   _domainCacheAt = Date.now();
   return _domainCache;
+}
+
+// ── Task 490: series lane ─────────────────────────────────────────────────────
+// UHDMovies hosts TV seasons as posts whose bodies carry PER-EPISODE sid
+// chains (measured 2026-11-08: the "Breaking Bad (Season 1-5)" post carries
+// 193 thenaukriadda anchors grouped into per-release blocks — "Episode 1"..
+// "Episode 16" + "Zip / Pack" — headed by release names like "Breaking Bad
+// S02 1080p BluRay REMUX AVC [...] ~ FraMeSToR [8GB / E]"). The movie scorer
+// below SKIPS season posts (the /\bseason\b|\bs\d{1,2}\b/ guard), so series
+// support is a separate additive lane: season-covering post match → per-
+// season block extraction → per-episode sid resolution. The sid→drive→direct
+// chain and the card pipeline are the EXISTING movie machinery (resolveRelease
+// + buildDropdownMetadata shape) — zero movie-path behavior change.
+
+// Which seasons does a post title cover? "Season 1-5" / "Seasons 1 to 5" /
+// "S01-S05" / "Season 2" / "S02" forms. "S05E16 Added" never adds a season
+// (the S-token inside SxxExx has no trailing word boundary). Empty set = not
+// a series post.
+function parseSeasonCoverage(text) {
+  const covered = new Set();
+  const t = String(text || '');
+  const addRange = (a, b) => {
+    const lo = Number(a); const hi = Number(b);
+    if (lo >= 1 && hi >= lo && hi <= 99) for (let s = lo; s <= hi; s++) covered.add(s);
+  };
+  for (const m of t.matchAll(/\bseasons?\s*(\d{1,2})\s*(?:[-–—]|to)\s*(\d{1,2})\b/gi)) addRange(m[1], m[2]);
+  for (const m of t.matchAll(/\bS(\d{1,2})\s*[-–—]\s*S?(\d{1,2})\b/g)) addRange(m[1], m[2]);
+  for (const m of t.matchAll(/\bseasons?\s*(\d{1,2})\b(?!\s*(?:[-–—]|to)\s*\d)/gi)) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= 99) covered.add(n);
+  }
+  for (const m of t.matchAll(/\bS(\d{1,2})\b/g)) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= 99) covered.add(n);
+  }
+  return covered;
+}
+
+function findSeriesInSearch(html, meta, season) {
+  const nTitle = normalizeTitle(meta.title);
+  const nOrig = normalizeTitle(meta.originalTitle);
+  const posts = [];
+  const articles = String(html || '').match(/<article\b[^>]*>[\s\S]*?<\/article>/gi) || [];
+  for (const art of articles) {
+    const aM = art.match(/<a\b[^>]*>[\s\S]*?<\/a>/i);
+    if (!aM) continue;
+    const tag = aM[0];
+    const href = (tag.match(/\bhref\s*=\s*"([^"]*)"/i) || [])[1] || (tag.match(/\bhref\s*=\s*'([^']*)'/i) || [])[1];
+    const titleAttr = (tag.match(/\btitle\s*=\s*"([^"]*)"/i) || [])[1] || (tag.match(/\btitle\s*=\s*'([^']*)'/i) || [])[1] || '';
+    const text = stripTags(titleAttr + ' ' + tag);
+    if (!href || !text) continue;
+    const covered = parseSeasonCoverage(text);
+    if (!covered.size || !covered.has(Number(season))) continue; // not a series post / wrong season
+    const nText = normalizeTitle(text);
+    const yearM = text.match(/\b(19|20)\d{2}\b/);
+    const year = yearM ? Number(yearM[0]) : null;
+    const wantYear = meta.year ? Number(meta.year) : null;
+    if (wantYear && year && Math.abs(year - wantYear) > 1) continue;
+    let score = 0;
+    if (nTitle && nText.includes(nTitle)) score += 4;
+    if (nOrig && nOrig !== nTitle && nText.includes(nOrig)) score += 3;
+    if (meta.year && nText.includes(String(meta.year))) score += 2;
+    if (score >= 4) posts.push({ href, score });
+  }
+  posts.sort((a, b) => b.score - a.score);
+  return [...new Set(posts.map(p => p.href))];
+}
+
+async function findSeriesPages(meta, season) {
+  const domains = await domainCandidates();
+  for (const base of domains) {
+    try {
+      const s = createSession();
+      const res = await s.fetchDoc(`${base}/?s=${encodeURIComponent(meta.title)}`, { headers: { Referer: base + '/' }, redirect: 'follow' });
+      if (res.status !== 200) continue;
+      const found = findSeriesInSearch(res.body, meta, season).map(h => { try { return new URL(h, base).toString(); } catch { return null; } }).filter(Boolean);
+      if (found.length) return found;
+    } catch (e) { /* next domain */ }
+  }
+  return [];
+}
+
+// Walk a season post's anchors into release blocks. Blocks are separated by
+// >40-char text gaps carrying the NEXT block's release name (measured gaps
+// 409-637 chars; intra-block episode anchors are adjacent, len 1). Season
+// context rides "SEASON N" headings + the block name's own SNN token.
+function extractSeriesBlocks(html) {
+  const body = String(html || '');
+  const anchors = [];
+  NAUKRI_ANCHOR.lastIndex = 0;
+  let m;
+  while ((m = NAUKRI_ANCHOR.exec(body)) !== null) {
+    anchors.push({
+      sidUrl: m[1].replace(/&amp;/g, '&'),
+      label: stripTags(m[3]),
+      index: m.index,
+      end: m.index + m[0].length,
+    });
+  }
+  const blocks = [];
+  let cur = null;
+  let prevEnd = 0;
+  let lastSeason = 0;
+  let seasonCtx = 0;
+  for (const a of anchors) {
+    const gap = stripTags(body.slice(prevEnd, a.index));
+    // Block boundary law (STRIPPED-text lengths): intra-block episode anchors
+    // are adjacent (stripped gap ≈ 0-1 chars) while inter-block gaps carry the
+    // next block's tier label ("1080p Remux [ 11 GB/ E ]" ≈ 23 stripped chars,
+    // full release names ≈ 100+). Threshold 8 splits the measured classes.
+    if (gap.length > 8) {
+      const shM = gap.match(/\bSEASON\s*(\d{1,2})\b/i);
+      if (shM) seasonCtx = Number(shM[1]);
+      // Release-name window: the gap before the FIRST block of a post page
+      // carries the post synopsis (measured: 180-char tail = narrative text),
+      // so center the label on the LAST SNN token found anywhere in the gap
+      // (release names carry "SNN … [size/E][size/Zip]"). Tier-only label
+      // posts (measured post B: "1080p Remux | [11 GB/E]", "2160p 4k SDR
+      // Web-DL | [5 GB/E]" — seasons ride "Season N" headings) center on the
+      // LAST tier token instead. Both windows keep the size brackets.
+      let name;
+      const gAll = [...gap.matchAll(/\bS\d{1,2}\b/g)];
+      if (gAll.length) {
+        const idx = gAll[gAll.length - 1].index;
+        name = gap.slice(Math.max(0, idx - 60), idx + 220).trim();
+      } else {
+        const tAll = [...gap.matchAll(/\b(?:2160p|1080p|720p|480p)\b/gi)];
+        name = tAll.length
+          ? gap.slice(Math.max(0, tAll[tAll.length - 1].index - 30), tAll[tAll.length - 1].index + 160).trim()
+          : gap.slice(-180).trim();
+      }
+      const sM = name.match(/\bS(\d{1,2})\b/);
+      // Season law: explicit SNN in the release name → that season; else the
+      // "SEASON N" heading context; else the monotonic page default (measured
+      // post B: Season-1 blocks carry NO heading and NO SNN — seasons ascend
+      // in page order and every later season re-anchors via a heading).
+      const season = sM ? Number(sM[1]) : (seasonCtx || lastSeason || 1);
+      lastSeason = season;
+      cur = {
+        name,
+        season,
+        quality: parseQuality(name),
+        size: parseSize(name),
+        perEpSize: (name.match(/([\d.]+\s*(?:GB|MB))\s*\/\s*E/i) || [])[1] || '',
+        remux: /remux/i.test(name),
+        eps: new Map(),
+      };
+      if (cur.season >= 1) blocks.push(cur); else cur = null;
+    }
+    prevEnd = a.end;
+    if (!cur) continue;
+    const em = a.label.match(/episode\s*=?\s*(\d{1,3})/i);
+    if (em) cur.eps.set(Number(em[1]), a.sidUrl);
+  }
+  return blocks;
+}
+
+function buildSeriesMetadata(meta, release, season, episode) {
+  const q = release.quality || 'Unknown';
+  let qIcon = '🎬 ' + q;
+  if (q === '2160p') qIcon = '✨ 4K';
+  else if (q === '1080p') qIcon = '🖥️ 1080p';
+  else if (q === '720p') qIcon = '🛰️ 720p';
+  const size = release.size ? `📦 ${release.size}` : '📦 Size unknown';
+  const audio = '🗣️ Multi-Audio';
+  const seTag = `S${String(season).padStart(2, '0')}E${String(episode).padStart(2, '0')}`;
+  const line1 = `🎬 ${meta.title}${meta.year ? ` (${meta.year})` : ''} ${seTag}`;
+  const line2 = `${qIcon} | ${size} | ${audio}`;
+  const line3 = `🎞️ MKV | ⚡ Direct DriveSeed${release.remux ? ' | 📥 REMUX' : ''}`;
+  const label = release.label ? `\n📝 ${release.label.slice(0, 120)}` : '';
+  return `${line1}\n${line2}\n${line3}${label}`;
+}
+
+// Per-season search memo — the post hunt is shared by every episode of the
+// season (same Task-146 law as the movie memo: only non-empty results memo).
+const _seriesMemo = new Map(); // `${tmdbId}:s${season}` -> { ts, blocks }
+
+async function collectSeriesReleases(tmdbId, meta, season, episode) {
+  const key = `${tmdbId}:s${season}`;
+  let memo = _seriesMemo.get(key);
+  if (memo && Date.now() - memo.ts < SEARCH_MEMO_TTL_MS) {
+    log(`using memoized series post(s)/block(s) (${memo.blocks.length})`);
+  } else {
+    const postPages = (await findSeriesPages(meta, season)).slice(0, MAX_POSTS);
+    if (!postPages.length) { log(`no series post for ${meta.title} S${season}`); return []; }
+    log(`found ${postPages.length} matching series post(s)`);
+    const postHtmls = await Promise.allSettled(postPages.map(async p => {
+      const s = createSession();
+      const res = await s.fetchDoc(p, { headers: { Referer: 'https://uhdmovies.my/' } });
+      let html = res.status === 200 ? res.body : '';
+      if (!extractSeriesBlocks(html).length) {
+        await new Promise(r => setTimeout(r, 700));
+        const res2 = await s.fetchDoc(p, { headers: { Referer: 'https://uhdmovies.my/' } });
+        if (res2.status === 200 && extractSeriesBlocks(res2.body).length) html = res2.body;
+      }
+      return html;
+    }));
+    const blocks = [];
+    for (const ph of postHtmls) {
+      if (ph.status === 'fulfilled' && ph.value) {
+        for (const b of extractSeriesBlocks(ph.value)) blocks.push(b);
+      }
+    }
+    if (!blocks.length) { log(`series post(s) carried 0 episode block(s)`); return []; }
+    log(`found ${blocks.length} release block(s) across posts`);
+    memo = { ts: Date.now(), blocks };
+    if (_seriesMemo.size >= 80) _seriesMemo.delete(_seriesMemo.keys().next().value);
+    _seriesMemo.set(key, memo);
+  }
+  const matched = [];
+  for (const b of memo.blocks) {
+    const sid = b.eps.get(Number(episode));
+    if (sid && b.season === Number(season)) {
+      matched.push({ sidUrl: sid, label: b.name, quality: b.quality, size: b.perEpSize || b.size, remux: b.remux });
+    }
+  }
+  // 4K first; REMUX first within a tier (the owner's remux priority)
+  matched.sort((a, b) => (qRank(a.quality) - qRank(b.quality)) || ((b.remux ? 1 : 0) - (a.remux ? 1 : 0)));
+  return matched;
 }
 
 // ── Search → post URLs (title+year scoring, ported from the old parser) ──────
@@ -214,6 +442,8 @@ function parseQuality(label) {
   const m = label.match(/\b(1080|720|480)p\b/i);
   return m ? m[1] + 'p' : 'Unknown';
 }
+// tier rank shared by the movie + series release sorts (Task 490)
+const qRank = q => (q === '2160p' ? 0 : q === '1080p' ? 1 : q === '720p' ? 2 : 3);
 function parseSize(label) {
   const m = label.match(/\[\s*([\d.]+)\s*(GB|MB)\s*\]/i) || label.match(/([\d.]+)\s*(GB|MB)\s*\]/i);
   return m ? `${m[1]}${m[2].toUpperCase()}` : '';
@@ -241,7 +471,6 @@ function extractReleases(html) {
     });
   }
   // prefer 4K first, then by parsed size desc
-  const qRank = q => (q === '2160p' ? 0 : q === '1080p' ? 1 : q === '720p' ? 2 : 3);
   releases.sort((a, b) => qRank(a.quality) - qRank(b.quality));
   return releases;
 }
@@ -445,8 +674,68 @@ async function collectReleases(tmdbId, meta) {
   return releases;
 }
 
-async function getStreams(tmdbId, type, _season, _episode, meta) {
-  if (!tmdbId || type !== 'movie') return [];
+async function getStreams(tmdbId, type, season, episode, meta) {
+  if (!tmdbId) return [];
+  // ── Task 490: series lane ── same chain + card pipeline as movies; the
+  // differences are the metadata leg (/tv), season-covering post match and
+  // per-episode anchor extraction. Honest zeros: unknown season/episode or
+  // no season-covering post.
+  if (type === 'series') {
+    if (!season || !episode) return [];
+    const cacheKey = `${tmdbId}:s${season}e${episode}`;
+    const cached = _resultCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < RESULT_TTL_MS) return cached.streams;
+    const t0 = Date.now();
+    try {
+      log(`looking up series ${tmdbId} S${season}E${episode}`);
+      meta = (meta && meta.title) ? meta : await fetchTvMetadata(tmdbId);
+      if (!meta.title) { log('TMDB returned no title'); return []; }
+      const releases = await collectSeriesReleases(tmdbId, meta, season, episode);
+      if (!releases.length) { log('found 0 series release(s)'); return []; }
+      log(`found ${releases.length} series release(s)`);
+      // 4K first + REMUX-first (collectSeriesReleases already sorts) — resolve in parallel with a soft sweep
+      const batch = releases.slice(0, MAX_RELEASES);
+      const settled = await Promise.allSettled(batch.map(async (rel, i) => {
+        if (i && Date.now() - t0 > SWEEP_SOFT_MS) return null; // soft sweep stop
+        if (i) await new Promise(r => setTimeout(r, 150 * i));
+        const deadline = new Promise(r => setTimeout(r, CHAIN_TIMEOUT_MS, null));
+        const work = resolveRelease(rel, meta).catch(e => { err(`release resolve: ${e.message}`); return null; });
+        return Promise.race([work, deadline]);
+      }));
+      const streams = [];
+      const seenUrl = {};
+      for (let i = 0; i < settled.length; i++) {
+        const st = settled[i];
+        const out = st.status === 'fulfilled' ? st.value : null;
+        if (!out || !out.url || seenUrl[out.url]) continue;
+        seenUrl[out.url] = true;
+        const rel = batch[i];
+        const title = buildSeriesMetadata(meta, rel, season, episode);
+        streams.push({
+          name: rel.quality,
+          title,
+          size: rel.size || title,
+          description: title,
+          url: out.url,
+          quality: '',
+          language: '',
+          type: 'direct',
+          headers: { 'User-Agent': UA },
+          provider: PROVIDER_NAME,
+        });
+      }
+      log(`returning ${streams.length} series stream(s) in ${Date.now() - t0}ms`);
+      if (streams.length) {
+        if (_resultCache.size >= 150) _resultCache.delete(_resultCache.keys().next().value);
+        _resultCache.set(cacheKey, { ts: Date.now(), streams });
+      }
+      return streams;
+    } catch (e) {
+      err(`getStreams series error: ${e.message}`);
+      return [];
+    }
+  }
+  if (type !== 'movie') return [];
   const cached = _resultCache.get(tmdbId);
   if (cached && Date.now() - cached.ts < RESULT_TTL_MS) return cached.streams;
   const t0 = Date.now();

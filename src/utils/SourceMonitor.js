@@ -213,6 +213,22 @@ const ASIAN_PROBES = [
   { raw: 'tmdb:154825:1:1', label: 'Business Proposal S1E1', type: 'series', tmdb: 154825 },
 ];
 
+// Task 490: ONE PACE probes — Antarctica is a content-scoped source: it
+// carries ONLY the One Pace (One Piece fan recut) pixeldrain direct files,
+// so the general/anime baskets structurally zeroed on every sweep (measured
+// 2026-11-08: monitor "No results across 8 titles", status down, uptime 0%
+// while the SAME ids delivered 4 and 5 cards through /debug/source). The
+// /stream monitor-down gate then skipped the source in EVERY real round —
+// One Pace cards could never ship to a real user. Same class-gap as the
+// Task 416 asian pool. Both ids delivery-proven on prod antarctica TODAY
+// (tmdb:37854:1:1 → 4 cards, tmdb:37854:22:3 → 5 cards); the seed's TMDB
+// season-offset law covers S1-S22, so these two rows also gate-recover the
+// source the moment either lane answers.
+const ONEPACE_PROBES = [
+  { raw: 'tmdb:37854:1:1', label: 'One Pace S1E1', type: 'series', tmdb: 37854 },
+  { raw: 'tmdb:37854:22:3', label: 'One Pace S22E3', type: 'series', tmdb: 37854 },
+];
+
 // Task 316: SERIES probes — the general basket previously tested movies
 // ONLY ("series-capable sources get the movie too" — they are all movie+
 // series scrapers), so a source whose TV catalog works but whose movie
@@ -256,6 +272,11 @@ function basketFor(source, isAnimeOnly, sweepN) {
   // so pick(3) covers it fully every sweep.
   if (tags.includes('Asian')) {
     return [...pick(ASIAN_PROBES, 3, sweepN)];
+  }
+  // Task 490: content-scoped One Pace sources (the 'OnePace' tag) probe the
+  // One Pace pool — same class as the Asian pool above.
+  if (tags.includes('OnePace')) {
+    return [...pick(ONEPACE_PROBES, 2, sweepN)];
   }
   const basket = [
     ...pick(MOVIE_PROBES, 3, sweepN),
