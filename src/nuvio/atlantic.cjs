@@ -791,9 +791,16 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       // — its stale/expired q-blobs answer 200 application/json, so an
       // unwrapped card feeds the player JSON = mpv "Failed to recognize file
       // format". Wrap the whole hls.lol family (stream./cdn. share the gate).
+      // Task 488: the Aphrodite CDN rotated TLD totallyacdn.org → .cc (live
+      // 2026-11-07: totallyacdn.cc/cdn-m3u8 answers 429 to a bare-UA request
+      // and 200 #EXTM3U with Origin+Referer — the same header gate as .org).
+      // The stale .org-only matcher shipped .cc cards UNWRAPPED, so players
+      // ate the 429/decoy directly = the owner-reported "Atlantic shows the
+      // 403/error splash for all streams" while only the wrapped Helios card
+      // kept working. Match the TLD-rotating family, not a single TLD.
       if (!/\.workers\.dev$/i.test(host) &&
           !/(^|\.)transcode\.cfd$/i.test(host) &&
-          !/(^|\.)totallyacdn\.org$/i.test(host) &&
+          !/(^|\.)totallyacdn\.(org|cc)$/i.test(host) &&
           !/(^|\.)hls\.lol$/i.test(host)) return u;
       // Task 153: mark every wrapped card as play-time re-resolvable. Stremio
       // caches /stream responses for minutes while payload URLs rotate every

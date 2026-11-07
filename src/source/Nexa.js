@@ -21,6 +21,12 @@
 //          onyx/hokkaido 404'd for the sandbox datacenter IP all day while
 //          nova/orion/flux/sylver/kyoto/tokyo/fuji delivered — per-server
 //          failures are SKIPPED, never fatal).
+//        → Task 488 (measured on runtime v35, Render egress 2026-11-07): a
+//          banned/limited client gets HTTP 200 whose decrypted url is a
+//          placeholder under /nexa-banned/ (same url for every server and
+//          every title; identical envelopes resolve real masters from the
+//          sandbox egress → ip-level upstream ban). Guarded in resolveOne:
+//          one spaced retry, then the lane is skipped honestly.
 //
 // The envelope sealing is INSIDE the site's own WASM (NXS1 header +
 // per-source 8-byte token + 24-byte nonce, sealed by _nxs_seal_request) —
@@ -169,7 +175,7 @@ async function loadRuntime(force = false) {
       // First boot (or every path above failed): the vendored pair. The
       // configVersion is read from the instance itself; runtime.json polling
       // still upgrades it on the next poll if the site moved ahead.
-      const wasmPath = new URL('../vendor/nexa/sources.9f518ad2.wasm', import.meta.url);
+      const wasmPath = new URL('../vendor/nexa/sources.53fb4ca0.wasm', import.meta.url);
       const inst = await instantiateModule(
         new URL('../vendor/nexa/sources.mjs', import.meta.url).pathname,
         fs.readFileSync(wasmPath),
@@ -516,31 +522,69 @@ export class Nexa extends Source {
     // ── resolve planned servers (envelope POST → open) in parallel.
     const seen = new Set(); // codename|audio — dedupe across tmdb/anilist plans
     const resolved = [];
+    // Task 488: the plane (measured live on runtime v35, Render's egress
+    // 2026-11-07) answers banned/limited clients with HTTP 200 whose decrypted
+    // url is a placeholder file under /nexa-banned/ — EVERY server, EVERY
+    // title, the SAME url (the sandbox egress resolves real masters from the
+    // identical envelopes, so it is an ip-level upstream ban, not an envelope
+    // fault). Shipping the placeholder = N dead cards per title and the
+    // monitor's static-content fingerprint then gates the whole source off
+    // /stream. Detect the marker and treat the lane as failed: one spaced
+    // re-plan/re-POST first (plan() is local WASM; the ban windows flap — the
+    // monitor measured nexa up 10.8% of samples through the same ban), then
+    // an honest skip so a banned window costs zero cards instead of dead ones.
+    const isBannedPlaceholder = (out) => Boolean(out?.url && String(out.url).includes('/nexa-banned/'));
+    const resolveOne = async (instRef, q, entry) => {
+      const res = await postEnvelope(entry.envelope);
+      if (res.status === 409) {
+        // configVersion moved — refresh once and retry this entry
+        const rt = await loadRuntime(true);
+        const retry = (() => { try { return rt.inst.plan(q).find((e) => e.codename === entry.codename); } catch { return null; } })();
+        if (!retry) return null;
+        const res2 = await postEnvelope(retry.envelope);
+        if (res2.status !== 200) return null;
+        const out = rt.inst.open(entry.codename, new Uint8Array(await res2.arrayBuffer()));
+        if (!out?.url || isBannedPlaceholder(out)) {
+          if (out?.url) console.log(`[nexa] ${entry.codename} banned-placeholder after 409 re-plan — lane skipped`);
+          return null;
+        }
+        return { server: entry.codename, ...out };
+      }
+      if (res.status !== 200) return null; // 404/502/429 = per-server weather
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      const out = instRef.open(entry.codename, bytes);
+      if (!out?.url) return null;
+      if (isBannedPlaceholder(out)) {
+        await new Promise((r) => setTimeout(r, 1500)); // ride out the flap phase
+        const retryEntry = (() => { try { return instRef.plan(q).find((e) => e.codename === entry.codename); } catch { return null; } })();
+        if (retryEntry) {
+          try {
+            const res2 = await postEnvelope(retryEntry.envelope);
+            if (res2.status === 200) {
+              const out2 = instRef.open(entry.codename, new Uint8Array(await res2.arrayBuffer()));
+              if (out2?.url && !isBannedPlaceholder(out2)) {
+                console.log(`[nexa] ${entry.codename} recovered real master after placeholder retry`);
+                return { server: entry.codename, ...out2 };
+              }
+            }
+          } catch { /* fall through to the honest skip */ }
+        }
+        console.log(`[nexa] ${entry.codename} served the banned placeholder — lane skipped (upstream ip-ban window)`);
+        return null;
+      }
+      return { server: entry.codename, ...out };
+    };
     const resolvePlan = async (q, instRef) => {
       let entries;
       try { entries = instRef.plan(q); } catch { return; }
       await Promise.all(entries.map(async (entry) => {
         try {
-          const res = await postEnvelope(entry.envelope);
-          if (res.status === 409) {
-            // configVersion moved — refresh once and retry this entry
-            const rt = await loadRuntime(true);
-            const retry = (() => { try { return rt.inst.plan(q).find((e) => e.codename === entry.codename); } catch { return null; } })();
-            if (!retry) return;
-            const res2 = await postEnvelope(retry.envelope);
-            if (res2.status !== 200) return;
-            const out = rt.inst.open(entry.codename, new Uint8Array(await res2.arrayBuffer()));
-            if (out?.url) resolved.push({ server: entry.codename, ...out });
-            return;
-          }
-          if (res.status !== 200) return; // 404/502/429 = per-server weather
-          const bytes = new Uint8Array(await res.arrayBuffer());
-          const out = instRef.open(entry.codename, bytes);
-          if (!out?.url) return;
-          const key = `${entry.codename}|${out.audio || ''}`;
+          const out = await resolveOne(instRef, q, entry);
+          if (!out) return;
+          const key = `${out.server}|${out.audio || ''}`;
           if (seen.has(key)) return;
           seen.add(key);
-          resolved.push({ server: entry.codename, ...out });
+          resolved.push(out);
         } catch { /* per-server weather — skip */ }
       }));
     };
@@ -554,9 +598,6 @@ export class Nexa extends Source {
     await Promise.all([tmdbWave, alWave]);
     if (!resolved.length) return [];
 
-    // ── dub lanes: anime sources expose audioOptions [{sub, dub}] — resolve
-    // the dub variant as its own card. Dub POSTs complete BEFORE the master
-    // probes are built so every shipped lane (sub AND dub) gets probed.
     const catalogue = (() => { try { return inst.catalogue() || []; } catch { return []; } })();
     const serverNameOf = (codename) => {
       const c = catalogue.find((x) => x.codename === codename);
@@ -565,6 +606,12 @@ export class Nexa extends Source {
     };
     const alPlan = plans.find((p) => p.platform === 'anilist');
     const isAnimeLane = Boolean(alPlan); // anilist plan exists ⇔ title is anime
+
+    // ── dub lanes: anime sources expose audioOptions [{sub, dub}] — resolve
+    // the dub variant as its own card. Dub POSTs complete BEFORE the master
+    // probes are built so every shipped lane (sub AND dub) gets probed.
+    // Task 488: dub POSTs ride resolveOne too, so the banned-placeholder
+    // guard covers the dub lanes as well.
     const dubJobs = [];
     for (const r of resolved) {
       const opts = Array.isArray(r.audioOptions) ? r.audioOptions : [];
@@ -576,10 +623,8 @@ export class Nexa extends Source {
             const entries = inst.plan(dq);
             const mine = entries.find((e) => e.codename === r.server);
             if (!mine) return;
-            const res = await postEnvelope(mine.envelope);
-            if (res.status !== 200) return;
-            const out = inst.open(r.server, new Uint8Array(await res.arrayBuffer()));
-            if (out?.url) resolved.push({ server: r.server, ...out, audio: 'dub' });
+            const out = await resolveOne(inst, dq, mine);
+            if (out?.url) resolved.push({ ...out, audio: 'dub' });
           } catch { /* dub lane is best-effort */ }
         })());
       }
