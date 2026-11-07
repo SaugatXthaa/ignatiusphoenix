@@ -75,7 +75,7 @@ function loadSeed() {
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const PD_API_BASE = (process.env.ANTARCTICA_PD_API_BASE || 'https://pixeldrain.com/api').replace(/\/+$/, '');
 const PD_STREAM_HOST = process.env.ANTARCTICA_PD_STREAM_HOST || 'pixeldrain.dev';
-const FETCH_TIMEOUT = 8000;
+const FETCH_TIMEOUT = 6000;
 const INTERNAL_BUDGET_MS = 15000;
 const MAX_CARDS = 30;
 
@@ -371,6 +371,8 @@ export class Antarctica extends Source {
   }
 
   async handleInternal(ctx, type, id) {
+    const t0 = Date.now();
+    const budgetLeft = () => INTERNAL_BUDGET_MS - (Date.now() - t0);
     const rawId = id?.id || String(id || '');
     if (!rawId) return [];
     const seed = loadSeed();
@@ -406,10 +408,20 @@ export class Antarctica extends Source {
         for (const arc of arcs.slice(0, 2)) {
           const ep = episodeFor(arc, abs);
           if (!ep) continue;
-          for (const kind of ['sub', 'dub']) {
-            const best = bestListFor(arc, kind);
+          // Task 489 r2 (prod-measured, /debug/source timedOut durationMs=35001
+          // with zero logs): the per-kind list expansions were SEQUENTIAL —
+          // Render's egress makes a pixeldrain list call cost its full 8s
+          // bound, so 2 arcs × 2 kinds burned 32s inside the 35s debug/
+          // resolve budget and the source shipped nothing. Both kinds' lists
+          // now resolve in PARALLEL per arc (arcs stay sequential — usually
+          // one), and the whole lane rides the internal budget below.
+          const kinds = ['sub', 'dub'];
+          const bests = kinds.map((kind) => ({ kind, best: bestListFor(arc, kind) }));
+          const lists = await Promise.all(bests.map(({ best }) => (best ? pdList(best.id) : Promise.resolve(null))));
+          for (let i = 0; i < bests.length; i++) {
+            const { kind, best } = bests[i];
             if (!best) continue;
-            const list = await pdList(best.id);
+            const list = lists[i];
             const files = Array.isArray(list?.files) ? list.files : [];
             const re = ordinalRegex(arc.title, ep.n);
             let hit = null;
@@ -447,16 +459,18 @@ export class Antarctica extends Source {
     }
 
     // ── Lane 2: self-grown index (pixeldrain files observed in our own rounds) ──
-    try {
+    if (budgetLeft() > 3000) try {
       const rows = await antarcticaIndex.query(rawId, type, season, episode);
-      for (const r of rows.slice(0, 12)) {
-        if (!r?.file_id || seenFiles.has(r.file_id)) continue;
+      const slice = rows.slice(0, 12).filter((r) => r?.file_id && !seenFiles.has(r.file_id));
+      // Task 489 r2: name enrichment was SEQUENTIAL (≤12 × 8s = 96s worst case
+      // — the same prod hang class). Enrich in PARALLEL, capped.
+      const infos = await Promise.all(slice.map((r) => (r.name ? Promise.resolve(null) : pdFileInfo(r.file_id))));
+      for (let i = 0; i < slice.length; i++) {
+        const r = slice[i];
+        const info = infos[i];
         let name = r.name;
         let size = r.size;
-        if (!name) {
-          const info = await pdFileInfo(r.file_id);
-          if (info) { name = info.name; size = size || info.size; }
-        }
+        if (info) { name = info.name; size = size || info.size; }
         seenFiles.add(r.file_id);
         const card = buildCard({
           fileId: r.file_id,
@@ -474,9 +488,11 @@ export class Antarctica extends Source {
     }
 
     // ── Lane 3: remote JSON indexes (env-configured) ──
+    // Task 489 r2: lanes 3-5 run ONLY inside the internal budget — the seed +
+    // index lanes above own the response; env lanes are supplementary.
     const indexUrls = (process.env.ANTARCTICA_INDEX_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
     const titleNorm = name ? String(name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() : null;
-    for (const u of indexUrls.slice(0, 4)) {
+    for (const u of (budgetLeft() > 2000 ? indexUrls.slice(0, 4) : [])) {
       try {
         const rows = await fetchRemoteJson(u);
         for (const row of rows) {
@@ -505,7 +521,7 @@ export class Antarctica extends Source {
 
     // ── Lane 4: R2 mirror (env JSON index + static template) ──
     const r2Urls = (process.env.ANTARCTICA_R2_INDEX_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
-    for (const u of r2Urls.slice(0, 4)) {
+    for (const u of (budgetLeft() > 2000 ? r2Urls.slice(0, 4) : [])) {
       try {
         const rows = await fetchRemoteJson(u);
         for (const row of rows) {
@@ -543,7 +559,7 @@ export class Antarctica extends Source {
     // ── Lane 5: env-configured pixeldrain lists (Sootio title-binding law) ──
     const envLists = (process.env.ANTARCTICA_LIST_URLS || '')
       .split(',').map((s) => s.trim()).filter(Boolean);
-    for (const entry of envLists.slice(0, 6)) {
+    for (const entry of (budgetLeft() > 2000 ? envLists.slice(0, 6) : [])) {
       try {
         const listId = String(entry).match(/pixeldrain\.[a-z]+\/l\/([A-Za-z0-9]+)/i)?.[1] || entry;
         if (!/^[A-Za-z0-9]{4,16}$/.test(listId)) continue;
