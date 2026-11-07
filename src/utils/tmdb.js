@@ -8,6 +8,7 @@ const TMDB_ACCESS_TOKEN = process.env.TMDB_ACCESS_TOKEN || '';
 const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 
 const imdbTmdbMap = new Map();
+const imdbTmdbTypeMap = new Map();  // tt id → true(tv) | false(movie) — Task 491 namespace law
 const tmdbImdbMap = new Map();
 
 // ---------------------------------------------------------------------------
@@ -92,7 +93,12 @@ const tmdbFetch = async (fetcher, ctx, path, searchParams = {}) => {
 
 export const getTmdbIdFromImdbId = async (fetcher, ctx, imdbId) => {
   if (imdbTmdbMap.has(imdbId.id)) {
-    return { id: imdbTmdbMap.get(imdbId.id), season: imdbId.season, episode: imdbId.episode };
+    // Task 491: carry the discovered tv-ness so name lookups pick the right
+    // id namespace (a bare-tt series must not read the movie namespace —
+    // TMDB movie 94997 is "A Thousand and One Erotic Nights", tv 94997 is
+    // House of the Dragon: the numeric namespaces COLLIDE). Unknown type
+    // (legacy cache rows) → undefined → callers fall back to the season gate.
+    return { id: imdbTmdbMap.get(imdbId.id), season: imdbId.season, episode: imdbId.episode, isTv: imdbTmdbTypeMap.get(imdbId.id) };
   }
   const nfKey = `find:${imdbId.id}`;
   const nfTs = notFoundCache.get(nfKey);
@@ -113,12 +119,21 @@ export const getTmdbIdFromImdbId = async (fetcher, ctx, imdbId) => {
       // 10 minutes). tv_results is empty for movies and movie_results is
       // empty for series, so "tv first, then movie" is correct for all three
       // shapes (movie / series+season / bare series) with zero ambiguity.
-      const id = response.tv_results?.[0]?.id ?? response.movie_results?.[0]?.id;
+      // Task 491: the picked id's NAMESPACE (tv vs movie) is recorded too —
+      // the season gate in getTmdbNameAndYear reads movie details for bare
+      // tt series ids and surfaces a colliding movie's name/year (measured
+      // prod: tt11198330 → "A Thousand and One Erotic Nights (1982)",
+      // tt0903747 → "Mirror (1975)") — the streams still matched by id, but
+      // every enriched card title was wrong for bare-tt series rounds.
+      const tvId = response.tv_results?.[0]?.id;
+      const mvId = response.movie_results?.[0]?.id;
+      const id = tvId ?? mvId;
       if (!id) {
         mapSetCapped(notFoundCache, nfKey, Date.now());
         throw new NotFoundError(`Could not get TMDB ID of IMDb ID "${imdbId.id}"`);
       }
       mapSetCapped(imdbTmdbMap, imdbId.id, id);
+      mapSetCapped(imdbTmdbTypeMap, imdbId.id, tvId != null);
       return id;
     })();
     const tracked = p.finally(() => inflightFind.delete(imdbId.id));
@@ -127,7 +142,7 @@ export const getTmdbIdFromImdbId = async (fetcher, ctx, imdbId) => {
     p = tracked;
   }
   const id = await p;
-  return { id, season: imdbId.season, episode: imdbId.episode };
+  return { id, season: imdbId.season, episode: imdbId.episode, isTv: imdbTmdbTypeMap.get(imdbId.id) };
 };
 
 export const getImdbIdFromTmdbId = async (fetcher, ctx, tmdbId) => {
@@ -137,10 +152,19 @@ export const getImdbIdFromTmdbId = async (fetcher, ctx, tmdbId) => {
   let p = inflightExtIds.get(tmdbId.id);
   if (!p) {
     p = (async () => {
+      // Task 491: a bare numeric id (no season) assumed the MOVIE namespace —
+      // the same collision class as the /find fix (tv 94997 ≠ movie 94997).
+      // Movie first (season-ful ids are definitionally tv), then a tv
+      // failover when the movie namespace has no imdb mapping.
       const type = tmdbId.season ? 'tv' : 'movie';
-      const response = await tmdbFetch(fetcher, ctx, `/${type}/${tmdbId.id}/external_ids`);
-      mapSetCapped(tmdbImdbMap, tmdbId.id, response.imdb_id);
-      return response.imdb_id;
+      let response = null;
+      let imdb = null;
+      try { response = await tmdbFetch(fetcher, ctx, `/${type}/${tmdbId.id}/external_ids`); imdb = response?.imdb_id || null; } catch { response = null; }
+      if (!imdb && type === 'movie') {
+        try { const tvRes = await tmdbFetch(fetcher, ctx, `/tv/${tmdbId.id}/external_ids`); imdb = tvRes?.imdb_id || null; } catch { imdb = null; }
+      }
+      mapSetCapped(tmdbImdbMap, tmdbId.id, imdb);
+      return imdb;
     })();
     const tracked = p.finally(() => inflightExtIds.delete(tmdbId.id));
     tracked.catch(() => {}); // cleanup chain must NEVER become an unhandled rejection (Node 24 kills the process)
@@ -152,7 +176,12 @@ export const getImdbIdFromTmdbId = async (fetcher, ctx, tmdbId) => {
 };
 
 export const getTmdbNameAndYear = async (fetcher, ctx, tmdbId, language) => {
-  const type = tmdbId.season ? 'tv' : 'movie';
+  // Task 491: the isTv hint from getTmdbIdFromImdbId beats the season gate —
+  // a bare-tt series id (no :s:e) resolved the correct TV id but then read
+  // the MOVIE namespace here and surfaced a colliding movie's name/year
+  // (measured prod: tt11198330 → "A Thousand and One Erotic Nights (1982)",
+  // tt0903747 → "Mirror (1975)"). Season-ful and movie shapes unchanged.
+  const type = (tmdbId.isTv || tmdbId.season) ? 'tv' : 'movie';
   const key = `${type}:${tmdbId.id}:${language || ''}`;
   const cached = nameYearCache.get(key);
   if (cached && Date.now() - cached.ts < CACHE_TTL) return cached.value;
