@@ -77,7 +77,8 @@ const PD_API_BASE = (process.env.ANTARCTICA_PD_API_BASE || 'https://pixeldrain.c
 const PD_STREAM_HOST = process.env.ANTARCTICA_PD_STREAM_HOST || 'pixeldrain.dev';
 const FETCH_TIMEOUT = 6000;
 const INTERNAL_BUDGET_MS = 15000;
-const MAX_CARDS = 30;
+// Task 492: MAX_CARDS retired — the cap is now maxStreamsCap()
+// (ANTARCTICA_MAX_STREAMS, the updated package's law: unset→500, 0=unlimited).
 
 // ─── pixeldrain API (lists + file info), cached + single-flight ───
 const listCache = new Map();   // listId → { data, ts }
@@ -149,6 +150,7 @@ const isJunkStreamName = antarcticaParse.isJunkStreamName;
 const qualityRankOf = antarcticaParse.qualityRank;
 const sortByQuality = antarcticaParse.sortByQuality;
 const qualityTagsOf = antarcticaParse.parseQualityTagsFromName;
+const parseListRef = antarcticaParse.parsePixeldrainListRef;
 
 const heightToQuality = { 2160: '2160p', 1440: '1440p', 1080: '1080p', 720: '720p', 540: '540p', 480: '480p', 360: '360p' };
 
@@ -295,24 +297,49 @@ async function fetchRemoteJson(url, timeoutMs = 8000) {
   }
 }
 
-function rowMatchesMedia(row, { rawId, tmdbNum, type, season, episode, titleNorm }) {
+// Task 492 — the UPDATED package's matchesMedia law (BF1 + BF2), verbatim:
+// id-first (imdb/tmdb overlap), then a normalized-title fallback with a year
+// check — entries carrying neither an id hit nor an overlapping title can
+// never prove they belong to the request and are rejected (BF1). Series
+// narrowing is RANGE-AWARE: remote rows may carry arc-pack ranges
+// (episode..episodeEnd, e.g. [3-5]) exactly like index rows (BF2).
+function rowMatchesMedia(row, { rawId, tmdbNum, type, season, episode, titleNorm, year }) {
   const rowImdb = String(row.imdbId || row.imdb_id || '').toLowerCase();
   const rowTmdb = Number(row.tmdbId || row.tmdb_id);
   const idHit = (rawId && rowImdb && rowImdb === String(rawId).toLowerCase()) ||
-    (tmdbNum && rowTmdb && rowTmdb === Number(tmdbNum));
-  if (!idHit) return false;
+    (Number.isFinite(Number(tmdbNum)) && rowTmdb && rowTmdb === Number(tmdbNum));
+  let titleHit = false;
+  if (!idHit && titleNorm) {
+    const rowTitle = String(row.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    titleHit = Boolean(rowTitle) && (rowTitle.includes(titleNorm) || titleNorm.includes(rowTitle)) &&
+      !(year && row.year != null && Number(row.year) !== Number(year));
+  }
+  if (!idHit && !titleHit) return false;
   const rowType = String(row.type || '').toLowerCase();
   if (rowType === 'movie' && type !== 'movie') return false;
   if (rowType === 'series') {
     if (type !== 'series') return false;
     if (Number.isFinite(Number(season)) && row.season != null && Number(row.season) !== Number(season)) return false;
-    if (Number.isFinite(Number(episode)) && row.episode != null && Number(row.episode) !== Number(episode)) return false;
-  }
-  if (!rowType && titleNorm) {
-    const rowTitle = String(row.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    if (rowTitle && !(rowTitle.includes(titleNorm) || titleNorm.includes(rowTitle))) return false;
+    if (Number.isFinite(Number(episode)) && row.episode != null) {
+      const start = Number(row.episode);
+      const end = row.episodeEnd != null && row.episodeEnd !== '' ? Number(row.episodeEnd) : start;
+      if (Number(episode) < start || Number(episode) > end) return false;
+    }
   }
   return true;
+}
+
+// Task 492 — the updated package's per-provider cap law (PIXELDRAINHUB_MAX_
+// STREAMS analogue): quality-sorted cards are capped AFTER the sort so
+// premium entries always survive truncation. Unset → 500 (the package README's
+// documented default); 0 = unlimited (naturally bounded by the index row
+// ceiling + a hard guard). Previously a hard 30-card slice regardless of
+// index size — the owner bar "returns more than 100's of playable streams"
+// asked for exactly the package behaviour.
+function maxStreamsCap() {
+  const raw = parseInt(process.env.ANTARCTICA_MAX_STREAMS, 10);
+  if (!Number.isFinite(raw) || raw < 0) return 500;
+  return Math.min(raw, 2000);
 }
 
 // static R2 URL template expansion (Sootio r2mirror law; {year} placeholder
@@ -470,26 +497,46 @@ export class Antarctica extends Source {
       const rows = await antarcticaIndex.query(rawId, type, season, episode,
         { extraContentIds: imdbAlias && imdbAlias !== rawId ? [imdbAlias] : [] });
       // Task 491: the index can now hold many rows per title (library ingest) —
-      // enrich only the TOP-QUALITY 12 (previously: the first 12 in insertion
+      // enrich only the TOP-QUALITY rows (previously: the first 12 in insertion
       // order, which could crowd out 4K rows behind low-quality ones).
       const rankable = rows.filter((r) => r && (r.file_id || r.url) && !seenFiles.has(r.file_id || r.url)
         && !(r.name && isJunkStreamName(r.name)));
       rankable.sort((a, b) => qualityRankOf({ quality: b.quality, name: b.name || '', size: b.size || 0 })
         - qualityRankOf({ quality: a.quality, name: a.name || '', size: a.size || 0 }));
-      const slice = rankable.slice(0, 12);
+      // Task 492: the package's cap law — the quality-sorted rows are capped
+      // AFTER the sort (maxStreamsCap law), not at a fixed 12. Named rows need
+      // NO network and are unlimited; only NAMELESS pixeldrain ids get an
+      // info lookup (rs:/url rows are not pd files).
+      const cap = maxStreamsCap();
+      const slice = cap > 0 ? rankable.slice(0, cap) : rankable.slice(0, 2000);
       // Task 489 r2: name enrichment was SEQUENTIAL (≤12 × 8s = 96s worst case
-      // — the same prod hang class). Enrich in PARALLEL, capped. Only real
-      // pixeldrain file ids get an info lookup (rs:/url rows are not pd files).
-      const infos = await Promise.all(slice.map((r) => (r.name || r.url || !/^[A-Za-z0-9]{4,16}$/.test(String(r.file_id || ''))
-        ? Promise.resolve(null)
-        : pdFileInfo(r.file_id))));
-      for (let i = 0; i < slice.length; i++) {
-        const r = slice[i];
-        const info = infos[i];
+      // — the same prod hang class). Enrich in PARALLEL, capped at 12 —
+      // Render's egress makes a pixeldrain call cost its FULL timeout bound.
+      const needInfo = slice.filter((r) => !r.name && !r.url && /^[A-Za-z0-9]{4,16}$/.test(String(r.file_id || '')))
+        .slice(0, 12);
+      const infos = new Map();
+      await Promise.all(needInfo.map(async (r) => {
+        try { infos.set(r.file_id, await pdFileInfo(r.file_id)); } catch { infos.set(r.file_id, null); }
+      }));
+      for (const r of slice) {
+        const info = infos.get(r.file_id) || null;
         let name = r.name;
         let size = r.size;
         if (info) { name = info.name; size = size || info.size; }
         seenFiles.add(r.file_id || r.url);
+        // Task 492: the package's post-enrichment filename refinement — a
+        // revealed name can contradict the id-binding (e.g. a nameless row
+        // whose info turns out to be S03E07 while the request is S03E01);
+        // series rounds skip contradictory rows (the package law verbatim).
+        if (type === 'series' && season != null && name) {
+          const se = parseSeasonEpisode(name);
+          if (se.season != null && Number(se.season) !== Number(season)) continue;
+          if (Number.isFinite(Number(episode)) && se.episode != null) {
+            const start = se.episode;
+            const end = se.episodeEnd != null ? se.episodeEnd : start;
+            if (Number(episode) < start || Number(episode) > end) continue;
+          }
+        }
         const card = buildCard({
           fileId: r.file_id || undefined,
           url: r.url || undefined,
@@ -514,14 +561,22 @@ export class Antarctica extends Source {
     const indexUrls = (process.env.ANTARCTICA_INDEX_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
     const titleNorm = name ? String(name).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() : null;
     const remoteMatches = []; // Task 491 request-time self-growth
+    const preboundLists = new Set(); // Task 492 BF3: remote whole-list bindings
     for (const u of (budgetLeft() > 2000 ? indexUrls.slice(0, 4) : [])) {
       try {
         const rows = await fetchRemoteJson(u);
         for (const row of rows) {
-          if (!rowMatchesMedia(row, { rawId, tmdbNum, type, season, episode, titleNorm })) continue;
+          if (!rowMatchesMedia(row, { rawId, tmdbNum, type, season, episode, titleNorm, year })) continue;
           if (row.name && isJunkStreamName(row.name)) continue;
           const fileId = row.fileId || row.file_id || null;
           const url = row.url || null;
+          // Task 492 (BF3): remote entries may bind a WHOLE list
+          // ("{"listId":"…","imdbId":"tt…"}" without fileId) — those used to be
+          // fetched by fetchRemoteJson then silently dropped here. They are
+          // expanded below without the title gate (the entry itself carries
+          // the binding), and their files persist (the toPersist law).
+          const rowListId = row.listId || row.list_id || null;
+          if (!fileId && !url && rowListId) { preboundLists.add(String(rowListId)); continue; }
           if (!fileId && !url) continue;
           const dedupeKey = fileId || url;
           if (seenFiles.has(dedupeKey)) continue;
@@ -555,9 +610,58 @@ export class Antarctica extends Source {
         }
       } catch { /* fail-open lane */ }
     }
+    // Task 492 (BF3): expand the remote-bound whole lists — budget-gated,
+    // season/episode narrowed from the file names (the package law: no title
+    // gate — the binding came from the matched entry itself).
+    for (const listId of (budgetLeft() > 2000 ? [...preboundLists].slice(0, 6) : [])) {
+      if (!/^[A-Za-z0-9]{4,16}$/.test(listId)) continue;
+      try {
+        const list = await pdList(listId);
+        if (!list || !Array.isArray(list.files)) continue;
+        for (const f of list.files) {
+          if (!f?.id || seenFiles.has(f.id)) continue;
+          if (f.name && isJunkStreamName(f.name)) continue;
+          const se = parseSeasonEpisode(f.name);
+          if (type === 'series') {
+            if (Number.isFinite(Number(season)) && se.season != null && Number(se.season) !== Number(season)) continue;
+            if (Number.isFinite(Number(episode)) && se.episode != null) {
+              const start = se.episode;
+              const end = se.episodeEnd != null ? se.episodeEnd : start;
+              if (Number(episode) < start || Number(episode) > end) continue;
+            }
+          }
+          seenFiles.add(f.id);
+          remoteMatches.push({
+            fileId: f.id,
+            imdbId: rawId,
+            type,
+            season: type === 'series' ? (se.season ?? season) : null,
+            episode: type === 'series' ? (se.episode ?? episode) : null,
+            episodeEnd: se.episodeEnd ?? null,
+            title: name,
+            name: String(f.name || ''),
+            size: Number(f.size) || null,
+            quality: parseQuality(f.name),
+            languages: detectLangs(f.name),
+            source: `list:${listId}`,
+          });
+          const card = buildCard({
+            fileId: f.id,
+            name: String(f.name || ''),
+            size: Number(f.size) || null,
+            quality: parseQuality(f.name),
+            title,
+            description: 'Direct pixeldrain file (seekable) · Antarctica remote-bound list',
+          });
+          if (card) cards.push(card);
+        }
+      } catch { /* fail-open lane */ }
+    }
     // Task 491 self-growth (the upstream package's toPersist law): matched
     // remote rows persist into the index so later rounds serve them instantly.
-    if (remoteMatches.length) antarcticaIndex.ingestRows(remoteMatches, 'remote');
+    // Task 492: no src override — each row keeps its own source tag
+    // ('remote' vs 'list:{id}', the package's persisted-source law).
+    if (remoteMatches.length) antarcticaIndex.ingestRows(remoteMatches);
 
     // ── Lane 4: R2 mirror (env JSON index + static template) ──
     const r2Urls = (process.env.ANTARCTICA_R2_INDEX_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -566,7 +670,7 @@ export class Antarctica extends Source {
         const rows = await fetchRemoteJson(u);
         for (const row of rows) {
           if (!row?.url) continue;
-          if (!rowMatchesMedia(row, { rawId, tmdbNum, type, season, episode, titleNorm })) continue;
+          if (!rowMatchesMedia(row, { rawId, tmdbNum, type, season, episode, titleNorm, year })) continue;
           if (seenFiles.has(row.url)) continue;
           seenFiles.add(row.url);
           const card = buildCard({
@@ -603,8 +707,11 @@ export class Antarctica extends Source {
       .split(',').map((s) => s.trim()).filter(Boolean);
     for (const entry of (budgetLeft() > 2000 ? envLists.slice(0, 6) : [])) {
       try {
-        const listId = String(entry).match(/pixeldrain\.[a-z]+\/l\/([A-Za-z0-9]+)/i)?.[1] || entry;
-        if (!/^[A-Za-z0-9]{4,16}$/.test(listId)) continue;
+        // Task 492 (BF4): canonical list-ref parse — bare ids, /l/{id} AND
+        // /api/list/{id} forms (the old inline regex passed a whole
+        // /api/list/... url string to the list API as an "id" → 404).
+        const listId = parseListRef(entry);
+        if (!listId) continue;
         const list = await pdList(listId);
         if (!list || !Array.isArray(list.files)) continue;
         const listNorm = String(list.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -666,8 +773,11 @@ export class Antarctica extends Source {
       size: c?.meta?.bytes || 0,
     });
     cards.sort((a, b) => cardRank(b) - cardRank(a));
-    const out = cards.slice(0, MAX_CARDS);
-    console.log(`[antarctica] ${type} ${title} → ${out.length} direct-file card(s), 4K/remux-first sorted (seed ${tmdbNum === Number(seed?.tmdb?.onePiece) || String(rawId).toLowerCase() === String(seed?.tmdb?.imdb || '').toLowerCase() ? 'bound' : 'n/a'})`);
+    // Task 492: the package's cap law — slice AFTER the quality sort
+    // (maxStreamsCap: unset→500, 0=unlimited; was a hard MAX_CARDS=30).
+    const cap = maxStreamsCap();
+    const out = cards.slice(0, cap > 0 ? cap : cards.length);
+    console.log(`[antarctica] ${type} ${title} → ${out.length} direct-file card(s), 4K/remux-first sorted (cap ${cap || '∞'}, seed ${tmdbNum === Number(seed?.tmdb?.onePiece) || String(rawId).toLowerCase() === String(seed?.tmdb?.imdb || '').toLowerCase() ? 'bound' : 'n/a'})`);
     return out;
   }
 }

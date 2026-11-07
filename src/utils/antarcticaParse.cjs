@@ -163,6 +163,21 @@ function urlRecordId(url) {
   return 'rs:' + crypto.createHash('md5').update(String(url)).digest('hex').slice(0, 24);
 }
 
+// ─── Task 492 (BF4): canonical pixeldrain LIST-REF parse ───
+// The updated package's parsePixeldrainUrl law, list-shaped: accepts bare ids,
+// pixeldrain.<tld>/l/{id} AND pixeldrain.<tld>/api/list/{id}. The old lanes
+// only matched /l/ urls, so an /api/list/{id} env entry passed the WHOLE url
+// string as a list id (API 404 — the exact upstream BF4 bug). Returns null
+// when the entry is not a list ref (e.g. it is a /u/ or /api/file/ FILE url).
+function parsePixeldrainListRef(entry) {
+  const raw = String(entry || '').trim();
+  if (!raw) return null;
+  const m = raw.match(/pixeldrain\.[a-z]+\/(?:l|api\/list)\/([A-Za-z0-9]+)/i);
+  if (m) return m[1];
+  if (/^[A-Za-z0-9]{4,16}$/.test(raw)) return raw;
+  return null;
+}
+
 function normalizeTitle(title) {
   if (!title) return '';
   return String(title)
@@ -185,4 +200,5 @@ module.exports = {
   formatBytes,
   urlRecordId,
   normalizeTitle,
+  parsePixeldrainListRef,
 };

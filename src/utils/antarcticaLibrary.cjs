@@ -47,6 +47,7 @@ const {
   detectLanguagesFromName,
   isJunkStreamName,
   normalizeTitle,
+  parsePixeldrainListRef,
 } = require('./antarcticaParse.cjs');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -203,9 +204,10 @@ async function expandPixeldrainLists(listIds, bind = {}) {
   const records = [];
   const summaries = [];
   for (const entry of (listIds || []).slice(0, 20)) {
-    const raw = String(entry);
-    const listId = raw.match(/pixeldrain\.[a-z]+\/l\/([A-Za-z0-9]+)/i)?.[1]
-      || (/^[A-Za-z0-9]{4,16}$/.test(raw) ? raw : null);
+    // Task 492 (BF4): canonical list-ref parse — bare ids, /l/{id} AND
+    // /api/list/{id} forms (the old regex passed a whole /api/list/... url
+    // string to the list API as an "id" → 404; the upstream BF4 bug).
+    const listId = parsePixeldrainListRef(entry);
     if (!listId) { summaries.push({ id: entry, ok: false, error: 'not-a-list' }); continue; }
     const list = await getPixeldrainList(listId);
     if (!list?.files?.length) { summaries.push({ id: listId, ok: false, error: 'list-unavailable' }); continue; }
