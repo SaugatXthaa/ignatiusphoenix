@@ -115,6 +115,10 @@ console.log('§2 census closure');
   // runtime — Task 484 keep-verbatim — cannot take the guarded Fetcher
   // without editing the vendored tree), and its data-plane targets are all
   // public nexa/anilist origins pinned by URL construction.
+  // Task 487 re-aim: source/OneTouchTV.js joins for the same class — the
+  // api3.devcorp.me armoured vod API is a self-contained verified chain
+  // (fixed host, pinned by URL construction; bare-200 measured from both
+  // egresses before integration).
   const allowed = [
     'nuvio/cinecat-engine/Dibo53rH.js',
     'nuvio/cinecat-engine/Qz09uYWU.js',
@@ -122,6 +126,7 @@ console.log('§2 census closure');
     'nuvio/movieblast.cjs',
     'nuvio/playimdb.cjs',
     'source/Nexa.js',
+    'source/OneTouchTV.js',
     'vendor/nexa/sources.mjs',
   ];
   const { execSync } = await import('child_process');

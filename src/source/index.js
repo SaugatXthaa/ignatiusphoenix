@@ -212,6 +212,27 @@ import { Dexter } from './Dexter.js';
 //   nuvioReferer (nova's CDN is empty without Referer) through the
 //   NuvioExtractor /proxy whole-tree wrap.
 import { Nexa } from './Nexa.js';
+// Task 487 (owner: "Check this repo, and add and integrate all the working
+// sources it has … https://github.com/krouu-x/pmor.git"): the pmor provider
+// set audited provider-by-provider with liveness+extraction+playability probes
+// from BOTH the sandbox AND Render's egress before any integration. ONE new
+// source verified and integrated — OneTouchTV (api3.devcorp.me AES-256
+// armoured vod API: k-dramas/anime/anime-movies, per-episode multi-server
+// lanes, card-level works bar, subtitle-file tracks). REJECTED WITH EVIDENCE:
+// pmor's "vaplayer" provider = the SAME streamdata.vaplayer.ru API our
+// existing PlayImdb source already rides (tmdb= param, same
+// nextgencloudfabric headers, same strategicgrowthpartners.site masters —
+// deeper: release-name mining + egress guards) → duplicate, not added;
+// pmor's videasy lane (api.speedracelight.com) 404 on EVERY route from both
+// egresses (no working videasy exists to upgrade to); zxcstreams (DNS-dead);
+// dahmermovies (dir 200 sandbox but 403 from Render's IP + CF-challenged
+// worker); hdghartv (API gone, SPA fallback on every path); streamflix
+// (data.json 403 from Render — WAF-gated); castletv = our existing Castle
+// source at lower depth; Showbox = febbox needing user cookies we don't hold;
+// netmirror EXCLUDED by owner order. pmor's proxy layer is a cinepro-derived
+// self-hosted m3u8 rewriter — strictly a subset of our /proxy → nothing to
+// integrate.
+import { OneTouchTV } from './OneTouchTV.js';
 // persianstremio — Persian-language movies/TV with dual-audio (🇺🇸|🇮🇷)
 //   Direct MP4/MKV from cinamadownload.top, aslmd.sbs, abrtech.top
 // Task 97: RESTORED at user request — the vercel.app CF gate has cleared
@@ -442,6 +463,13 @@ export const createSources = (fetcher) => {
     //   (nova/orion) + anime sub/dub (kyoto/tokyo) via the vendored WASM
     //   runtime; whole-tree /proxy referer wrap on every card.
     new Nexa(fetcher),
+    // onetouchtv — Task 487: api3.devcorp.me AES-256 armoured vod API,
+    //   k-dramas/anime/anime-movies, per-episode multi-server lanes,
+    //   card-level works bar (dead masters skipped honestly), subtitle
+    //   files attached when the wire carries absolute http(s) urls.
+    //   Direct cards ride the NuvioExtractor no-Referer pass-through
+    //   (kisskh/loklok masters measured bare-200 from both egresses).
+    new OneTouchTV(fetcher),
     // movix.cash — French multi-host aggregator (Task 178 onboarding wave 1):
     //   uqload embeds extract to signed HLS through /proxy; the remaining
     //   embed hosts drop in the registry until their extractors land.

@@ -1246,6 +1246,12 @@ const WAVE1_SOURCE_ORDER = [
   // every /debug/source isolated run passed. Wave-0 light batch → first
   // free slots, sub-2s POST work lands inside any budget.
   'nexa',
+  // Task 487: onetouchtv — light API chain (search+detail+episode AES calls,
+  // measured 4-7s isolated on Vincenzo S1E1 / Solo Leveling ReAwakening with
+  // multi-server lanes + subtitle files). Same starvation signature as nexa:
+  // unclassified (wave-100) it never landed a card in merged rounds while
+  // every isolation probe passed — wave-0 light batch → first free slots.
+  'onetouchtv',
   // Task 209: animecube — light API chain (sitemap+RSC+registry+sources →
   // signed Dailymotion/Rumble masters), measured ~2-4s isolated on sandbox.
   // Unclassified sources start wave-1 and structurally miss the budget on
