@@ -37,6 +37,7 @@
 //    in-memory tier keeps working for the process lifetime).
 
 const sqlPool = require('./sqlPool.cjs');
+const { urlRecordId, isJunkStreamName } = require('./antarcticaParse.cjs');
 
 const MAX_ROWS = Math.max(100, Number(process.env.ANTARCTICA_INDEX_MAX_ROWS) || 2000);
 // memory fallback caps (same doctrine as every module-level Map in this repo)
@@ -58,6 +59,8 @@ const state = {
   queries: 0,
   queryHits: 0,
   lastWriteAt: 0,
+  ingestCalls: 0,
+  ingestedRows: 0,
 };
 
 // in-memory fallback: Map<contentId, Map<fileId, row>>
@@ -83,20 +86,27 @@ function initialize() {
         state.pool.on('error', () => { /* swallow — fail-open store */ });
         await state.pool.query(`
           CREATE TABLE IF NOT EXISTS antarctica_pd_files (
-            file_id    TEXT   NOT NULL,
-            name       TEXT,
-            size       INTEGER,
-            quality    TEXT,
-            langs      TEXT,
-            content_id TEXT   NOT NULL,
-            type       TEXT   NOT NULL,
-            season     INTEGER,
-            episode    INTEGER,
-            src        TEXT,
-            ts         INTEGER NOT NULL,
-            updated_at TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now')),
+            file_id      TEXT   NOT NULL,
+            name         TEXT,
+            size         INTEGER,
+            quality      TEXT,
+            langs        TEXT,
+            content_id   TEXT   NOT NULL,
+            type         TEXT   NOT NULL,
+            season       INTEGER,
+            episode      INTEGER,
+            episode_end  INTEGER,
+            url          TEXT,
+            src          TEXT,
+            ts           INTEGER NOT NULL,
+            updated_at   TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now')),
             PRIMARY KEY (file_id)
           )`);
+        // Task 491 migrations for pre-491 tables: direct-url records (fsdir /
+        // R2 / library url rows) + episode ranges (arc packs like [3-5]).
+        // Fail-open — the columns simply already exist on fresh tables.
+        try { await state.pool.query('ALTER TABLE antarctica_pd_files ADD COLUMN episode_end INTEGER'); } catch { }
+        try { await state.pool.query('ALTER TABLE antarctica_pd_files ADD COLUMN url TEXT'); } catch { }
         await state.pool.query(
           `CREATE INDEX IF NOT EXISTS idx_antarctica_pd_content
              ON antarctica_pd_files (content_id, type)`);
@@ -191,6 +201,8 @@ function capture(type, rawId, season, episode, cards, srcId) {
         type: String(type) === 'series' ? 'series' : 'movie',
         season: Number.isFinite(Number(season)) && type === 'series' ? Number(season) : null,
         episode: Number.isFinite(Number(episode)) && type === 'series' ? Number(episode) : null,
+        episode_end: null,
+        url: null,
         src: String(srcId || '').slice(0, 40) || null,
         ts: now,
       };
@@ -241,19 +253,26 @@ async function flushWrites() {
     const values = [];
     const params = [];
     for (const [fid, { row }] of batch) {
-      values.push('(?,?,?,?,?,?,?,?,?,?,?)');
+      values.push('(?,?,?,?,?,?,?,?,?,?,?,?,?)');
       params.push(fid, row.name, row.size, row.quality, row.langs, row.content_id,
-        row.type, row.season, row.episode, row.src, row.ts);
+        row.type, row.season, row.episode, row.episode_end || null, row.url || null, row.src, row.ts);
     }
     const ts = sqlPool.nowStr();
     await state.pool.query(
       `INSERT INTO antarctica_pd_files
-         (file_id, name, size, quality, langs, content_id, type, season, episode, src, ts)
+         (file_id, name, size, quality, langs, content_id, type, season, episode, episode_end, url, src, ts)
        VALUES ${values.join(',')}
        ON CONFLICT (file_id) DO UPDATE
-         SET name = excluded.name, size = excluded.size, quality = excluded.quality,
-             langs = excluded.langs, content_id = excluded.content_id,
-             type = excluded.type, season = excluded.season, episode = excluded.episode,
+         SET name = COALESCE(excluded.name, antarctica_pd_files.name),
+             size = COALESCE(excluded.size, antarctica_pd_files.size),
+             quality = COALESCE(excluded.quality, antarctica_pd_files.quality),
+             langs = COALESCE(excluded.langs, antarctica_pd_files.langs),
+             content_id = excluded.content_id,
+             type = COALESCE(excluded.type, antarctica_pd_files.type),
+             season = COALESCE(excluded.season, antarctica_pd_files.season),
+             episode = COALESCE(excluded.episode, antarctica_pd_files.episode),
+             episode_end = COALESCE(excluded.episode_end, antarctica_pd_files.episode_end),
+             url = COALESCE(excluded.url, antarctica_pd_files.url),
              src = excluded.src, ts = excluded.ts, updated_at = ?`,
       [...params, ts]
     );
@@ -267,42 +286,69 @@ async function flushWrites() {
 
 /**
  * Query the index for one content id. Returns Array<row> (possibly empty).
+ * Task 491: accepts extra content ids (an imdb/tmdb alias of the same title —
+ * library rows are Cinemeta-bound to imdb ids while some rounds request the
+ * tmdb form) and episode RANGES (arc packs like [3-5] serve any covered ep).
  * @param {string} rawId raw request id string
  * @param {string} type 'movie'|'series'
  * @param {number|undefined} season
  * @param {number|undefined} episode
+ * @param {Object} [opts] { extraContentIds?: string[] }
  */
-async function query(rawId, type, season, episode) {
+async function query(rawId, type, season, episode, opts = {}) {
   state.queries++;
-  const contentId = String(rawId || '').slice(0, 120);
   const kind = String(type) === 'series' ? 'series' : 'movie';
+  const ids = [String(rawId || '').slice(0, 120)]
+    .concat((Array.isArray(opts.extraContentIds) ? opts.extraContentIds : [])
+      .map((s) => String(s || '').slice(0, 120)))
+    .filter(Boolean)
+    .filter((s, i, a) => a.indexOf(s) === i)
+    .slice(0, 3);
+  if (!ids.length) return [];
   const filterRows = (rows) => rows.filter((r) => {
     if (r.type && r.type !== kind) return false;
     if (kind === 'series' && r.season != null && Number.isFinite(Number(season))
       && Number(r.season) !== Number(season)) return false;
-    if (kind === 'series' && r.episode != null && Number.isFinite(Number(episode))
-      && Number(r.episode) !== Number(episode)) return false;
+    if (kind === 'series' && r.episode != null && Number.isFinite(Number(episode))) {
+      const start = Number(r.episode);
+      const end = r.episode_end != null ? Number(r.episode_end) : start;
+      if (Number(episode) < start || Number(episode) > end) return false;
+    }
     return true;
   });
   // memory tier first (instant; also authoritative when SQL is off)
-  const bucket = memStore.get(contentId);
-  const memRows = bucket ? filterRows([...bucket.values()]) : [];
-  if (memRows.length) { state.queryHits++; return memRows; }
+  const memRows = [];
+  const seenMem = new Set();
+  for (const cid of ids) {
+    const bucket = memStore.get(cid);
+    if (!bucket) continue;
+    for (const row of bucket.values()) {
+      if (seenMem.has(row.file_id)) continue;
+      seenMem.add(row.file_id);
+      memRows.push(row);
+    }
+  }
+  const memFiltered = filterRows(memRows);
+  if (memFiltered.length) { state.queryHits++; return memFiltered; }
   if (!enabled()) return [];
   try {
     await initialize();
     if (!state.pool || !state.schemaReady) return [];
+    // static 2-slot IN — a lone id binds the same value twice
     const res = await Promise.race([
       state.pool.query(
-        `SELECT file_id, name, size, quality, langs, season, episode, src, ts
+        `SELECT file_id, name, size, quality, langs, season, episode, episode_end, url, src, ts
            FROM antarctica_pd_files
-          WHERE content_id = $1 AND type = $2 AND ts > $3`,
-        [contentId, kind, Date.now() - ROW_TTL_MS]
+          WHERE content_id IN ($1, $2) AND type = $3 AND ts > $4`,
+        [ids[0], ids[1] || ids[0], kind, Date.now() - ROW_TTL_MS]
       ),
       new Promise((_, rej) => setTimeout(() => rej(new Error('antarctica query bound')), 4000)),
     ]);
     const rows = [];
+    const seen = new Set();
     for (const r of (res.rows || [])) {
+      if (seen.has(r.file_id)) continue;
+      seen.add(r.file_id);
       rows.push({
         file_id: r.file_id,
         name: r.name || null,
@@ -311,6 +357,8 @@ async function query(rawId, type, season, episode) {
         langs: r.langs || null,
         season: r.season != null ? Number(r.season) : null,
         episode: r.episode != null ? Number(r.episode) : null,
+        episode_end: r.episode_end != null ? Number(r.episode_end) : null,
+        url: r.url || null,
         src: r.src || null,
         ts: Number(r.ts) || 0,
       });
@@ -322,6 +370,89 @@ async function query(rawId, type, season, episode) {
     state.lastError = String(e?.message || e).slice(0, 160);
     return [];
   }
+}
+
+// ─── Task 491: explicit ingest (library lists / fsdir crawl / harvest fleet /
+// remote-index & list request-time self-growth). The upstream package's
+// upsertPdFiles design, ported to this store's laws: same safety rules as
+// capture (fire-and-forget for the caller, debounced flush, junk-filtered,
+// bounded), plus the upstream's url-record keying ('rs:' + md5) for rows that
+// carry a direct https url instead of a pixeldrain file id.
+function ingestRows(rows, srcId) {
+  try {
+    const list = (Array.isArray(rows) ? rows : [rows]).filter((r) => r && (r.fileId || r.url));
+    if (!list.length) return 0;
+    const now = Date.now();
+    const staged = new Map(); // key → row (dedupe within the batch)
+    let junk = 0;
+    for (const r of list.slice(0, 500)) {
+      const name = r.name || null;
+      // junk button-labels never enter the index (upstream bug-fix #5)
+      if (name && isJunkStreamName(name)) { junk++; continue; }
+      const fileId = r.fileId ? String(r.fileId).slice(0, 40) : urlRecordId(r.url);
+      if (!/^[A-Za-z0-9:]{4,40}$/.test(fileId)) continue;
+      const isSeries = String(r.type || '').toLowerCase() === 'series';
+      const langs = Array.isArray(r.languages)
+        ? r.languages.join(',').slice(0, 120)
+        : (r.languages ? String(r.languages).slice(0, 120) : null);
+      staged.set(fileId, {
+        file_id: fileId,
+        name: name ? String(name).slice(0, 300) : null,
+        size: Number(r.size) > 0 ? Number(r.size) : null,
+        quality: r.quality || null,
+        langs,
+        content_id: String(r.contentId || r.imdbId || '').slice(0, 120),
+        type: isSeries ? 'series' : 'movie',
+        season: isSeries && Number.isFinite(Number(r.season)) ? Number(r.season) : null,
+        episode: isSeries && Number.isFinite(Number(r.episode)) ? Number(r.episode) : null,
+        episode_end: isSeries && Number.isFinite(Number(r.episodeEnd)) ? Number(r.episodeEnd) : null,
+        url: r.fileId ? null : String(r.url).slice(0, 600),
+        src: String(srcId || r.source || '').slice(0, 40) || null,
+        ts: now,
+      });
+    }
+    // rows without a resolvable content binding can never be served by the
+    // content_id query — dropping them keeps the index honest (upstream stores
+    // them for title-LIKE queries; our query law is id-based)
+    for (const [fid, row] of staged) {
+      if (!row.content_id) { staged.delete(fid); junk++; }
+    }
+    if (!staged.size) return 0;
+    state.ingestCalls++; state.ingestedRows += staged.size;
+    // mem tier update (also the SQL-off path), same shape as capture()
+    const byContent = new Map();
+    for (const [fid, row] of staged) {
+      if (!byContent.has(row.content_id)) byContent.set(row.content_id, []);
+      byContent.get(row.content_id).push([fid, row]);
+    }
+    for (const [cid, pairs] of byContent) {
+      let bucket = memStore.get(cid);
+      if (!bucket) {
+        if (memStore.size >= MEM_MAX_CONTENTS) {
+          const firstKey = memStore.keys().next().value;
+          memStore.delete(firstKey);
+        }
+        bucket = new Map();
+        memStore.set(cid, bucket);
+      }
+      for (const [fid, row] of pairs) bucket.set(fid, row);
+    }
+    let memTotal = 0;
+    for (const b of memStore.values()) memTotal += b.size;
+    while (memTotal > MEM_MAX_ROWS) {
+      const firstKey = memStore.keys().next().value;
+      const b = memStore.get(firstKey);
+      memTotal -= b ? b.size : 0;
+      memStore.delete(firstKey);
+    }
+    // SQL tier: same debounced batched flush as capture()
+    for (const [fid, row] of staged) writeBuffer.set(fid, { contentId: row.content_id, row });
+    if (!flushTimer) {
+      flushTimer = setTimeout(flushWrites, 3000);
+      if (flushTimer.unref) flushTimer.unref();
+    }
+    return staged.size;
+  } catch { return 0; /* fail-open — ingest must never throw */ }
 }
 
 // Shared-sweep maintenance: TTL purge + row ceiling. Called from index.js
@@ -358,6 +489,8 @@ function stats() {
     lastError: state.lastError,
     captured: state.captured,
     capturedRows: state.capturedRows,
+    ingested: state.ingestCalls,
+    ingestedRows: state.ingestedRows,
     writesOk: state.writesOk,
     writesFailed: state.writesFailed,
     queries: state.queries,
@@ -368,4 +501,4 @@ function stats() {
   };
 }
 
-module.exports = { capture, query, cleanupExpired, warm, stats, PD_FILE_URL_RE, qualityOf, nameOf };
+module.exports = { capture, query, ingestRows, cleanupExpired, warm, stats, PD_FILE_URL_RE, qualityOf, nameOf };
