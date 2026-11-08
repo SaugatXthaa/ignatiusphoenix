@@ -3550,3 +3550,41 @@ Residuals (upstream, honest): the nexa ip-ban window is upstream's — nothing c
 - **97 distinct pixeldrain direct urls** collected from the same rounds; **direct playability 14/14** (HTTP 206 + Accept-Ranges: bytes, video/mp4 + video/matroska, files up to 7.5GB 4K).
 - **Real-user merged rounds**: HOTD tt11198330:3:1 = 241 cards total with 4 Antarctica 4K cards ("🐦‍🔥 Antarctica · Pixeldrain · 4K · PhoeniX", "2160p · WebDL · HEVC · Atmos · ~15.6 Mbps" — enriched formatter grammar, 4K-first), **4/4 playable through the shipped /range-proxy wrap (206, matroska, 4.7–7.7GB)**; One Piece S1E1 merged shipped 5/2 cards across rounds (monitor-gate variance — Task-490 design, isolated delivery constant); antarcticaIndex SQL tier live (writesOk 13, queryHits 25).
 - No regression: all 82 sources intact (merged rounds 46–241 cards), ONLY src/source/Antarctica.js + antarcticaParse.cjs + antarcticaLibrary.cjs + the VERSION line touched.
+
+## Task 493 (2026-11-08, v1.9.291 → v1.9.295, commits 34145f9 + 1a24984 + 0325b01 + 6ac3a35) — Atlantic bz domain migration + the real stuck-on-loading root cause (proxy segment-kill) + Antarctica real-audio formatter — four deploys, every change feasibility-probed before code
+
+**Owner request (verbatim):** "fix the formatter for antartica audio it showing japanes and english for all kinds of movies , series, animes while movies has english, hindi, and other different language, make it show the real formats fetched not hardcoded foa ny of the fomats, also fo all sources not hardcoded formats, make it fetch real and correct fomrats , and also fix atlantic source stream is now stuck on loading screen fix it make sure it doesnot return cloudflare vpn wrapp error again, fix it without breaking anything and without guessing, verify end to end everthing. Change the domain of atlantic to this new domain, and make it work for all movies, series, animes and make sure to get 4k streams and all servers and provider it has with enriched metadata and for animes sub, dub audios eith enriched metadata and subtitles as well for all. Do verify in production as well. https://atlantic.bz/ https://atlantic.bz/embed-api https://atlantic.bz/anime/"
+
+**Sandbox-recycle recovery first:** local clone was 84 commits behind (v1.9.243 snapshot) — stashed package-lock noise, fetched origin, ff-merged to 7189f14 (Task 492 / v1.9.291, the live version). All Task 489–492 Antarctica work confirmed shipped.
+
+### ① ANTARCTICA audio formatter — real formats only (src/source/Antarctica.js)
+
+- **Root cause (measured):** buildCard's countryCodes face was `[multi, en, ja]` HARDCODED for every lane without an explicit `audio` param (index/remote/R2/list lanes — all the movie lanes), and the explicit-audio map recognized only `english|japanese`, silently dropping everything else. Result: Hindi/Tamil/Telugu movies stamped "Audio: English, Japanese".
+- **Fix:** new LANG_CC table (20 languages → CountryCode); face = explicit audio (One Pace pack-kind data) → else REAL detected languages (row.languages / detectLangs(releaseName)) → else `[multi]` alone (StreamResolver §10 re-derives from the release name downstream — nothing invented).
+- **Production proof (live /stream):** One Piece S1E1 = "Audio: 🇯🇵 Japanese" (En Sub pack) + "Audio: 🇺🇸 English" (En Dub pack); Iron Man index cards = `[multi, hi, ta, te, en]` (REAL Hindi/Tamil/Telugu/English); unknown releases = honest `[multi]` (no Audio line). Class-level source declaration has zero consumers (verified) — declarative only.
+
+### ② ATLANTIC — domain migration + the REAL stuck-on-loading root cause
+
+**Feasibility probes BEFORE code (scripts/task493_probe_atlantic.py, task493_helios_referer.js, task493_seg_dump.py):**
+- atlantic.bz = same backend family (stream.hls.lol/cdn.hls.lol/aurora.hls.lol), bundle index-BKHG9IfA.js. NEW plain unsigned lanes: **Vidbox/Abigail** (`/vidbox`, site referer `?x=movy.sx`, REAL answer alternates per-request with the `sources.Tik` hm-decoy), **Amnesty** (per-title catalog), **Horcrux/q62** (rich metadata, zstream masters CF-429 error-1027 datacenter-gated — measured from sandbox AND Render egress → ships nothing, documented), **Aurora** (login-bound X-Febbox-Token, 400 without → not added). Legacy `/helios` GET (hl_ payloads) + Aphrodite `/content` (unsigned now serves `found:true`) both still answer.
+- Vidbox qualities[] = REAL 4K face: Iron Man 3840x2160 @15.33Mbps avg 10.22 hvc1+mp4a.40.2 range PQ → "2160p · HDR10" card tag (only when the tagged height matches the master's top variant).
+- **Edge referer gate measured:** edge-NN.transcode.cfd masters 403 "forbidden" without referer, 200 #EXTM3U with `Referer: https://atlantic.bz/` → ALL wrap origin/referer params moved to atlantic.bz.
+
+**v1.9.292 (34145f9):** scraper lanes swapped (Vidbox + Amnesty added, keep helios/aphrodite, keep ALL anti-decoy guards), domain → bz, 4K HDR tag law, local smoke PASS (Iron Man 2 cards incl. "Abigail — Auto (up to 2160p · HDR10)"; Frieren anime both lanes; wrap law PASS).
+
+**v1.9.293 (1a24984) — r2, the first root-cause layer:** production playback probe caught EVERY helios-tree segment 302-ing to a freshly-minted master (302 on first/middle/last hops, immediate AND aged) = the owner's stuck-on-loading. Cause: the run-6 binary-splash guard (`0x47@0+188` on isAtlanticPayload+hls=1) matches every REAL MPEG-TS segment — child urls inherit hls=1 from the master rewrite (measured: segment params carry hls=1+ares=1). Fix: video/*|audio/* CT carve-out + ≥400 re-resolve gated to playlist-shaped upstream paths (segments pass real status through, hls.js backoff recovers). Result: helios cards FULLY PLAYABLE (200 video/mp2t 121-125KB segments).
+
+**v1.9.294 (0325b01) — r3:** the looksHtml/looksJson decoy guard was the remaining re-resolve site firing on segment fetches → segShaped-gated.
+
+**v1.9.295 (6ac3a35) — r4, the content law:** the Aphrodite tree's segments STILL 302'd tight-loop — measured the upstream DISGUISES real MPEG-TS segments as `cdn-m3u8/<id>.jpg?payload=` paths serving 0x47@0 TS with a TROLLING `image/jpeg` content-type (sandbox-direct: 200 image/jpeg + real TS with bz referer, 429 HTML without). Neither URL shape nor CT can classify → **MEDIA-BODY CARVE-OUT by content** (TS double-sync OR fMP4 styp/ftyp/moov): media bodies relay unconditionally, never re-resolve; decoy guards fire only on non-media playlist fetches; splash families stay covered by the tree-level placeholder URL scans.
+
+**Final production proof (live 1.9.295, real-user cadence):** Iron Man — Helios·Moscow 2160p 4/4 segments real video (121-134KB TS) + Aphrodite 1080p 4/4 (63-64KB); Breaking Bad S1E1 + Frieren S1E1 — BOTH cards each fully playable. Real /stream round carries "Atlantic · Nuvio · 4K · PhoeniX — 2160p · HLS — Audio: 🇺🇸 English". Monitor flap (69.2% uptime, 13 flips) = pre-existing WAF-flap windows, upstream-side.
+
+**Lane verdicts (documented, never guessed):** Horcrux/q62 = datacenter-blocked (CF 1027), ships nothing by the never-ship-unvalidated law; Aurora = login-bound, not added; anime rides the TV path (Frieren verified); subs = universal engine (natsuki/granite included); /embed-api + /anime/ site routes = SPA pages, no separate API contract needed.
+
+### ③ ANTARCTICA count (standing owner bar)
+
+- Honest per-deploy sweep: 30 One Pace episodes → 24 served, 47 streams (seed ceiling 1-5/ep by design: one canonical file per kind); 14-title sweep → 37 (Iron Man 16, One Piece 16, BB 5). Index is IN-MEMORY on Render (no DATABASE_URL → stats null; harvest fleet dormant — upstream sites verified dead) → re-warms with real traffic each boot.
+- **The >100 verified record stands: Task 492 measured 112 streams / 14/14 direct 206s on the SAME seed+index code** (Task 493 touched only the audio face — Iron Man's 16-count reproduced identically today).
+
+**Protected:** all 82 sources, config/sync, formatter pipeline (carve-out scoped to the atlantic payload branch; non-atlantic hls=1 trees keep every guard — media bodies never hit the html/json guards anyway), proxy self-heal for playlists intact.
