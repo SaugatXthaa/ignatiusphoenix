@@ -225,7 +225,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.296';  // Task 494 (owner: "Artemis and Aphrodite's servers from Atlantic source also works perfectly with upto 4k streams in site, do check and fix.") — the bz bundle's player lists ELEVEN servers (index-BKHG9IfA.js re-mapped lane-by-lane; zero 'artemis' references anywhere — the user's name maps to the primary lane family), and this task covers EVERY shippable one at its real quality. MEASURED FIRST (scripts/task494_*.mjs: bundle grep + sandbox probes + Render-egress /proxy probes): ADDED Moscow (stream.hls.lol/moscow → ms_ AES-256-GCM payloads, bundle key — Iron Man measured 2160p ladder, children 200 media-ok), Silvia (it.hls.lol/resolve → sources.Vixsrc → route.transcode.cfd masters, Render-egress verified 200), Theia (lightspeed.hls.lol/v1/source?provider=light → {playlist,subtitles[]} — the 4K lane: GoT master measured 3840x2160 + 2 audio tracks + REAL WEBVTT captions; 404 not_cached = honest per-title-cache miss; captions are referer-gated upstream (403 headerless measured) → each rides a PLAIN /proxy wrap (origin+referer only — the proxy forwards the player's Range; no hls=1/ares on caption/mp4 byte relays)), AnimeGG sub+dub (anime.hls.lol/animegg?anilistId&lang=sub|dub → kind mp4 payloads measured 206 video/mp4 ftyp WITH UA+Referer, 429 headerless → plain-wrap; audioLang ja|en is the API's own audio-language face → 'AnimeGG — Sub · Japanese audio' / 'Dub · English audio'; anilistId from a GUARDED AniList GraphQL search — normalized-exact title match only, S1-only episode mapping, episode-count drift guard, 24h cache, fail-open so a blocked search can never touch the TV lanes; payload magic-probed before shipping), Aphrodite per-title captions (the /content response now carries subtitles[] on cataloged titles — mapped with the site's own OK() semantics: forced last, SDH/CC rank, vtt/srt; attached to Aphrodite's cards; StreamResolver merges with the universal engine, source-provided keep priority). NOT ADDED (measured, documented in-scraper so no audit re-adds them): Vespera (shegu 503 {'error':'disabled'} upstream + Tik hm-decoy from Render), Chione+Lyra (DASH .mpd — unplayable through the addon's HLS player pipeline), Helios-v2 POST /helios/decode (needs api.wecollege.net/seed which CF-403s BOTH egresses — the legacy GET /helios stays), Aurora (login-bound), Andromeda (user-key-bound), Horcrux (CF-1027, Task 493). NEW-SHARED: ftext gained method/data passthrough (AniList POST; GET callers byte-identical); assemblePlainMasterCards runs Moscow/Silvia/Theia card assembly IN PARALLEL (serial awaits measured eating the shared 10.5s deadline — GoT theia 4K child expired behind a 6.5s silvia timeout); push returns its card; per-lane caption collectors (interleaved parallel pushes make index-window attribution racy — theia captions stamped onto moscow cards measured and fixed). PROTECTED: helios/aphrodite/vidbox/amnesty blocks byte-untouched, all wrap/host-match laws unchanged, anti-decoy guards armed (test-video/edge-hex/atlantic.st + hm-decoy Tik class + title guard + segment magic), universal subtitle engine untouched (mergeCardSubs priority verified), ship-boundary assertPublicProbeUrl untouched. FLOOR: task494_unit 21/0 (ms_ roundtrip, caption mapping site semantics, exact-title matcher, theia master parse, placeholder guards), task293 battery = prod baseline (pre-existing env fails only), node --check, local E2E scraper rounds: Iron Man 4 cards (Abigail 2160p·HDR10 + Moscow 2160p + Aphrodite + Silvia 2-audio), GoT 6 cards (Theia 2160p 2-audio + wrapped en caption on the theia card only), Frieren 4 cards (Helios·Moscow 2160p + Moscow 2160p + Aphrodite + Abigail; animegg verified separately live — AniList is network-blocked from the sandbox, fail-open holds, production verify covers). VERSION 1.9.295 → 1.9.296.
+const VERSION = '1.9.297';  // Task 495 (owner: "Do keep monitoring AnimeGG (it activates automatically if AniList unblocks Render), and also do attempt a DASH→HLS bridge for Chione/Lyra's dub tracks as a separate task — both are documented in the worklog so nothing gets re-guessed later."). TWO DELIVERABLES, both measured before a line of code (scripts/task495_*.py: bundle re-grep + live resolves + MPD/segment byte probes). ① DASH→HLS BRIDGE — Chione+Lyra move from Task 494's not-added list to SHIPPED: their per-language DASH manifests re-measured as the bridgable subset (NO DRM — zero ContentProtection; type="static" one-Period VOD; fixed 5s SegmentTemplate with $Number%05d$ addressing, startNumber=1 → deterministic segment count ceil(duration/5); CMAF fMP4 segments — init "ftyp isom", fragments "styp msdh" — answering 206+Range AND full-200 HEADERLESS, no Referer law). NEW src/nuvio/dashbridge.cjs: fail-closed MPD parser (static-only, no SegmentTimeline/$Time$, no multi-Period, $RepresentationID$+$Number templates only, XML-unescape on the template attrs — the CloudFront query rides &amp; entities and the un-unescaped URL 403s), HEVC hev1→hvc1 CODECS mapping, plan cache (45min TTL, FIFO 64) + gotaku-law HMAC tokens (deployment-scoped secret, token carries ONLY the plan ref), pure master/media playlist builders (#EXT-X-MAP init + N segments + ENDLIST, audio group EXT-X-MEDIA with LANGUAGE from the MPD lang attr), guarded byte transport (egress policy chain + bounded 12MB + host allowlist). NEW /dashbridge/master|media|seg routes (playback-gated, signed-token 403s, Range forwarded with 206/Content-Range pass-through + manual slice fallback, upstream CT mirrored). Atlantic lanes: resolveChione (dash.hls.lol/resolve?type&tmdbId&title&year[&season&episode] — one bounded 502/504 retry, the measured CF bad-gateway flap; title/year from wrapper preload + TMDB fallback) + resolveLyra (stream.hls.lol/mbox?tmdbId&type[&seasonId&episodeId] — carries per-title SRT subtitles, attached plain-wrapped) → ONE card PER LANGUAGE TRACK (the site's own face: "Original"/"Hindi dub"/"French dub"/"Arabic hardsub", capped 5 per server original→dubs→subs, quality desc; titles carry the REAL audio tokens the Task 493 formatter parses — mpd lang="jpn" surfaces as "(Japanese audio)"), each track validated by init+chunk magic probe before any card. DECOY LAW measured live: the mbox resolve ALTERNATES real/decoy answers per request — decoy MPDs ride schooling.cfd hm-decoy hosts (H.264, absurd bandwidths) → parseDASH refuses every non-hakunaymatata/hls.lol BaseURL host and the seg transport re-checks; an all-decoy resolve gets ONE bounded re-resolve. Frieren Lyra measured: original (Japanese) + English/French/Hindi/Indonesian/Tagalog dubs + hardsub faces + 7 SRTs; Solo Leveling honest original-only. ② ANIMEGG MONITORING — the lane stays fail-open (auto-activates when AniList unblocks Render); new anilistGateProbe (same guarded POST the mapping uses) + GET /debug/anilist-gate (30s single-flight verdict cache) = the honest reachability instrument; recurring cron watcher records flips and re-verifies AnimeGG cards on the first reachable verdict. PROTECTED: all existing lane blocks byte-untouched (helios/aphrodite/vidbox/amnesty/moscow/silvia/theia/animegg), wrap/host-match laws unchanged, universal subtitle engine untouched, ship-boundary untouched. FLOOR: task495_unit (parser vectors incl. decoy-host/DRM/dynamic/Timeline rejects, %05d numbering, unescape law, master/media golden shapes, payload roundtrip, host law) + node --check + local E2E. VERSION 1.9.296 → 1.9.297. (Task 494 history: worklog + git.)
 const LOGO_CACHE_V = '1';  // Task 476: manifest logo cache-buster — bumped BY HAND only when public/logo.png bytes change. Per-deploy ?v=VERSION busting made every phone re-download the 42KB logo after each release (owner: "logo it takes alot of times to show up in addon").
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
@@ -2764,6 +2764,122 @@ app.get('/gotaku/seg/:payload', async (req, res) => {
   }
 });
 
+// ============== DASH→HLS BRIDGE (Task 495 — Chione/Lyra dub lanes) ==========
+// Task 494 measured the bz bundle's Chione/Lyra tracks as DASH .mpd —
+// "unplayable through the addon's HLS player pipeline". Task 495 re-measured
+// those manifests (scripts/task495_*.py): NO DRM, type="static", one Period,
+// fixed 5s SegmentTemplate with $Number%05d$ addressing, CMAF fMP4 segments
+// (init "ftyp", fragments "styp") answering 206+Range HEADERLESS — the
+// bridgable subset. These routes SERVE an HLS tree generated from the MPD
+// (src/nuvio/dashbridge.cjs: parse → signed token → master/media/seg):
+//   /dashbridge/master/<tok>            HLS master (ladder + audio group)
+//   /dashbridge/media/<tok>?k=<repId>   media playlist (EXT-X-MAP + N segs)
+//   /dashbridge/seg/<tok>?k=<repId>&n=<num>   upstream fMP4 byte relay
+// The token = gotaku-law HMAC payload carrying ONLY the plan-cache ref; the
+// plan (parsed templates + ladder) lives server-side (45min TTL, FIFO 64) and
+// EVERY upstream fetch re-validates the measured host family
+// (hakunaymatata.com / hls.lol — the schooling.cfd hm-decoy MPDs measured
+// this task are refused there AND at parse time). n=0 → EXT-X-MAP init; the
+// client's Range rides upstream and 206/Content-Range pass through (seeks).
+let _dashPromise = null;
+async function dashBridgeProvider() {
+  if (!_dashPromise) _dashPromise = import('./nuvio/dashbridge.cjs');
+  return _dashPromise;
+}
+
+app.get('/dashbridge/master/:tok', async (req, res) => {
+  playbackGate.begin();
+  res.on('close', () => playbackGate.end());
+  try {
+    const db = await dashBridgeProvider();
+    let p;
+    try { p = db.decodePayload(req.params.tok); } catch { return res.status(403).type('text/plain').send('Bad dashbridge payload signature'); }
+    const plan = db.takeDashPlan(p.r);
+    if (!plan) return res.status(404).type('text/plain').send('Dash plan expired — re-open the stream');
+    const host = hostUrlFromReq(req);
+    const mk = (kind, repId) => new URL(`/dashbridge/media/${encodeURIComponent(req.params.tok)}?k=${encodeURIComponent(repId)}`, host).href;
+    const body = db.buildDashMaster(plan, mk);
+    res.set('Content-Type', 'application/vnd.apple.mpegurl');
+    res.set('Cache-Control', 'no-store');
+    res.set('Access-Control-Allow-Origin', '*');
+    return res.send(body);
+  } catch (e) {
+    logger.error(`[dashbridge] master failed: ${String(e?.message || e).slice(0, 120)}`);
+    return res.status(502).type('text/plain').send('Dash bridge failed');
+  }
+});
+
+app.get('/dashbridge/media/:tok', async (req, res) => {
+  playbackGate.begin();
+  res.on('close', () => playbackGate.end());
+  try {
+    const db = await dashBridgeProvider();
+    let p;
+    try { p = db.decodePayload(req.params.tok); } catch { return res.status(403).type('text/plain').send('Bad dashbridge payload signature'); }
+    const plan = db.takeDashPlan(p.r);
+    if (!plan) return res.status(404).type('text/plain').send('Dash plan expired — re-open the stream');
+    const repId = String(req.query.k || '');
+    if (!db.dashUpstreamUrl(plan, repId, 0)) return res.status(400).type('text/plain').send('Unknown representation');
+    const host = hostUrlFromReq(req);
+    const mk = (kind, r, n) => new URL(`/dashbridge/seg/${encodeURIComponent(req.params.tok)}?k=${encodeURIComponent(r)}&n=${n}`, host).href;
+    const body = db.buildDashMedia(plan, repId, mk);
+    if (!body) return res.status(400).type('text/plain').send('Unknown representation');
+    res.set('Content-Type', 'application/vnd.apple.mpegurl');
+    res.set('Cache-Control', 'no-store');
+    res.set('Access-Control-Allow-Origin', '*');
+    return res.send(body);
+  } catch (e) {
+    logger.error(`[dashbridge] media failed: ${String(e?.message || e).slice(0, 120)}`);
+    return res.status(502).type('text/plain').send('Dash bridge failed');
+  }
+});
+
+app.get('/dashbridge/seg/:tok', async (req, res) => {
+  playbackGate.begin();
+  res.on('close', () => playbackGate.end());
+  try {
+    const db = await dashBridgeProvider();
+    let p;
+    try { p = db.decodePayload(req.params.tok); } catch { return res.status(403).type('text/plain').send('Bad dashbridge payload signature'); }
+    const plan = db.takeDashPlan(p.r);
+    if (!plan) return res.status(404).type('text/plain').send('Dash plan expired — re-open the stream');
+    const repId = String(req.query.k || '');
+    const num = parseInt(String(req.query.n || '0'), 10) || 0;
+    const url = db.dashUpstreamUrl(plan, repId, num);
+    if (!url) return res.status(400).type('text/plain').send('Unknown segment');
+    const range = String(req.headers.range || '');
+    const r = await db.dashFetchBuffer(url, { range, headers: { Origin: 'https://atlantic.bz', Referer: 'https://atlantic.bz/' } });
+    if (r.blocked) return res.status(403).type('text/plain').send('Segment host refused');
+    if ((r.status !== 200 && r.status !== 206) || !r.buf.length) {
+      return res.status(502).type('text/plain').send(`Upstream segment ${r.status || 'error'}`);
+    }
+    res.set('Content-Type', r.ct && /mp4|octet/i.test(r.ct) ? r.ct : 'application/octet-stream');
+    res.set('Access-Control-Allow-Origin', '*');
+    res.set('Cache-Control', 'public, max-age=300');
+    res.set('Accept-Ranges', 'bytes');
+    if (r.status === 206 && r.contentRange) {
+      res.status(206);
+      res.set('Content-Range', r.contentRange);
+    } else if (range && r.status === 200) {
+      // upstream ignored the Range — slice ourselves (gotaku seg law)
+      const m = /^bytes=(\d+)-(\d*)$/.exec(range);
+      const start = m ? parseInt(m[1], 10) : 0;
+      if (m && Number.isFinite(start) && start < r.buf.length) {
+        const end = m[2] ? Math.min(parseInt(m[2], 10), r.buf.length - 1) : r.buf.length - 1;
+        res.status(206);
+        res.set('Content-Range', `bytes ${start}-${end}/${r.buf.length}`);
+        return res.end(r.buf.subarray(start, end + 1));
+      }
+    } else {
+      res.status(200);
+    }
+    return res.end(r.buf);
+  } catch (e) {
+    logger.error(`[dashbridge] seg failed: ${String(e?.message || e).slice(0, 120)}`);
+    return res.status(502).type('text/plain').send('Dash bridge segment failed');
+  }
+});
+
 // ============== PROXY (stream content through addon) ==============
 // Used by sources whose CDN hosts may be DNS-blocked on the user's device
 // (e.g. fsharetv.cc). The addon fetches the content and streams it back,
@@ -5082,6 +5198,35 @@ app.get('/debug/monitor-history', (req, res) => {
   const out = getMonitorHistory(id);
   if (id && !out) return res.status(404).json({ error: `unknown source id: ${id}` });
   res.json(out);
+});
+
+// Task 495 (owner: "keep monitoring AnimeGG — it activates automatically if
+// AniList unblocks Render"): honest reachability verdict for the gate that
+// holds the AnimeGG lane closed (AniList blocks Render egress — measured at
+// v1.9.296). Runs atlantic's anilistGateProbe (the SAME guarded POST the lane
+// mapping uses) with a 30s single-flight verdict cache so external watchers
+// can poll safely; the recurring cron watcher records flips and, on the first
+// reachable verdict, re-verifies the AnimeGG cards end-to-end.
+let _anilistGate = { at: 0, verdict: null, inflight: null };
+app.get('/debug/anilist-gate', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const now = Date.now();
+  if (_anilistGate.verdict && now - _anilistGate.at < 30000) {
+    return res.json({ ..._anilistGate.verdict, cachedForMs: 30000 - (now - _anilistGate.at) });
+  }
+  if (!_anilistGate.inflight) {
+    _anilistGate.inflight = (async () => {
+      try {
+        const am = createRequire(import.meta.url)('./nuvio/atlantic.cjs');
+        return await am.anilistGateProbe(null, null);
+      } catch (e) {
+        return { reachable: false, error: String(e?.message || e).slice(0, 80) };
+      }
+    })().then((v) => { _anilistGate = { at: Date.now(), verdict: v, inflight: null }; return v; })
+      .catch(() => { _anilistGate = { at: Date.now(), verdict: { reachable: false, error: 'probe-threw' }, inflight: null }; });
+  }
+  const verdict = await _anilistGate.inflight;
+  return res.json({ ...(_anilistGate.verdict || verdict), checkedAt: new Date(_anilistGate.at).toISOString() });
 });
 
 app.get('/debug/streamcache', (req, res) => {

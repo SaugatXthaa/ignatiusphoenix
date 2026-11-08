@@ -1,5 +1,6 @@
 const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
+const dash = require('./dashbridge.cjs'); // Task 495: DASH→HLS bridge (Chione/Lyra) — parse + signed routes
 // src/nuvio/atlantic.cjs — Atlantic (atlantic.st) provider (Task 48 rewrite; Task 55 budget fix)
 //
 // Task 86 (2026-09-24) — Artemis is DEAD, long live Helios:
@@ -213,14 +214,33 @@ const VIDBOX_REF_X = `${ATLANTIC_ORIGIN}/?x=movy.sx`;
 //     subtitles[] per-title (measured present/absent by title); mapped to
 //     cards when present (vtt/srt, forced/SDH labels, site OK() semantics).
 //
+//   Task 495 (owner: "do attempt a DASH→HLS bridge for Chione/Lyra's dub
+//   tracks as a separate task") — Chione + Lyra MOVED from the not-added list
+//   to SHIPPED through the addon's DASH→HLS bridge (src/nuvio/dashbridge.cjs
+//   + /dashbridge/* routes): re-measured manifests are the bridgable subset
+//   (no DRM, static single-Period, fixed 5s $Number%05d$ SegmentTemplate,
+//   CMAF fMP4 segments answering 206+Range headerless). Resolve shapes:
+//     Chione — GET dash.hls.lol/resolve?type&tmdbId&title&year[&season
+//       &episode] → {tracks:[{url <id>/index.mpd, kind:"dash", quality,
+//       lang, mode original|dub|sub}]}
+//     Lyra — GET stream.hls.lol/mbox?tmdbId&type[&seasonId&episodeId] →
+//       {server, expiresAt, subtitles[{url srt,lang,label}], tracks:[same
+//       shape; url = stream.hls.lol/mbox/mpd?q=<b64>&s=<hex> which ANSWERS
+//       the MPD itself]}
+//     One card PER LANGUAGE TRACK (the site's own face): original + dubs +
+//     hardsub faces, capped 5 per server (original → dubs → subs, quality
+//     desc), each title carries the REAL audio face ("· Hindi dub" — the
+//     Task 493 formatter parses language tokens from titles, zero
+//     hardcoding). DECOY LAW measured this task: the mbox resolve
+//     ALTERNATES real/decoy answers per request — decoy MPDs ride
+//     schooling.cfd hm-decoy hosts (H.264, absurd bandwidths) → the bridge
+//     refuses every non-hakunaymatata/hls.lol BaseURL host at parse AND
+//     fetch time; an all-decoy resolve gets ONE bounded re-resolve (the
+//     alternation is per-request).
+//
 //   NOT ADDED (measured, documented so no audit re-adds them):
 //   Vespera — stream.hls.lol/shegu: 503 {"error":"disabled"} from sandbox AND
 //     the Tik hm-decoy from Render egress → lane disabled upstream.
-//   Chione — dash.hls.lol/resolve (title+year params): tracks[] are DASH
-//     .mpd (CloudFront-signed sacdn.hakunaymatata.com) — DASH is unplayable
-//     through the addon's HLS player pipeline (Stremio/mpv/AVPlayer) → skip.
-//   Lyra — stream.hls.lol/mbox: same DASH shape via mbox/mpd gateway
-//     (schooling.cfd hm-decoy infrastructure inside the q-blob) → skip.
 //   Helios-v2 — the bundle's NEW POST /helios/decode flow needs
 //     api.wecollege.net/seed which CF-403s BOTH egresses (measured via
 //     /proxy from Render) → the legacy GET /helios (still answering,
@@ -837,6 +857,30 @@ async function resolveAnilistForTmdb(id, type, season, preloaded, fetcher, ctx) 
 // lang: 'sub' | 'dub'. Response: {url(kind mp4), audioLang, quality,
 // qualities, subtitles, audioTracks, expiresAt}. 404 = not cataloged.
 const AUDIO_LANG_LABEL = { ja: 'Japanese', en: 'English' };
+// Task 495 (owner: "keep monitoring AnimeGG — it activates automatically if
+// AniList unblocks Render"): honest reachability instrument for the gate that
+// holds the AnimeGG lane closed. Runs the SAME guarded POST the lane mapping
+// uses (ftext, attempts:1) against graphql.anilist.co and classifies:
+// reachable (parsed GraphQL media array) vs blocked (HTTP status / malformed).
+// Served by /debug/anilist-gate; the recurring watcher records its verdicts.
+async function anilistGateProbe(fetcher, ctx) {
+  const t0 = Date.now();
+  const query = 'query ($s:String){ Page(perPage:5){ media(search:$s, type:ANIME){ id romaji } } }';
+  const r = await ftext('https://graphql.anilist.co', {
+    method: 'POST',
+    headers: { 'User-Agent': UA, 'Accept': 'application/json', 'Content-Type': 'application/json' },
+    data: JSON.stringify({ query, variables: { s: 'Frieren' } }),
+    timeoutMs: 9000, fetcher, ctx, attempts: 1, tag: 'anilist-gate',
+  });
+  const ms = Date.now() - t0;
+  if (!r.ok) return { reachable: false, status: r.status || 0, ms };
+  let j = null;
+  try { j = JSON.parse(r.data); } catch { }
+  const media = j?.data?.Page?.media;
+  if (!Array.isArray(media)) return { reachable: false, status: r.status || 200, malformed: true, ms };
+  return { reachable: true, candidates: media.length, sample: media[0]?.id ?? null, ms };
+}
+
 async function resolveAnimegg(anilist, episode, lang, fetcher, ctx) {
   const q = new URLSearchParams();
   q.set('anilistId', String(anilist.id));
@@ -860,6 +904,145 @@ async function resolveAnimegg(anilist, episode, lang, fetcher, ctx) {
     quality: j.quality ?? null,
     subs: Array.isArray(j.subtitles) ? j.subtitles : [],
   };
+}
+
+// ─── Task 495: Chione + Lyra — DASH lanes through the addon's HLS bridge ───
+// Resolve shapes + the decoy law are documented in the header block above;
+// the manifests are parsed/validated/served by src/nuvio/dashbridge.cjs and
+// the /dashbridge/* routes in index.js. Everything here is resolve → validate
+// → per-language card, the SAME only-add-if-it-validates law as every lane.
+const CHIONE_BASE = 'https://dash.hls.lol';
+const MBOX_BASE = 'https://stream.hls.lol';
+// Per-server track cap (deadline law): original face first, then dubs, then
+// hardsub faces, each group quality-descending. Measured rosters: Iron Man
+// Chione 4 / GoT Chione 7 / Frieren Lyra 8 — the cap keeps the mpd+probe
+// rounds inside the shared 10.5s deadline at full parallelism.
+const DASH_TRACK_CAP = 5;
+
+// Pure + unit-pinned: which tracks ship, in which order (kind:"dash" only —
+// other kinds are unmeasured and never guessed; original → dub → sub rank).
+function dashTrackPick(tracks) {
+  const rank = (t) => (t?.mode === 'original' ? 0 : t?.mode === 'dub' ? 1 : 2);
+  const qv = (t) => { const m = /(\d{3,4})/.exec(String(t?.quality || '')); return m ? -parseInt(m[1], 10) : 0; };
+  return (Array.isArray(tracks) ? tracks : [])
+    .filter(t => t && t.kind === 'dash' && /^https?:\/\//.test(String(t.url || '')) && typeof t.lang === 'string')
+    .sort((a, b) => rank(a) - rank(b) || qv(a) - qv(b))
+    .slice(0, DASH_TRACK_CAP);
+}
+
+// The card's language face mirrors the SITE'S OWN labels verbatim
+// ("Original Audio" / "French dub" / "Hindi dub" / "Arabic sub"), with the
+// one addon-law touch: mode "sub" is labeled hardsub (it is a hardsubbed
+// video face — the burned-sub language, original audio underneath). The
+// Task 493 formatter parses these language tokens out of titles — no
+// hardcoded audio anywhere.
+const DASH_CODE_NAME = { ja: 'Japanese', en: 'English', fr: 'French', hi: 'Hindi', ru: 'Russian', id: 'Indonesian', tl: 'Tagalog', ar: 'Arabic', ko: 'Korean', es: 'Spanish', pt: 'Portuguese', de: 'German', ta: 'Tamil', te: 'Telugu', th: 'Thai', vi: 'Vietnamese', tr: 'Turkish' };
+function dashTrackTitle(server, track, plan) {
+  const raw = String(track.lang || '').trim();
+  const m = /^(.*?)\s*(?:\b(dub|sub)\b)?\s*$/i.exec(raw);
+  let name = (m?.[1] || raw).trim() || 'Unknown';
+  const suffix = (m?.[2] || '').toLowerCase();
+  const q = plan?.videoReps?.[0]?.height ? qualityLabel(plan.videoReps[0].height) : String(track.quality || 'Auto');
+  if (track.mode === 'dub' || suffix === 'dub') return `${server} — ${q} · ${name} dub`;
+  if (track.mode === 'sub' || suffix === 'sub') return `${server} — ${q} · ${name} hardsub`;
+  // original: the MPD's own audio lang attr is the REAL face (measured
+  // lang="jpn" on Frieren original, "und" on movie originals — the
+  // parenthetical only when the manifest actually says).
+  const codeName = plan?.audioLang ? DASH_CODE_NAME[plan.audioLang] : null;
+  return `${server} — ${q} · Original${codeName ? ` (${codeName} audio)` : ''}`;
+}
+
+async function resolveChione(id, type, season, episode, title, year, fetcher, ctx) {
+  const q = new URLSearchParams();
+  q.set('type', type);
+  q.set('tmdbId', String(id));
+  if (title) q.set('title', String(title));
+  if (year) q.set('year', String(year));
+  if (type === 'tv') { q.set('season', String(season ?? 1)); q.set('episode', String(episode ?? 1)); }
+  const url = `${CHIONE_BASE}/resolve?${q.toString()}`;
+  let r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'chione' });
+  // Measured CF flap: the resolve gateway answers bare 502/504 bad-gateway
+  // pages per-request (never a real per-title answer — 200s return tracks
+  // seconds later). One bounded retry on exactly those two statuses; every
+  // other status is a REAL answer and stays untried (ftext law).
+  if (r.status === 502 || r.status === 504) {
+    await new Promise(rr => setTimeout(rr, 400));
+    r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'chione-retry' });
+  }
+  if (!r.ok || !r.data || r.data[0] !== '{') return { tracks: [] };
+  try {
+    const j = JSON.parse(r.data);
+    return { tracks: Array.isArray(j?.tracks) ? j.tracks : [] };
+  } catch { return { tracks: [] }; }
+}
+
+async function resolveLyra(id, type, season, episode, fetcher, ctx) {
+  const q = new URLSearchParams();
+  q.set('tmdbId', String(id));
+  q.set('type', type);
+  if (type === 'tv') { q.set('seasonId', String(season ?? 1)); q.set('episodeId', String(episode ?? 1)); }
+  const url = `${MBOX_BASE}/mbox?${q.toString()}`;
+  let r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'lyra' });
+  if (r.status === 502 || r.status === 504) {
+    await new Promise(rr => setTimeout(rr, 400));
+    r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'lyra-retry' });
+  }
+  if (!r.ok || !r.data || r.data[0] !== '{') return { tracks: [], subtitles: [] };
+  try {
+    const j = JSON.parse(r.data);
+    return {
+      tracks: Array.isArray(j?.tracks) ? j.tracks : [],
+      subtitles: Array.isArray(j?.subtitles) ? j.subtitles : [],
+    };
+  } catch { return { tracks: [], subtitles: [] }; }
+}
+
+// Build the per-language cards for one dash lane: parallel mpd-fetch →
+// guarded parse (the decoy host law fires INSIDE parseDASH) → init+chunk
+// magic probe → plan stash → self-hosted master card. Runs INSIDE the
+// getStreams closures (needs wrapPlainProxy + the streams/seen sets).
+async function buildDashLaneCards(serverName, tracks, subtitles, h) {
+  const chosen = dashTrackPick(tracks);
+  if (!chosen.length) return { cards: 0, decoy: false };
+  let decoy = false;
+  const wrappedSubs = (Array.isArray(subtitles) ? subtitles : [])
+    .filter(s => s && /^https?:\/\//.test(String(s.url || '')))
+    .slice(0, 8)
+    .map(s => ({ id: `${serverName.toLowerCase()}:${String(s.lang || s.label || '').slice(0, 24)}`, url: h.wrapPlainProxy(s.url), lang: String(s.lang || '').slice(0, 24) }));
+  const verdicts = await Promise.all(chosen.map(async (t) => {
+    try {
+      const r = await ftext(t.url, { headers: HEADERS, fetcher: h.fetcher, ctx: h.ctx, attempts: 1, tag: `${serverName.toLowerCase()}-mpd`, timeoutMs: 8000 });
+      if (!r.ok || !r.data || r.data[0] !== '<') return { t, plan: null, decoy: false };
+      const parsed = dash.parseDASH(r.data, t.url);
+      if (parsed.error === 'decoy-host') return { t, plan: null, decoy: true };
+      if (!parsed.plan) return { t, plan: null, decoy: false };
+      const ok = await dash.probeDashStart(parsed.plan, parsed.plan.videoReps[0].id);
+      if (!ok) return { t, plan: null, decoy: false };
+      return { t, plan: parsed.plan, decoy: false };
+    } catch { return { t, plan: null, decoy: false }; }
+  }));
+  for (const v of verdicts) {
+    if (v.decoy) decoy = true;
+    if (!v.plan) continue;
+    const ref = dash.stashDashPlan(v.plan);
+    const tok = dash.encodePayload({ r: ref });
+    const title = dashTrackTitle(serverName, v.t, v.plan);
+    const q = v.plan.videoReps[0].height ? qualityLabel(v.plan.videoReps[0].height) : String(v.t.quality || 'Auto');
+    const url = `${h.selfOrigin}/dashbridge/master/${encodeURIComponent(tok)}`;
+    if (h.seen.has(url)) continue;
+    h.seen.add(url);
+    const card = { url, quality: q, title, name: 'Atlantic' };
+    // Task 495: NO headers field — the /dashbridge routes are self-hosted
+    // public HLS (CORS *, server-injected upstream headers). A card-level
+    // Referer/Origin would trip NuvioExtractor's "HLS + Referer → /proxy"
+    // law and double-wrap our own route inside /proxy, which then refuses
+    // the self-target (measured locally: every dash card wrapped → dead).
+    // Direct play is the whole point of the bridge.
+    if (wrappedSubs.length) card.subtitles = wrappedSubs;
+    h.streams.push(card);
+  }
+  console.log(`[Atlantic] ${serverName.toLowerCase()}: ${verdicts.filter(v => v.plan).length}/${chosen.length} tracks bridged${decoy ? ' (decoy faces seen + refused)' : ''} +${Date.now() - h.t0}ms`);
+  return { cards: verdicts.filter(v => v.plan).length, decoy };
 }
 
 // ─── Master playlist parsing ───
@@ -1191,6 +1374,25 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       return { ...v, body: r.data, parsed: parseMaster(r.data), flatBody: r.data };
     })();
 
+    // — Task 495: Chione + Lyra resolves (EARLY, inside the shared race; the
+    // per-track mpd fetch + magic probe + card build runs later in the
+    // parallel assembly phase — it needs the streams/seen/wrapPlainProxy
+    // closures that only exist once the early lanes have decided the ship
+    // posture). Chione wants title+year params (the bundle sends
+    // TMDB-derived title/year) — from the wrapper preload when present,
+    // one TMDB fallback call otherwise.
+    const dashMetaNeeded = !String(preloaded?.title || '').trim() || !String(preloaded?.year || '').trim();
+    const dashMetaChain = dashMetaNeeded ? getTmdbMeta(id, type, fetcher, ctx).catch(() => null) : Promise.resolve(null);
+    const chioneChain = (async () => {
+      const meta = await dashMetaChain;
+      const title = String(preloaded?.title || meta?.title || '').trim();
+      const year = String(preloaded?.year || meta?.year || '').trim();
+      return await resolveChione(id, type, season, episode, title, year, fetcher, ctx);
+    })();
+    const lyraChain = (async () => {
+      return await resolveLyra(id, type, season, episode, fetcher, ctx);
+    })();
+
     // — Task 494: AnimeGG sub/dub — guarded AniList mapping first (fail-open),
     // then both audio faces resolved in parallel; payloads validate by magic
     // probe before any card ships.
@@ -1212,7 +1414,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       return { sub, dub };
     })();
 
-    const [artemisMaster, aphroditeMaster, vidboxMaster, amnestyMaster, moscowMaster, silviaMaster, theiaMaster, animegg] = await Promise.all([
+    const [artemisMaster, aphroditeMaster, vidboxMaster, amnestyMaster, moscowMaster, silviaMaster, theiaMaster, animegg, chioneRes, lyraRes] = await Promise.all([
       withDeadline(heliosChain).then(v => timed('helios', v)),
       withDeadline(aphroditeChain).then(v => timed('aphrodite', v)),
       withDeadline(vidboxChain).then(v => timed('vidbox', v)),
@@ -1221,6 +1423,8 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       withDeadline(silviaChain).then(v => timed('silvia', v)),
       withDeadline(theiaChain).then(v => timed('theia', v)),
       withDeadline(animeggChain).then(v => timed('animegg', v)),
+      withDeadline(chioneChain).then(v => timed('chione', v)),
+      withDeadline(lyraChain).then(v => timed('lyra', v)),
     ]);
 
     // Task 60: peraspera payload masters 302 → a YouTube trailer whenever the
@@ -1510,6 +1714,11 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     // onto ITS OWN cards only (per-lane collector — an interleaved parallel
     // push makes index-window attribution racy).
     const theiaCards = [];
+    // Task 495: the Chione/Lyra per-track builds join the same parallel
+    // assembly phase (each track = mpd fetch + init/chunk probe; all tracks
+    // in parallel inside the lane build). All-decoy resolves get ONE bounded
+    // re-resolve (the decoy alternation is per-request — measured).
+    const dashLaneH = { selfOrigin: SELF_ORIGIN, wrapPlainProxy, streams, seen, fetcher, ctx, t0 };
     await Promise.all([
       assemblePlainMasterCards(moscowMaster, { push, withDeadline, fetcher, ctx, t0, label: 'moscow' }),
       assemblePlainMasterCards(silviaMaster, { push, withDeadline, fetcher, ctx, t0, label: 'silvia' }),
@@ -1517,6 +1726,21 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
         push: (u, q, t) => { const c = push(u, q, t); if (c) theiaCards.push(c); return c; },
         withDeadline, fetcher, ctx, t0, label: 'theia',
       }),
+      withDeadline((async () => {
+        let b = await buildDashLaneCards('Chione', chioneRes?.tracks, null, dashLaneH);
+        if (!b.cards && b.decoy) {
+          const meta = await dashMetaChain;
+          const r2 = await resolveChione(id, type, season, episode, String(preloaded?.title || meta?.title || '').trim(), String(preloaded?.year || meta?.year || '').trim(), fetcher, ctx);
+          b = await buildDashLaneCards('Chione', r2.tracks, null, dashLaneH);
+        }
+      })()),
+      withDeadline((async () => {
+        let b = await buildDashLaneCards('Lyra', lyraRes?.tracks, lyraRes?.subtitles, dashLaneH);
+        if (!b.cards && b.decoy) {
+          const r2 = await resolveLyra(id, type, season, episode, fetcher, ctx);
+          b = await buildDashLaneCards('Lyra', r2.tracks, r2.subtitles, dashLaneH);
+        }
+      })()),
     ]);
     if (theiaMaster?.subtitles?.length && theiaCards.length) {
       const wrappedSubs = theiaMaster.subtitles.map(s => ({ ...s, url: wrapPlainProxy(s.url) }));
@@ -1559,4 +1783,6 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
 // unit tests + the play-time proxy guard's documentation value (pure helpers).
 // Task 494: + the new-lane pure faces (ms_ decrypt, caption mapping, AniList
 // matcher) so the unit battery pins them without network.
-module.exports = { getStreams, gateReset, takeValidatedBody, treeHasPlaceholderSegments, isPlaceholderSegmentUrl, moscowPayloadDecrypt, mapAphroditeSubs, normTitle, matchAnilistCandidate, parseMaster };
+// Task 495: + dashTrackPick/dashTrackTitle (pure lane faces) + anilistGateProbe
+// (the AnimeGG activation instrument) for the unit battery + the gate watcher.
+module.exports = { getStreams, gateReset, takeValidatedBody, treeHasPlaceholderSegments, isPlaceholderSegmentUrl, moscowPayloadDecrypt, mapAphroditeSubs, normTitle, matchAnilistCandidate, parseMaster, dashTrackPick, dashTrackTitle, anilistGateProbe };
