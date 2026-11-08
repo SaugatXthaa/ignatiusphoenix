@@ -1,27 +1,29 @@
-// src/source/Atlantic.js — atlantic.st (Task 48 reverse engineering; Task 55 budget fix)
+// src/source/Atlantic.js — atlantic.bz (Task 48 reverse engineering; Task 55
+// budget fix; Task 493 domain migration + new lanes)
 //
-// https://atlantic.st/ is a TMDB-driven React SPA with two stream servers
-// (full RE trail in src/nuvio/atlantic.cjs):
-//   Artemis   — stellar.maybeoneday.ch/resolve (Orbit fMP4 up to 2160p movies/
-//               TV, Nova muxed up to 1080p anime/TV) — no signing
-//   Aphrodite — cdn.maybeoneday.ch/content/... (curated single-4K-variant
-//               masters) — aphrodite.a.v1 HMAC/AES-GCM gate (port in scraper)
+// https://atlantic.bz/ is a TMDB-driven React SPA (the 2026-11-08 frontend
+// migration off atlantic.st — same backend family: stream.hls.lol/
+// cdn.hls.lol/aurora.hls.lol) with the stream servers (Task 493 live-verified
+// lane map in src/nuvio/atlantic.cjs):
+//   Abigail (Vidbox) — stream.hls.lol/vidbox → edge-NN.transcode.cfd masters
+//               (4K HDR10 faces measured: 3840x2160 @15.3Mbps hvc1 PQ) —
+//               referer-gated (atlantic.bz), /proxy-wrapped ships
+//   Amnesty     — stream.hls.lol/amnesty (per-title catalog lane)
+//   Helios      — stream.hls.lol/helios → hl_ AES-GCM payloads (Moscow)
+//   Aphrodite   — cdn.hls.lol/content/* (unsigned fallback now serves)
+//   Horcrux/q62 — rich metadata but zstream masters CF-429 datacenter IPs →
+//               NOT shippable (validation drops it; documented, never added)
 // Subtitles: the source no longer fetches its own (Task 55) — the addon's
 // universal subtitle engine (src/utils/subtitleProviders.js: subsource /
-// SubDL / wyzie / Jimaku official APIs) runs ONCE per title and merges the
-// set into EVERY source's cards, Atlantic's included. One provider set for
-// movies/series/kdramas/animes.
+// SubDL / wyzie / Jimaku official APIs + natsuki/granite) runs ONCE per title
+// and merges the set into EVERY source's cards, Atlantic's included. One
+// provider set for movies/series/kdramas/animes.
 //
-// Audio metadata: Orbit multi-audio masters carry unnamed audio groups
-// ("Audio 1"/"Audio 2", no LANGUAGE attribute upstream) — the card title says
-// "N audio tracks" without inventing languages. For the source-level flag we
-// use TMDB original_language (Cineby/VidEasy pattern): ja → Japanese (anime),
-// ko → Korean, en → English. Nova muxed streams carry the original audio.
-//
-// Anime: served through the same TV path (Frieren/One Piece verified via Nova,
-// muxed Japanese audio + site subs). No separate dub endpoints exist in the
-// bundle — when a title's HLS has multiple audio groups the card exposes them
-// via the player's audio menu; nothing is fabricated.
+// Audio metadata: the card face comes from TMDB original_language (real
+// fetched data — ja → Japanese anime, ko → Korean, en → English) plus the
+// languages buildStreamResults parses from the REAL server/release names.
+// For anime the TV path serves sub+dub the same way the site does (Frieren
+// S1E1 verified live through the Vidbox lane at Task 493); nothing invented.
 
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -71,7 +73,7 @@ export class Atlantic extends Source {
     this.label = 'Atlantic';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.en];
-    this.baseUrl = 'https://atlantic.st';
+    this.baseUrl = 'https://atlantic.bz';
     this.fetcher = fetcher;
     // Payload URLs are opaque signed blobs upstream; the site refetches every
     // play. Task 79: the payload workers now rotate payloads every ~30-60s

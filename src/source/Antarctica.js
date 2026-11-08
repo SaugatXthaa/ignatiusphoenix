@@ -227,6 +227,35 @@ function pdFileUrl(fileId) {
   return `https://${PD_STREAM_HOST}/api/file/${encodeURIComponent(fileId)}`;
 }
 
+// Task 493 (owner: "fix the formatter for antartica audio it showing japanes
+// and english for all kinds of movies, series, animes while movies has
+// english, hindi, and other different language, make it show the real formats
+// fetched not hardcoded for any of the formats, also for all sources not
+// hardcoded formats"): the Audio: card face renders ONLY real, fetched
+// language data —
+//   1. an explicit audio face (One Pace lanes: En Sub packs = Japanese audio,
+//      En Dub packs = English dub — real pack-kind data) maps EVERY language
+//      through LANG_CC (the old inline map recognized english/japanese only
+//      and silently dropped anything else);
+//   2. lanes without an explicit face derive it from the REAL detected
+//      languages (index row.languages / detectLangs(releaseName) — hindi,
+//      tamil, telugu, korean, …);
+//   3. when NOTHING is known the face is [multi] alone — the old hardcoded
+//      [multi, en, ja] fallback stamped "English, Japanese" onto every card
+//      regardless of the actual audio (the reported bug). StreamResolver §10
+//      re-derives languages from the release name downstream when a card
+//      ships [multi]-only, so nothing is lost — and nothing is invented.
+const LANG_CC = {
+  english: CountryCode.en, 'english dub': CountryCode.en,
+  japanese: CountryCode.ja, hindi: CountryCode.hi, tamil: CountryCode.ta,
+  telugu: CountryCode.te, malayalam: CountryCode.ml, kannada: CountryCode.kn,
+  korean: CountryCode.ko, spanish: CountryCode.es, french: CountryCode.fr,
+  german: CountryCode.de, italian: CountryCode.it, portuguese: CountryCode.pt,
+  russian: CountryCode.ru, arabic: CountryCode.ar, chinese: CountryCode.zh,
+  polish: CountryCode.pl, vietnamese: CountryCode.vi, thai: CountryCode.th,
+  indonesian: CountryCode.id,
+};
+
 function buildCard({ fileId, url, name, size, quality, langs, audio, kindLabel, title, description, subtitles, serverLabel }) {
   const finalUrl = url || pdFileUrl(fileId);
   let u;
@@ -241,13 +270,12 @@ function buildCard({ fileId, url, name, size, quality, langs, audio, kindLabel, 
   const tags = qualityTagsOf(name || q || '');
   const tagStr = tags.length ? ` · ${tags.join(' ')}` : '';
   const backend = serverLabel || 'Pixeldrain';
-  // The Audio: card line renders from countryCodes — make it FACE-ACCURATE
-  // when the audio face is known (One Pace En Sub packs = Japanese audio with
-  // burned-in subs; En Dub packs = English dub). Unknown-face lanes keep the
-  // source-level multi/en/ja set.
-  const countryCodes = Array.isArray(audio) && audio.length
-    ? [CountryCode.multi, ...audio.map((a) => (/^english$/i.test(a) ? CountryCode.en : /^japanese$/i.test(a) ? CountryCode.ja : null)).filter(Boolean)]
-    : [CountryCode.multi, CountryCode.en, CountryCode.ja];
+  // The Audio: face — REAL data only (law in the LANG_CC header comment):
+  // explicit audio wins, then detected release-name languages, then [multi].
+  const faceLangs = (Array.isArray(audio) && audio.length ? audio : detected)
+    .map((l) => LANG_CC[String(l || '').toLowerCase().trim()])
+    .filter(Boolean);
+  const countryCodes = [CountryCode.multi, ...new Set(faceLangs)];
   const meta = {
     countryCodes,
     title: `${title} — Antarctica · ${backend}${q ? ` · ${q}` : ''}${tagStr}${kindLabel ? ` · ${kindLabel}` : ''}`,

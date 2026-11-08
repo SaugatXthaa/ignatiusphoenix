@@ -108,7 +108,17 @@ const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 
 const crypto = require('crypto');
 
-const ATLANTIC_ORIGIN = 'https://atlantic.st';
+// Task 493 (owner: 'Change the domain of atlantic to this new domain … https://atlantic.bz/'): the site
+// migrated the frontend to atlantic.bz (verified live 2026-11-08: the bz SPA
+// serves the SAME backend family — stream.hls.lol/cdn.hls.lol/aurora.hls.lol;
+// the bz bundle still lists atlantic.st in JSON-LD only). ALL site-facing
+// Origin/Referer headers now carry atlantic.bz. The new lane probes (this
+// task, scripts/task493_probe_atlantic.py) also measured the playback edges'
+// referer gate: edge-NN.transcode.cfd masters answer 403 "forbidden"
+// headerless/NO-referer and 200 #EXTM3U with Referer https://atlantic.bz/ —
+// the bz wrap is REQUIRED, the old st wrap 403s at play time (the owner's
+// "stuck on loading screen" report).
+const ATLANTIC_ORIGIN = 'https://atlantic.bz';
 // Task 57 (2026-09-19): the whole Atlantic backend family migrated hosts —
 // maybeoneday.ch is DOWN site-wide (stellar: connection timeout; natsuki/cdn:
 // connection refused — DNS resolves, servers dead). The live site bundle
@@ -139,6 +149,36 @@ const HELIOS_BASE = 'https://stream.hls.lol';
 //   • verified live: helios 200 for movie+series, hl_ payloads decrypt to real
 //     transcode.cfd masters, master+child+AES-128 key URIs all on the same host.
 const HELIOS_KEY_V2_HEX = '117c358bcfcaf8fe2cfca57c9d2238a300e1c4de2efb83a5012ba84d8a31f1dd';
+// Task 493 — the bz bundle's NEW plain lanes (all unsigned, referer-gated only):
+//   Abigail/Vidbox — GET stream.hls.lol/vidbox?tmdbId&type[&seasonId&episodeId]
+//     with Referer 'https://atlantic.bz/?x=movy.sx' (the site's own fetch
+//     referrer — J0() in the bundle: `${origin}/?x=movy.sx`). Verified live:
+//     plain bz/ referer ALSO answers (the decoy alternates per-request), the
+//     REAL answer is sources.Vidbox {qualities:[{resolution,bandwidthMbps,
+//     avgBandwidthMbps,codecs,range}], expiresAt, url}; the DECOY answer is
+//     sources.Tik {url: schooling.cfd/edge-<hex>/hm-decoy/master.m3u8} —
+//     dropped by the Vidbox-key check AND by isPlaceholderSegmentUrl's
+//     /edge-<hex>/ guard. Masters ride edge-NN.transcode.cfd and REQUIRE the
+//     atlantic.bz Referer (403 "forbidden" without) — /proxy-wrapped ships.
+//     qualities[] carries the REAL 4K/HDR face: measured 3840x2160 @15.33Mbps
+//     avg 10.22, codecs hvc1.2.4.L150.B0,mp4a.40.2, range "PQ" (HDR10) for
+//     Iron Man; Frieren S1E1 answered real Vidbox too (anime ✓).
+//   Amnesty — GET stream.hls.lol/amnesty?… (same param shape, plain bz
+//     referer): per-title catalog — 200 sources.Amnesty.url for cataloged
+//     titles, 404 {"detail":"amnesty: no stream for this title"} otherwise.
+//     Same Tik-decoy class → same guards.
+//   Horcrux/q62 — GET stream.hls.lol/q62?… returns RICH release metadata
+//     (ripType/resolution/audios[label,language,channels]/subtitles) but its
+//     masters ride zstream-proxy.bluevelvet.space which CF-429s (error 1027)
+//     DATACENTER IPs — measured from BOTH the sandbox and the production
+//     /proxy (Render egress). Validation drops it honestly (429 ≠ #EXTM3U);
+//     no q62 card may ship (the old Task 60 law: never ship what does not
+//     validate from our IP). Recorded here so the next audit doesn't re-add it.
+//   Aurora — aurora.hls.lol/atlantic/search needs the site's X-Febbox-Token
+//     (login-bound; verified 400 "token, name and tmdbId are required"
+//     without). The addon's febbox rungs serve OTHER consumers' shapes; no
+//     verified mapping exists — lane NOT added (only-add-if-it-works law).
+const VIDBOX_REF_X = `${ATLANTIC_ORIGIN}/?x=movy.sx`;
 // Legacy Task 86 key kept for old-payload windows (ns_ prefix).
 const NESTEROV_KEY_HEX = 'e4b8a1d6f2c9037b5a8e4d1c6f9b2085a7c3e9f6d1b4a8c2e5f7a0d3b6c9e2f5';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -481,6 +521,66 @@ async function resolveHelios(tmdbId, type, season, episode, fetcher, ctx) {
   return out;
 }
 
+// Task 493 — Vidbox (site label "Abigail"): plain GET, no gate. The decoy
+// alternates per-request (sources.Tik), so the lane retries a bounded number
+// of times and accepts ONLY the real Vidbox key. The qualities[] array is the
+// API's own resolution/bitrate/range face — carried through as { qualities }
+// so the card assembly can tag HDR/DV from REAL upstream data (never guessed).
+async function resolveVidbox(tmdbId, type, season, episode, fetcher, ctx) {
+  const q = new URLSearchParams();
+  q.set('tmdbId', String(tmdbId));
+  q.set('type', type);
+  if (type === 'tv') {
+    q.set('seasonId', String(season || 1));
+    q.set('episodeId', String(episode || 1));
+  }
+  const url = `${HELIOS_BASE}/vidbox?${q.toString()}`;
+  const tries = 3; // decoy alternates per-request (measured: Tik/Tik/Vidbox windows)
+  let lastStatus = 0;
+  for (let i = 0; i < tries; i++) {
+    if (i > 0) await new Promise(r => setTimeout(r, 900));
+    const r = await ftext(url, { headers: { ...HEADERS, Referer: VIDBOX_REF_X }, fetcher, ctx, attempts: 1, tag: 'vidbox' });
+    lastStatus = r.status;
+    if (!r.ok || !r.data || r.data[0] !== '{') continue;
+    let j;
+    try { j = JSON.parse(r.data); } catch { continue; }
+    const vb = j && typeof j.sources === 'object' ? j.sources.Vidbox : null;
+    if (!vb || typeof vb.url !== 'string' || !/^https?:\/\//.test(vb.url)) continue;
+    let u;
+    try { if (new URL(vb.url).hostname === 'atlantic.bz') continue; } catch { continue; }
+    return {
+      url: vb.url,
+      server: 'Abigail',
+      qualities: Array.isArray(vb.qualities) ? vb.qualities : [],
+      expiresAt: typeof vb.expiresAt === 'string' ? vb.expiresAt : '',
+    };
+  }
+  if (lastStatus) console.log(`[Atlantic] vidbox: no real Vidbox in ${tries} tries (last HTTP ${lastStatus})`);
+  return null;
+}
+
+// Task 493 — Amnesty: the second plain lane (per-title catalog, same param
+// shape, plain bz referer). 404 = not cataloged for this title (real answer,
+// not an error). Same decoy/Tik-guard law as vidbox.
+async function resolveAmnesty(tmdbId, type, season, episode, fetcher, ctx) {
+  const q = new URLSearchParams();
+  q.set('tmdbId', String(tmdbId));
+  q.set('type', type);
+  if (type === 'tv') {
+    q.set('seasonId', String(season || 1));
+    q.set('episodeId', String(episode || 1));
+  }
+  const url = `${HELIOS_BASE}/amnesty?${q.toString()}`;
+  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'amnesty' });
+  if (!r.ok || !r.data || r.data[0] !== '{') return null;
+  let j;
+  try { j = JSON.parse(r.data); } catch { return null; }
+  const am = j && typeof j.sources === 'object' ? j.sources.Amnesty : null;
+  if (!am || typeof am.url !== 'string' || !/^https?:\/\//.test(am.url)) return null;
+  try { if (new URL(am.url).hostname === 'atlantic.bz') return null; } catch { return null; }
+  return { url: am.url, server: 'Amnesty', qualities: [] };
+}
+
 // Title guard (Task 79): the unsigned content path serves DECOY catalog
 // entries (verified live: tmdb 693134 → "Coyote vs. Acme"). Require the
 // returned title to match the requested one (token-overlap, order-free).
@@ -749,9 +849,32 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       return { ...a, body: r.data, parsed: parseMaster(r.data) };
     })();
 
-    const [artemisMaster, aphroditeMaster] = await Promise.all([
+    // — Task 493: Vidbox/Abigail + Amnesty — the bz bundle's plain lanes.
+    // Same master-parse + validate contract as the helios/aphrodite chains;
+    // vidbox carries the API's qualities[] for the REAL HDR/DV face tag.
+    const vidboxChain = (async () => {
+      const v = await resolveVidbox(id, type, season, episode, fetcher, ctx);
+      if (!v) return null;
+      const r = await ftext(v.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'vidbox-master' });
+      if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
+      stashValidatedBody(v.url, r.data);
+      return { ...v, body: r.data, parsed: parseMaster(r.data) };
+    })();
+
+    const amnestyChain = (async () => {
+      const a = await resolveAmnesty(id, type, season, episode, fetcher, ctx);
+      if (!a) return null;
+      const r = await ftext(a.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'amnesty-master' });
+      if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
+      stashValidatedBody(a.url, r.data);
+      return { ...a, body: r.data, parsed: parseMaster(r.data) };
+    })();
+
+    const [artemisMaster, aphroditeMaster, vidboxMaster, amnestyMaster] = await Promise.all([
       withDeadline(heliosChain).then(v => timed('helios', v)),
       withDeadline(aphroditeChain).then(v => timed('aphrodite', v)),
+      withDeadline(vidboxChain).then(v => timed('vidbox', v)),
+      withDeadline(amnestyChain).then(v => timed('amnesty', v)),
     ]);
 
     // Task 60: peraspera payload masters 302 → a YouTube trailer whenever the
@@ -812,8 +935,8 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       // to one retry. rewriteM3u8Urls only propagates origin/hls, so children
       // never carry these params (no child-level re-resolves).
       return `${SELF_ORIGIN}/proxy?url=${encodeURIComponent(u)}` +
-        `&origin=${encodeURIComponent('https://atlantic.st')}` +
-        `&referer=${encodeURIComponent('https://atlantic.st/')}` +
+        `&origin=${encodeURIComponent(ATLANTIC_ORIGIN)}` +
+        `&referer=${encodeURIComponent(`${ATLANTIC_ORIGIN}/`)}` +
         `&hls=1` +
         `&ares=1&aretry=${encodeURIComponent(`${id}:${type}:${season || 0}:${episode || 0}`)}`;
     };
@@ -917,6 +1040,95 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
         console.log(`[Atlantic] aphrodite media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
         if (segOk) {
           push(aphroditeMaster.url, 'Auto', 'Aphrodite — Auto');
+        }
+      }
+    }
+
+    // — Task 493: Vidbox (Abigail) — per-variant cards when the children are
+    // muxed, master card when audio is separate. The qualities[] range tag is
+    // REAL API data (range:"PQ" measured for the 3840x2160 Iron Man face) —
+    // appended ONLY when the tagged quality's height matches the master's top
+    // variant height (a qualities/master mismatch means the master doesn't
+    // carry that rendition — no invented 4K face).
+    if (vidboxMaster && vidboxMaster.parsed) {
+      const { variants, audioTracks, separateAudio } = vidboxMaster.parsed;
+      if (variants.length > 0) {
+        const maxH = variants[0].h;
+        const rangeTag = (q) => {
+          const mh = parseInt(String(q?.resolution || '').split('x')[1], 10);
+          if (!mh || mh !== maxH) return '';
+          if (q.range === 'PQ') return ' · HDR10';
+          if (q.range === 'HLG') return ' · HLG';
+          if (/^(dv|dolby.?vision)$/i.test(String(q.range || ''))) return ' · DV';
+          return '';
+        };
+        const topTag = (vidboxMaster.qualities || []).map(rangeTag).find(Boolean) || '';
+        const audioNote = audioTracks.length > 1
+          ? `, ${audioTracks.length} audio tracks (player audio menu)`
+          : (audioTracks.length === 1 ? ', 1 audio track' : '');
+        if (separateAudio || !isMuxedVariants(vidboxMaster.parsed)) {
+          const topChildOk = variants[0].uri ? await withDeadline(validatePlaylistChild(variants[0].uri, fetcher, ctx)) : false;
+          console.log(`[Atlantic] vidbox top-child validation: ${topChildOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+          if (topChildOk) {
+            push(vidboxMaster.url, qualityLabel(maxH), `${vidboxMaster.server} — Auto (up to ${qualityLabel(maxH)}${topTag})${audioNote}`);
+          }
+        } else {
+          const perH = new Map();
+          for (const v of variants) { if (!perH.has(v.h) || perH.get(v.h).bw < v.bw) perH.set(v.h, v); }
+          const top = [...perH.values()].sort((a, b) => b.h - a.h).slice(0, 4);
+          const verdicts = await Promise.all(top.map(v => withDeadline(validatePlaylistChild(v.uri, fetcher, ctx))));
+          top.forEach((v, i) => {
+            const tag = v.h === maxH ? topTag : '';
+            if (verdicts[i]) push(v.uri, qualityLabel(v.h), `${vidboxMaster.server} — ${qualityLabel(v.h)}${tag}`);
+          });
+        }
+      } else if (/#EXTINF/.test(vidboxMaster.body)) {
+        const firstSeg = vidboxMaster.body.split('\n')
+          .map(l => l.trim()).find(l => l && !l.startsWith('#'));
+        let segUrl = null;
+        try { if (firstSeg) segUrl = new URL(firstSeg, vidboxMaster.url).href; } catch { segUrl = null; }
+        const segOk = !treeHasPlaceholderSegments(vidboxMaster.body, vidboxMaster.url) && !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
+        console.log(`[Atlantic] vidbox media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+        if (segOk) {
+          push(vidboxMaster.url, 'Auto', `${vidboxMaster.server} — Auto`);
+        }
+      }
+    }
+
+    // — Task 493: Amnesty — same validation law (catalog lane, often 404 =
+    // not cataloged; a REAL answer, not an error). Muxed-per-variant ship,
+    // master card when audio separates.
+    if (amnestyMaster && amnestyMaster.parsed) {
+      const { variants, audioTracks, separateAudio } = amnestyMaster.parsed;
+      if (variants.length > 0) {
+        const maxH = variants[0].h;
+        const audioNote = audioTracks.length > 1
+          ? `, ${audioTracks.length} audio tracks (player audio menu)`
+          : (audioTracks.length === 1 ? ', 1 audio track' : '');
+        if (separateAudio || !isMuxedVariants(amnestyMaster.parsed)) {
+          const topChildOk = variants[0].uri ? await withDeadline(validatePlaylistChild(variants[0].uri, fetcher, ctx)) : false;
+          console.log(`[Atlantic] amnesty top-child validation: ${topChildOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+          if (topChildOk) {
+            push(amnestyMaster.url, qualityLabel(maxH), `${amnestyMaster.server} — Auto (up to ${qualityLabel(maxH)})${audioNote}`);
+          }
+        } else {
+          const perH = new Map();
+          for (const v of variants) { if (!perH.has(v.h) || perH.get(v.h).bw < v.bw) perH.set(v.h, v); }
+          const top = [...perH.values()].sort((a, b) => b.h - a.h).slice(0, 4);
+          const verdicts = await Promise.all(top.map(v => withDeadline(validatePlaylistChild(v.uri, fetcher, ctx))));
+          top.forEach((v, i) => {
+            if (verdicts[i]) push(v.uri, qualityLabel(v.h), `${amnestyMaster.server} — ${qualityLabel(v.h)}`);
+          });
+        }
+      } else if (/#EXTINF/.test(amnestyMaster.body)) {
+        const firstSeg = amnestyMaster.body.split('\n')
+          .map(l => l.trim()).find(l => l && !l.startsWith('#'));
+        let segUrl = null;
+        try { if (firstSeg) segUrl = new URL(firstSeg, amnestyMaster.url).href; } catch { segUrl = null; }
+        const segOk = !treeHasPlaceholderSegments(amnestyMaster.body, amnestyMaster.url) && !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
+        console.log(`[Atlantic] amnesty media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+        if (segOk) {
+          push(amnestyMaster.url, 'Auto', `${amnestyMaster.server} — Auto`);
         }
       }
     }
