@@ -179,6 +179,58 @@ const HELIOS_KEY_V2_HEX = '117c358bcfcaf8fe2cfca57c9d2238a300e1c4de2efb83a5012ba
 //     without). The addon's febbox rungs serve OTHER consumers' shapes; no
 //     verified mapping exists — lane NOT added (only-add-if-it-works law).
 const VIDBOX_REF_X = `${ATLANTIC_ORIGIN}/?x=movy.sx`;
+// Task 494 (owner: "Artemis and Aphrodite's servers from Atlantic source also
+// works perfectly with upto 4k streams in site, do check and fix") — the bz
+// bundle's player lists ELEVEN servers (index-BKHG9IfA.js: aphrodite, theia,
+// vespera, abigail, helios, chione, lyra, moscow, silvia, amnesty, horcrux
+// + login-bound aurora + key-bound andromeda). "Artemis" is the historic
+// addon label of the primary lane (Task 60-86 era cards) — the current
+// bundle carries ZERO artemis references (grep-verified; also none on the
+// movy.sx frontend), so the ask maps to: cover EVERY shippable site lane at
+// its real quality. Task 494 measured lane verdicts (scripts/task494_*.mjs,
+// sandbox + Render-egress via /proxy):
+//
+//   ADDED (all validated live, master+child parse from our IP):
+//   Moscow — GET stream.hls.lol/moscow?tmdbId&type[&seasonId&episodeId] →
+//     sources.Moscow.url; "ms_<hex>" payloads = AES-256-GCM(iv12||ct||tag)
+//     with the bundle key below → edge-NN.transcode.cfd masters (movie+tv
+//     measured; 480p-1080p ladders; children 200 media-ok).
+//   Silvia — GET it.hls.lol/resolve?… → found:true && sources.Vixsrc.url →
+//     route.transcode.cfd masters (Render-egress verified 200 via /proxy).
+//   Theia — GET lightspeed.hls.lol/v1/source?type&tmdbId&provider=light
+//     [&season&episode] → {playlist, subtitles[]} — the 4K lane (GoT master
+//     measured 640x360→3840x2160 + 3 real WEBVTT en captions, 34KB) and a
+//     per-title cache (404 {"error":"not_cached"} = honest no-card).
+//   AnimeGG — GET anime.hls.lol/animegg?anilistId&episode&lang=sub|dub&… →
+//     found:{url(kind mp4, indiacdn.sbs/mp4-proxy), audioLang ja|en, quality
+//     1080, qualities[{height}]}. Payload measured 206 video/mp4 ftyp bytes
+//     WITH UA+Referer; 429 headerless → /proxy-wrapped (no hls=1 — mp4 relay,
+//     Range forwarded by the proxy). anilistId comes from a GUARDED AniList
+//     GraphQL search (exact normalized title match + S1-only episode mapping
+//     + episode-count guard, 24h cache, fail-open: no match → no cards, the
+//     TV path stays untouched — Task 452 vidly matcher doctrine).
+//   Aphrodite — the SAME /content path we already ride now also carries
+//     subtitles[] per-title (measured present/absent by title); mapped to
+//     cards when present (vtt/srt, forced/SDH labels, site OK() semantics).
+//
+//   NOT ADDED (measured, documented so no audit re-adds them):
+//   Vespera — stream.hls.lol/shegu: 503 {"error":"disabled"} from sandbox AND
+//     the Tik hm-decoy from Render egress → lane disabled upstream.
+//   Chione — dash.hls.lol/resolve (title+year params): tracks[] are DASH
+//     .mpd (CloudFront-signed sacdn.hakunaymatata.com) — DASH is unplayable
+//     through the addon's HLS player pipeline (Stremio/mpv/AVPlayer) → skip.
+//   Lyra — stream.hls.lol/mbox: same DASH shape via mbox/mpd gateway
+//     (schooling.cfd hm-decoy infrastructure inside the q-blob) → skip.
+//   Helios-v2 — the bundle's NEW POST /helios/decode flow needs
+//     api.wecollege.net/seed which CF-403s BOTH egresses (measured via
+//     /proxy from Render) → the legacy GET /helios (still answering,
+//     production-verified at v1.9.295) stays our Helios path.
+//   Aurora — X-Febbox-Token login-bound (Task 493); Andromeda —
+//     X-Download-Key user-bound; Horcrux — CF-1027 datacenter-gated (Task 493).
+const MOSCOW_KEY_HEX = '55060a042823f51a94c296894a58a0db15f3baef807155140983083fa799ef47';
+const IT_BASE = 'https://it.hls.lol';
+const THEIA_BASE = 'https://lightspeed.hls.lol';
+const ANIME_BASE = 'https://anime.hls.lol';
 // Legacy Task 86 key kept for old-payload windows (ns_ prefix).
 const NESTEROV_KEY_HEX = 'e4b8a1d6f2c9037b5a8e4d1c6f9b2085a7c3e9f6d1b4a8c2e5f7a0d3b6c9e2f5';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -262,13 +314,15 @@ void isDatacenterGated;
 // resolve storms past AbortSignal deadlines (the documented DNS-stall class —
 // Task 55 measured it killing the natsuki stage at 2×5s while the Fetcher path
 // returned 48 items in <1s). Bare fetch remains the fallback (local tooling).
-async function ftext(url, { headers = {}, timeoutMs = MASTER_TIMEOUT_MS, fetcher, ctx, attempts = 2, tag = '' } = {}) {
-  // → { ok, status, data } — never throws
+async function ftext(url, { headers = {}, timeoutMs = MASTER_TIMEOUT_MS, fetcher, ctx, attempts = 2, tag = '', method, data } = {}) {
+  // → { ok, status, data } — never throws. Task 494: method/data passthrough
+  // added for the AniList GraphQL POST (AniList answers GET with 404 —
+  // measured); GET callers are byte-identical (undefined method/data).
   for (let i = 0; i < attempts; i++) {
     if (i > 0) await new Promise(r => setTimeout(r, 400));
     if (fetcher && ctx) {
       try {
-        const r = await fetcher.fetchWithTimeout(ctx, new URL(url), { timeout: timeoutMs, headers });
+        const r = await fetcher.fetchWithTimeout(ctx, new URL(url), { timeout: timeoutMs, headers, ...(method ? { method } : {}), ...(data ? { data } : {}) });
         return { ok: r.status >= 200 && r.status < 300, status: r.status, data: String(r.data || '') };
       } catch (e) {
         const status = e?.statusCode || 0;
@@ -280,9 +334,9 @@ async function ftext(url, { headers = {}, timeoutMs = MASTER_TIMEOUT_MS, fetcher
       }
     }
     try {
-      const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
-      const data = await boundedFetchText(res)
-      return { ok: res.ok, status: res.status, data };
+      const res = await fetch(url, { method, body: data, headers, signal: AbortSignal.timeout(timeoutMs) });
+      const data2 = await boundedFetchText(res)
+      return { ok: res.ok, status: res.status, data: data2 };
     } catch (e) {
       console.log(`[Atlantic] fetch fail${tag ? ` (${tag})` : ''} attempt ${i + 1}/${attempts}: ${e?.message || e} (${url.slice(0, 70)})`);
     }
@@ -612,7 +666,200 @@ async function resolveAphrodite(tmdbId, type, season, episode, fetcher, ctx, exp
   const url = (typeof j.hls === 'string' && j.hls) ||
     (typeof j.url === 'string' && /^https?:\/\//.test(j.url) ? j.url : '');
   if (!url || !/^https?:\/\//.test(url)) return null;
-  return { url, server: 'Aphrodite', title: typeof j.title === 'string' ? j.title : '' };
+  // Task 494: per-title captions — the site maps j.subtitles through OK()
+  // (language/url/format vtt|srt/label with forced+SDH detection). Keep the
+  // same semantics; cards attach them raw ({id,url,lang}) and nuvioHelpers
+  // enforces the public-https name policy at the scraper→wrapper boundary.
+  return {
+    url,
+    server: 'Aphrodite',
+    title: typeof j.title === 'string' ? j.title : '',
+    subtitles: mapAphroditeSubs(j.subtitles),
+  };
+}
+
+// Task 494 — site OK() semantics: keep url+language rows, forced rows last,
+// SDH/CC/hearing/(hi) flagged. Raw shape for nuvioHelpers passthrough.
+const APH_SUB_SDH_RE = /(sdh|cc|hearing|hi)/i;
+const APH_SUB_FORCED_RE = /forced/i;
+function mapAphroditeSubs(raw) {
+  if (!Array.isArray(raw)) return [];
+  const rows = raw.filter(s => s && typeof s.url === 'string' && s.url && typeof s.language === 'string' && s.language);
+  const rank = (s) => (APH_SUB_FORCED_RE.test(s.label ?? '') ? 2 : 0) + (APH_SUB_SDH_RE.test(s.label ?? '') ? 1 : 0);
+  return rows
+    .map((s, index) => ({ s, index }))
+    .sort((a, b) => rank(a.s) - rank(b.s) || a.index - b.index)
+    .map(({ s }) => ({
+      id: `ap:${s.id ?? s.url}`.slice(0, 8),
+      url: s.url,
+      lang: s.language.toLowerCase(),
+    }));
+}
+
+// Task 494 — Moscow: plain GET /moscow → sources.Moscow.url; ms_ payloads
+// decrypt with the bundle key (same AES-256-GCM shape as hl_).
+function moscowPayloadDecrypt(url) {
+  if (!url.startsWith('ms_')) return url;
+  const blob = Buffer.from(url.slice(3), 'hex');
+  if (blob.length < 29) throw new Error('moscow payload too short');
+  const d = crypto.createDecipheriv('aes-256-gcm', Buffer.from(MOSCOW_KEY_HEX, 'hex'), blob.subarray(0, 12));
+  d.setAuthTag(blob.subarray(blob.length - 16));
+  return Buffer.concat([d.update(blob.subarray(12, blob.length - 16)), d.final()]).toString('utf8');
+}
+
+function plainLaneParams(tmdbId, type, season, episode) {
+  const q = new URLSearchParams();
+  q.set('tmdbId', String(tmdbId));
+  q.set('type', type);
+  if (type === 'tv') {
+    q.set('seasonId', String(season || 1));
+    q.set('episodeId', String(episode || 1));
+  }
+  return q.toString();
+}
+
+async function resolveMoscow(tmdbId, type, season, episode, fetcher, ctx) {
+  const url = `${HELIOS_BASE}/moscow?${plainLaneParams(tmdbId, type, season, episode)}`;
+  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'moscow' });
+  if (!r.ok || !r.data || r.data[0] !== '{') return null;
+  let j;
+  try { j = JSON.parse(r.data); } catch { return null; }
+  const raw = j && typeof j.sources === 'object' ? j.sources.Moscow?.url : null;
+  if (typeof raw !== 'string' || !raw) return null;
+  let u;
+  try { u = moscowPayloadDecrypt(raw); } catch (e) { console.log(`[Atlantic] moscow decrypt failed: ${e?.message || e}`); return null; }
+  if (!/^https?:\/\//.test(u)) return null;
+  try { if (new URL(u).hostname === 'atlantic.bz') return null; } catch { return null; }
+  return { url: u, server: 'Moscow' };
+}
+
+// Task 494 — Silvia: GET it.hls.lol/resolve → found:true && sources.Vixsrc.url
+// (Render-egress verified 200; no signing, plain bz referer).
+async function resolveSilvia(tmdbId, type, season, episode, fetcher, ctx) {
+  const url = `${IT_BASE}/resolve?${plainLaneParams(tmdbId, type, season, episode)}`;
+  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'silvia' });
+  if (!r.ok || !r.data || r.data[0] !== '{') return null;
+  let j;
+  try { j = JSON.parse(r.data); } catch { return null; }
+  if (j?.found !== true) return null;
+  const u = j && typeof j.sources === 'object' ? j.sources.Vixsrc?.url : null;
+  if (typeof u !== 'string' || !/^https?:\/\//.test(u)) return null;
+  try { if (new URL(u).hostname === 'atlantic.bz') return null; } catch { return null; }
+  return { url: u, server: 'Silvia' };
+}
+
+// Task 494 — Theia: GET lightspeed/v1/source (provider=light) → {playlist,
+// subtitles[]} — the 4K lane. 404 {"error":"not_cached"} = per-title cache
+// miss (a REAL answer, not an error — honest no-card like Amnesty 404).
+// Subtitles are REAL WEBVTT (measured 34KB en) but referer-gated (403
+// headerless) → each URL rides the addon /proxy with bz origin/referer
+// injected (players fetch captions from our own origin — no header support
+// needed, the exact wrap law of every card in this source).
+async function resolveTheia(tmdbId, type, season, episode, fetcher, ctx) {
+  const q = new URLSearchParams();
+  q.set('type', type);
+  q.set('tmdbId', String(tmdbId));
+  q.set('provider', 'light');
+  if (type === 'tv') {
+    q.set('season', String(season || 1));
+    q.set('episode', String(episode || 1));
+  }
+  const url = `${THEIA_BASE}/v1/source?${q.toString()}`;
+  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'theia' });
+  if (!r.ok || !r.data || r.data[0] !== '{') return null;
+  let j;
+  try { j = JSON.parse(r.data); } catch { return null; }
+  if (typeof j?.playlist !== 'string' || !/^https?:\/\//.test(j.playlist)) return null;
+  const subs = Array.isArray(j.subtitles)
+    ? j.subtitles
+      .filter(s => s && typeof s.url === 'string' && /^https?:\/\//.test(s.url) && typeof s.language === 'string' && s.language)
+      .map(s => ({ id: `th:${s.id ?? s.url}`.slice(0, 8), url: s.url, lang: s.language.toLowerCase() }))
+    : [];
+  return { url: j.playlist, server: 'Theia', subtitles: subs };
+}
+
+// ─── Task 494: AnimeGG (anime sub/dub lanes with REAL audioLang metadata) ───
+// The site feeds AniList media objects; our requests are TMDB-shaped. A
+// WRONG anilist id would ship wrong-title streams, so the mapping is a
+// GUARDED exact-title search (Task 452 vidly doctrine): AniList SEARCH_MATCH
+// candidates must normalized-exact-match the TMDB title against
+// romaji/english/native (+ synonyms param below carries them upstream), and
+// only season-1 requests map episodes (TMDB anime S1 = AniList absolute
+// episode for the shows where the mapping is unambiguous; S≥2 carries the
+// One Piece-class drift → the lane honestly skips rather than guesses).
+// Fail-open everywhere: any mismatch/block → no animegg cards, TV lanes
+// unaffected. 24h per-tmdb cache.
+const ANILIST_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const anilistCache = new Map(); // tmdbKey -> { media, at } — media null = known-no-match (negative cache)
+function normTitle(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+// Pure + unit-testable: a candidate matches ONLY when one of its own title
+// faces normalized-equals the requested title. Never fuzzy, never partial.
+function matchAnilistCandidate(cands, title) {
+  const nt = normTitle(title);
+  if (!nt) return null;
+  return (Array.isArray(cands) ? cands : []).find(m => m && [m.romaji, m.english, m.native, ...(Array.isArray(m.synonyms) ? m.synonyms : [])]
+    .some(t => normTitle(t) === nt)) || null;
+}
+async function anilistSearchAnime(title, fetcher, ctx) {
+  const query = 'query ($s:String){ Page(perPage:8){ media(search:$s, type:ANIME, sort:SEARCH_MATCH){ id idMal romaji english native synonyms episodes format } } }';
+  const r = await ftext('https://graphql.anilist.co', {
+    method: 'POST',
+    headers: { 'User-Agent': UA, 'Accept': 'application/json', 'Content-Type': 'application/json' },
+    data: JSON.stringify({ query, variables: { s: String(title || '') } }),
+    timeoutMs: 9000, fetcher, ctx, attempts: 1, tag: 'anilist',
+  });
+  if (!r.ok || !r.data || r.data[0] !== '{') return [];
+  try { return JSON.parse(r.data)?.data?.Page?.media || []; } catch { return []; }
+}
+async function resolveAnilistForTmdb(id, type, season, preloaded, fetcher, ctx) {
+  const key = `${id}:${type}:${season || 0}`;
+  const hit = anilistCache.get(key);
+  if (hit && Date.now() - hit.at < ANILIST_CACHE_TTL_MS) return hit.media;
+  const title = String(preloaded?.title || '').trim();
+  let media = null;
+  try {
+    if (title && type === 'tv' && (season || 1) === 1) {
+      const cands = await anilistSearchAnime(title, fetcher, ctx);
+      media = matchAnilistCandidate(cands, title);
+      if (media) console.log(`[Atlantic] anilist match: ${media.id} "${media.romaji}" (${media.format}, ep${media.episodes ?? '?'})`);
+      else console.log(`[Atlantic] anilist: no exact match for "${title}" (${cands.length} candidates) — animegg skipped`);
+    }
+  } catch (e) {
+    console.log(`[Atlantic] anilist search failed (${e?.message || e}) — animegg skipped`);
+    media = null;
+  }
+  anilistCache.set(key, { media, at: Date.now() });
+  return media;
+}
+
+// lang: 'sub' | 'dub'. Response: {url(kind mp4), audioLang, quality,
+// qualities, subtitles, audioTracks, expiresAt}. 404 = not cataloged.
+const AUDIO_LANG_LABEL = { ja: 'Japanese', en: 'English' };
+async function resolveAnimegg(anilist, episode, lang, fetcher, ctx) {
+  const q = new URLSearchParams();
+  q.set('anilistId', String(anilist.id));
+  q.set('episode', String(episode || 1));
+  q.set('lang', lang);
+  if (anilist.idMal) q.set('malId', String(anilist.idMal));
+  if (anilist.english) q.set('english', String(anilist.english));
+  if (anilist.romaji) q.set('romaji', String(anilist.romaji));
+  if (anilist.native) q.set('native', String(anilist.native));
+  if (anilist.episodes) q.set('episodes', String(anilist.episodes));
+  if (anilist.format) q.set('format', String(anilist.format));
+  const url = `${ANIME_BASE}/animegg?${q.toString()}`;
+  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'animegg' });
+  if (!r.ok || !r.data || r.data[0] !== '{') return null;
+  let j;
+  try { j = JSON.parse(r.data); } catch { return null; }
+  if (j?.found !== true || typeof j.url !== 'string' || !/^https?:\/\//.test(j.url) || j.kind !== 'mp4') return null;
+  return {
+    url: j.url,
+    audioLang: typeof j.audioLang === 'string' ? j.audioLang : (lang === 'dub' ? 'en' : 'ja'),
+    quality: j.quality ?? null,
+    subs: Array.isArray(j.subtitles) ? j.subtitles : [],
+  };
 }
 
 // ─── Master playlist parsing ───
@@ -754,6 +1001,50 @@ function qualityLabel(h) {
   return 'Auto';
 }
 
+// Task 494 — shared card assembly for the new plain lanes (Moscow/Silvia/
+// Theia). Byte-for-byte the SAME validation law as the helios/vidbox/
+// amnesty blocks: separate-audio (or non-muxed) masters ship ONE master
+// card (children are video-only renditions there — bare variant URLs would
+// be silent), muxed ladders ship per-variant cards (top 4, per-height best
+// bandwidth), flat media playlists (no #EXT-X-STREAM-INF, Task 71 class)
+// validate the whole tree for placeholders + first segment by magic bytes.
+async function assemblePlainMasterCards(m, { push, withDeadline, fetcher, ctx, t0, label }) {
+  if (!m || !m.parsed) return;
+  const { variants, audioTracks, separateAudio } = m.parsed;
+  if (variants.length > 0) {
+    const maxH = variants[0].h;
+    const audioNote = audioTracks.length > 1
+      ? `, ${audioTracks.length} audio tracks (player audio menu)`
+      : (audioTracks.length === 1 ? ', 1 audio track' : '');
+    if (separateAudio || !isMuxedVariants(m.parsed)) {
+      const topChildOk = variants[0].uri ? await withDeadline(validatePlaylistChild(variants[0].uri, fetcher, ctx)) : false;
+      console.log(`[Atlantic] ${label} top-child validation: ${topChildOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+      if (topChildOk) {
+        push(m.url, qualityLabel(maxH), `${m.server} — Auto (up to ${qualityLabel(maxH)})${audioNote}`);
+      }
+    } else {
+      const perH = new Map();
+      for (const v of variants) { if (!perH.has(v.h) || perH.get(v.h).bw < v.bw) perH.set(v.h, v); }
+      const top = [...perH.values()].sort((a, b) => b.h - a.h).slice(0, 4);
+      const verdicts = await Promise.all(top.map(v => withDeadline(validatePlaylistChild(v.uri, fetcher, ctx))));
+      top.forEach((v, i) => {
+        if (verdicts[i]) push(v.uri, qualityLabel(v.h), `${m.server} — ${qualityLabel(v.h)}`);
+      });
+    }
+  } else if (/#EXTINF/.test(m.flatBody || m.body || '')) {
+    const flatBody = m.flatBody || m.body || '';
+    const firstSeg = flatBody.split('\n')
+      .map(l => l.trim()).find(l => l && !l.startsWith('#'));
+    let segUrl = null;
+    try { if (firstSeg) segUrl = new URL(firstSeg, m.url).href; } catch { segUrl = null; }
+    const segOk = !treeHasPlaceholderSegments(flatBody, m.url) && !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
+    console.log(`[Atlantic] ${label} media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+    if (segOk) {
+      push(m.url, 'Auto', `${m.server} — Auto`);
+    }
+  }
+}
+
 // ─── TMDB fallback (wrapper normally preloads title/year/imdbId) ───
 async function getTmdbMeta(tmdbId, mediaType, fetcher, ctx) {
   const type = mediaType === 'tv' ? 'tv' : 'movie';
@@ -870,11 +1161,66 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       return { ...a, body: r.data, parsed: parseMaster(r.data) };
     })();
 
-    const [artemisMaster, aphroditeMaster, vidboxMaster, amnestyMaster] = await Promise.all([
+    // — Task 494: Moscow / Silvia / Theia — the bz bundle's additional plain
+    // lanes, same master-parse + validate contract; theia carries per-title
+    // VTT captions (wrapped at card assembly, SELF_ORIGIN is known there).
+    const moscowChain = (async () => {
+      const v = await resolveMoscow(id, type, season, episode, fetcher, ctx);
+      if (!v) return null;
+      const r = await ftext(v.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'moscow-master' });
+      if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
+      stashValidatedBody(v.url, r.data);
+      return { ...v, body: r.data, parsed: parseMaster(r.data), flatBody: r.data };
+    })();
+
+    const silviaChain = (async () => {
+      const v = await resolveSilvia(id, type, season, episode, fetcher, ctx);
+      if (!v) return null;
+      const r = await ftext(v.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'silvia-master' });
+      if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
+      stashValidatedBody(v.url, r.data);
+      return { ...v, body: r.data, parsed: parseMaster(r.data), flatBody: r.data };
+    })();
+
+    const theiaChain = (async () => {
+      const v = await resolveTheia(id, type, season, episode, fetcher, ctx);
+      if (!v) return null;
+      const r = await ftext(v.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'theia-master' });
+      if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
+      stashValidatedBody(v.url, r.data);
+      return { ...v, body: r.data, parsed: parseMaster(r.data), flatBody: r.data };
+    })();
+
+    // — Task 494: AnimeGG sub/dub — guarded AniList mapping first (fail-open),
+    // then both audio faces resolved in parallel; payloads validate by magic
+    // probe before any card ships.
+    const animeggChain = (async () => {
+      if (type !== 'tv') return null;
+      const anilist = await resolveAnilistForTmdb(id, type, season, preloaded, fetcher, ctx);
+      if (!anilist) return null;
+      const ep = episode || 1;
+      // Drift guard: a TMDB episode beyond the AniList run length is exactly
+      // the One Piece-class absolute-episode drift — skip rather than guess.
+      if (anilist.episodes && ep > anilist.episodes) {
+        console.log(`[Atlantic] animegg: ep${ep} > anilist run ${anilist.episodes} — skipping (drift guard)`);
+        return null;
+      }
+      const [sub, dub] = await Promise.all([
+        resolveAnimegg(anilist, ep, 'sub', fetcher, ctx).catch(() => null),
+        resolveAnimegg(anilist, ep, 'dub', fetcher, ctx).catch(() => null),
+      ]);
+      return { sub, dub };
+    })();
+
+    const [artemisMaster, aphroditeMaster, vidboxMaster, amnestyMaster, moscowMaster, silviaMaster, theiaMaster, animegg] = await Promise.all([
       withDeadline(heliosChain).then(v => timed('helios', v)),
       withDeadline(aphroditeChain).then(v => timed('aphrodite', v)),
       withDeadline(vidboxChain).then(v => timed('vidbox', v)),
       withDeadline(amnestyChain).then(v => timed('amnesty', v)),
+      withDeadline(moscowChain).then(v => timed('moscow', v)),
+      withDeadline(silviaChain).then(v => timed('silvia', v)),
+      withDeadline(theiaChain).then(v => timed('theia', v)),
+      withDeadline(animeggChain).then(v => timed('animegg', v)),
     ]);
 
     // Task 60: peraspera payload masters 302 → a YouTube trailer whenever the
@@ -943,12 +1289,23 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
 
     const streams = [];
     const seen = new Set();
-    const push = (url, quality, title, ipGated = false) => {
+    // Task 494: wrapPlain — plain /proxy wrap (origin+referer ONLY, no hls=1
+    // tree rewrite, no ares re-resolve) for NON-HLS payloads: AnimeGG mp4
+    // (429 headerless, measured; the proxy forwards the player's Range) and
+    // Theia VTT captions (403 headerless, measured). The HLS self-heal
+    // machinery must never touch a byte-relay fetch.
+    const wrapPlainProxy = (u) => {
+      if (!SELF_ORIGIN || !u) return u;
+      return `${SELF_ORIGIN}/proxy?url=${encodeURIComponent(u)}` +
+        `&origin=${encodeURIComponent(ATLANTIC_ORIGIN)}` +
+        `&referer=${encodeURIComponent(`${ATLANTIC_ORIGIN}/`)}`;
+    };
+    const push = (url, quality, title, ipGated = false, wrapPlain = false) => {
       if (!url || !/^https?:\/\//.test(url)) return;
-      const finalUrl = wrapArtemis(url);
+      const finalUrl = wrapPlain ? wrapPlainProxy(url) : wrapArtemis(url);
       if (seen.has(finalUrl)) return;
       seen.add(finalUrl);
-      streams.push({
+      const card = {
         url: finalUrl,
         quality,
         title,
@@ -958,7 +1315,9 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
         // the old ipGated→direct-with-headers mapping no longer applies (a
         // /proxy URL cannot match the raw stream map in the wrapper, and
         // proxy-injected headers work from any player).
-      });
+      };
+      streams.push(card);
+      return card;
     };
 
     // — Artemis (Orbit/Nova) —
@@ -1020,6 +1379,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     }
 
     // — Aphrodite —
+    const aphroditeCardStart = streams.length;
     if (aphroditeMaster && aphroditeMaster.parsed) {
       const { variants, audioTracks } = aphroditeMaster.parsed;
       if (variants.length > 0) {
@@ -1044,7 +1404,15 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       }
     }
 
-    // — Task 493: Vidbox (Abigail) — per-variant cards when the children are
+    // Task 494: per-title captions measured on the /content response —
+    // attach (site OK() ordering preserved by mapAphroditeSubs) to every
+    // card the block above pushed.
+    if (aphroditeMaster?.subtitles?.length && streams.length > aphroditeCardStart) {
+      for (let i = aphroditeCardStart; i < streams.length; i++) streams[i].subtitles = aphroditeMaster.subtitles;
+      console.log(`[Atlantic] aphrodite: ${aphroditeMaster.subtitles.length} captions attached to ${streams.length - aphroditeCardStart} cards`);
+    }
+
+    // — Task 494: Vidbox (Abigail) — per-variant cards when the children are
     // muxed, master card when audio is separate. The qualities[] range tag is
     // REAL API data (range:"PQ" measured for the 3840x2160 Iron Man face) —
     // appended ONLY when the tagged quality's height matches the master's top
@@ -1133,6 +1501,47 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       }
     }
 
+    // — Task 494: Moscow / Silvia / Theia — the new plain lanes through the
+    // SAME validation law as helios/vidbox/amnesty (shared helper). The three
+    // run in PARALLEL (each is a child-validation chain — serial awaits were
+    // measured eating the shared deadline: GoT theia 4K child expired at
+    // 10.5s behind a 6.5s silvia timeout). theia's REAL per-title captions
+    // (referer-gated upstream, measured 403 headerless) ride wrapPlainProxy
+    // onto ITS OWN cards only (per-lane collector — an interleaved parallel
+    // push makes index-window attribution racy).
+    const theiaCards = [];
+    await Promise.all([
+      assemblePlainMasterCards(moscowMaster, { push, withDeadline, fetcher, ctx, t0, label: 'moscow' }),
+      assemblePlainMasterCards(silviaMaster, { push, withDeadline, fetcher, ctx, t0, label: 'silvia' }),
+      assemblePlainMasterCards(theiaMaster, {
+        push: (u, q, t) => { const c = push(u, q, t); if (c) theiaCards.push(c); return c; },
+        withDeadline, fetcher, ctx, t0, label: 'theia',
+      }),
+    ]);
+    if (theiaMaster?.subtitles?.length && theiaCards.length) {
+      const wrappedSubs = theiaMaster.subtitles.map(s => ({ ...s, url: wrapPlainProxy(s.url) }));
+      for (const c of theiaCards) c.subtitles = wrappedSubs;
+      console.log(`[Atlantic] theia: ${wrappedSubs.length} wrapped captions attached to ${theiaCards.length} cards`);
+    }
+
+    // — Task 494: AnimeGG sub/dub — REAL audio-language faces from the API
+    // (audioLang ja|en measured), mp4 payloads magic-probed then shipped
+    // through the PLAIN proxy wrap (headerless 429 measured; no hls=1/ares
+    // on an mp4 byte relay).
+    if (animegg && (animegg.sub || animegg.dub)) {
+      for (const [face, v] of [['Sub', animegg.sub], ['Dub', animegg.dub]]) {
+        if (!v) continue;
+        const magicOk = await withDeadline(probeSegmentMagic(v.url));
+        if (!magicOk) {
+          console.log(`[Atlantic] animegg ${face} payload failed magic probe — dropped`);
+          continue;
+        }
+        const qLabel = v.quality ? qualityLabel(parseInt(String(v.quality), 10) || 0) : 'Auto';
+        const langName = AUDIO_LANG_LABEL[v.audioLang] || v.audioLang || '';
+        push(v.url, qLabel, `AnimeGG — ${face}${langName ? ` · ${langName} audio` : ''}`, false, true);
+      }
+    }
+
     // 4K first (Stremio renders cards top-down)
     streams.sort((a, b) => {
       const rank = (q) => { const m = /(\d{3,4})/.exec(String(q)); return m ? parseInt(m[1], 10) : 0; };
@@ -1148,4 +1557,6 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
 
 // Task 287: treeHasPlaceholderSegments/isPlaceholderSegmentUrl exported for
 // unit tests + the play-time proxy guard's documentation value (pure helpers).
-module.exports = { getStreams, gateReset, takeValidatedBody, treeHasPlaceholderSegments, isPlaceholderSegmentUrl };
+// Task 494: + the new-lane pure faces (ms_ decrypt, caption mapping, AniList
+// matcher) so the unit battery pins them without network.
+module.exports = { getStreams, gateReset, takeValidatedBody, treeHasPlaceholderSegments, isPlaceholderSegmentUrl, moscowPayloadDecrypt, mapAphroditeSubs, normTitle, matchAnilistCandidate, parseMaster };
