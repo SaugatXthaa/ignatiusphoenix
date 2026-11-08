@@ -160,6 +160,8 @@ export class BollyFlix extends Source {
         url,
         meta: {
           countryCodes: [CountryCode.multi, CountryCode.hi, CountryCode.en],
+          // Task 498: profile face — §10 replaces extras with real release-text tokens
+          staticAudioFace: true,
           title: displayTitle,
           sourceId: this.id,
           sourceLabel: this.label,

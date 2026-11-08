@@ -476,6 +476,9 @@ export class IMDBPlay extends Source {
           format: Format.hls,
           meta: {
             countryCodes,
+            // Task 498: profile face — §10 replaces extras with the real tokens (the
+            // measured per-title `language` field rides in the title text)
+            staticAudioFace: true,
             title: `${title} — [IMDBPlay ${height}p ${sourceType} ${codec} ${language}]${audioTag}`,
             sourceId: this.id,
             sourceLabel: this.label,

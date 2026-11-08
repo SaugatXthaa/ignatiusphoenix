@@ -210,7 +210,13 @@ export class KatDrama extends Source {
     for (const r of results) {
       const m = deduped.find((s) => s.url === r.url.href);
       if (!m) continue;
-      if (m._countryCodes) r.meta.countryCodes = m._countryCodes;
+      if (m._countryCodes) {
+        r.meta.countryCodes = m._countryCodes;
+        // Task 498: the map is a 2-language profile (English/Hindi only) — §10
+        // replaces extras with the real release-text tokens (the per-title
+        // detectAudio audioLabel rides in the display title)
+        r.meta.staticAudioFace = true;
+      }
       if (m._sourceType) r.meta.sourceType = m._sourceType;
       if (m._codec) r.meta.codec = m._codec;
       if (m._hdr) r.meta.hdr = m._hdr;

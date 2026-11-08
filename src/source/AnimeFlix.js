@@ -128,6 +128,8 @@ export class AnimeFlix extends Source {
         url: new URL(directIframe),
         meta: {
           countryCodes: [CountryCode.multi, CountryCode.ja],
+          // Task 498: profile face — §10 replaces extras with real release-text tokens
+          staticAudioFace: true,
           title: cardTitle,
           // Don't pass vidking for anime — speedracelight returns wrong content
         },
@@ -152,7 +154,7 @@ export class AnimeFlix extends Source {
           seenUrls.add(url);
           results.push({
             url: new URL(url),
-            meta: { countryCodes: [CountryCode.multi, CountryCode.ja], title: cardTitle },
+            meta: { countryCodes: [CountryCode.multi, CountryCode.ja], staticAudioFace: true, title: cardTitle },
           });
         }
       } catch { /* skip invalid base64 */ }

@@ -203,6 +203,8 @@ export class Cinecat extends Source {
       sourceId: this.id,
       sourceLabel: this.label,
       countryCodes: isAnime ? [CountryCode.multi, CountryCode.ja] : [CountryCode.multi, CountryCode.en],
+      // Task 498: profile face (not per-title measured) — §10 replaces extras with real release-text tokens
+      staticCountryCodes: true,
       ctx,
     });
   }

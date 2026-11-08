@@ -78,6 +78,8 @@ export class AniMoTVSlash extends Source {
       sourceId: this.id,
       sourceLabel: this.label,
       countryCodes: [CountryCode.multi, CountryCode.ja, CountryCode.en],
+      // Task 498: profile face (not per-title measured) — §10 replaces extras with real release-text tokens
+      staticCountryCodes: true,
       ctx,
     });
   }

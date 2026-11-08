@@ -157,6 +157,8 @@ export class Vidly extends Source {
       sourceId: this.id,
       sourceLabel: this.label,
       countryCodes: baseCountryCodes,
+      // Task 498: profile face (not per-title measured) — §10 replaces extras with real release-text tokens
+      staticCountryCodes: true,
       ctx,
     });
 

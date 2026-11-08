@@ -174,6 +174,8 @@ export class Dexter extends Source {
       format: Format.hls,
       meta: {
         countryCodes: [CountryCode.multi, CountryCode.en],
+        // Task 498: profile face — §10 replaces extras with real release-text tokens
+        staticAudioFace: true,
         title,
         sourceId: this.id,
         sourceLabel: this.label,

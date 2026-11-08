@@ -89,7 +89,11 @@ export class AniSnatch extends Source {
     this.id = 'anisnatch';
     this.label = 'AniSnatch';
     this.contentTypes = ['movie', 'series']; // anime rides both paths (TMDB); anime movies = ep 1
-    this.countryCodes = [CountryCode.multi, CountryCode.en, CountryCode.jp];
+    // Task 498: CountryCode.jp does not exist in the enum (src/types.js) — the
+    // old literal stamped `undefined` into every fallback face (silently
+    // filtered downstream, but it also made the static face length 3). ja is
+    // the correct code for the Japanese-audio profile.
+    this.countryCodes = [CountryCode.multi, CountryCode.en, CountryCode.ja];
     this.baseUrl = 'https://anisnatch.top';
     this.fetcher = fetcher;
     this.ttl = 30 * 60 * 1000;
@@ -225,6 +229,8 @@ export class AniSnatch extends Source {
       sourceId: this.id,
       sourceLabel: this.label,
       countryCodes: this.countryCodes,
+      // Task 498: profile face (not per-title measured) — §10 replaces extras with real release-text tokens
+      staticCountryCodes: true,
       ctx,
     });
 

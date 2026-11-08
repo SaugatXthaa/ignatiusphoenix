@@ -560,6 +560,62 @@ function isReleaseMetadataText(s) {
   return t.split(/\s+/).every((w) => RELEASE_TOKEN_RE.test(w));
 }
 
+// Task 498 — the §10 release-text language table, extracted VERBATIM from the
+// old inline block (same regexes, same order) so BOTH §10 branches share one
+// table: the legacy length≤1 ADD branch and the new staticAudioFace REPLACE
+// branch. Never widen one branch's table without the other — they are the
+// same law at two derivation depths.
+function addTitleLangCodes(titleLower, codes) {
+  if (/\bhindi\b|\bhin\b/i.test(titleLower)) codes.add('hi');
+  if (/\benglish\b|\beng\b/i.test(titleLower)) codes.add('en');
+  if (/\bjapanese\b|\bjpn\b/i.test(titleLower)) codes.add('ja');
+  if (/\bkorean\b|\bkor\b/i.test(titleLower)) codes.add('ko');
+  if (/\bspanish\b|\besp\b/i.test(titleLower)) codes.add('es');
+  if (/\bfrench\b|\bfra\b/i.test(titleLower)) codes.add('fr');
+  if (/\btamil\b|\btam\b/i.test(titleLower)) codes.add('ta');
+  if (/\btelugu\b|\btel\b/i.test(titleLower)) codes.add('te');
+  if (/\bchinese\b|\bmandarin\b|\bchi\b/i.test(titleLower)) codes.add('zh');
+  if (/\brussian\b|\brus\b/i.test(titleLower)) codes.add('ru');
+  if (/\bgerman\b|\bger\b/i.test(titleLower)) codes.add('de');
+  // Task 285 (user: "multi languages metadata which they have but are not
+  // getting or showing") — release-name language tokens beyond the old
+  // 11. Tokens chosen to be word-boundary-safe (never "no" for Norwegian,
+  // "may" for Malay, "per" for Persian, "far" for Farsi).
+  if (/\bitalian\b|\bita\b/i.test(titleLower)) codes.add('it');
+  // Task 285c: "PT-BR" (AnimesDigital measured "[PT-BR DUB]" titles) —
+  // the \bpor\b form never matches the abbreviated country pair.
+  if (/\bportuguese\b|\bpor\b|\bbrazilian\b|\bpt[.\s_-]?br\b/i.test(titleLower)) codes.add('pt');
+  if (/\bdutch\b|\bnld\b|\bdut\b|\bflemish\b/i.test(titleLower)) codes.add('nl');
+  if (/\bpolish\b|\bpol\b/i.test(titleLower)) codes.add('pl');
+  if (/\bmalayalam\b|\bmal\b/i.test(titleLower)) codes.add('ml');
+  if (/\bkannada\b|\bkan\b/i.test(titleLower)) codes.add('kn');
+  if (/\bbengali\b|\bben\b|\bbangla\b/i.test(titleLower)) codes.add('bn');
+  if (/\bpunjabi\b|\bpan\b(?![.\s_&-]*scan)/i.test(titleLower)) codes.add('pa');
+  if (/\bmarathi\b|\bmar\b/i.test(titleLower)) codes.add('mr');
+  if (/\bnepali\b|\bnep\b/i.test(titleLower)) codes.add('ne');
+  if (/\burdu\b|\burd\b/i.test(titleLower)) codes.add('ur');
+  if (/\bthai\b|\btha\b/i.test(titleLower)) codes.add('th');
+  if (/\bvietnamese\b|\bvie\b/i.test(titleLower)) codes.add('vi');
+  if (/\bindonesian\b|\bbahasa\b/i.test(titleLower)) codes.add('id');
+  if (/\bmalay\b/i.test(titleLower)) codes.add('ms');
+  if (/\btagalog\b|\bfilipino\b|\bfil\b/i.test(titleLower)) codes.add('tl');
+  if (/\bturkish\b|\btur\b/i.test(titleLower)) codes.add('tr');
+  if (/\barabic\b|\bara\b/i.test(titleLower)) codes.add('ar');
+  if (/\bpersian\b|\bfarsi\b|\biranian\b/i.test(titleLower)) codes.add('fa');
+  if (/\bhebrew\b|\bheb\b/i.test(titleLower)) codes.add('he');
+  if (/\bukrainian\b|\bukr\b/i.test(titleLower)) codes.add('uk');
+  if (/\bczech\b|\bcze\b/i.test(titleLower)) codes.add('cs');
+  if (/\bhungarian\b|\bhun\b/i.test(titleLower)) codes.add('hu');
+  if (/\bgreek\b|\bell\b/i.test(titleLower)) codes.add('el');
+  if (/\bbulgarian\b|\bbul\b/i.test(titleLower)) codes.add('bg');
+  if (/\bromanian\b|\bron\b/i.test(titleLower)) codes.add('ro');
+  if (/\bswedish\b|\bswe\b/i.test(titleLower)) codes.add('sv');
+  if (/\bnorwegian\b|\bnor\b/i.test(titleLower)) codes.add('no');
+  if (/\bdanish\b|\bdan\b/i.test(titleLower)) codes.add('da');
+  if (/\bfinnish\b|\bfin\b/i.test(titleLower)) codes.add('fi');
+  if (/\blatino\b|\blatino\s*audio\b/i.test(titleLower)) codes.add('es');
+}
+
 export function enrichMeta(urlResult) {
   const meta = { ...urlResult.meta };
   // Task 118: parse BOTH the curated title and the raw release name —
@@ -872,55 +928,29 @@ export function enrichMeta(urlResult) {
   // Use word-boundary matching to avoid false positives (e.g., "rus" in "Icarus")
   if (!meta.countryCodes || meta.countryCodes.length <= 1) {
     const codes = new Set(meta.countryCodes || []);
-    if (/\bhindi\b|\bhin\b/i.test(titleLower)) codes.add('hi');
-    if (/\benglish\b|\beng\b/i.test(titleLower)) codes.add('en');
-    if (/\bjapanese\b|\bjpn\b/i.test(titleLower)) codes.add('ja');
-    if (/\bkorean\b|\bkor\b/i.test(titleLower)) codes.add('ko');
-    if (/\bspanish\b|\besp\b/i.test(titleLower)) codes.add('es');
-    if (/\bfrench\b|\bfra\b/i.test(titleLower)) codes.add('fr');
-    if (/\btamil\b|\btam\b/i.test(titleLower)) codes.add('ta');
-    if (/\btelugu\b|\btel\b/i.test(titleLower)) codes.add('te');
-    if (/\bchinese\b|\bmandarin\b|\bchi\b/i.test(titleLower)) codes.add('zh');
-    if (/\brussian\b|\brus\b/i.test(titleLower)) codes.add('ru');
-    if (/\bgerman\b|\bger\b/i.test(titleLower)) codes.add('de');
-    // Task 285 (user: "multi languages metadata which they have but are not
-    // getting or showing") — release-name language tokens beyond the old
-    // 11. Tokens chosen to be word-boundary-safe (never "no" for Norwegian,
-    // "may" for Malay, "per" for Persian, "far" for Farsi).
-    if (/\bitalian\b|\bita\b/i.test(titleLower)) codes.add('it');
-    // Task 285c: "PT-BR" (AnimesDigital measured "[PT-BR DUB]" titles) —
-    // the \bpor\b form never matches the abbreviated country pair.
-    if (/\bportuguese\b|\bpor\b|\bbrazilian\b|\bpt[.\s_-]?br\b/i.test(titleLower)) codes.add('pt');
-    if (/\bdutch\b|\bnld\b|\bdut\b|\bflemish\b/i.test(titleLower)) codes.add('nl');
-    if (/\bpolish\b|\bpol\b/i.test(titleLower)) codes.add('pl');
-    if (/\bmalayalam\b|\bmal\b/i.test(titleLower)) codes.add('ml');
-    if (/\bkannada\b|\bkan\b/i.test(titleLower)) codes.add('kn');
-    if (/\bbengali\b|\bben\b|\bbangla\b/i.test(titleLower)) codes.add('bn');
-    if (/\bpunjabi\b|\bpan\b(?![.\s_&-]*scan)/i.test(titleLower)) codes.add('pa');
-    if (/\bmarathi\b|\bmar\b/i.test(titleLower)) codes.add('mr');
-    if (/\bnepali\b|\bnep\b/i.test(titleLower)) codes.add('ne');
-    if (/\burdu\b|\burd\b/i.test(titleLower)) codes.add('ur');
-    if (/\bthai\b|\btha\b/i.test(titleLower)) codes.add('th');
-    if (/\bvietnamese\b|\bvie\b/i.test(titleLower)) codes.add('vi');
-    if (/\bindonesian\b|\bbahasa\b/i.test(titleLower)) codes.add('id');
-    if (/\bmalay\b/i.test(titleLower)) codes.add('ms');
-    if (/\btagalog\b|\bfilipino\b|\bfil\b/i.test(titleLower)) codes.add('tl');
-    if (/\bturkish\b|\btur\b/i.test(titleLower)) codes.add('tr');
-    if (/\barabic\b|\bara\b/i.test(titleLower)) codes.add('ar');
-    if (/\bpersian\b|\bfarsi\b|\biranian\b/i.test(titleLower)) codes.add('fa');
-    if (/\bhebrew\b|\bheb\b/i.test(titleLower)) codes.add('he');
-    if (/\bukrainian\b|\bukr\b/i.test(titleLower)) codes.add('uk');
-    if (/\bczech\b|\bcze\b/i.test(titleLower)) codes.add('cs');
-    if (/\bhungarian\b|\bhun\b/i.test(titleLower)) codes.add('hu');
-    if (/\bgreek\b|\bell\b/i.test(titleLower)) codes.add('el');
-    if (/\bbulgarian\b|\bbul\b/i.test(titleLower)) codes.add('bg');
-    if (/\bromanian\b|\bron\b/i.test(titleLower)) codes.add('ro');
-    if (/\bswedish\b|\bswe\b/i.test(titleLower)) codes.add('sv');
-    if (/\bnorwegian\b|\bnor\b/i.test(titleLower)) codes.add('no');
-    if (/\bdanish\b|\bdan\b/i.test(titleLower)) codes.add('da');
-    if (/\bfinnish\b|\bfin\b/i.test(titleLower)) codes.add('fi');
-    if (/\blatino\b|\blatino\s*audio\b/i.test(titleLower)) codes.add('es');
+    addTitleLangCodes(titleLower, codes);
     if (codes.size > 0) meta.countryCodes = [...codes];
+  } else if (meta.staticAudioFace === true) {
+    // Task 498 — the GLOBAL real-formats law (owner: "make it show the real
+    // formats fetched not hardcoded for any of the formats, also for all
+    // sources not hardcoded formats, make it fetch real and correct
+    // formats"; the Task-493 Antarctica law generalized to every source).
+    // A static face is the SITE's content profile (the [multi, hi, en]
+    // dual-audio defaults, the isAnime ja/en ternaries, the 6-language
+    // AnimeSalt roster) — NOT per-title measured audio. When the release
+    // text (title + releaseName) carries real language tokens they REPLACE
+    // the profile extras — the reported bug class (Hindi/Tamil/Telugu
+    // movies stamped "Audio: English, Japanese" by a hardcoded face, the
+    // per-title truth blocked because a length≥2 face skipped this §10).
+    // Measured faces NEVER set the marker (explicit audioTracks/site
+    // language data always wins — law layer 1), so they are untouched here.
+    // No tokens detected → the profile face stands unchanged (the
+    // no-invention guarantee; byte-identical to pre-498 behavior).
+    // Idempotent by construction: the replace output re-matches the same
+    // tokens, so hydration/memory-tier re-entry converges to the same face.
+    const detected = new Set();
+    addTitleLangCodes(titleLower, detected);
+    if (detected.size > 0) meta.countryCodes = ['multi', ...detected];
   }
 
   // 10b. Task 285 — runtime (minutes) where the source stashes it (e.g.

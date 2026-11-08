@@ -50,6 +50,8 @@ export class MovieBlast extends Source {
       sourceId: this.id,
       sourceLabel: this.label,
       countryCodes: this.countryCodes,
+      // Task 498: profile face (not per-title measured) — §10 replaces extras with real release-text tokens
+      staticCountryCodes: true,
       ctx,
     });
   }

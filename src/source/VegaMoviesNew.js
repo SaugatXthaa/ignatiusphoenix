@@ -191,7 +191,13 @@ export class VegaMoviesNew extends Source {
     for (const r of results) {
       const matched = enrichedStreams.find(s => s.url === r.url.href);
       if (matched) {
-        if (matched._countryCodes) r.meta.countryCodes = matched._countryCodes;
+        if (matched._countryCodes) {
+          r.meta.countryCodes = matched._countryCodes;
+          // Task 498: the map is a 2-language profile (English/Hindi only) — §10
+          // replaces extras with the real release-text tokens (the per-title
+          // audioLabel rides in the display title, e.g. "Tamil + Telugu")
+          r.meta.staticAudioFace = true;
+        }
         if (matched._sourceType) r.meta.sourceType = matched._sourceType;
         if (matched._codec) r.meta.codec = matched._codec;
         if (matched._fileSize) r.meta.bytes = matched._fileSize;

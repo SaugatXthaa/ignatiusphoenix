@@ -685,6 +685,10 @@ export class Nexa extends Source {
           format: Format.mp4,
           meta: {
             countryCodes: countryCodesF,
+            // Task 498: profile face (the movie else-branch [multi, en] is a guess;
+            // the audio lane labels ride in the title) — §10 replaces extras with
+            // real release-text tokens
+            staticAudioFace: true,
             title: tF,
             description: descF.join(' · '),
             sourceId: this.id,
@@ -735,6 +739,10 @@ export class Nexa extends Source {
         format: Format.hls,
         meta: {
           countryCodes,
+          // Task 498: profile face — §10 replaces extras with real release-text
+          // tokens (audio lane labels ride in the title; measured original-audio
+          // faces reconstruct identically, the movie [multi, en] guess gets fixed)
+          staticAudioFace: true,
           title: t,
           description: descParts.join(' · '),
           sourceId: this.id,

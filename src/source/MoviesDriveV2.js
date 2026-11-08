@@ -277,7 +277,13 @@ export class MoviesDriveV2 extends Source {
     for (const r of results) {
       const matchedStream = enrichedStreams.find(s => s.url === r.url.href);
       if (matchedStream) {
-        if (matchedStream._countryCodes) r.meta.countryCodes = matchedStream._countryCodes;
+        if (matchedStream._countryCodes) {
+          r.meta.countryCodes = matchedStream._countryCodes;
+          // Task 498: the map is a 2-language profile (English/Hindi only) — §10
+          // replaces extras with the real release-text tokens (the per-title
+          // _language audioLabel rides in the display title)
+          r.meta.staticAudioFace = true;
+        }
         if (matchedStream._sourceType) r.meta.sourceType = matchedStream._sourceType;
         if (matchedStream._codec) r.meta.codec = matchedStream._codec;
         if (matchedStream._hdr) r.meta.hdr = matchedStream._hdr;

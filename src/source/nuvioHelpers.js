@@ -277,7 +277,15 @@ export function cleanFilenameForDisplay(filename) {
  * @param {Object} params.ctx          — Request context (unused but kept for consistency)
  * @returns {Array} — Source result objects { url, format, meta }
  */
-export function buildStreamResults({ streams, title, sourceId, sourceLabel, countryCodes, ctx: _ctx }) {
+// Task 498 — staticCountryCodes (default false): the caller declares its
+// countryCodes PARAM to be the SITE's content profile (the [multi, hi, en]
+// dual-audio defaults class) rather than per-title measured audio. The meta
+// then carries staticAudioFace: true and StreamResolver §10's REPLACE branch
+// swaps the profile extras for the release text's real language tokens when
+// any exist (the global real-formats law — owner: "not hardcoded formats for
+// any of the sources"). Callers whose param IS measured per-title data
+// (Cineby's TMDB original_language) must NOT set it — measured wins.
+export function buildStreamResults({ streams, title, sourceId, sourceLabel, countryCodes, staticCountryCodes = false, ctx: _ctx }) {
   const results = [];
 
   for (const s of (streams || [])) {
@@ -367,6 +375,9 @@ export function buildStreamResults({ streams, title, sourceId, sourceLabel, coun
 
     const meta = {
       countryCodes: allCountryCodes,
+    // Task 498 — the static-face declaration rides ONLY on the fallback face
+    // (explicit audioTracks = measured audio = law layer 1 — never marked).
+    ...(staticCountryCodes === true && audioTracks.length === 0 && { staticAudioFace: true }),
     // Task 372: relay the source's own track-family stamps onto meta — the
     // formatter's pvTrackList maps the string[] language-name shape to
     // {lang} objects, so {stream.audioTracks::each} and friends POPULATE on
