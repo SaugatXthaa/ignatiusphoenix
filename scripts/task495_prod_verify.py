@@ -32,7 +32,7 @@ st, hd, b = get(f'{BASE}/manifest.json')
 try: ver = json.loads(b).get('version')
 except Exception: ver = None
 ok('manifest answers', st == 200, f'status={st}')
-ok('version 1.9.298 deployed', ver == '1.9.298', f'version={ver}')
+ok('version 1.9.299 deployed', ver == '1.9.299', f'version={ver}')
 
 # 2) anilist gate (AnimeGG monitor instrument)
 st, hd, b = get(f'{BASE}/debug/anilist-gate', timeout=30)
