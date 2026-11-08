@@ -42,15 +42,16 @@ if (cycle.verdict === 'REACHABLE') {
 }
 
 // Ledger append (bounded)
+let prev = null;
 try {
   let lines = [];
   try { lines = fs.readFileSync(LEDGER, 'utf8').trim().split('\n').filter(Boolean); } catch { }
+  if (lines.length) { try { prev = JSON.parse(lines[lines.length - 1]); } catch { prev = null; } }
   lines.push(JSON.stringify(cycle));
   if (lines.length > 500) lines = lines.slice(-500);
   fs.writeFileSync(LEDGER, lines.join('\n') + '\n');
 } catch { }
 
-const prev = (lines.length > 1 ? JSON.parse(lines[lines.length - 2]) : null);
 if (prev && prev.verdict !== cycle.verdict) {
   console.log(`*** VERDICT FLIP: ${prev.verdict} → ${cycle.verdict} at ${cycle.at} ***`);
 }
