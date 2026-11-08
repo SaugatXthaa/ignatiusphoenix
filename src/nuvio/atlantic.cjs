@@ -1290,6 +1290,23 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       return v;
     };
 
+    // Task 495 (production-measured): the dash-lane builds must START at t0 —
+    // v1.9.297's assembly-phase placement measured bridging landing at
+    // +10.56s on Render, a hair past the shared 10.5s deadline (the cards
+    // validated but missed the return). SELF_ORIGIN/streams/seen/
+    // wrapPlainProxy therefore live HERE, and the Chione/Lyra chains build
+    // their cards in parallel with the other lanes' chains.
+    const SELF_ORIGIN = String(preloaded?.hostUrl || '').replace(/\/+$/, '');
+    const streams = [];
+    const seen = new Set();
+    const wrapPlainProxy = (u) => {
+      if (!SELF_ORIGIN || !u) return u;
+      return `${SELF_ORIGIN}/proxy?url=${encodeURIComponent(u)}` +
+        `&origin=${encodeURIComponent(ATLANTIC_ORIGIN)}` +
+        `&referer=${encodeURIComponent(`${ATLANTIC_ORIGIN}/`)}`;
+    };
+    const dashLaneH = { selfOrigin: SELF_ORIGIN, wrapPlainProxy, streams, seen, fetcher, ctx, t0 };
+
     // — Helios (Task 86, replaces Artemis/stellar): plain /helios GET →
     //   nesterov-decrypted candidate masters, tried in order until one parses —
     const heliosChain = (async () => {
@@ -1374,23 +1391,37 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       return { ...v, body: r.data, parsed: parseMaster(r.data), flatBody: r.data };
     })();
 
-    // — Task 495: Chione + Lyra resolves (EARLY, inside the shared race; the
-    // per-track mpd fetch + magic probe + card build runs later in the
-    // parallel assembly phase — it needs the streams/seen/wrapPlainProxy
-    // closures that only exist once the early lanes have decided the ship
-    // posture). Chione wants title+year params (the bundle sends
-    // TMDB-derived title/year) — from the wrapper preload when present,
-    // one TMDB fallback call otherwise.
+    // — Task 495: Chione + Lyra — resolve AND bridge inside these early
+    // chains (production-measured law: an assembly-phase build landed at
+    // +10.56s on Render, a hair past the shared 10.5s deadline — from t0 the
+    // bridged cards land inside the same race as every other lane). Chione
+    // wants title+year params (the bundle sends TMDB-derived title/year) —
+    // from the wrapper preload when present, one TMDB fallback call otherwise.
     const dashMetaNeeded = !String(preloaded?.title || '').trim() || !String(preloaded?.year || '').trim();
     const dashMetaChain = dashMetaNeeded ? getTmdbMeta(id, type, fetcher, ctx).catch(() => null) : Promise.resolve(null);
+    // Task 495: resolve AND build inside the early chain (production law —
+    // the assembly-phase build measured missing the deadline); the all-decoy
+    // bounded re-resolve rides here too.
     const chioneChain = (async () => {
       const meta = await dashMetaChain;
       const title = String(preloaded?.title || meta?.title || '').trim();
       const year = String(preloaded?.year || meta?.year || '').trim();
-      return await resolveChione(id, type, season, episode, title, year, fetcher, ctx);
+      const res = await resolveChione(id, type, season, episode, title, year, fetcher, ctx);
+      let b = await buildDashLaneCards('Chione', res?.tracks, null, dashLaneH);
+      if (!b.cards && b.decoy) {
+        const r2 = await resolveChione(id, type, season, episode, title, year, fetcher, ctx);
+        b = await buildDashLaneCards('Chione', r2.tracks, null, dashLaneH);
+      }
+      return b;
     })();
     const lyraChain = (async () => {
-      return await resolveLyra(id, type, season, episode, fetcher, ctx);
+      const res = await resolveLyra(id, type, season, episode, fetcher, ctx);
+      let b = await buildDashLaneCards('Lyra', res?.tracks, res?.subtitles, dashLaneH);
+      if (!b.cards && b.decoy) {
+        const r2 = await resolveLyra(id, type, season, episode, fetcher, ctx);
+        b = await buildDashLaneCards('Lyra', r2.tracks, r2.subtitles, dashLaneH);
+      }
+      return b;
     })();
 
     // — Task 494: AnimeGG sub/dub — guarded AniList mapping first (fail-open),
@@ -1437,7 +1468,9 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     // proxy injects origin+referer upstream and rewriteM3u8Urls re-attaches
     // them onto every (absolute) peraspera child URL, so the whole tree
     // authenticates from Render without any player-side header support.
-    const SELF_ORIGIN = String(preloaded?.hostUrl || '').replace(/\/+$/, '');
+    // SELF_ORIGIN/streams/seen/wrapPlainProxy moved ABOVE the chains (Task 495
+    // production law — the dash builds start at t0). wrapArtemis + push keep
+    // their positions; both close over the now-earlier declarations.
     // Wrap BOTH payload-CDN hosts: peraspera (Artemis/Orbit) and totallyacdn
     // (Aphrodite's current CDN) — both 302 headerless requests to a YouTube
     // trailer, so player-side fetch is never viable; the proxy injects the
@@ -1491,19 +1524,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
         `&ares=1&aretry=${encodeURIComponent(`${id}:${type}:${season || 0}:${episode || 0}`)}`;
     };
 
-    const streams = [];
-    const seen = new Set();
-    // Task 494: wrapPlain — plain /proxy wrap (origin+referer ONLY, no hls=1
-    // tree rewrite, no ares re-resolve) for NON-HLS payloads: AnimeGG mp4
-    // (429 headerless, measured; the proxy forwards the player's Range) and
-    // Theia VTT captions (403 headerless, measured). The HLS self-heal
-    // machinery must never touch a byte-relay fetch.
-    const wrapPlainProxy = (u) => {
-      if (!SELF_ORIGIN || !u) return u;
-      return `${SELF_ORIGIN}/proxy?url=${encodeURIComponent(u)}` +
-        `&origin=${encodeURIComponent(ATLANTIC_ORIGIN)}` +
-        `&referer=${encodeURIComponent(`${ATLANTIC_ORIGIN}/`)}`;
-    };
+    // streams/seen/wrapPlainProxy declared above (Task 495 early-build law).
     const push = (url, quality, title, ipGated = false, wrapPlain = false) => {
       if (!url || !/^https?:\/\//.test(url)) return;
       const finalUrl = wrapPlain ? wrapPlainProxy(url) : wrapArtemis(url);
@@ -1714,11 +1735,10 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     // onto ITS OWN cards only (per-lane collector — an interleaved parallel
     // push makes index-window attribution racy).
     const theiaCards = [];
-    // Task 495: the Chione/Lyra per-track builds join the same parallel
-    // assembly phase (each track = mpd fetch + init/chunk probe; all tracks
-    // in parallel inside the lane build). All-decoy resolves get ONE bounded
-    // re-resolve (the decoy alternation is per-request — measured).
-    const dashLaneH = { selfOrigin: SELF_ORIGIN, wrapPlainProxy, streams, seen, fetcher, ctx, t0 };
+    // Task 495: the Chione/Lyra card builds now run INSIDE their early chains
+    // (production-measured law: an assembly-phase build landed at +10.56s on
+    // Render — past the 10.5s shared deadline; from t0 the bridged cards are
+    // already in `streams` when the big Promise.all resolves).
     await Promise.all([
       assemblePlainMasterCards(moscowMaster, { push, withDeadline, fetcher, ctx, t0, label: 'moscow' }),
       assemblePlainMasterCards(silviaMaster, { push, withDeadline, fetcher, ctx, t0, label: 'silvia' }),
@@ -1726,21 +1746,6 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
         push: (u, q, t) => { const c = push(u, q, t); if (c) theiaCards.push(c); return c; },
         withDeadline, fetcher, ctx, t0, label: 'theia',
       }),
-      withDeadline((async () => {
-        let b = await buildDashLaneCards('Chione', chioneRes?.tracks, null, dashLaneH);
-        if (!b.cards && b.decoy) {
-          const meta = await dashMetaChain;
-          const r2 = await resolveChione(id, type, season, episode, String(preloaded?.title || meta?.title || '').trim(), String(preloaded?.year || meta?.year || '').trim(), fetcher, ctx);
-          b = await buildDashLaneCards('Chione', r2.tracks, null, dashLaneH);
-        }
-      })()),
-      withDeadline((async () => {
-        let b = await buildDashLaneCards('Lyra', lyraRes?.tracks, lyraRes?.subtitles, dashLaneH);
-        if (!b.cards && b.decoy) {
-          const r2 = await resolveLyra(id, type, season, episode, fetcher, ctx);
-          b = await buildDashLaneCards('Lyra', r2.tracks, r2.subtitles, dashLaneH);
-        }
-      })()),
     ]);
     if (theiaMaster?.subtitles?.length && theiaCards.length) {
       const wrappedSubs = theiaMaster.subtitles.map(s => ({ ...s, url: wrapPlainProxy(s.url) }));
