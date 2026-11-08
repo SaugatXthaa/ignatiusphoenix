@@ -1213,6 +1213,23 @@ const WAVE1_SOURCE_ORDER = [
   'vidfast',       // 4 @~2s
   // vidking REMOVED Task 148 (DNS-dead globally)
   'vidsrcsbs',     // 3 @~2s
+  // Task 497 (owner: "tackle Batch B-k so the resolver reliably waits for the
+  // +4.3s bridge"): atlantic PROMOTED from the 4K group (position 15) into
+  // the FIRST-6 start batch. Production census (scripts/task497_bk_census.py,
+  // v1.9.299, 5 merged rounds DS/JJK): atlantic drew queueMs 13.3s at position
+  // 15 under merged contention (Task-120 starvation signature — same class as
+  // anisnatch/dexter/nexa) and its chain missed BOTH the 20s early-ship AND
+  // the 28s hard-ship line in 2/5 rounds (absent from the response entirely),
+  // while /debug/source isolated runs bridged 5/5 every time. With the Task
+  // 495 dash bridge landing at +2.7-4.3s INSIDE its resolve, atlantic must
+  // START at t≈0-1s: from a first-6 slot it settles ~6-13s — inside every
+  // ship-gate class measured — and the wave-0 gate (wave0Settled >=
+  // wave0Ids.size) then makes the response WAIT for the bridge instead of
+  // shipping without it. Atlantic is the addon's flagship enriched source
+  // (4K + per-language DUB faces) — first-batch placement matches the Task-66
+  // doctrine. Occupies one first-batch slot ~5-13s; the 1-3s light starters
+  // it displaces churn back within seconds (measured slot roll).
+  'atlantic',      // Task 497: 15→5 — queueMs 13.3s measured at 15; bridge must land in-round
   // vegamovies REMOVED Task 462 (owner-authorized; was the VidKing
   // placeholder card — dead since the Task 148 extractor removal)
   // Task 120: anisnatch PROMOTED to the wave-0 front batch — first placement
@@ -1303,7 +1320,8 @@ const WAVE1_SOURCE_ORDER = [
   'fourkhdhubone', // Task 408: 21→12 — 6 @1.7-5.9s isolated incl 2160p (HubCloud finals)
   'hdhub4uv2',     // Task 408: 24→13 — 2160p @3.2s isolated (Oppenheimer)
   'cinejoyaio',    // Task 408: 26→14 — ~2s cold incl 2160p (Lisbon)
-  'atlantic',      // Task 408: 27→15 — 2.5-3.2s cold incl 2160p (Orbit/Aphrodite)
+  // atlantic MOVED to the first-6 start batch (Task 497 — rationale comment
+  // at the top of this list). The 4K group is now 4 members + movieshuntv2.
   // Task 410: movieshuntv2 REVIVED on new4 — same hubcloud-final class as the
   // 4K group (abhilinks → hubcloud.ist → gamerxyt → R2 206-verified direct /
   // lh3), measured 7 cards incl 2160p on the revived scraper (Interstellar
@@ -1431,6 +1449,23 @@ const WAVE1_SOURCE_ORDER = [
   // cards @2s vs merged 0 — pure scheduling starvation).
   // (multishows wave-2 entry REMOVED Task 264 — source removed: Livewire/relay collapse.)
 ];
+// Task 497 — ALWAYS-LIVE sources: excluded from the Task-225 persistent DB
+// pre-resolve hydration AND from its write-through, so their merged-round
+// cards ALWAYS come from a live lane-validated resolve (or Source.handle's
+// own 60s memory tier — full sets only, never a stale partial row).
+// Measured reason (Task 496 + census): atlantic's DB rows are written by
+// whatever the LAST completed resolve returned — during a chione origin-502
+// window or a contention-cut round that row is a 3-card legacy-only set,
+// and hydration then SKIPS the live resolve for 60s serving it (measured
+// `atlantic count=3 0ms cached:'db'` + 144-card merged rounds with zero
+// /dashbridge cards while /debug/source bridged 5/5). Atlantic's dash cards
+// are the whole point of the Task-495 bridge — the source is fast (6-13s
+// from a first-6 slot, Task 497 wave promotion) and its 60s declared ttl
+// makes DB rows worthless beyond one minute anyway. Rows are also no longer
+// WRITTEN for this set (the reader is loadBundle hydration only — grep
+// loadBundle/saveEntries — so skipping writes saves the Turso churn and
+// cannot starve any other tier).
+const ALWAYS_LIVE_SOURCE_IDS = new Set(['atlantic']);
 const WAVE2_SOURCE_IDS = new Set([
   // measured 8-16s solo — partial cold landing, rest cached in background
   // (Task 53: movieshuntv2/moviesdrivev2/uhdmovies PROMOTED to wave-0 —
@@ -2154,6 +2189,9 @@ export class StreamResolver {
       ]);
       if (bundle && bundle.size) {
         for (const s of sortedSources) {
+          // Task 497: ALWAYS-LIVE sources never hydrate from the DB tier —
+          // their cards must come from a live resolve (see the constant above).
+          if (ALWAYS_LIVE_SOURCE_IDS.has(s.id)) continue;
           const en = bundle.get(s.id);
           if (en && Array.isArray(en.cards) && en.cards.length && Date.now() - en.ts < en.ttl) {
             preResolved.set(s.id, en.cards);
@@ -2378,7 +2416,9 @@ export class StreamResolver {
         urlResults.push(...flatResults);
         // Task 225: persist the extracted cards for the NEXT instance lifetime
         // (cross-restart warm rounds — hydrated sources skip scrape+extract).
-        if (status === 'ok') queueDbWrite(source.id, flatResults);
+        // Task 497: ALWAYS-LIVE sources never persist here either — the
+        // hydration reader skips them, so rows would be unread churn.
+        if (status === 'ok' && !ALWAYS_LIVE_SOURCE_IDS.has(source.id)) queueDbWrite(source.id, flatResults);
         // Task 489: Antarctica self-grown index — record pixeldrain direct-file
         // finals (file id + name hints + this request's identity) so the
         // Antarctica source can serve them as instant direct-file cards later.

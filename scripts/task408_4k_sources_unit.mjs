@@ -41,8 +41,12 @@ function t(name, ok, got) {
   t('wave-0 roster: 33 members (post antarctica wave-0 promotion)', ids.length === 33, ids.length);
   // Task 410: movieshuntv2 REVIVED into the measured 4K group (position 16).
   t('wave-0: movieshuntv2 revived', ids.includes('movieshuntv2'), ids.join(','));
-  t('wave-0: movieshuntv2 rides the 4K group (after atlantic, before cinewave)', idx('movieshuntv2') > idx('atlantic') && idx('movieshuntv2') < idx('cinewave'), idx('movieshuntv2'));
-  const light = ids.slice(0, 11);
+  // Task 497 re-pin: atlantic PROMOTED to the first-6 start batch (queueMs
+  // 13.3s measured at position 15; the Task-495 dash bridge must land
+  // in-round) — movieshuntv2 now rides the 4K group after cinejoyaio.
+  t('wave-0: atlantic rides the first-6 start batch (Task 497)', idx('atlantic') === 4, idx('atlantic'));
+  t('wave-0: movieshuntv2 rides the 4K group (after cinejoyaio, before cinewave)', idx('movieshuntv2') > idx('cinejoyaio') && idx('movieshuntv2') < idx('cinewave'), idx('movieshuntv2'));
+  const light = ids.slice(0, 12);
   // Task 465 re-pin (A/B-proven pre-existing drift): Task 462 removed
   // 'vegamovies' (owner-authorized verify-then-delete; family-covered by
   // vegamovies2) and the wave repacked MEASURED: uhdmovies promoted into the
@@ -53,12 +57,17 @@ function t(name, ok, got) {
   // Task 489 re-pin: antarctica rides the light batch right after onetouchtv
   // (pixeldrain direct-file lanes; the same starvation signature measured —
   // zero merged-round deliveries before promotion).
-  t('wave-0: light batch (positions 1-11, antarctica promoted Task 489)',
-    JSON.stringify(light) === JSON.stringify(['moviebox', 'vidlink2', 'vidfast', 'vidsrcsbs', 'anisnatch', 'devideosrc', 'dexter', 'nexa', 'onetouchtv', 'antarctica', 'animecube']),
+  // Task 497 re-pin: atlantic joins the light batch at position 5 (the
+  // first-6 start batch; 12 members now), pushing anisnatch→animecube down
+  // one; cinecat follows at 13 and the 4K group at 14-18.
+  t('wave-0: light batch (positions 1-12, atlantic promoted Task 497)',
+    JSON.stringify(light) === JSON.stringify(['moviebox', 'vidlink2', 'vidfast', 'vidsrcsbs', 'atlantic', 'anisnatch', 'devideosrc', 'dexter', 'nexa', 'onetouchtv', 'antarctica', 'animecube']),
     light.join(','));
   // Task 465 re-pin: uhdmovies rides the light tail now; movieshuntv2 (Task 410
   // revival) rides the measured 4K group (after atlantic, before cinewave).
-  const fourKGroup = ['fourkhdhubone', 'hdhub4uv2', 'cinejoyaio', 'atlantic', 'movieshuntv2'];
+  // Task 497 re-pin: atlantic left the group (first-6 promotion) — the group
+  // is uhdmovies/fourkhdhubone/hdhub4uv2/cinejoyaio/movieshuntv2.
+  const fourKGroup = ['uhdmovies', 'fourkhdhubone', 'hdhub4uv2', 'cinejoyaio', 'movieshuntv2'];
   t('wave-0: 4K group all present', fourKGroup.every((g) => ids.includes(g)), fourKGroup.join(','));
   t('wave-0: 4K group placed AFTER cinecat (light batch first)', fourKGroup.every((g) => idx(g) > idx('cinecat')), fourKGroup.map((g) => idx(g)).join(','));
   t('wave-0: 4K group placed BEFORE cinewave (before the heavy medium group)', fourKGroup.every((g) => idx(g) < idx('cinewave')), fourKGroup.map((g) => idx(g)).join(','));
