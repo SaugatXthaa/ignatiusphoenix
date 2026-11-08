@@ -80,6 +80,13 @@ function t(name, ok, got) {
   t('wave-0: bollyflix at the TAIL (after hindmoviez)', idx('bollyflix') > idx('hindmoviez'), `${idx('bollyflix')} vs ${idx('hindmoviez')}`);
   t('wave-0: bollyflix still wave-0 (in-request)', idx('bollyflix') !== -1, idx('bollyflix'));
   t('wave-0: no duplicate entries', ids.length === new Set(ids).size, 'dups');
+  // Task 497-r2: BOOSTED-FRONT CAP — the Task-225 learned tier (-1) must not
+  // starve the static wave-0 backbone (measured: vidfast q=26.0s at static
+  // position 3 with ~20 productive sources learned; atlantic q=14.6s from
+  // its first-6 slot). Only the first STREAM_BOOSTED_FRONT_CAP (default 4)
+  // boosted sources keep tier -1.
+  t('ranker: boosted-front cap present (default 4)', /STREAM_BOOSTED_FRONT_CAP, 10\) \|\| 4\)/.test(src), 'cap literal');
+  t('ranker: boosted set precomputed once (boostedFront)', src.includes('let boostedFront = null;') && src.includes('boostedFront.size >= BOOSTED_FRONT_CAP'), 'precompute');
 
   // WAVE2 untouched set sanity
   const w2start = src.indexOf('const WAVE2_SOURCE_IDS = new Set([');

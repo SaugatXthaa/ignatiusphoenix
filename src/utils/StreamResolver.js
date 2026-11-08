@@ -1666,8 +1666,30 @@ export function orderSourcesForRequest(sources, requestType, includeAnimeMovies 
   // from WAVE1_SOURCE_ORDER only) — a flapping learned source can reorder
   // slots, never delay the response. Callers without telemetry (cache-keeper
   // warm passes, unit matrices) pass no set → byte-identical legacy order.
-  const boosted = (sourceId) => !!(productiveIds && productiveIds.has(sourceId)
-    && waveOf(sourceId, requestType) >= 100);
+  //
+  // Task 497 — BOOSTED-FRONT CAP. Measured on prod v1.9.300 (Task 497 census
+  // + AoT/Vinland merged rounds): with ~20 productive sources learned for
+  // SERIES in the last 24h, the tier -1 block filled the 6 in-budget slots
+  // for 20-26s — the STATIC wave-0 backbone itself queued behind it
+  // (vidfast q=26.0s at static position 3, vidlink2 q=23.3s at 2, atlantic
+  // q=14.6s at 5 — the exact starvation the Task-120/408 promotions exist to
+  // prevent), so the flagship source missed the ship gates on cold rounds
+  // even from its first-6 slot. The boost's purpose is converging proven
+  // producers INTO the budget, not displacing the measured backbone: the
+  // first STREAM_BOOSTED_FRONT_CAP (default 4) boosted sources keep tier -1,
+  // the remainder fall back to their own static tier (100 — unchanged from
+  // pre-learned behavior). With ≤4 productive sources learned the behavior
+  // is BYTE-IDENTICAL to Task 225; only the >4 contention class is bounded.
+  const BOOSTED_FRONT_CAP = Math.max(0, parseInt(process.env.STREAM_BOOSTED_FRONT_CAP, 10) || 4);
+  let boostedFront = null;
+  if (productiveIds && productiveIds.size) {
+    boostedFront = new Set();
+    for (const s of sources) {
+      if (boostedFront.size >= BOOSTED_FRONT_CAP) break;
+      if (productiveIds.has(s.id) && waveOf(s.id, requestType) >= 100) boostedFront.add(s.id);
+    }
+  }
+  const boosted = (sourceId) => !!(boostedFront && boostedFront.has(sourceId));
   return [...sources].sort(
     (a, b) => (boosted(a.id) ? -1 : waveOf(a.id, requestType))
             - (boosted(b.id) ? -1 : waveOf(b.id, requestType))
