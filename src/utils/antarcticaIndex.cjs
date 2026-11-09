@@ -1,4 +1,6 @@
-// src/utils/antarcticaIndex.cjs
+// src/utils/antarcticaIndex.cjs — Task 504 note: this file now also carries
+// the VENDOR SEED importer (seedFromVendorDb) — the owner-supplied upstream
+// pd-index database subset ingested at boot into the same store.
 //
 // Task 489 — ANTARCTICA SELF-GROWN INDEX (the Sootio "pd-index" design,
 // ported to this repo's laws). The Antarctica source (src/source/Antarctica.js)
@@ -38,6 +40,13 @@
 
 const sqlPool = require('./sqlPool.cjs');
 const { urlRecordId, isJunkStreamName } = require('./antarcticaParse.cjs');
+// Task 504: the vendor-seed importer reads the owner-supplied upstream pd-index
+// database with the SAME driver the store itself rides (@libsql/client's local
+// file: mode — the sqlPool r13 E2E precedent; no new dependency).
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const zlib = require('zlib');
 
 const MAX_ROWS = Math.max(100, Number(process.env.ANTARCTICA_INDEX_MAX_ROWS) || 2000);
 // memory fallback caps (same doctrine as every module-level Map in this repo)
@@ -282,6 +291,17 @@ async function flushWrites() {
     state.writesFailed += batch.length;
     state.lastError = String(e?.message || e).slice(0, 160);
   }
+  // Task 504 (the seed's own correctness): flushWrites used to write the FIRST
+  // 200 buffered rows and leave the rest to the NEXT ingest call's timer re-arm
+  // — a >200-row staged burst (the vendor seed, a wide library crawl, a
+  // harvest run) would sit unflushed until some later ingest happened, and be
+  // lost on any deploy in between. Drain while rows remain (100ms cadence,
+  // same 200-row batch law); buffers within one batch are unaffected — the
+  // re-arm never fires for them, so existing shapes are byte-identical.
+  if (writeBuffer.size && !flushTimer) {
+    flushTimer = setTimeout(flushWrites, 100);
+    if (flushTimer.unref) flushTimer.unref();
+  }
 }
 
 /**
@@ -518,6 +538,159 @@ function warm() {
   });
 }
 
+// ─── Task 504: VENDOR SEED (the owner-supplied upstream pd-index database) ───
+// The owner forgot this file when the antarctica packages were integrated
+// (Task 489/491/492/502): the upstream addon's own SQLite pd-index
+// (src/vendor/antarctica/pd-index.db.gz, 42,177 pd_files rows). It is the
+// missing wide-supply feed the Task-503 diagnosis measured as the reason
+// antarctica delivers "too less" — the source is index-driven and production's
+// index only held the One Pace seed + 8 library rows + slow capture growth.
+//
+// WHAT IS IMPORTED (measured first, scripts/task504_profile_db.cjs — verify
+// before acting, the no-duplicates + playback-honesty laws apply to imports
+// exactly like they applied to the upstream code lanes):
+//   • Class A — bare pixeldrain file ids (the index's core direct-play lane;
+//     live-verified 206 + video/mp4 + ftyp magic): 1,442 rows, ALL imdb-bound.
+//   • Class B — the upstream's DIRECT r2.dev mirror rows (needs_resolution=0,
+//     live-verified 206 + video/mkv + EBML magic): 334 rows, imdb-bound.
+// WHAT IS DELIBERATELY NOT IMPORTED (counted, not guessed):
+//   • 30,146 needs_resolution=1 + 9,945 needs_resolution=2 rows — the upstream
+//     pd-indexers/FSL resolver records (hubcloud/gdflix/nexdrive landing urls).
+//     The Task-491/492 no-port verdict stands: they need a resolver this addon
+//     deliberately does not run, and shipping them as "direct" cards would be
+//     playback-dishonest (their hosts are also already covered by existing
+//     sources — the no-duplicates law).
+//   • 44 workers.dev direct rows — probed 403 "Access Denied" (dead hosts).
+//   • every row without an imdb binding (14,272 — unbindable by our id-based
+//     query law), without type (138), and series rows without an honest
+//     season/episode binding (6 One Pace + 34 others).
+// ONE PIECE TRANSLATION: the vendor's One Pace rows bind ABSOLUTE episode
+// numbers with season=null; our query compares the REQUEST's TMDB season/
+// episode. They are translated with the catalog's VERIFIED seasonOffsets (the
+// same table absoluteEpisodeOf rides — abs(S,E) = offs[S] + E; S1 offset 0).
+// Cross-season ranges clamp to the start season's episode count (the seed lane
+// already serves arcs per-episode; the row adds the per-quality variants
+// inside its start season). Rows beyond the offset table are dropped.
+//
+// MECHANICS: idempotent (rows already present under src='seed-db' skip the
+// import via a 0.9× count guard), bounded (chunked ingestRows — junk filter,
+// id validation, debounced flush all ride the existing laws), fail-open
+// (any error → import aborted, zero request-path impact), fire-and-forget
+// from boot, kill switch ANTARCTICA_SEED_DB=0. The temp db file is unlinked.
+const SEED_DB_PATH = path.join(__dirname, '..', 'vendor', 'antarctica', 'pd-index.db.gz');
+const SEED_SRC_TAG = 'seed-db';
+
+// inverse of the seed lane's absoluteEpisodeOf (same offsets table, read from
+// the catalog verbatim): absolute → { season, episode }. Honesty law: the
+// located season must have a KNOWN episode bound — S1 is bounded by the first
+// ≥2 offset, any later season by the next one's offset; an absolute episode
+// beyond the table's last offset (whose season has no next offset) is
+// UNBOUNDED → null (the row is dropped, never mistranslated).
+function seedLocateSeasonEpisode(offsets, abs) {
+  if (!Number.isFinite(abs) || abs < 1) return null;
+  const keys = Object.keys(offsets || {}).map(Number)
+    .filter((s) => s >= 2 && Number.isFinite(Number(offsets[String(s)])))
+    .sort((a, b) => a - b);
+  if (!keys.length) return null;
+  let season = 1;
+  for (const s of keys) { if (Number(offsets[String(s)]) < abs) season = s; else break; }
+  if (season === keys[keys.length - 1]) return null; // beyond the table — unboundable
+  const episode = abs - (Number(offsets[String(season)]) || 0);
+  if (episode < 1) return null;
+  return { season, episode };
+}
+
+function seedTranslateOnePace(offsets, absStart, absEnd) {
+  const start = seedLocateSeasonEpisode(offsets, Number(absStart));
+  if (!start) return null;
+  let end = seedLocateSeasonEpisode(offsets, Number(absEnd != null ? absEnd : absStart)) || start;
+  if (end.season !== start.season) {
+    const keys = Object.keys(offsets || {}).map(Number).filter((s) => s >= 2 && Number(offsets[String(s)]) >= Number(offsets[String(start.season)]) && s > start.season).sort((a, b) => a - b);
+    const count = keys.length ? Number(offsets[String(keys[0])]) - Number(offsets[String(start.season)]) : end.episode;
+    end = { season: start.season, episode: Math.max(start.episode, count) };
+  }
+  return { season: start.season, episode: start.episode, episodeEnd: Math.max(start.episode, end.episode) };
+}
+
+async function seedFromVendorDb() {
+  try {
+    if (String(process.env.ANTARCTICA_SEED_DB || '') === '0') return 0;
+    if (!fs.existsSync(SEED_DB_PATH)) return 0;
+    const gz = fs.readFileSync(SEED_DB_PATH);
+    const tmp = path.join(os.tmpdir(), `antarctica-seed-${process.pid}-${Date.now()}.db`);
+    fs.writeFileSync(tmp, zlib.gunzipSync(gz));
+    let imported = 0;
+    try {
+      const { createClient } = require('@libsql/client');
+      const vendor = createClient({ url: `file:${tmp}` });
+      // the two direct-playable, content-bound classes (see the header block)
+      const WHERE = `imdb_id IS NOT NULL AND imdb_id != '' AND type IN ('movie','series')`;
+      const expected = Number(((await vendor.execute(`SELECT COUNT(*) n FROM pd_files WHERE (file_id NOT LIKE 'rs:%' OR (file_id LIKE 'rs:%' AND COALESCE(needs_resolution,0)=0 AND url LIKE '%.r2.dev/%')) AND ${WHERE}`)).rows[0]?.n) || 0);
+      if (!expected) return 0;
+      // idempotence guard: rows alive under the seed tag ⇒ already imported
+      // (TTL re-seeds naturally after 30d; capture re-stamps of a few rows
+      // stay inside the 10% slack)
+      if (enabled() && (await initialize().catch(() => false)) && state.pool) {
+        const have = Number((await state.pool.query(`SELECT COUNT(*) AS n FROM antarctica_pd_files WHERE src = $1`, [SEED_SRC_TAG]).catch(() => ({ rows: [{}] }))).rows?.[0]?.n || 0);
+        if (have >= Math.floor(expected * 0.9)) {
+          try { vendor.close(); } catch { }
+          return 0;
+        }
+      }
+      const res = await vendor.execute(`SELECT file_id, url, imdb_id, type, season, episode, episode_end, title, name, size, quality, languages
+          FROM pd_files
+         WHERE (file_id NOT LIKE 'rs:%' OR (file_id LIKE 'rs:%' AND COALESCE(needs_resolution,0)=0 AND url LIKE '%.r2.dev/%')) AND ${WHERE}`);
+      let offsets = null;
+      try { offsets = require('../vendor/antarctica/onepace-catalog.json')?.tmdb?.seasonOffsets || null; } catch { offsets = null; }
+      const rows = [];
+      let droppedUnbindable = 0;
+      for (const r of (res.rows || [])) {
+        const isSeries = String(r.type) === 'series';
+        let season = r.season != null && Number.isFinite(Number(r.season)) ? Number(r.season) : null;
+        let episode = r.episode != null && Number.isFinite(Number(r.episode)) ? Number(r.episode) : null;
+        let episodeEnd = r.episode_end != null && Number.isFinite(Number(r.episode_end)) ? Number(r.episode_end) : null;
+        if (isSeries && season == null && episode != null && String(r.imdb_id) === 'tt0388629' && offsets) {
+          // One Pace absolute-episode space → TMDB (season, episode[, end])
+          const se = seedTranslateOnePace(offsets, episode, episodeEnd);
+          if (!se) { droppedUnbindable++; continue; }
+          season = se.season; episode = se.episode; episodeEnd = se.episodeEnd;
+        } else if (isSeries && (season == null || episode == null)) {
+          // no honest season/episode binding (absolute-space rows of OTHER
+          // titles or episode-less rows) — would serve wrong-season/wrong-
+          // episode content on some request; dropped, counted
+          droppedUnbindable++;
+          continue;
+        }
+        rows.push({
+          fileId: String(r.file_id || '').startsWith('rs:') ? undefined : String(r.file_id || ''),
+          url: String(r.file_id || '').startsWith('rs:') ? String(r.url || '') : undefined,
+          contentId: String(r.imdb_id),
+          type: r.type,
+          season, episode, episodeEnd,
+          name: r.name || null,
+          size: r.size != null ? Number(r.size) : null,
+          quality: r.quality || null,
+          languages: r.languages || null,
+        });
+      }
+      // chunked through the EXISTING ingest laws (junk filter + id validation
+      // + debounced drain inside ingestRows); srcId stamps every row
+      // 'seed-db' uniformly so the guard and telemetry can see the class
+      let staged = 0;
+      for (let i = 0; i < rows.length; i += 100) staged += ingestRows(rows.slice(i, i + 100), SEED_SRC_TAG);
+      imported = staged;
+      console.log(`[antarctica-seed] vendor pd-index: staged ${staged}/${rows.length} direct-playable rows (of ${expected} candidates; dropped unbindable-series ${droppedUnbindable}, junk ${rows.length - staged - droppedUnbindable < 0 ? 0 : rows.length - staged - droppedUnbindable}; resolver-backed/unbound/untyped classes not imported — Task-491/492 verdicts)`);
+      try { vendor.close(); } catch { }
+    } finally {
+      try { fs.unlinkSync(tmp); } catch { }
+    }
+    return imported;
+  } catch (e) {
+    state.lastError = `seed: ${String(e?.message || e).slice(0, 120)}`;
+    return 0; // fail-open — the seed must never affect boot or serving
+  }
+}
+
 function stats() {
   return {
     enabled: enabled(),
@@ -537,4 +710,4 @@ function stats() {
   };
 }
 
-module.exports = { capture, query, ingestRows, cleanupExpired, warm, stats, listDirSources, PD_FILE_URL_RE, qualityOf, nameOf };
+module.exports = { capture, query, ingestRows, cleanupExpired, warm, stats, listDirSources, seedFromVendorDb, seedLocateSeasonEpisode, seedTranslateOnePace, PD_FILE_URL_RE, qualityOf, nameOf };

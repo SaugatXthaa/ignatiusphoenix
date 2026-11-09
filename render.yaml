@@ -47,3 +47,10 @@ services:
         value: "40000"
       - key: CINECAT_TOKYO_LEG_MS
         value: "30000"
+      # Task 504: the Antarctica vendor seed (the owner-supplied upstream
+      # pd-index database subset — ~1.7k direct-playable rows imported at boot)
+      # shares the antarctica_pd_files table with capture/library rows. The
+      # 2000 default ceiling would evict seed rows as capture grows; 10000
+      # gives the seed + years of capture headroom (rows are tiny metadata).
+      - key: ANTARCTICA_INDEX_MAX_ROWS
+        value: "10000"
