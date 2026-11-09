@@ -22,6 +22,15 @@ probe () { # $1 label, $2 url
 import json,sys
 d=json.load(sys.stdin)
 print('  count:', d.get('count'), 'timedOut:', d.get('timedOut'))
+lanes={}
+for c in (d.get('results') or []):
+    m = c.get('meta') or {}
+    desc = str(m.get('description') or '')
+    if 'One Pace recut' in desc: k='seed-lane'
+    elif 'learned from this addon' in desc: k='index-lane'
+    else: k=desc[:40]
+    lanes[k]=lanes.get(k,0)+1
+print('  lanes:', json.dumps(lanes))
 for c in (d.get('results') or [])[:8]:
     m = c.get('meta') or {}
     t = m.get('title') or c.get('title') or ''
@@ -31,8 +40,14 @@ for c in (d.get('results') or [])[:8]:
 
 probe 'Antarctica S1E1 (tmdb:37854:1:1) — vendor abs-1 packs expected' \
   "http://127.0.0.1:7352/debug/source/antarctica?type=series&id=tmdb:37854:1:1&wait=18000"
-probe 'Antarctica S22E3 (tmdb:37854:22:3) — abs-1091 packs' \
+probe 'Antarctica S22E3 (tmdb:37854:22:3) — r2: the 6-row [1091-1092] pack class MUST survive the refinement (index-lane >=1)' \
   "http://127.0.0.1:7352/debug/source/antarctica?type=series&id=tmdb:37854:22:3&wait=18000"
+probe 'Antarctica S22E4 (tmdb:37854:22:4) — r2: the packs second episode' \
+  "http://127.0.0.1:7352/debug/source/antarctica?type=series&id=tmdb:37854:22:4&wait=18000"
+probe 'Antarctica S5E1 (tmdb:37854:5:1) — r2: mid-catalog season (abs 131)' \
+  "http://127.0.0.1:7352/debug/source/antarctica?type=series&id=tmdb:37854:5:1&wait=18000"
+probe 'Antarctica S10E1 (tmdb:37854:10:1) — r2: late-catalog season (abs 337)' \
+  "http://127.0.0.1:7352/debug/source/antarctica?type=series&id=tmdb:37854:10:1&wait=18000"
 probe 'Antarctica HOTD S03E01 (tt11198330:3:1) — library + vendor' \
   "http://127.0.0.1:7352/debug/source/antarctica?type=series&id=tt11198330:3:1&wait=18000"
 probe 'Antarctica Breaking Bad S1E1 (tt0903747:1:1) — vendor class' \

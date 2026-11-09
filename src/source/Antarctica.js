@@ -464,10 +464,18 @@ export class Antarctica extends Source {
     const cards = [];
     const seenFiles = new Set();
 
+    // Task 504-r2: does THIS request bind the One Pace seed title? The vendor
+    // seed's One Pace rows (and any captured One Pace files) name episodes in
+    // ABSOLUTE space ([One Pace][1091-1092]) — the refinement's reconciliation
+    // below keys on this, because every row query() returns for an One Pace
+    // request is One Pace-bound (the content_id filter guarantees it).
+    const onePaceRequest = Boolean(seed
+      && (String(rawId).toLowerCase() === String(seed.tmdb?.imdb || '').toLowerCase()
+        || tmdbNum === Number(seed.tmdb?.onePiece)));
+
     // ── Lane 1: One Pace seed (the verified content path) ──
     // Binds when the request IS One Piece (raw imdb form or the tmdb form).
-    if (seed && (String(rawId).toLowerCase() === String(seed.tmdb?.imdb || '').toLowerCase()
-        || tmdbNum === Number(seed.tmdb?.onePiece))) {
+    if (onePaceRequest) {
       try {
         const abs = isTv ? absoluteEpisodeOf(seed, season, episode) : null;
         const arcs = [];
@@ -568,14 +576,43 @@ export class Antarctica extends Source {
         // revealed name can contradict the id-binding (e.g. a nameless row
         // whose info turns out to be S03E07 while the request is S03E01);
         // series rounds skip contradictory rows (the package law verbatim).
+        // Task 504-r2: the vendor seed's ONE PACE names mark ABSOLUTE pack
+        // episodes in the [One Pace][NNN(-NNN)] bracket (1,275 of the 1,370
+        // bound rows use the range-bracket form; parse reads it as an episode
+        // RANGE in absolute space) while the store binding is TMDB-translated
+        // — the parsed name numbers live in a DIFFERENT space, so for an One
+        // Pace request the contradiction check reconciles them through the
+        // SAME catalog law: parsed absolute → (season, episode[, end])
+        // locating INSIDE the requested season keeps the row (the query
+        // filter already enforced each row's own store binding; only a
+        // DIFFERENT located season stays a real contradiction). Non-One-Pace
+        // requests keep the Task-492 law byte-verbatim.
+        // Measured defect without this: the seed's One Pace supply served only
+        // S1 (abs 1 == E1 by coincidence); every later season was dropped
+        // (live 1.9.306: S22E3 = 2 seed-lane cards, all 6 vendor pack rows
+        // dropped at serve time).
         if (type === 'series' && season != null && name) {
           const se = parseSeasonEpisode(name);
-          if (se.season != null && Number(se.season) !== Number(season)) continue;
-          if (Number.isFinite(Number(episode)) && se.episode != null) {
+          let drop = false;
+          if (se.season != null && Number(se.season) !== Number(season)) drop = true;
+          if (!drop && Number.isFinite(Number(episode)) && se.episode != null) {
             const start = se.episode;
             const end = se.episodeEnd != null ? se.episodeEnd : start;
-            if (Number(episode) < start || Number(episode) > end) continue;
+            if (Number(episode) < start || Number(episode) > end) drop = true;
           }
+          if (drop && onePaceRequest && se.episode != null) {
+            const offs = seed?.tmdb?.seasonOffsets;
+            const locStart = antarcticaIndex.seedLocateSeasonEpisode(offs, Number(se.episode));
+            const locEnd = antarcticaIndex.seedLocateSeasonEpisode(offs,
+              se.episodeEnd != null ? Number(se.episodeEnd) : Number(se.episode));
+            if (locStart && locEnd && Number(locStart.season) === Number(season)
+              && Number(locEnd.season) === Number(season)
+              && (!Number.isFinite(Number(episode))
+                || (Number(episode) >= Number(locStart.episode) && Number(episode) <= Number(locEnd.episode)))) {
+              drop = false;
+            }
+          }
+          if (drop) continue;
         }
         const card = buildCard({
           fileId: r.file_id || undefined,
