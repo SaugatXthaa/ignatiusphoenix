@@ -48,6 +48,7 @@ const {
   isJunkStreamName,
   normalizeTitle,
   parsePixeldrainListRef,
+  urlRecordId,
 } = require('./antarcticaParse.cjs');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -376,6 +377,270 @@ async function crawlPixeldrainDir(dirId, opts = {}) {
   return { records, dirsScanned, fileCount: files.length };
 }
 
+// ─── Task 502: PER-TITLE LIVE DIR SEARCH (the upstream 2026-11-09 package) ──
+// Ported from the owner's UPDATED source package (upload/antarctica-source.zip,
+// lib/util/pd-live-search.js + pd-library.js searchPixeldrainDir) — the
+// "artic-style" engine that lets a thin local index still serve 100+ streams:
+// when a title has fewer indexed rows than ANTARCTICA_LIVE_MIN_LOCAL, each
+// shared pixeldrain directory is searched SERVER-SIDE via the official
+// `GET /api/filesystem/{id}?search=` endpoint (1 fast request per dir, up to
+// 1000 matches — contract re-verified live 2026-11-09 against real dirs:
+// array-of-absolute-path-strings, `[]` on no match). Matching media files
+// become DIRECT seekable https streams in the SAME request (206 + Accept-Ranges
+// + inline disposition measured live on filesystem paths, 1.2GB file), and are
+// upserted into the index so the next request for the same title is instant
+// (self-growth, upstream law). Directory hits ("Inception (2010)/" per-title
+// folders) expand ONE level so every quality variant inside is served.
+//
+// Torrent-free guarantee unchanged: every record is a direct https url —
+// never a magnet/infoHash.
+//
+// Env lanes (Sootio schema, ANTARCTICA_-prefixed):
+//   ANTARCTICA_LIVE_SEARCH      'false' = hard kill switch (default on)
+//   ANTARCTICA_LIVE_DIRS        comma-separated dir ids / /d/ urls
+//                               (falls back to ANTARCTICA_LIBRARY_DIRS)
+//   ANTARCTICA_LIVE_MIN_LOCAL   skip live search when the index already has
+//                               this many rows for the title (default 30)
+//   ANTARCTICA_LIVE_TIMEOUT_MS  per-dir search timeout (default 8000)
+//   ANTARCTICA_LIVE_MAX_DIRS    per-title folder hits expanded per dir (default 6)
+//   ANTARCTICA_LIVE_CACHE_TTL_MS  per (dir,title) cache (default 300000)
+//                               (the cache is bounded at 300 entries — upstream's
+//                                Map is unbounded; this repo bounds every cache)
+
+const LIVE_MEDIA_EXT_RE = /\.(mp4|mkv|avi|webm|mov|m4v|ts|mpg|mpeg|wmv|flv|m2ts|iso)$/i;
+const LIVE_MIN_MEDIA_BYTES = 50 * 1024 * 1024;
+const LIVE_JUNK_EXT_RE = /\.(rar|zip|7z|nfo|srt|txt|jpg|png|torrent)$/i;
+const LIVE_DIR_CACHE_MAX = 300;
+
+const liveDirHitCache = new Map(); // `${dirId}|${normTitle}` → { ts, records }
+let liveDbDirsCache = [];
+let liveDbDirsAt = 0;
+
+const liveTimeoutMs = () => parseInt(process.env.ANTARCTICA_LIVE_TIMEOUT_MS, 10) || 8000;
+const liveMaxDirs = () => parseInt(process.env.ANTARCTICA_LIVE_MAX_DIRS, 10) || 6;
+const liveCacheTtl = () => parseInt(process.env.ANTARCTICA_LIVE_CACHE_TTL_MS, 10) || 300000;
+
+function liveMinLocal() {
+  const n = parseInt(process.env.ANTARCTICA_LIVE_MIN_LOCAL, 10);
+  return Number.isFinite(n) && n >= 0 ? n : 30;
+}
+
+/**
+ * The live-search directory set: env-configured dirs first, then every
+ * lib-dir:{id} / live-dir:{id} source already ingested into the index
+ * (self-configuring — any dir the library ingest discovers later starts
+ * serving per-title streams without an env change; upstream law).
+ */
+function liveSearchDirs() {
+  if (process.env.ANTARCTICA_LIVE_SEARCH === 'false') return [];
+  const raw = process.env.ANTARCTICA_LIVE_DIRS || process.env.ANTARCTICA_LIBRARY_DIRS || '';
+  const envDirs = String(raw).split(',')
+    .map((s) => {
+      const m = s.trim().match(/pixeldrain\.[a-z]+\/d\/([A-Za-z0-9]+)/i);
+      return m ? m[1] : s.trim();
+    })
+    .filter((s) => /^[A-Za-z0-9]{4,}$/.test(s));
+  const merged = [];
+  for (const d of [...envDirs, ...liveDbDirsCache]) {
+    if (!merged.includes(d)) merged.push(d);
+  }
+  // Background refresh of the index-mined dir set (fire-and-forget, 5-min TTL)
+  if (Date.now() - liveDbDirsAt > 300000) {
+    const at = Date.now();
+    Promise.resolve()
+      .then(() => antarcticaIndex.listDirSources(12))
+      .then((dirs) => { if (Array.isArray(dirs)) { liveDbDirsCache = dirs; liveDbDirsAt = at; } })
+      .catch(() => { /* best effort */ });
+  }
+  return merged;
+}
+
+/** Raw server-side search: `GET /api/filesystem/{id}?search=` (upstream law).
+ *  Response shapes handled (both verified live 2026-11-09): absolute path
+ *  string arrays and { results: [...] } wrappers; null on transport failure. */
+async function searchPixeldrainDir(dirId, term, limit = 100) {
+  const url = `${PD_API_BASE}/filesystem/${encodeURIComponent(dirId)}?search=${encodeURIComponent(String(term || '').slice(0, 100))}&limit=${Math.min(1000, Math.max(1, limit))}`;
+  const json = await fetchJson(url, liveTimeoutMs());
+  return Array.isArray(json) ? json : (Array.isArray(json?.results) ? json.results : []);
+}
+
+/** Match a file/dir name against the requested title; false for names that
+ *  clearly belong to a different title or year (upstream law verbatim). */
+function liveNameMatches(name, { titleNorm, year }) {
+  const norm = normalizeTitle(String(name || '').replace(/\.[a-z0-9]{2,4}$/i, ''));
+  if (!norm || !titleNorm) return false;
+  if (!norm.includes(titleNorm) && !titleNorm.includes(norm)) return false;
+  if (year) {
+    const ym = norm.match(/\b(19\d{2}|20\d{2})\b/);
+    if (ym && Number(ym[1]) !== Number(year) && Math.abs(Number(ym[1]) - Number(year)) > 1) return false;
+  }
+  return true;
+}
+
+/** Season/episode narrowing with arc-range support (same rules as the index). */
+function liveSeMatches(se, type, season, episode) {
+  if (type === 'series') {
+    if (season != null && se.season != null && Number(se.season) !== Number(season)) return false;
+    if (episode != null && se.episode != null) {
+      const start = Number(se.episode);
+      const end = se.episodeEnd != null ? Number(se.episodeEnd) : start;
+      const ep = Number(episode);
+      if (ep < start || ep > end) return false;
+    }
+    return true;
+  }
+  if (type === 'movie') return se.episode == null && se.season == null; // movies must not be episode files
+  return true;
+}
+
+function liveNodeFromHit(hit) {
+  if (typeof hit === 'string') {
+    const name = decodeURIComponent(hit.split('/').filter(Boolean).pop() || '');
+    return { path: hit, name, type: LIVE_MEDIA_EXT_RE.test(name) ? 'file' : 'dir', file_size: null };
+  }
+  if (hit && typeof hit === 'object' && hit.path) {
+    const name = hit.name || decodeURIComponent(String(hit.path).split('/').filter(Boolean).pop() || '');
+    return {
+      path: String(hit.path),
+      name,
+      type: hit.type === 'dir' ? 'dir' : (LIVE_MEDIA_EXT_RE.test(name) ? 'file' : 'dir'),
+      file_size: Number(hit.file_size) || null,
+    };
+  }
+  return null;
+}
+
+/** Build a direct-url record from a filesystem file node (upstream law). */
+function liveRecordFromFile(dirId, node, { type }) {
+  const name = node.name || '';
+  const se = parseSeasonEpisodeFromName(name);
+  return {
+    url: fsFileUrl(dirId, node),
+    recordId: urlRecordId(fsFileUrl(dirId, node)),
+    needsResolution: false,
+    type: type || (se.episode != null || se.season != null ? 'series' : null),
+    season: se.season ?? null,
+    episode: se.episode ?? null,
+    episodeEnd: se.episodeEnd ?? null,
+    name,
+    size: Number(node.file_size) || null,
+    quality: parseQualityFromName(name),
+    languages: detectLanguagesFromName(name),
+    source: `live-dir:${dirId}`,
+  };
+}
+
+async function liveFsStatTight(dirId, relPath) {
+  const url = `${PD_API_BASE}/filesystem/${encodeURIComponent(dirId)}${relPath ? `/${relPath}` : ''}`;
+  const json = await fetchJson(url, liveTimeoutMs());
+  return Array.isArray(json?.children) ? json.children : null;
+}
+
+/** Search ONE shared dir for a title; expand per-title directory hits. */
+async function liveSearchOneDir(dirId, { title, year, type, season, episode }) {
+  const titleNorm = normalizeTitle(title || '');
+  if (!titleNorm) return [];
+
+  const cacheKey = `${dirId}|${titleNorm}`;
+  const cached = liveDirHitCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < liveCacheTtl()) {
+    // Re-apply S/E narrowing on the cached raw set (the episode changed)
+    return cached.records.filter((r) => liveSeMatches(
+      { season: r.season, episode: r.episode, episodeEnd: r.episodeEnd }, type, season, episode));
+  }
+
+  let hits = await searchPixeldrainDir(dirId, title, 1000);
+  // Release names are dot-separated ("Breaking.Bad.S01…") — if the spaced
+  // title matched nothing on this dir, retry once with the dotted form.
+  if ((!Array.isArray(hits) || hits.length === 0) && /\s/.test(String(title))) {
+    hits = await searchPixeldrainDir(dirId, String(title).replace(/\s+/g, '.'), 1000);
+  }
+  if (!Array.isArray(hits) || hits.length === 0) {
+    if (liveDirHitCache.size >= LIVE_DIR_CACHE_MAX) {
+      liveDirHitCache.delete(liveDirHitCache.keys().next().value);
+    }
+    liveDirHitCache.set(cacheKey, { ts: Date.now(), records: [] });
+    return [];
+  }
+
+  const records = [];
+  const nodes = hits.map(liveNodeFromHit).filter(Boolean);
+
+  // 1) Direct media file hits — title-matched only; S/E narrowing is applied
+  //    AFTER cache retrieval so one search serves every episode of a series.
+  for (const node of nodes) {
+    if (node.type !== 'file') continue;
+    if (LIVE_JUNK_EXT_RE.test(node.name)) continue;
+    if (!LIVE_MEDIA_EXT_RE.test(node.name)) continue;
+    if (!liveNameMatches(node.name, { titleNorm, year })) continue;
+    if (node.file_size && node.file_size < LIVE_MIN_MEDIA_BYTES) continue;
+    const rec = liveRecordFromFile(dirId, node, { type });
+    if (rec) records.push(rec);
+  }
+
+  // 2) Directory hits (per-title folders) — expand ONE level each so
+  //    "Title (2010)/" yields every quality variant inside it (upstream law).
+  const dirHits = nodes
+    .filter((n) => n.type === 'dir' && liveNameMatches(n.name, { titleNorm, year }))
+    .slice(0, liveMaxDirs());
+  for (const dirNode of dirHits) {
+    const rel = String(dirNode.path || '').split('/').filter(Boolean)
+      .slice(1) // strip the leading /{dirId}
+      .map(encodeURIComponent).join('/');
+    const children = await liveFsStatTight(dirId, rel);
+    if (!Array.isArray(children)) continue;
+    for (const child of children) {
+      if (child.type !== 'file') continue;
+      const cname = child.name || '';
+      if (LIVE_JUNK_EXT_RE.test(cname)) continue;
+      if (!LIVE_MEDIA_EXT_RE.test(cname)) continue;
+      const size = Number(child.file_size) || 0;
+      if (size > 0 && size < LIVE_MIN_MEDIA_BYTES) continue;
+      const rec = liveRecordFromFile(dirId, {
+        path: child.path || `${dirNode.path}/${cname}`,
+        name: cname,
+        file_size: child.file_size,
+      }, { type });
+      if (rec) records.push(rec);
+    }
+  }
+
+  // Dedupe by url, cache the TITLE-MATCHED set (S/E-agnostic), then narrow.
+  const seen = new Set();
+  const unique = records.filter((r) => (seen.has(r.url) ? false : (seen.add(r.url), true)));
+  if (liveDirHitCache.size >= LIVE_DIR_CACHE_MAX) {
+    liveDirHitCache.delete(liveDirHitCache.keys().next().value);
+  }
+  liveDirHitCache.set(cacheKey, { ts: Date.now(), records: unique });
+  return unique.filter((r) => liveSeMatches(
+    { season: r.season, episode: r.episode, episodeEnd: r.episodeEnd }, type, season, episode));
+}
+
+/**
+ * Live per-title search across ALL shared dirs (env + index-mined).
+ * Parallel (allSettled), deduped by url, never throws (upstream law).
+ * @param {Object} req { title, year, type, season, episode }
+ */
+async function liveDirSearch(req = {}) {
+  const dirs = liveSearchDirs();
+  if (dirs.length === 0 || !req.title) return [];
+  const results = await Promise.allSettled(dirs.map((dirId) => liveSearchOneDir(dirId, req)));
+  const records = [];
+  const seen = new Set();
+  for (const r of results) {
+    if (r.status !== 'fulfilled' || !Array.isArray(r.value)) continue;
+    for (const rec of r.value) {
+      if (seen.has(rec.url)) continue;
+      seen.add(rec.url);
+      records.push(rec);
+    }
+  }
+  return records;
+}
+
+/** Test helper — clear the in-process (dir,title) cache. */
+function clearLiveSearchCache() { liveDirHitCache.clear(); }
+
 // ------------------------------------------------------------ orchestration
 
 function parseListEnv(value) {
@@ -499,4 +764,10 @@ module.exports = {
   fsFileUrl,
   stats,
   DEFAULT_LIBRARY_LISTS,
+  // Task 502: per-title live dir search (the upstream 2026-11-09 package)
+  searchPixeldrainDir,
+  liveDirSearch,
+  liveSearchDirs,
+  liveMinLocal,
+  clearLiveSearchCache,
 };

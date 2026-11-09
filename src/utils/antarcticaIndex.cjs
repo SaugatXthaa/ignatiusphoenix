@@ -405,7 +405,14 @@ function ingestRows(rows, srcId) {
         type: isSeries ? 'series' : 'movie',
         season: isSeries && Number.isFinite(Number(r.season)) ? Number(r.season) : null,
         episode: isSeries && Number.isFinite(Number(r.episode)) ? Number(r.episode) : null,
-        episode_end: isSeries && Number.isFinite(Number(r.episodeEnd)) ? Number(r.episodeEnd) : null,
+        // Task 502 mem/SQL parity fix: Number(null) is 0 and Number.isFinite(0)
+        // is true — a row WITHOUT an explicit range end used to stage
+        // episode_end=0 into the MEM tier, and the query filter then rejected
+        // EVERY episode-filtered round for it (end=0 < any episode). The SQL
+        // tier never saw it (flushWrites writes `episode_end || null`), so the
+        // mem tier lied for the 3s flush window and forever on SQL-off
+        // installs. Store null exactly like capture() does.
+        episode_end: isSeries && r.episodeEnd != null && Number.isFinite(Number(r.episodeEnd)) ? Number(r.episodeEnd) : null,
         url: r.fileId ? null : String(r.url).slice(0, 600),
         src: String(srcId || r.source || '').slice(0, 40) || null,
         ts: now,
@@ -455,6 +462,35 @@ function ingestRows(rows, srcId) {
   } catch { return 0; /* fail-open — ingest must never throw */ }
 }
 
+// Task 502: the live-search self-configuration source — distinct shared-dir
+// ids mined from the row source tags (lib-dir:{id} from the library ingest,
+// live-dir:{id} from previous live searches). SQL tier first (cross-boot),
+// mem tier fallback (SQL-off installs + boot-cold pools). Bounded, fail-open,
+// never throws — the live lane treats [] as "no dirs configured".
+async function listDirSources(limit = 12) {
+  const cap = Math.max(1, Math.min(24, Number(limit) || 12));
+  const srcToDir = (src) => {
+    const m = /^(?:lib-dir|live-dir):([A-Za-z0-9]{4,})$/.exec(String(src || ''));
+    return m ? m[1] : null;
+  };
+  const out = [];
+  const push = (d) => { if (d && !out.includes(d) && out.length < cap) out.push(d); };
+  try {
+    if (enabled() && (await initialize().catch(() => false)) && state.pool) {
+      const r = await state.pool.query(
+        `SELECT DISTINCT src FROM antarctica_pd_files WHERE src LIKE 'lib-dir:%' OR src LIKE 'live-dir:%' LIMIT ${cap * 4}`);
+      for (const row of (r.rows || [])) push(srcToDir(row.src));
+    }
+  } catch { /* fall through to mem tier */ }
+  try {
+    for (const bucket of memStore.values()) {
+      for (const row of bucket.values()) push(srcToDir(row.src));
+      if (out.length >= cap) break;
+    }
+  } catch { /* mem scan is best-effort */ }
+  return out;
+}
+
 // Shared-sweep maintenance: TTL purge + row ceiling. Called from index.js
 // alongside streamCacheStore.cleanupExpired (best-effort, never throws).
 async function cleanupExpired() {
@@ -501,4 +537,4 @@ function stats() {
   };
 }
 
-module.exports = { capture, query, ingestRows, cleanupExpired, warm, stats, PD_FILE_URL_RE, qualityOf, nameOf };
+module.exports = { capture, query, ingestRows, cleanupExpired, warm, stats, listDirSources, PD_FILE_URL_RE, qualityOf, nameOf };

@@ -115,6 +115,15 @@ function parseSeasonEpisodeFromName(name) {
   if (m) return { season: parseInt(m[1], 10), episode: parseInt(m[2], 10) };
   m = n.match(/\bE(?:P)?(\d{1,3})\b/i);
   if (m) return { season: null, episode: parseInt(m[1], 10) };
+  // Task 502 (upstream 2026-11-09 revision): bare "Episodes NN" /
+  // "Episode NN" name form — release packs that label files this way parse
+  // with no season (the same season:null shape as the bare-EP branch).
+  // Deliberate local widening of the upstream regex (\s* → [.\-_ ]*): release
+  // names in this ecosystem are dot-separated ("Show.Episodes.5.mkv") and the
+  // upstream's whitespace-only form would never match them — the same
+  // dot-aware law the S×E branch above already carries.
+  m = n.match(/\bEpisodes?[.\-_ ]*(\d{1,3})\b/i);
+  if (m) return { season: null, episode: parseInt(m[1], 10) };
   // Bracketed absolute episode numbers — "[One Pace][3-5]", "[1000]",
   // "[1001-1002]". 1–4 digits; year-like numbers (1900–2099) rejected;
   // hash/quality brackets ([2A8F5846], [480p], [En Sub]) can't match (they

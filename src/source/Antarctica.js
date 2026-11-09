@@ -54,6 +54,12 @@
 //   ANTARCTICA_R2_INDEX_URLS   comma-separated R2 JSON indexes (rows carry url)
 //   ANTARCTICA_R2_URL_TEMPLATE static R2 layout, e.g.
 //                              https://pub-xxx.r2.dev/{type}/{imdbId}/{quality}.mkv
+//   ANTARCTICA_LIVE_DIRS       comma-separated shared-dir ids — the Task-502
+//                              per-title LIVE DIR SEARCH lane (the upstream
+//                              2026-11-09 package's artic engine; full env set
+//                              documented in antarcticaLibrary.cjs; fires only
+//                              when the self-grown index is thin, default <30
+//                              rows; records self-grow the index)
 
 import { createRequire } from 'module';
 import { CountryCode, Format } from '../types.js';
@@ -63,6 +69,10 @@ import { assertPublicProbeUrl } from '../utils/guardedProbe.cjs';
 
 const require_ = createRequire(import.meta.url);
 const antarcticaIndex = require_('../utils/antarcticaIndex.cjs');
+// Task 502: the per-title LIVE DIR SEARCH face (the upstream 2026-11-09
+// package's pd-live-search, ported into the library module — one fsdir home).
+const antarcticaLibrary = require_('../utils/antarcticaLibrary.cjs');
+const { liveDirSearch, liveMinLocal } = antarcticaLibrary;
 
 let _seed = null;
 function loadSeed() {
@@ -519,11 +529,13 @@ export class Antarctica extends Source {
       }
     }
 
+    let indexRowCount = 0; // Task 502: the live-search MIN_LOCAL gate input
     // ── Lane 2: self-grown index (pixeldrain files observed in our own rounds
     // + Task-491 library/harvest/remote-lane ingests) ──
     if (budgetLeft() > 3000) try {
       const rows = await antarcticaIndex.query(rawId, type, season, episode,
         { extraContentIds: imdbAlias && imdbAlias !== rawId ? [imdbAlias] : [] });
+      indexRowCount = Array.isArray(rows) ? rows.length : 0;
       // Task 491: the index can now hold many rows per title (library ingest) —
       // enrich only the TOP-QUALITY rows (previously: the first 12 in insertion
       // order, which could crowd out 4K rows behind low-quality ones).
@@ -581,6 +593,55 @@ export class Antarctica extends Source {
       }
     } catch (e) {
       console.log(`[antarctica] index lane error: ${e?.message || e}`);
+    }
+
+    // ── Lane 2b: PER-TITLE LIVE DIR SEARCH (Task 502 — the upstream
+    // 2026-11-09 package's artic engine) ──
+    // Fires ONLY when the self-grown index is thin for this title (rows <
+    // ANTARCTICA_LIVE_MIN_LOCAL, default 30): each shared pixeldrain dir
+    // (env-configured + index-mined lib-dir:/live-dir: sources) is searched
+    // SERVER-SIDE (`?search=`, 1 fast request per dir, ≤8s parallel),
+    // matching media files become DIRECT seekable https cards in THIS
+    // request, and the records are upserted into the index so the next play
+    // of the same title is instant (self-growth, upstream law). Never
+    // throws; rides the same internal budget gate as lanes 3-5.
+    if (budgetLeft() > 3000 && indexRowCount < liveMinLocal()) try {
+      const liveRecords = await liveDirSearch({ title, year, type, season, episode });
+      const fresh = liveRecords.filter((r) => r?.url && !seenFiles.has(r.url) && !(r.name && isJunkStreamName(r.name)));
+      if (fresh.length) {
+        console.log(`[antarctica] live dir search: +${fresh.length} direct files for "${title}"`);
+        for (const r of fresh) {
+          seenFiles.add(r.url);
+          const card = buildCard({
+            url: r.url,
+            name: r.name || undefined,
+            size: r.size,
+            quality: r.quality,
+            langs: Array.isArray(r.languages) ? r.languages : undefined,
+            title,
+            description: 'Direct file (seekable) · live shared-directory search · self-grows the index',
+          });
+          if (card) cards.push(card);
+        }
+        // Persist (fire-and-forget): rows bind to THIS request's id so the
+        // next round serves them from the index instantly. ingestRows
+        // junk-filters + drops unbound rows itself (fail-open).
+        antarcticaIndex.ingestRows(fresh.map((r) => ({
+          url: r.url,
+          name: r.name || null,
+          size: r.size,
+          quality: r.quality,
+          languages: Array.isArray(r.languages) ? r.languages : null,
+          contentId: rawId,
+          type,
+          season: r.season,
+          episode: r.episode,
+          episodeEnd: r.episodeEnd,
+          source: r.source,
+        })));
+      }
+    } catch (e) {
+      console.log(`[antarctica] live dir search error: ${e?.message || e}`);
     }
 
     // ── Lane 3: remote JSON indexes (env-configured) ──
