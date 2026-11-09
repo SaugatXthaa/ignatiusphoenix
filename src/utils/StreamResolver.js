@@ -715,25 +715,45 @@ export function enrichMeta(urlResult) {
   }
 
   // 4. Parse audio codec from title
+  // Task 506 (owner vectors IMG_5459/5460/5461 + production Dune): multi-track
+  // releases "[Hindi DDP 5.1 + English DTS-HD MA 5.1]" got the FIRST track's
+  // family — the priority ladder picked DD+ even though the English primary
+  // (the LAST segment, the measured 4khdhub "[Hindi X + English Y]" ordering
+  // the owner compares against) carries the premium codec. Rule now: collect
+  // every codec-family match with its position; the family whose LAST mention
+  // sits latest in the text wins (ties → the earlier, more specific family
+  // keeps the win, so ddp beats dd and dts-hd-ma beats dts exactly like the
+  // old ladder). Atmos keeps its standing exception: an Atmos mention is the
+  // object-of-TrueHD in every measured release, so a TrueHD anywhere still
+  // outranks a later Atmos (IMG_5460 TrueHD Atmos 7.1 → TrueHD), while
+  // DDP5.1.Atmos (IMG_5459) stays Atmos. E-AC-3 (hyphenated) and DTS-ES join
+  // the families (canary battery misses). Single-track releases resolve to
+  // the same family the old ladder chose — 22-canary battery byte-checked.
   if (!meta.audioCodec) {
-    if (/truehd/i.test(title)) meta.audioCodec = 'TrueHD';
-    else if (/atmos/i.test(title)) meta.audioCodec = 'Atmos';
-    else if (/dd\+|ddp|eac3/i.test(title)) meta.audioCodec = 'DD+';
-    // Task 285c: "DD5.1" — the digit-adjacent DD form (Breaking Bad measured
-    // "WEB.DL.DD5.1.H.264"); \bdd\b alone never matched (D→5 no boundary).
-    else if (/\bdd\b|\bdd\d|\bac3\b|dolby\s*digital\b/i.test(title)) meta.audioCodec = 'DD';
-    // Task 285 (user: "audios quality … not getting or showing") — the
-    // premium/newer codec families the old ladder collapsed into generic DTS:
-    else if (/dts[-.\s]?hd(?:[-.\s]?ma)?/i.test(title)) meta.audioCodec = 'DTS-HD MA';
-    else if (/dts[-.\s]?x(?![a-z0-9])/i.test(title)) meta.audioCodec = 'DTS-X';
-    else if (/\bopus\b/i.test(title)) meta.audioCodec = 'Opus';
-    else if (/\bflac\b/i.test(title)) meta.audioCodec = 'FLAC';
-    else if (/\bl?pcm\b/i.test(title)) meta.audioCodec = 'PCM';
-    else if (/\bdts\b/i.test(title)) meta.audioCodec = 'DTS';
-    // Task 285b: digit-adjacent form "AAC5.1" — the trailing \b never matched
-    // (C→5 is word-char→word-char, no boundary), so the release-grammar form
-    // lost BOTH codec and channels. (?![a-z]) still rejects words like aachen.
-    else if (/\baac(?![a-z])/i.test(title)) meta.audioCodec = 'AAC';
+    const fam = [
+      ['TrueHD', /truehd/gi],
+      ['Atmos', /atmos/gi],
+      ['DD+', /dd\+|ddp|e-?ac-?3/gi],
+      ['DD', /\bdd\b|\bdd\d|\bac3\b|dolby\s*digital\b/gi],
+      ['DTS-HD MA', /dts[-.\s]?hd(?:[-.\s]?ma)?/gi],
+      ['DTS-ES', /dts[-.\s]?es/gi],
+      ['DTS-X', /dts[-.\s]?x(?![a-z0-9])/gi],
+      ['Opus', /\bopus\b/gi],
+      ['FLAC', /\bflac\b/gi],
+      ['PCM', /\bl?pcm\b/gi],
+      ['DTS', /\bdts\b/gi],
+      ['AAC', /\baac(?![a-z])/gi],
+    ];
+    let bestName = null, bestIdx = -1, sawTrueHD = false;
+    for (const [name, re] of fam) {
+      let last = -1;
+      for (const m of title.matchAll(re)) last = m.index;
+      if (last === -1) continue;
+      if (name === 'TrueHD') sawTrueHD = true;
+      if (last > bestIdx) { bestIdx = last; bestName = name; }
+    }
+    if (bestName === 'Atmos' && sawTrueHD) bestName = 'TrueHD';
+    if (bestName) meta.audioCodec = bestName;
   }
 
   // 5. Parse HDR info from title
@@ -806,25 +826,40 @@ export function enrichMeta(urlResult) {
   }
 
   // 8a. Parse audio channels (5.1, 7.1, 2.0, etc.)
+  // Task 506: multi-track "[Hindi DDP 5.1 + English DDP 7.1]" took the FIRST
+  // channel (5.1) while the English primary — the LAST segment, the measured
+  // 4khdhub convention — is 7.1 (production Dune face measured wrong). Each
+  // ladder alternative now takes its LAST match instead of its first;
+  // single-track releases keep the only match → identical output (22-canary
+  // battery). Task 506 also extends the codec token set: E-AC-3 (hyphenated
+  // "E-AC-3.5.1"), DTS-ES ("DTS-ES.6.1") and PCM/LPCM ("PCM 5.1") join the
+  // dot-form alternation — the three canary misses measured on 2026-11-09.
   if (!meta.audioChannels) {
-    const chMatch = title.match(/\b(\d(?:\.\d)?)\s*(?:ch|channels?)\b/i)
-      || title.match(/\b(\d(?:\.\d)?)\b(?=\s*(?:ddp|dd|truehd|dts|atmos|eac3|ac3))/i)
-      // Task 285: the dot-separated release forms — "DTS-HD.MA.5.1",
-      // "DDP5.1", "EAC3 7.1" — the old ladder only caught a space-separated
-      // codec followed by the channel number.
-      // Task 285b: aac joins the dot-form alternation — "AAC5.1" (YTS-class
-      // release names) now parses its channels.
-      || title.match(/(?:ddp|dd|truehd|dts(?:[-.\s]?hd(?:[-.\s]?ma)?)?|dts[-.\s]?x|atmos|eac3|aac|ac3|opus|flac)[\s.\-+]*(\d(?:\.\d)?)\b/i);
-    if (chMatch) meta.audioChannels = chMatch[1];
+    const chLadder = [
+      /\b(\d(?:\.\d)?)\s*(?:ch|channels?)\b/gi,
+      /\b(\d(?:\.\d)?)\b(?=\s*(?:ddp|dd|truehd|dts|atmos|eac3|ac3))/gi,
+      /(?:ddp|dd|truehd|dts(?:[-.\s]?hd(?:[-.\s]?ma)?)?|dts[-.\s]?(?:x|es)|atmos|e-?ac-?3|aac|ac3|opus|flac|l?pcm)[\s.\-+]*(\d(?:\.\d)?)\b/gi,
+    ];
+    for (const cre of chLadder) {
+      let last = null;
+      for (const m of title.matchAll(cre)) last = m;
+      if (last) { meta.audioChannels = last[1]; break; }
+    }
   }
 
   // 8b. Parse streaming platform (NF, AMZN, ATVP, Hulu, Disney+, etc.)
+  // Task 506: the owner's gist Streaming group (10 filters) names
+  // PARAMOUNT+ / CRUNCHYROLL / CRAVE and the DSNP/APPL short forms — the
+  // ladder below had no branch for them (matrix: streaming metaField 8/10),
+  // so those releases fell out of the structured platform line. Aligned
+  // with the gist's own token lists (pmtp|pamp|paramount; crunchyroll|
+  // crunchy|croll; crave; dsnp|dsny; appl).
   if (!meta.streamingPlatform) {
     if (/\bNF\b|\bNetflix\b/i.test(title)) meta.streamingPlatform = 'Netflix';
     else if (/\bAMZN\b|\bAmazon\b/i.test(title)) meta.streamingPlatform = 'Amazon';
-    else if (/\bATVP\b|\bApple\s*TV/i.test(title)) meta.streamingPlatform = 'Apple TV+';
+    else if (/\bATVP\b|\bAPPL\b|\bApple\s*TV/i.test(title)) meta.streamingPlatform = 'Apple TV+';
     else if (/\bHulu\b/i.test(title)) meta.streamingPlatform = 'Hulu';
-    else if (/\bDisney/i.test(title)) meta.streamingPlatform = 'Disney+';
+    else if (/\bDisney|\bDSNP\b|\bDSNY\b/i.test(title)) meta.streamingPlatform = 'Disney+';
     else if (/\bHMAX\b|\bHBO\b/i.test(title)) meta.streamingPlatform = 'HBO Max';
     else if (/\bPCOK\b|\bPeacock\b/i.test(title)) meta.streamingPlatform = 'Peacock';
     else if (/\bSTAN\b/i.test(title)) meta.streamingPlatform = 'Stan';
@@ -832,13 +867,20 @@ export function enrichMeta(urlResult) {
     else if (/\bSHO\b/i.test(title)) meta.streamingPlatform = 'Showtime';
     else if (/\bSTARZ\b/i.test(title)) meta.streamingPlatform = 'Starz';
     else if (/\bMZKT\b|\bMax\b/i.test(title)) meta.streamingPlatform = 'Max';
+    else if (/\bPMTP\b|\bPARAMOUNT\+?\b|\bPAMP\b/i.test(title)) meta.streamingPlatform = 'Paramount+';
+    else if (/\bCRUNCHYROLL\b|\bCRUNCHY\b/i.test(title)) meta.streamingPlatform = 'Crunchyroll';
+    else if (/\bCRAVE\b/i.test(title)) meta.streamingPlatform = 'Crave';
   }
 
   // 8c. Parse special tags (PROPER, REPACK, UNCUT, UNCENSORED, REMASTERED, etc.)
   if (!meta.specialTags) {
     const tags = [];
     if (/\bPROPER\b/i.test(title)) tags.push('PROPER');
-    if (/\bREPACK\b/i.test(title)) tags.push('REPACK');
+    // Task 506 (IMG_5460): the numbered form "REPACK2" — \bREPACK\b never
+    // matched it (K→2 word-char→word-char, no boundary) while the gist's
+    // own REPACK filter (repack[\s._-]?[23]) does — the face lost the tag
+    // the owner's other-addon screenshot shows.
+    if (/\bREPACK(?:[23])?\b/i.test(title)) tags.push('REPACK');
     if (/\bUNCUT\b/i.test(title)) tags.push('UNCUT');
     if (/\bUNCENSORED\b/i.test(title)) tags.push('UNCENSORED');
     if (/\bREMASTERED\b/i.test(title)) tags.push('REMASTERED');
@@ -850,11 +892,13 @@ export function enrichMeta(urlResult) {
     // (whose regexes already carry the [.\s_-]* class) parsed fine. Same
     // [.\s_-]* class as the other two-word tags, measured against the real
     // shape: 'Directors.Cut' / 'Directors Cut' / 'Director s Cut' all hit.
-    if (/\bDC\b|\bDIRECTOR.?S?[.\s_-]*CUT\b/i.test(title)) tags.push('DC');
+    if (/\bDC\b|\bDIRECTOR.?S?[.\s_-]*CUT\b|\bDIR[.\s_-]*CUT\b/i.test(title)) tags.push('DC');
     // Task 461: same separator class — 'Special.Edition' releases.
     if (/\bSE\b|\bSPECIAL[.\s_-]*EDITION\b/i.test(title)) tags.push('SE');
     if (/\bEXTENDED\b/i.test(title)) tags.push('EXTENDED');
-    if (/\bTHEATRICAL\b/i.test(title)) tags.push('THEATRICAL');
+    // Task 506: the abbreviated "THTR" form (the gist's own filter name) —
+    // \bTHEATRICAL\b alone missed it.
+    if (/\bTHEATRICAL\b|\bTHTR\b/i.test(title)) tags.push('THEATRICAL');
     // Task 460 — IMAX Enhanced before IMAX: the owner's tag list has it as a
     // DISTINCT badge; the old IMAX-only regex swallowed the qualifier.
     // Task 461: 'IMAX.Enhanced' (dot-separated) fell through to plain IMAX —
@@ -867,7 +911,13 @@ export function enrichMeta(urlResult) {
     if (/\bMULTI\b/i.test(title)) tags.push('MULTI');
     // Task 285 (user's explicit list): black-and-white, censored, remixed —
     // plus the other edition/flags release names actually carry.
-    if (/black[.\s_-]*(?:and|&|n)[.\s_-]*white|\bb[&\/]w\b|\bbw\b/i.test(title)) tags.push('B&W');
+    // Task 506 (IMG_5459): 4khdhub ships the dotted "B.and.W" spelling —
+    // neither this battery (b&w/bw/black-and-white) nor the gist's own
+    // BLACK & WHITE filter covered it, so the owner's #1 tag was invisible
+    // on the exact source they compared. b[._-]*and[._-]*w joins the forms
+    // (B.and.W / B-and-W / B and W); the b→w span only allows separators, so
+    // "Big.Bang.and.White" cannot false-positive.
+    if (/black[.\s_-]*(?:and|&|n)[.\s_-]*white|\bb[.\s_-]*and[.\s_-]*w\b|\bb[&\/\+]w\b|\bbw\b/i.test(title)) tags.push('B&W');
     if (/\bCENSORED\b/i.test(title)) tags.push('CENSORED');
     if (/\bREMIX(?:ED)?\b/i.test(title)) tags.push('REMIXED');
     if (/\bUPSCALE[D]?\b/i.test(title)) tags.push('UPSCALED');

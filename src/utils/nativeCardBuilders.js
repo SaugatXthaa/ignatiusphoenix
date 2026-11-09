@@ -204,6 +204,29 @@ export function buildNativeTitle(urlResult) {
   if (meta.streamingPlatform) extraTags.push(meta.streamingPlatform);
   if (meta.specialTags) extraTags.push(meta.specialTags);
   if (meta.resolutionLabel) extraTags.push(meta.resolutionLabel);
+  // Task 506 — the gist badge channel (§8e meta.badgeList, the owner's
+  // 221-filter badge config) now reaches the native face ADDITIVELY: only
+  // tokens whose normalized text is not already carried by the assembled
+  // lines (structured codec/channels/sourceType/platform fields, specialTags,
+  // language lists) are appended — so SEADEX / CRITERION / TRUE-HUE /
+  // REGRADED / subtitle / extra streaming tokens surface without
+  // duplicating '5.1', 'Hindi', 'WEB-DL' or any §8c tag. No hardcoding: the
+  // gist stays the single source of tokens — new gist filters flow through
+  // automatically. Cards without a badgeList render byte-identically (the
+  // no-invention law); the segment caps at 12 tokens so a multi-language
+  // release cannot bloat the face.
+  if (Array.isArray(meta.badgeList) && meta.badgeList.length) {
+    const norm = (s) => String(s).toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const covered = norm(`${titleLines.join('\n')} ${extraTags.join(' · ')}`);
+    const gistOnly = [];
+    for (const b of meta.badgeList) {
+      const nb = norm(b);
+      if (!nb || covered.includes(nb)) continue;
+      if (gistOnly.some((t) => norm(t) === nb)) continue;
+      gistOnly.push(String(b).slice(0, 40));
+    }
+    if (gistOnly.length) extraTags.push(gistOnly.slice(0, 12).join(' · '));
+  }
   // Task 118: the former "⚠️ no seek" title suffix (HubCloud non-seekable
   // servers) became a flag so meta.title stays a clean display title.
   if (meta.noSeek) extraTags.push('⚠️ no seek');

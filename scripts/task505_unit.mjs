@@ -68,7 +68,10 @@ console.log('② enrichMeta fills from the carried releaseName');
   T('specialTags carries IMAX', /IMAX/.test(m.specialTags || ''), m.specialTags);
   T('hdr filled from release text (HDR)', m.hdr === 'HDR', m.hdr);
   T('bitDepth filled (10-bit)', m.bitDepth === '10-bit', m.bitDepth);
-  T('audioCodec filled — the §4 ladder law (DDP precedes DTS in the ladder, dual-audio release)', m.audioCodec === 'DD+', m.audioCodec);
+  // Task 506 law supersede: the English primary (LAST track of the measured
+  // "[Hindi X + English Y]" ordering) wins the codec — IMG_5461's other-addon
+  // screenshot shows DTS-HD MA for exactly this release. DDP-first is gone.
+  T('audioCodec filled — the §4 Task 506 law (English primary = LAST track wins; was DDP-first pre-506)', m.audioCodec === 'DTS-HD MA', m.audioCodec);
   T('audioChannels filled (5.1)', m.audioChannels === '5.1', m.audioChannels);
   // PTT's own group law: the paren-tail form "(WIKi-4kHdHub).mkv" emits NO
   // group (measured) — no invention; the dot-tail domain form emits "4kHdHub".
