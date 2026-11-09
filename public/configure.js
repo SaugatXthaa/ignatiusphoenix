@@ -69,6 +69,8 @@ const WandIcon = (p) => _ic(["m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 
 const FilterIcon = (p) => _ic(["M22 3H2l8 9.46V19l4 2v-8.54L22 3z"], p);
 const Settings2 = (p) => _ic(["M20 7H4", "M20 12H4", "M20 17H4"], p);
 const CaptionsIcon = (p) => _ic(["M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M7 15h4m4 0h2M7 11h2m4 0h4"], p);
+// Task 510: the Stream Badges tab (lucide "badge" — the scalloped badge shape).
+const BadgeIcon = (p) => _ic(["M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"], p);
 // Task 318: Source credentials section icon (lucide "key-round").
 const KeyRound = (p) => _ic(["M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z", "M16.5 7.5a.5.5 0 0 1 0 1"], p);
 // Task 267: subsource-reference control icons (Hearing Impairment / Platform).
@@ -4020,6 +4022,13 @@ function App() {
   // behavior); later theme flips ride the re-armed phoenix-theme storage
   // channel (status.html listens; the dashboard writes it again since 471).
   const statusSrcRef = useRef(null);
+  // Task 510: the Stream Badges embed follows the same persistent-mount law
+  // (mount once on first open OR at the ~3s idle prewarm below — the chip
+  // editor's boot payload is HTML+JS+catalog only (~200KB); its 53MB artwork
+  // loads lazily per design) and its src freezes at first mount. Chip styles
+  // itself (self-contained look), so no theme channel rides the src.
+  const [badgesMounted, setBadgesMounted] = useState(false);
+  const badgesSrcRef = useRef(null);
 
   // Local config versions (Account tab) — Task 198: SERVER-SIDE ONLY, same
   // model as the formatter library: boots EMPTY, rides the saved config
@@ -4684,7 +4693,8 @@ function App() {
   // — the same load the page already makes whenever Status is open.
   useEffect(() => {
     const t = window.setTimeout(() => setStatusMounted(true), 3000);
-    return () => window.clearTimeout(t);
+    const tb = window.setTimeout(() => setBadgesMounted(true), 3000);
+    return () => { window.clearTimeout(t); window.clearTimeout(tb); };
   }, []);
 
   // ── theme ──
@@ -8850,6 +8860,14 @@ function App() {
     // button and the language/dual settings. The master switch lives at the
     // TOP of the Sources tab (renamed from the old Playback "Hide subtitles").
     { id: "subtitles", label: "Subtitles", icon: CaptionsIcon, badge: null },
+    // Task 510 (user order): the Stream Badges tab — the Chip badge-pack
+    // editor (github.com/aljaz-h/chip, integrated verbatim at /chip/) — sits
+    // directly BELOW Subtitles and ABOVE Themes, exactly as ordered. The
+    // editor rides the Task-471 persistent-embed law (mounted once, shown/
+    // hidden — a keyed-pane mount would remount it on every tab switch and
+    // destroy the in-progress pack design), the same way the Status embed
+    // lives outside .content.
+    { id: "streambadges", label: "Stream Badges", icon: BadgeIcon, badge: null },
     // r24 THEMES (user order): the reference page's Look section, renamed
     // Themes, as its own tab right before Status.
     { id: "themes", label: "Themes", icon: LookIcon, badge: null },
@@ -9122,7 +9140,7 @@ function App() {
             : IconButton({ label: "Log in with a saved configuration's UUID + password", onClick: () => openLogin(""), children: h(LogInIcon, { size: 17 }) }),
         ),
       ),
-      h("div", { className: "content", key: `pane-${activeTab}-${animNonce}`, "data-look-anim": look.anim, style: activeTab === "status" ? { flex: "0 0 auto", paddingBottom: 0 } : undefined },
+      h("div", { className: "content", key: `pane-${activeTab}-${animNonce}`, "data-look-anim": look.anim, style: (activeTab === "status" || activeTab === "streambadges") ? { flex: "0 0 auto", paddingBottom: 0 } : undefined },
 
         activeTab === "overview" ? h("div", null,
           h("div", { className: "kpi-grid" },
@@ -10497,6 +10515,21 @@ function App() {
         // r24 THEMES pane (the reference Look section, renamed).
         activeTab === "themes" ? h(ThemesPane, { look, setLook, lookMsg, onReplay: () => setAnimNonce((v) => v + 1) }) : null,
 
+        // Task 510: the Stream Badges PANE renders only its header — the
+        // persistent Chip embed lives in .badges-embed-host (a SIBLING after
+        // .content, below) because .content carries key
+        // `pane-${activeTab}-${animNonce}`: the whole pane remounts on EVERY
+        // tab switch (the shipped look-animation entry contract), which would
+        // destroy the editor's in-progress pack design on each visit. The
+        // embed mounts once and only its visibility flips (the Task-471
+        // Status-embed law, reused verbatim).
+        activeTab === "streambadges" ? h("div", null,
+          h("div", { className: "tab-head" },
+            h("div", null, h("h2", null, "Stream Badges"), h("p", { style: { whiteSpace: "nowrap" } }, "Design a Nuvio Fusion badge pack — everything runs in your browser.")),
+            h("div", { className: "tab-actions" }, h("a", { className: "button ghost", href: "/chip/", target: "_blank", rel: "noopener noreferrer" }, "Open full page")),
+          ),
+        ) : null,
+
         // Task 471: the Status PANE renders only its header — the persistent
         // embed lives in .status-embed-host (a SIBLING after .content, below)
         // because .content carries key `pane-${activeTab}-${animNonce}`: the
@@ -11138,6 +11171,21 @@ function App() {
             src: (statusSrcRef.current ||= `/status?embed=1&theme=${theme === "light" ? "light" : "dark"}&v=248`),
             title: "PhoeniX status",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)", colorScheme: theme === "light" ? "light" : "dark" },
+          }),
+        ),
+      ) : null,
+      // Task 510: the Stream Badges embed — persistent sibling (Task-471 law,
+      // never inside the keyed .content pane). The chip editor scrolls
+      // INTERNALLY (it is a full-height app, unlike /status's postMessage
+      // height channel), so the box fills the host instead of being sized.
+      // The src freezes at first mount; the editor keeps its in-progress pack
+      // design alive across every tab switch for the whole session.
+      badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
+        h("div", { className: "badges-embed-box" },
+          h("iframe", {
+            src: (badgesSrcRef.current ||= `/chip/?v=510`),
+            title: "Stream Badges editor",
+            style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" },
           }),
         ),
       ) : null,

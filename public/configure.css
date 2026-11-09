@@ -1508,6 +1508,11 @@
          full-bleed identically; takes the remaining column height on the
          Status tab (.content shrinks to its header there). */
       .status-embed-host { flex: 1 1 auto; padding: 0 24px 28px; max-width: 1680px; width: 100%; margin: 0 auto; min-width: 0; }
+      /* Task 510: persistent Stream Badges embed host — the same sibling law
+         as .status-embed-host (the pane remounts per tab switch by design,
+         the Chip editor must keep its in-progress pack design alive). Same
+         geometry so the box's negative side margins land full-bleed. */
+      .badges-embed-host { flex: 1 1 auto; padding: 0 24px 28px; max-width: 1680px; width: 100%; margin: 0 auto; min-width: 0; }
       /* r26 (user: "fix all other sections gaps too close and too far gaps"):
          stacked section cards inside a tab pane had NO gap at all — two
          neighbouring cards' padding merged into one lighter band and the
@@ -1553,6 +1558,7 @@
         .topbar { padding: 10px 16px; }
         .content { padding: 16px; }
         .status-embed-host { padding: 0 16px 16px; }
+        .badges-embed-host { padding: 0 16px 16px; }
         .overview-grid { grid-template-columns: 1fr; }
         /* A phone shows one column, so the tab header and the top bar would say
            the same thing twice and every card pays for padding it cannot spare. */
@@ -2263,6 +2269,7 @@
       html[data-look] .stream-card, html[data-look] .sub-dd-box,
       html[data-look] .sub-seg-card, html[data-look] .sub-type-card,
       html[data-look] .status-embed-box, html[data-look] .quality-drawer,
+      html[data-look] .badges-embed-box,
       html[data-look] .thm, html[data-look] .fnt, html[data-look] .lk {
         border-radius: calc(var(--lk-radius, 10px) * .8);
       }
@@ -2446,6 +2453,22 @@
       }
       @media (max-width: 900px) {
         .status-embed-box { margin-left: -16px; margin-right: -16px; }
+      }
+      /* Task 510: the Stream Badges box — the Chip editor is a full-height
+         app that scrolls INTERNALLY (unlike /status's postMessage height
+         channel), so the box fills the host's remaining column height and
+         the iframe inside scrolls. Same full-bleed negative margins. */
+      .badges-embed-box {
+        margin-left: -24px;
+        margin-right: -24px;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        height: calc(100dvh - 170px);
+        max-height: 100%;
+        overflow: hidden;
+      }
+      @media (max-width: 900px) {
+        .badges-embed-box { margin-left: -16px; margin-right: -16px; }
       }
 
       /* ── Task 392 (reworked Task 393): LEGAL DISCLAIMER (every-load consent

@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="en" data-v="18">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chip · Fusion badges for Nuvio</title>
+<meta name="description" content="A minimal browser editor for Nuvio Fusion stream badge packs. Pick badges, change colors, export JSON.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Chip · Fusion badges for Nuvio">
+<meta property="og:description" content="Pick badges, style them, design your own, export a pack. Minimal, in your browser.">
+<meta property="og:image" content="https://aljaz-h.github.io/chip/assets/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<script>
+/* Visible errors: if anything breaks, say so on the page instead of failing silently. */
+(function () {
+  window.chipBanner = function (text) {
+    try {
+      var b = document.getElementById('chip-banner');
+      if (!b) {
+        b = document.createElement('div'); b.id = 'chip-banner'; b.setAttribute('role', 'alert');
+        b.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99999;background:#e5484d;color:#fff;font:14px/1.4 system-ui,sans-serif;padding:10px 14px;cursor:pointer';
+        b.onclick = function () { b.remove(); };
+        (document.body || document.documentElement).appendChild(b);
+      }
+      b.textContent = text + '  (tap to dismiss)';
+    } catch (e) {}
+  };
+  window.addEventListener('error', function (e) { window.chipBanner('Something went wrong: ' + (e.message || 'script error') + '. Hard-refresh the page (Ctrl+Shift+R, or Cmd+Shift+R on Mac).'); });
+  window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
+})();
+</script>
+<link rel="stylesheet" href="style.css?v=18">
+</head>
+<body>
+
+<header class="top">
+  <div class="bar">
+    <div class="brand"><b>CHIP</b></div>
+    <nav class="tools" aria-label="Tools"><a href="./" aria-current="page"><b>Badges</b><small>Nuvio badge packs</small></a><a href="formatter.html"><b>Formatter</b><small>AIOStreams text</small></a><a href="regex.html"><b>Regex</b><small>Nuvio auto-play</small></a></nav>
+  </div>
+  <nav class="sub" aria-label="On this page"><span class="here">Badges</span><a href="#start">Start</a><a href="#style">Style</a><a href="#badges">Badges</a><a href="#export">Export</a><a class="ext" href="https://github.com/aljaz-h/chip" target="_blank" rel="noopener noreferrer">GitHub</a></nav>
+</header>
+
+<main class="wrap">
+  <div class="main">
+
+    <section id="start" class="sec">
+      <h2><i>01</i> Start</h2>
+      <p class="lead">Pick a look, choose the badges you want, copy the JSON. Everything runs in your browser and nothing is uploaded.</p>
+      <div class="lbl">Starter packs <span class="tagline">one click sets which badges are on</span></div>
+      <div id="packs" class="pgrid packs"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="btn" id="btn-import-toggle" aria-expanded="false" aria-controls="import-box">Import a pack</button>
+        <button class="btn ghost" id="btn-reset">Reset everything</button>
+      </div>
+      <div class="lbl">Your setup <span class="tagline">styles, badges, edits</span></div>
+      <div class="row">
+        <button class="btn" id="btn-share">Copy share link</button>
+        <button class="btn" id="btn-save">Save setup</button>
+        <label class="btn file">Load setup<input type="file" id="setup-file" accept=".json,application/json" hidden></label>
+      </div>
+      <p class="hint">Everything is stored only in this browser, so clearing site data loses it. Save a file, or copy a link that rebuilds your setup anywhere. Your GitHub token is never included.</p>
+      <div id="import-box" class="box" hidden>
+        <label class="lbl" for="import-text">Paste badge JSON</label>
+        <textarea id="import-text" rows="5" spellcheck="false" placeholder='{"groups":[...],"filters":[...]}'></textarea>
+        <div class="row">
+          <button class="btn" id="btn-import-paste">Import pasted JSON</button>
+          <label class="btn file">Choose file<input type="file" id="import-file" accept=".json,application/json" hidden></label>
+        </div>
+        <label class="lbl" for="import-url">or load from a raw URL</label>
+        <div class="row nowrap">
+          <input id="import-url" type="url" placeholder="https://raw.githubusercontent.com/…/badges.json" spellcheck="false">
+          <button class="btn" id="btn-import-url">Load</button>
+        </div>
+        <p class="hint">Imported badges keep their own colors. Badges that are not in the file are switched off, and unknown ones are added as custom badges.</p>
+      </div>
+    </section>
+
+    <section id="style" class="sec">
+      <h2><i>02</i> Style</h2>
+      <div class="lbl">Palette <span class="tagline">colored labels Nuvio draws itself</span></div>
+      <div id="presets" class="pgrid"></div>
+      <div id="fill-wrap">
+        <div class="lbl">Fill style <span class="tagline">applies to the palette above</span></div>
+        <div class="seg" id="fillstyle" role="group" aria-label="Fill style"></div>
+        <label class="lctl inl" id="yours-row" hidden><span>Your color</span><input type="color" id="yours-color" value="#8fb4ff"></label>
+      </div>
+
+      <div class="lbl">Designs <span class="tagline">image badges</span></div>
+      <div id="designs"></div>
+      <div id="lab" class="lab" hidden>
+        <div class="lab-head">
+          <div class="lbl" style="margin:0">Your design</div>
+          <label class="lctl inl"><span>Start from</span><select id="seed" aria-label="Start from a design"></select></label>
+        </div>
+        <div id="labprev" class="labprev" aria-label="Live preview of your design"></div>
+        <p id="labwarn" class="msg err" role="status"></p>
+        <div id="labctl"></div>
+      </div>
+      <p class="hint">Designs are drawn as PNG artwork, so they switch to Image mode and need to be hosted (GitHub Pages works). Custom badges you add stay plain text.</p>
+
+      <div class="lbl">Borrow images <span class="tagline">use another pack's logos</span></div>
+      <div class="box" id="borrow-box">
+        <p class="hint">Paste the link to a pack that already has logo images (for example a Dolby, DTS or HDR logo set). Chip matches its images to your badges by name and uses them in place of the drawn badge. The images stay on the other pack's server and its author gets credit below.</p>
+        <div class="row nowrap">
+          <input id="borrow-url" type="url" placeholder="https://raw.githubusercontent.com/…/badges.json" spellcheck="false" aria-label="Pack link">
+          <button class="btn" id="btn-borrow" type="button">Borrow</button>
+        </div>
+        <details style="margin-top:8px"><summary class="hint" style="cursor:pointer">The link does not load? Paste the JSON instead</summary>
+          <textarea id="borrow-text" rows="4" spellcheck="false" placeholder='{"groups":[...],"filters":[...]}'></textarea>
+          <div class="row"><button class="btn" id="btn-borrow-paste" type="button">Borrow from pasted JSON</button></div>
+        </details>
+        <p class="hint" id="borrow-status" role="status"></p>
+        <button class="btn ghost" id="btn-unborrow" type="button" hidden>Remove borrowed images</button>
+      </div>
+
+      <div class="lbl">Badge type</div>
+      <div class="seg" id="mode" role="group" aria-label="Badge type">
+        <button data-mode="text" class="on">Text badges</button>
+        <button data-mode="image">Image badges (PNG)</button>
+      </div>
+      <p class="hint" id="mode-hint"></p>
+
+      <div id="image-opts" hidden>
+        <div class="lbl">Corners</div>
+        <div class="seg" id="corners" role="group" aria-label="Corners">
+          <button data-c="round" class="on">Rounded (matches Nuvio)</button>
+          <button data-c="sharp">Sharp</button>
+        </div>
+        <p class="hint">Nuvio currently rounds every badge and cuts off anything outside the curve. <b>Rounded</b> draws each design with curved corners so nothing gets cut off. <b>Sharp</b> is there in case Nuvio stops clipping badges one day. For your own design, use <i>Corner radius</i> (8 matches Nuvio).</p>
+        <div class="grid2">
+          <div>
+            <label class="lbl" for="theme">Artwork set</label>
+            <select id="theme"></select>
+          </div>
+          <div>
+            <label class="lbl" for="base">Hosted at</label>
+            <input id="base" type="url" spellcheck="false" placeholder="auto: this site's /badges/ folder">
+          </div>
+        </div>
+        <p class="hint">Nuvio downloads each image from this address, so it must be public. Deployed on GitHub Pages, the automatic value works.</p>
+      </div>
+
+      <div class="lbl">Apply to every category</div>
+      <div class="row" id="global"></div>
+    </section>
+
+    <section id="badges" class="sec">
+      <h2><i>03</i> Badges</h2>
+      <div class="row nowrap">
+        <input id="search" type="search" placeholder="Search badges (e.g. atmos, 4k, netflix)" aria-label="Search badges">
+        <button class="btn" id="btn-all">All on</button>
+        <button class="btn" id="btn-none">All off</button>
+      </div>
+      <p class="hint"><span id="count"></span> Use ✎ to edit a badge in the panel on the right. Order here is the order badges appear in.</p>
+      <div id="catalog"></div>
+      <button class="btn" id="btn-new">+ New custom badge</button>
+    </section>
+
+    <section id="export" class="sec">
+      <h2><i>04</i> Export</h2>
+      <div class="lbl" style="margin-top:0">Import URL for Nuvio</div>
+      <div class="seg" id="urlmode" role="group" aria-label="How to create the link">
+        <button data-m="gist" class="on">GitHub Gist · recommended</button>
+        <button data-m="manual">Manual Gist · no token</button>
+      </div>
+
+      <div id="gist-box" class="box">
+        <label class="lbl" for="gist-token">GitHub token</label>
+        <input id="gist-token" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_…">
+        <div class="row" style="margin-top:10px">
+          <a class="btn" href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Chip" target="_blank" rel="noopener noreferrer">Create a token</a>
+          <label class="row" style="gap:8px"><input type="checkbox" id="gist-remember"> Remember on this device</label>
+          <button class="btn ghost" id="btn-forget" type="button">Forget token</button>
+        </div>
+        <p class="hint">One-time setup: create a token that only has the <em>gist</em> permission, then paste it here. It stays in this browser and is only sent to api.github.com. Your pack becomes a public Gist whose link never changes, so you can update the badges later and keep the same URL.</p>
+      </div>
+      <div id="manual-box" class="box" hidden>
+        <ol class="steps" style="margin-top:12px">
+          <li>Click <em>Copy JSON &amp; open Gist</em> below. The pack is copied and gist.github.com opens in a new tab.</li>
+          <li>Paste it into the box, name the file <em>chip-badges.json</em>, choose <em>Create public gist</em>.</li>
+          <li>Paste the gist's page address here to get the link for Nuvio.</li>
+        </ol>
+        <label class="lbl" for="raw-in">Gist page address</label>
+        <div class="row nowrap">
+          <input id="raw-in" type="url" placeholder="https://gist.github.com/you/abc123…" spellcheck="false">
+          <button class="btn" id="btn-raw">Get link</button>
+        </div>
+        <div class="row nowrap" style="margin-top:8px">
+          <input id="raw-out" type="text" readonly placeholder="Your Nuvio import link appears here" aria-label="Nuvio import link" spellcheck="false">
+          <button class="btn solid" id="btn-raw-copy" type="button">Copy</button>
+        </div>
+      </div>
+
+      <div class="row" style="margin-top:12px">
+        <button class="btn solid" id="btn-url">Publish to Gist</button>
+        <button class="btn" id="btn-copy">Copy JSON</button>
+        <button class="btn" id="btn-download">Download JSON</button>
+      </div>
+      <div id="url-box" class="box" hidden>
+        <label class="lbl" for="url-out">Your import URL</label>
+        <div class="row nowrap">
+          <input id="url-out" type="text" readonly spellcheck="false">
+          <button class="btn solid" id="btn-url-copy">Copy</button>
+        </div>
+        <p class="hint" id="url-note"></p>
+      </div>
+      <label class="lbl" for="out">Badge pack (JSON)</label>
+      <textarea id="out" rows="10" readonly spellcheck="false"></textarea>
+
+      <div class="lbl">Health check</div>
+      <ul id="health" class="health"></ul>
+
+      <div id="art-box" class="box" hidden>
+        <div class="lbl">Your artwork</div>
+        <label class="row" style="gap:8px"><input type="checkbox" id="embed" checked> Embed the images inside the JSON (no hosting needed)</label>
+        <p class="hint">Recommended. Badger uses the same approach. Nuvio reads the images from the pack itself, so the link alone is enough. If badges come out empty in Nuvio, untick this and host the files instead.</p>
+        <div class="lbl" style="margin-top:12px">Or host the files yourself</div>
+        <div class="row">
+          <button class="btn" id="btn-art">Download artwork (ZIP)</button>
+        </div>
+        <ol class="steps">
+          <li>Unzip it into your repo's <em>badges/</em> folder so the files sit at <em>badges/custom/</em>, then push.</li>
+          <li>Leave "Hosted at" empty if this site is on the same repo. Otherwise set it to where <em>custom/</em> lives.</li>
+        </ol>
+      </div>
+
+      <div class="lbl">Get it into Nuvio</div>
+      <ol class="steps">
+        <li>Get your link with the button above and copy it.</li>
+        <li>In Nuvio open <em>Settings → Streams → Fusion badge URLs</em> (Android TV: <em>Settings → Layout → Streams</em>). Menu labels can differ between versions.</li>
+        <li>Paste the link, tap <em>Import</em>, then select it as the active pack. Nuvio stores the rules on import.</li>
+      </ol>
+      <p class="hint">Why Gist? It is what Nuvio badge packs are normally shared with, its link never changes when you update the pack, and its security certificate is accepted by older devices. Some free paste sites are not.</p>
+    </section>
+
+  </div>
+
+  <aside class="side">
+    <section id="preview" class="sec">
+      <h2>Preview</h2>
+      <label class="lbl" for="titles">Stream titles, one per line <span class="tagline">paste real ones from your addon</span></label>
+      <textarea id="titles" rows="5" spellcheck="false"></textarea>
+      <label class="chk"><input type="checkbox" id="nround" checked> Round corners like Nuvio</label>
+      <p class="hint">Nuvio rounds the corners of every badge and cuts off anything outside the curve, even sharp-cornered artwork. This switch shows the preview that way. Turn it off to see the artwork as drawn.</p>
+      <div id="coverage" class="coverage" hidden></div>
+      <div id="cards"></div>
+    </section>
+
+    <section id="editor" class="sec">
+      <h2>Badge editor</h2>
+      <div id="editor-body"></div>
+    </section>
+  </aside>
+</main>
+
+<footer id="credits" class="foot" hidden>
+  <h2>Credits</h2>
+  <p class="lead">This site exists because of work other people did first. Please go and look at their projects.</p>
+  <ul id="credit-list" class="credits"></ul>
+  <ul id="borrow-credit" class="credits" hidden></ul>
+  <p class="hint">Not affiliated with Nuvio, Stremio or any streaming service. Nuvio and every service name belong to their owners. Badge patterns here are matched against stream text, so a badge shows what a release name says, not what the file contains.</p>
+</footer>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+<script src="catalog.js?v=18"></script>
+<script src="app.js?v=18"></script>
+</body>
+</html>
