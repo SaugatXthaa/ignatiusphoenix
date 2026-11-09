@@ -151,6 +151,13 @@ export class FourKHDHubOne extends Source {
           title: displayTitle,
           sourceId: this.id,
           sourceLabel: this.label,
+          // Task 505: the site's raw .file-title release filename rides the
+          // parse-only releaseName channel (the same field playimdb/imdbplay/
+          // antarctica/persianstremio already stamp, nuvioHelpers:414).
+          // enrichMeta §8b/§8c + PTT §12 + the badge gist fill EVERY tag the
+          // name carries (IMAX / NF→Netflix / HDR / DoVi / group / …); a name
+          // without a tag stays tagless — nothing invented, nothing hardcoded.
+          ...(typeof s.fileTitle === 'string' && s.fileTitle && { releaseName: s.fileTitle.slice(0, 200) }),
           ...(height && { height }),
           sourceType,
           ...(fileSize && { bytes: fileSize }),

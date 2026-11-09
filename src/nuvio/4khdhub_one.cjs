@@ -681,6 +681,13 @@ async function getStreams(tmdbId, type, season, episode, preloaded) {
     url: l.url,
     quality: l.quality || '',
     size: l.size || '',
+    // Task 505: the raw .file-title block text IS the release filename
+    // (measured 2026-11-09: "Oppenheimer (2023) IMAX 2160p UHD BluRay HDR
+    // 10bit HEVC [Hindi DDP 5.1 + English DTS-HDMA 5.1] x265 (WIKi-4kHdHub).mkv")
+    // — the tag source every other addon parses. Carried ADDITIVELY (the
+    // synthetic `title` above stays byte-identical); the wrapper stamps it
+    // as meta.releaseName, the parse-only channel enrichMeta/PTT/badges read.
+    fileTitle: l.title || '',
     type: 'video/mkv',
     headers: { 'User-Agent': UA },
     behaviorHints: { bingeGroup: '4khdhubone-' + (l.quality || 'default') },

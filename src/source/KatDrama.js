@@ -183,6 +183,10 @@ export class KatDrama extends Source {
         _sourceType: sourceType,
         _codec: codec,
         _hdr: hdr,
+        // Task 505: the site's raw link-label release text rides the
+        // releaseName passthrough channel — enrichMeta/PTT/badges parse the
+        // tags it carries beyond the discrete fields detected above.
+        ...(label && { releaseName: label.slice(0, 200) }),
         _fileSize: fileSize,
         _isAnime: isAnime,
         _hubPage: s._hubPage === true,

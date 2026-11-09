@@ -447,6 +447,12 @@ export class Peckle extends Source {
             ...(hdr && { hdr }),
             ...(bitDepth && { bitDepth }),
             ...(audioCodec && { audioCodec }),
+            // Task 505: the febbox share's raw release filename rides the
+            // parse-only releaseName channel (fileName is already in scope —
+            // it feeds the codec/HDR/audio battery above but was never
+            // carried). enrichMeta §8b/§8c + PTT §12 + the badge gist fill
+            // EVERY tag the name carries; a name without tags stays tagless.
+            ...(fileName && { releaseName: String(fileName).slice(0, 200) }),
           },
         });
       }

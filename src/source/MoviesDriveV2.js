@@ -252,6 +252,12 @@ export class MoviesDriveV2 extends Source {
         title: displayTitle,
         name: 'MoviesDrive - ' + (s.quality || height + 'p'),
         size: fileSize ? bytes(fileSize) : undefined,
+        // Task 505: the scraper's _fileName (the real drive-listing release
+        // filename, moviesdrive_v2.cjs buildStream) rides through to
+        // buildStreamResults' releaseName passthrough — enrichMeta/PTT/badges
+        // parse the tags it carries. Previously read _codec/_sourceType/_hdr/
+        // _fileSize/_language and dropped the name itself.
+        ...(s._fileName && { releaseName: String(s._fileName).slice(0, 200) }),
         // Don't set headers — googleusercontent URLs go through /range-proxy
         // which sets its own User-Agent. Setting headers here would make
         // NuvioExtractor claim them and route through /proxy instead.

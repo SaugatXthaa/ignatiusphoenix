@@ -550,14 +550,26 @@ export const disableDirectDrops = (disableDirect, urlResult) => {
 // Exported for tests (test_audio_wiring.mjs) — additive, no behavior change.
 // Task 285b: guard for the trailing-bracket release-group parse — content that
 // is itself release metadata ([1080p], [DDP5.1], [Hindi], [Dual Audio], [ESub])
-// must never surface as a group name. Word-wise: a bracket counts as metadata
-// only when EVERY word it holds is a metadata token, so "YTS.GG - YTS.BZ"
-// (no word is a metadata token) passes while "[Hindi 5.1]" is denied.
-const RELEASE_TOKEN_RE = /^(?:\d{3,4}[pi]|4k|uhd|fhd|hd|hdr(?:10\+?)?|sdr|hlg|dv|dolby(?:\s?vision)?|web|dl|rip|bluray|blu|ray|bd(?:rip|remux)?|remux|hdrip|dvd(?:rip)?|br(?:rip)?|cam(?:rip)?|ts(?:rip)?|hevc|h\.?26[45]|x26[45]|av[1c]|aac(?:\d(?:\.\d)?)?|ac-?3(?:\d(?:\.\d)?)?|e-?ac-?3(?:\d(?:\.\d)?)?|dd(?:p|\+)?(?:\d(?:\.\d)?)?|dts(?:[-.\s]?(?:hd(?:[-.\s]?ma)?|x))?(?:\d(?:\.\d)?)?|truehd|atmos|opus|flac|pcm|mp3|\d(?:\.\d)?|10bit|8bit|60fps|multi|dual|audio|esubs?|subs?(?:bed)?|dub(?:bed)?|remastered|extended|uncut|uncensored|censored|proper|repack|imax|open|matte|hindi|english|tamil|telugu|malayalam|kannada|punjabi|bengali|marathi|gujarati|korean|japanese|chinese|mandarin|cantonese|spanish|french|german|italian|russian|arabic|turkish|org(?:inal)?|\d+(?:\.\d+)?\s?[gm]ib)$/i;
+// must never surface as a group name. Task 505 law: ANY metadata word marks
+// the whole bracket/tail as metadata (was: EVERY word — the mixed form
+// "[HindMovie 1080p WebDL x264 English]" — the synthetic site-label brackets
+// measured on hindmovie/moviesdrivev2/katdrama cards — slipped through and
+// stamped the whole label as "releaseGroup"). Real bracket groups
+// ([EVO], [YTS.GG - YTS.BZ], [BollyFlix]) carry no metadata tokens and pass;
+// a real group never embeds a resolution/codec/language token.
+// Task 505 additions (all measured junk the §8e/§8f tails stamped as groups):
+//   gb|mb|kb — size units ("[35.64 GB]" → group "35.64 GB" on every 4khdhub
+//     card; the GiB form was covered, the GB form was not)
+//   \d+(?:\.\d+)? — plain numbers (sizes/counts are never group names)
+//   com|net|org|… — TLD fragments: the dot-joined domain tail
+//     ("-4kHdHub.Com.mkv") stamped the fragment "Com" while the REAL group
+//     ("4kHdHub") was behind it — §12's PTT gap-fill now fills that class
+//     correctly (PTT strips domain tails: measured group "4kHdHub").
+const RELEASE_TOKEN_RE = /^(?:\d{3,4}[pi]|4k|uhd|fhd|hd|hdr(?:10\+?)?|sdr|hlg|dv|dolby(?:\s?vision)?|web|dl|rip|bluray|blu|ray|bd(?:rip|remux)?|remux|hdrip|dvd(?:rip)?|br(?:rip)?|cam(?:rip)?|ts(?:rip)?|hevc|h\.?26[45]|x26[45]|av[1c]|aac(?:\d(?:\.\d)?)?|ac-?3(?:\d(?:\.\d)?)?|e-?ac-?3(?:\d(?:\.\d)?)?|dd(?:p|\+)?(?:\d(?:\.\d)?)?|dts(?:[-.\s]?(?:hd(?:[-.\s]?ma)?|x))?(?:\d(?:\.\d)?)?|truehd|atmos|opus|flac|pcm|mp3|\d(?:\.\d)?|10bit|8bit|60fps|multi|dual|audio|esubs?|subs?(?:bed)?|dub(?:bed)?|remastered|extended|uncut|uncensored|censored|proper|repack|imax|open|matte|hindi|english|tamil|telugu|malayalam|kannada|punjabi|bengali|marathi|gujarati|korean|japanese|chinese|mandarin|cantonese|spanish|french|german|italian|russian|arabic|turkish|org(?:inal)?|\d+(?:\.\d+)?\s?[gm]ib|gb|mb|kb|com|net|org|info|biz|xyz|site|online|cc|io|co|tv|to|me|us|uk|\d+(?:\.\d+)?|hin|eng|tam|tel|mal|kan|pan|ben|mar|guj|kor|jpn|jap|chi|spa|fre|ger|ita|rus|ara|tur|dut|pol|nep|urd)$/i;
 function isReleaseMetadataText(s) {
   const t = String(s || '').trim();
   if (!t) return true;
-  return t.split(/\s+/).every((w) => RELEASE_TOKEN_RE.test(w));
+  return t.split(/\s+/).some((w) => RELEASE_TOKEN_RE.test(w));
 }
 
 // Task 498 — the §10 release-text language table, extracted VERBATIM from the
@@ -1168,6 +1180,17 @@ export function enrichMeta(urlResult) {
     if (!meta.site) {
       const v = pick('site');
       if (typeof v === 'string' && v.trim()) meta.site = v.trim().slice(0, 120);
+    }
+    // Task 505 — releaseGroup gap-fill from the release text. §8's own ladder
+    // runs over the curated title (+releaseExtra), whose tails are size/host
+    // labels ("[35.64 GB]") or synthetic host tags — junk-guarded to a void;
+    // the releaseName-borne release-grammar group ("-GRP" tail, "(GRP).mkv"
+    // tail — PTT's group field, the SAME parse other addons render as
+    // {stream.releaseGroup}) was therefore never stamped. Gap-fill only: an
+    // existing §8 stamp always wins, PTT's own junk law guards the token.
+    if (meta.releaseGroup == null) {
+      const v = pick('group');
+      if (typeof v === 'string' && v.trim()) meta.releaseGroup = v.trim().slice(0, 60);
     }
     // date/country/episodeTitle — PTT parses these from release names
     // (docs: "Date extracted from filename" / "Country tag" / "Episode title").

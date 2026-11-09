@@ -702,6 +702,11 @@ async function getStreams(tmdbId, type, season, episode, preloaded) {
           quality: q,
           size: t.size || link.meta.size,
           ...(audioTracks && { audioTracks }),
+          // Task 505: the resolver's drive-page "Name : …" release filename
+          // (the driveseed class) rides the releaseName passthrough channel —
+          // enrichMeta/PTT/badges parse the tags it carries. t.fileName is
+          // absent on shapes that never captured a name (honest void stays).
+          ...(t.fileName && { releaseName: String(t.fileName).slice(0, 200) }),
         });
       }
       return rowStreams;

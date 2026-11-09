@@ -181,7 +181,9 @@ async function resolveMovieViaIqsmart(imdbId, info) {
       for (const v of variants) {
         if (seenUrls.has(v.url)) continue;
         seenUrls.add(v.url);
-        allStreams.push(buildStream(v, info, v.audioLanguages, result.sourceName || 'iqsmart', 'hls'));
+        // Task 505: the iqsmart listing filename rides buildStream's
+        // releaseName channel — every HLS variant of the same file shares it.
+        allStreams.push(buildStream({ ...v, filename: file.filename }, info, v.audioLanguages, result.sourceName || 'iqsmart', 'hls'));
       }
     }
   }
@@ -238,6 +240,10 @@ function buildStream(variant, info, audioLangs, sourceName, streamType) {
     title: `${info.title}${info.year ? ` (${info.year})` : ''} [HindMovie ${variant.resolution ? variant.resolution.w + 'x' + variant.resolution.h : ''} ${variant.quality} ${langsLabel}]`,
     url: variant.url,
     quality: variant.quality,
+    // Task 505: the raw listing filename rides the releaseName passthrough
+    // channel — enrichMeta/PTT/badges parse the tags it carries. Absent on
+    // HLS-variant shapes that never captured a listing name (honest void).
+    ...(variant.filename && { releaseName: String(variant.filename).slice(0, 200) }),
     type: isMkv ? 'video/x-matroska' : 'application/vnd.apple.mpegurl',
     behaviorHints: { bingeGroup: `hindmovie-${variant.quality}-${langsLabel}-${sourceName}` },
   };
@@ -313,6 +319,9 @@ async function resolveViaGDShine(info, isTV, season, episode) {
         resolution: quality === '2160p' ? { w: 3840, h: 2160 } : quality === '1080p' ? { w: 1920, h: 1080 } : quality === '720p' ? { w: 1280, h: 720 } : { w: 852, h: 480 },
         quality,
         audioLanguages: langs,
+        // Task 505: the GDShine listing filename (file.name) rides
+        // buildStream's releaseName channel.
+        filename: file.name,
       }, info, langs, 'gdshine', 'mkv'));
     }
     return allStreams;
@@ -369,6 +378,8 @@ async function resolveViaGDShine(info, isTV, season, episode) {
         resolution: quality === '2160p' ? { w: 3840, h: 2160 } : quality === '1080p' ? { w: 1920, h: 1080 } : quality === '720p' ? { w: 1280, h: 720 } : { w: 852, h: 480 },
         quality,
         audioLanguages: langs,
+        // Task 505: same listing-filename carry (movie path).
+        filename: file.name,
       }, info, langs, 'gdshine', 'mkv'));
     }
     return allStreams;

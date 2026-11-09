@@ -165,6 +165,11 @@ export class BollyFlix extends Source {
           title: displayTitle,
           sourceId: this.id,
           sourceLabel: this.label,
+          // Task 505: the scraper's GDFlix page-title release filename
+          // ("Title Year Hindi 2160p HEVC WEB-DL ESub [BollyFlix].mkv") rides
+          // the parse-only releaseName channel — enrichMeta/PTT/badges fill
+          // every tag the name carries; absent tokens stay absent.
+          ...(typeof s.filename === 'string' && s.filename && { releaseName: s.filename.slice(0, 200) }),
           ...(height && { height }),
           sourceType,
           ...(fileSize && { bytes: fileSize }),

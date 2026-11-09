@@ -890,7 +890,12 @@ function getStreams(tmdbId, mediaType, season, episode) {
                 title: titleLine,
                 url: d.url,
                 quality: l.quality,
-                size: l.size || undefined
+                size: l.size || undefined,
+                // Task 505: the GDFlix page-title release filename carried
+                // ADDITIVELY (the synthetic titleLine stays byte-identical) —
+                // the wrapper stamps it as meta.releaseName, the parse-only
+                // channel enrichMeta/PTT/badges read.
+                filename: d.filename || undefined
               };
             });
           });

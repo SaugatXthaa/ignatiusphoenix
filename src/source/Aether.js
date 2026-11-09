@@ -646,6 +646,11 @@ export class Aether extends Source {
           sourceId: this.id,
           sourceLabel: this.label,
           ...parsed,
+          // Task 505: the febbox file_name rides the parse-only releaseName
+          // channel — enrichMeta/PTT/badges fill every tag it carries
+          // (parseStreamMeta keeps its discrete fields; the raw string was
+          // dropped before this attach).
+          ...(typeof fileName === 'string' && fileName && { releaseName: String(fileName).slice(0, 200) }),
           ...(isFinite(bytes) && bytes > 0 ? { bytes } : {}),
         },
       };
