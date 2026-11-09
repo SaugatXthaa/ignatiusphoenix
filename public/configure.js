@@ -1362,6 +1362,17 @@ function canonicalSettingsForCompare(cfg) {
       continue;
     }
     if (k === "formatter_description") continue; // compared with formatter_name above
+    // Task 508: the formatter PREVIEW scenario rides the saved config too —
+    // the owner's sample-value toggles (Cached/Library/…/SeaDex, sizes,
+    // scores) are part of the user's saved configuration and must survive a
+    // reload exactly like every other saved surface. Compared PARSED (both
+    // sides run the same validator; canonJson sorts keys) so key-order can
+    // never fake a diff; absent/invalid drops like every other restored key.
+    if (k === "formatter_preview") {
+      const restored = parsePreviewInputConfig(v);
+      if (restored) out.formatter_preview = canonJson(restored);
+      continue;
+    }
     if (k.startsWith("quality_limit_")) {
       const n = Number(v);
       if (Number.isFinite(n) && (n > 0 || n === 0)) out[k] = n;
@@ -1371,6 +1382,54 @@ function canonicalSettingsForCompare(cfg) {
     // must not fake a diff. Dropped from BOTH sides alike.
   }
   return out;
+}
+
+// Task 508 — the saved formatter PREVIEW scenario validator. Takes the raw
+// config value (JSON string or object), returns a bounded previewInput shaped
+// EXACTLY like applyScenarioInput("movie") (unknown keys dropped, scalars
+// type-checked against the template, strings capped at 400, arrays at 16,
+// nested parsed/metadata merged over the scenario's own defaults) — or null
+// when nothing usable was saved. The template-shape law means future preview
+// fields persist automatically without a hand-maintained key list.
+function parsePreviewInputConfig(raw) {
+  if (raw == null) return null;
+  let parsed = null;
+  try { parsed = typeof raw === "string" ? JSON.parse(raw) : raw; } catch {}
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const template = applyScenarioInput("movie");
+  const out = {};
+  for (const [k, v] of Object.entries(parsed)) {
+    // Task 508: the value crosses a trust boundary (saved config JSON) — the
+    // prototype-pollution trio never enters the builder
+    if (k === "__proto__" || k === "constructor" || k === "prototype") continue;
+    if (!(k in template)) continue;
+    const tv = template[k];
+    if (typeof tv === "boolean") { out[k] = v === true; continue; }
+    if (typeof tv === "number") { const n = Number(v); if (Number.isFinite(n)) out[k] = n; continue; }
+    if (typeof tv === "string") { if (typeof v === "string") out[k] = v.slice(0, 400); continue; }
+    if (tv && typeof tv === "object" && !Array.isArray(tv) && v && typeof v === "object" && !Array.isArray(v)) {
+      const sub = {};
+      for (const [sk, sv] of Object.entries(v)) {
+        if (sk === "__proto__" || sk === "constructor" || sk === "prototype") continue;
+        if (!(sk in tv)) continue;
+        if (typeof tv[sk] === "string") { if (typeof sv === "string") sub[sk] = sv.slice(0, 400); }
+        else if (typeof tv[sk] === "number") { const n = Number(sv); if (Number.isFinite(n)) sub[sk] = n; }
+        else if (typeof tv[sk] === "boolean") sub[sk] = sv === true;
+        else if (Array.isArray(tv[sk]) && Array.isArray(sv)) sub[sk] = sv.slice(0, 16);
+      }
+      out[k] = { ...tv, ...sub };
+      continue;
+    }
+    if (Array.isArray(tv) && Array.isArray(v)) out[k] = v.slice(0, 16);
+  }
+  // the scenario id must resolve to a known scenario — an unknown one would
+  // leave the select dead; fall back to the movie default and keep the
+  // restored scalars riding on top of its honest defaults.
+  const sid = typeof out.scenario === "string" && PREVIEW_SCENARIOS.some((s) => s.id === out.scenario) ? out.scenario : "movie";
+  const base = applyScenarioInput(sid);
+  return { ...base, ...out, scenario: sid,
+    parsed: { ...base.parsed, ...(out.parsed || {}) },
+    metadata: { ...base.metadata, ...(out.metadata || {}) } };
 }
 
 // ── stable SYNC ID for anonymous bootstrap installs ──
@@ -3742,6 +3801,13 @@ function App() {
     name: DEFAULT_FORMATTER_TEMPLATES.name,
     description: DEFAULT_FORMATTER_TEMPLATES.description,
   }));
+  // Task 508: the COMMITTED formatter PREVIEW scenario — the same committed
+  // mirror law as the template pair above. The live previewInput toggles are
+  // a draft; they reach the saved config ONLY through an explicit save
+  // gesture (applyLiveFormatterPair commits both on every save path), and
+  // the saved value restores on boot/login/version activation. Boots null =
+  // never-committed (pre-508 configs keep the r30 memory-only default).
+  const [committedPreviewInput, setCommittedPreviewInput] = useState(null);
   // Task 169: WHICH saved format the editor's template pair currently
   // belongs to (its provenance). Unlike activeTemplateId — which means
   // "applied: the pair matches exactly" and is cleared by any hand edit —
@@ -5713,6 +5779,10 @@ function App() {
     // by silently rewriting user bytes.
     if (committedFormatter.name && committedFormatter.name.trim()) config.formatter_name = committedFormatter.name;
     if (committedFormatter.description && committedFormatter.description.trim()) config.formatter_description = committedFormatter.description;
+    // Task 508: the committed PREVIEW scenario rides every build once saved
+    // (null = never committed — the key stays absent and pre-508 reload
+    // behavior is byte-identical).
+    if (committedPreviewInput) config.formatter_preview = JSON.stringify(committedPreviewInput);
     for (const [limitKey, limit] of Object.entries(qualityLimits)) {
       if (limit > 0 || limit === 0) config[`quality_limit_${limitKey}`] = String(limit);
     }
@@ -7518,6 +7588,14 @@ function App() {
       if (live.name.trim()) config.formatter_name = live.name; else delete config.formatter_name;
       if (live.description.trim()) config.formatter_description = live.description; else delete config.formatter_description;
     }
+    // Task 508: the same commit law for the PREVIEW scenario — a save press
+    // commits the live toggles, so “toggle on → save → reload” restores them
+    // (the owner's exact complaint). Non-save builds keep shipping the
+    // committed mirror from buildConfig, never the live draft.
+    if (previewInput && previewInput !== committedPreviewInput) {
+      setCommittedPreviewInput(previewInput);
+      config.formatter_preview = JSON.stringify(previewInput);
+    }
     return config;
   }
   function draftSnapshotForActivatedVersion() {
@@ -8706,6 +8784,14 @@ function App() {
     setActiveTemplateId(null);
     rememberEditingSaved(null);
     setEditorBaseline({ name: fmtName, description: fmtDesc });
+    // Task 508: the saved PREVIEW scenario restores on every apply path
+    // (boot/login/version activation) — the committed mirror re-bases too,
+    // so the activation IS a press (the Task-170 mirror law).
+    const restoredPreview = parsePreviewInputConfig(config.formatter_preview);
+    if (restoredPreview) {
+      setPreviewInput(restoredPreview);
+      setCommittedPreviewInput(restoredPreview);
+    }
     const limits = {};
     for (const [key, value] of Object.entries(config)) {
       if (key.startsWith("quality_limit_")) {

@@ -917,7 +917,12 @@ export function enrichMeta(urlResult) {
     // on the exact source they compared. b[._-]*and[._-]*w joins the forms
     // (B.and.W / B-and-W / B and W); the b→w span only allows separators, so
     // "Big.Bang.and.White" cannot false-positive.
-    if (/black[.\s_-]*(?:and|&|n)[.\s_-]*white|\bb[.\s_-]*and[.\s_-]*w\b|\bb[&\/\+]w\b|\bbw\b/i.test(title)) tags.push('B&W');
+    // Task 508: the owner's "all kinds of black and white formats" sweep —
+    // the spaced "B & W" ampersand form (their own list), the fullwidth ＆,
+    // and the separator-only Black-White/BlackWhite spellings join; the
+    // optional-and group keeps Black Widow safe (after 'Black' + separator
+    // the next word must be White, never Widow).
+    if (/black[.\s_-]*(?:(?:and|&|n)[.\s_-]*)?white|\bb[.\s_-]*and[.\s_-]*w\b|\bb[.\s_-]*[&＆\/+][.\s_-]*w\b|\bbw\b/i.test(title)) tags.push('B&W');
     if (/\bCENSORED\b/i.test(title)) tags.push('CENSORED');
     if (/\bREMIX(?:ED)?\b/i.test(title)) tags.push('REMIXED');
     if (/\bUPSCALE[D]?\b/i.test(title)) tags.push('UPSCALED');

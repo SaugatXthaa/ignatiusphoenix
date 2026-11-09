@@ -6,6 +6,13 @@
 // and matches it against each stream's enriched metadata so the same badges
 // other addons render light up in OUR formatters/formats.
 //
+// Task 508: the default URL is the UNPINNED gist /raw/ form — the pinned
+// revision URL served ONE frozen commit, so the owner's own gist edits
+// (the BLACK & WHITE / DTS:X / DD+DV / Channels corrections) could never
+// deploy. The unpinned form serves the latest revision; the standing 6h
+// refresh (REFRESH_MS) picks up every gist edit with zero deploys. The
+// BADGE_CONFIG_URL env override is untouched.
+//
 // LATENCY LAW (owner: "quick and without latency"):
 //   • The config is fetched at BOOT (and refreshed on a 6h TTL) — the request
 //     path NEVER dials the network. Until a config is compiled the matcher
@@ -20,7 +27,7 @@
 //     (the gist curates Special Tags first), names collected into an ordered
 //     list. A 221-regex sweep over a 600-char string measures ~0.5-2ms.
 
-const DEFAULT_BADGE_URL = 'https://gist.githubusercontent.com/SaugatXthaa/969dec572e235ee9d4565163f2f66dfd/raw/392ccb97fe5bcf5b91e1423960162956da3012f5/Badges-B&W(New&Less).json';
+const DEFAULT_BADGE_URL = 'https://gist.githubusercontent.com/SaugatXthaa/969dec572e235ee9d4565163f2f66dfd/raw/Badges-B&W(New&Less).json';
 const REFRESH_MS = 6 * 60 * 60 * 1000; // 6h
 const FETCH_TIMEOUT_MS = 12000;
 const MAX_FILTERS = 512;
