@@ -72,7 +72,30 @@ function normalize(s) {
   C.badges.forEach(b => { if (!have.has(b.id) && !del.has(b.id)) s.badges.push({ ...b, base: true }); });
   return s;
 }
+/* Task 515 (owner: "If user removes the badges tags and doesn't save the configuration ui then
+   reset back again — as same like when user configure but doesn't saves and reload the page then
+   do to default rest again"): the badge pack now follows the CONFIGURATION UI'S SAVE LAW — the
+   same law every other section obeys (configure.js: "the server is touched ONLY by Save").
+   Embedded (the dashboard's same-origin iframe) live edits NO LONGER write localStorage
+   directly: they are posted to the parent (phoenix-badge-state) and held in the PARENT'S MEMORY
+   only; the parent commits them to the committed store when its Save press succeeds. A page
+   reload without a save therefore boots the LAST COMMITTED pack — the factory defaults for a
+   never-saved browser — identical to every other configuration-UI section. Standalone /chip/
+   visits keep the old local persistence (no parent, no save flow to join). */
+const EMBED = (() => { try { return window.parent && window.parent !== window; } catch (e) { return false; } })();
+function parentPack() {
+  if (!EMBED) return null;
+  try { const p = window.parent; return (p && p.__phoenixBadges) || null; } catch (e) { return null; }
+}
 function load() {
+  const pp = parentPack();
+  if (pp) {
+    // The parent owns persistence now: the staged pack (unsaved edits, this page session)
+    // boots over the committed one (the last saved pack). Same chip:v1 schema through normalize().
+    const raw = (pp.staged != null && typeof pp.staged === 'string') ? pp.staged : pp.committed;
+    if (raw) { try { const s = JSON.parse(raw); if (s && s.v === 1 && s.groups && s.badges) return normalize(s); } catch (e) { /* corrupt — fall to defaults */ } }
+    return fresh();
+  }
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) { const s = JSON.parse(raw); if (s && s.v === 1 && s.groups && s.badges) return normalize(s); }
@@ -84,7 +107,13 @@ function save() {
   clearTimeout(saveT);
   saveT = setTimeout(flush, 250);
 }
-function flush() { clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } }
+function flush() {
+  clearTimeout(saveT);
+  const body = JSON.stringify(S);
+  const pp = parentPack();
+  if (pp) { try { pp.staged = body; } catch (e) { /* parent gone */ } return; }
+  try { localStorage.setItem(KEY, body); } catch (e) { /* ignore */ }
+}
 addEventListener('pagehide', flush);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
 
@@ -533,15 +562,18 @@ function closeDeleteDialog() {
   if (dlgKey) { removeEventListener('keydown', dlgKey); dlgKey = null; }
   if (dlgNode) { dlgNode.remove(); dlgNode = null; }
 }
-function confirmDelete(label, btn, fn) {
+/* Task 515: the Task-514 delete dialog generalized (same DOM, same order, same focus law —
+   the deletes keep their exact copy through confirmDelete below). The pack Reset uses it with
+   its own wording. */
+function confirmDialog(opts) {
   closeDeleteDialog();
   const box = el('section', { className: 'dlg', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-title' },
     el('div', { className: 'dlg-head' },
-      el('h2', { id: 'dlg-title', textContent: 'Delete badge?' }),
+      el('h2', { id: 'dlg-title', textContent: opts.title }),
       el('button', { className: 'sq', type: 'button', 'aria-label': 'Cancel', textContent: '✕', onclick: closeDeleteDialog })),
-    el('p', { className: 'dlg-copy' }, `"${label}" will be removed from your badge pack. This cannot be undone.`),
+    el('p', { className: 'dlg-copy' }, opts.copy),
     el('div', { className: 'dlg-actions' },
-      el('button', { className: 'btn danger', type: 'button', textContent: 'Delete', onclick: () => { closeDeleteDialog(); fn(); } }),
+      el('button', { className: 'btn danger', type: 'button', textContent: opts.action, onclick: () => { closeDeleteDialog(); opts.fn(); } }),
       el('button', { className: 'btn', type: 'button', textContent: 'Cancel', onclick: closeDeleteDialog })));
   const bd = el('div', { className: 'dlg-backdrop', onclick: e => { if (e.target === bd) closeDeleteDialog(); } }, box);
   dlgNode = bd;
@@ -551,7 +583,7 @@ function confirmDelete(label, btn, fn) {
   const band = typeof window.chipBand === 'function' ? window.chipBand() : null;
   if (band) {
     box.classList.add('abs');
-    const y = (btn && btn.getBoundingClientRect ? btn.getBoundingClientRect().top : 0) + window.scrollY;
+    const y = (opts.btn && opts.btn.getBoundingClientRect ? opts.btn.getBoundingClientRect().top : 0) + window.scrollY;
     const dh = box.offsetHeight;
     const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
     const limit = Math.min(band.top + band.height, bodyBottom) - dh - 8;
@@ -561,6 +593,9 @@ function confirmDelete(label, btn, fn) {
   dlgKey = e => { if (e.key === 'Escape') closeDeleteDialog(); };
   addEventListener('keydown', dlgKey);
   const del = box.querySelector('.btn.danger'); if (del) del.focus();
+}
+function confirmDelete(label, btn, fn) {
+  confirmDialog({ title: 'Delete badge?', copy: `"${label}" will be removed from your badge pack. This cannot be undone.`, action: 'Delete', btn, fn });
 }
 function armConfirm() { /* removed in Task 514 — superseded by confirmDelete (kept as a stub only so no stale caller can throw) */ }
 function jumpToEditor() {
@@ -1169,6 +1204,26 @@ function wire() {
   $('#btn-reset').addEventListener('click', () => {
     if (!confirm('Reset all badges, colors and custom badges?')) return;
     S = fresh(); artKey = JSON.stringify(S.design); artCache.clear(); reCache.clear(); $('#titles').value = S.titles; renderAll(); save(); msg('Reset.');
+  });
+  /* Task 515 (owner: "add an option for reset on the top beside of badges, if user press the
+     reset then reset back to all changes to default — if deleted readd the default delete
+     badges, if added new badges then reset back"): the TOP-ROW Reset restores the FACTORY pack
+     (fresh()) — every deleted catalog badge returns, every added badge/custom catalogue/renamed
+     catalogue is gone, styles and fill choices revert — routed through the SAME confirmation
+     dialog pattern the deletes use (Task 514 law: destructive actions never fire bare). Under
+     the staging law the reset is itself an UNSAVED change: it survives tab switches in this
+     page session and reaches the committed store only through the configuration UI's Save. */
+  $('#btn-reset-pack').addEventListener('click', (ev) => {
+    confirmDialog({
+      title: 'Reset Stream Badge?',
+      copy: 'The whole badge pack returns to the default badges, catalogues and styles. This cannot be undone.',
+      action: 'Reset',
+      btn: ev.currentTarget,
+      fn: () => {
+        S = fresh(); artKey = JSON.stringify(S.design); artCache.clear(); reCache.clear();
+        $('#titles').value = S.titles; applyTab(); renderAll(); save(); msg('Pack reset to defaults.');
+      },
+    });
   });
   $('#btn-import-paste').addEventListener('click', () => tryImport($('#import-text').value));
   $('#import-file').addEventListener('change', async e => {

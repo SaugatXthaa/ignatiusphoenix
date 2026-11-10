@@ -40,6 +40,38 @@ import { subWipeKind } from "./subWipeGuard.js";
 
 const h = React.createElement;
 
+// ── Task 515: the Stream Badge pack follows the CONFIGURATION UI'S SAVE LAW ──
+// (owner: "If user removes the badges tags and doesn't save the configuration ui then reset
+// back again — as same like when user configure but doesn't saves and reload the page then do
+// to default rest again"). The chip embed (same-origin iframe) posts its live pack state here
+// (phoenix-badge-state) and it is held IN MEMORY ONLY; the chip boots from staged (this
+// session) over committed (the last Save). A page reload without a save discards the staged
+// pack — the pack reverts to the last committed one (the factory defaults for a never-saved
+// browser), exactly like every other unsaved section. The Save flows commit staged →
+// localStorage chip:v1 (commitBadgePack below). The chip:v1 schema and the standalone /chip/
+// page's own local persistence are unchanged.
+if (typeof window !== "undefined" && !window.__phoenixBadges) {
+  let committed = null;
+  try { committed = window.localStorage.getItem("chip:v1"); } catch (e) { /* storage unavailable */ }
+  window.__phoenixBadges = { committed, staged: null };
+}
+// The Save flows are the only internal callers; the host exposes the same
+// commit for diagnostics (the chip E2E drives it to prove the staging law).
+window.__phoenixBadges.commit = commitBadgePack;
+// Task 515: called by BOTH save paths (createConfiguration / saveToAccount) after the server
+// accepted the save — the ONE moment unsaved edits become saved, for the pack like for the
+// config JSON itself.
+function commitBadgePack() {
+  try {
+    const pb = window.__phoenixBadges;
+    if (pb && typeof pb.staged === "string" && pb.staged) {
+      window.localStorage.setItem("chip:v1", pb.staged);
+      pb.committed = pb.staged;
+      pb.staged = null;
+    }
+  } catch (e) { /* storage unavailable */ }
+}
+
 // ── inline SVG icon components (no external dependency) ──
 const _ic = (paths, { size = 24, fill = "none", strokeWidth = 2, ...rest } = {}) =>
   h("svg", { viewBox: "0 0 24 24", width: size, height: size, fill, stroke: "currentColor", strokeWidth, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true", ...rest }, ...paths.map(d => typeof d === "string" ? h("path", { d }) : h("path", { d: d.d || "" })));
@@ -4718,6 +4750,14 @@ function App() {
       if (e.data.type === "phoenix-badge-height") {
         badgesTalkedRef.current = true;
         apply(e.data.height);
+      } else if (e.data.type === "phoenix-badge-state") {
+        // Task 515: the embed's UNSAVED pack state — held in the parent's memory
+        // only (window.__phoenixBadges.staged), committed by the Save flows
+        // (commitBadgePack). A reload without a save discards it — the owner's
+        // "doesn't save → reset back" law.
+        try {
+          if (typeof e.data.state === "string" && window.__phoenixBadges) window.__phoenixBadges.staged = e.data.state;
+        } catch { /* parent state host gone — ignore */ }
       } else if (e.data.type === "phoenix-badge-anchor" && embedVisible()) {
         const fr = boxOf()?.querySelector("iframe");
         if (!fr) return;
@@ -6722,6 +6762,7 @@ function App() {
         const label = version.label || "version";
         if (ok) {
           logChange(`Saved into "${label}"`); // r25 Recent changes
+          commitBadgePack(); // Task 515: a Save press is a Save press — the staged pack commits here too
           setAccountMsg({ kind: "ok", text: `Saved into "${label}" — its addon now serves exactly these settings. Your main configuration was not changed.` });
           setChipNote({ kind: "ok", text: `Saved into ${label} ✓` });
         } else if (followRes?.stale) {
@@ -6820,6 +6861,7 @@ function App() {
       // may now reach the server ledger — open the one-shot push gate.
       activityPushGateRef.current = true;
       scheduleActivitySync(800);
+      commitBadgePack(); // Task 515: the Save press commits the Stream Badge pack too (the staging law)
       setAccountMsg({ kind: "ok", text: `Configuration saved — every device using this UUID is up to date.${autoHealed ? " Your save is the latest — another device had saved newer settings meanwhile." : ""}${subSummary}` });
       setChipNote({ kind: "ok", text: "Saved ✓" });
       if (subSaveWarnRef.current) { setAccountMsg({ kind: "warn", text: subSaveWarnRef.current }); subSaveWarnRef.current = null; }
@@ -6880,6 +6922,7 @@ function App() {
       if (follow) applyVersionFollow(follow);
       setPwDialogOpen(false); setPw1(""); setPw2(""); setPwEmail("");
       logChange("Created account — configuration saved"); // r25 Recent changes
+      commitBadgePack(); // Task 515: account creation is a save — the staged pack commits too
       setAccountMsg({ kind: "ok", text: "Configuration saved to the server under a fresh UUID. Store the UUID and password somewhere safe — you need both to get back in." });
       if (subSaveWarnRef.current) { subSaveWarnRef.current = null; } // fresh UUID has no keys yet — the Subtitles tab copy covers it
     } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
@@ -11294,7 +11337,7 @@ function App() {
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
         h("div", { className: "badges-embed-box" },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=514`),
+            src: (badgesSrcRef.current ||= `/chip/?v=515`),
             title: "Stream Badge editor",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),

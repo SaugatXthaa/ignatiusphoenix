@@ -125,7 +125,7 @@ function t(name, ok, got) {
   t('UI: season-pack filename preserved', ui.includes('Series.Title.S02.COMPLETE.2160p.WEB-DL.DV.HDR10.DDP5.1.H.265-GROUP'), 'filename line');
   const html = fs.readFileSync(`${ROOT}/public/configure.html`, 'utf8');
   t('buster: configure.html pins js v=282 (Task 417b polish)', html.includes('/public/configure.js?v=282'), 'v pin');
-  t('buster: css pin v266 (Task 513 badges content-sizing)', html.includes('/public/configure.css?v=266'), 'v pin');
+  t('buster: css pin v267 (Task 515 formatter segmented wrap)', html.includes('/public/configure.css?v=267'), 'v pin');
 }
 
 // ── Part D: real-server E2E ──────────────────────────────────────────────────

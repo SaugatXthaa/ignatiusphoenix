@@ -1344,21 +1344,21 @@
         /* Task 307 (user img 5227): the scenario-fields tab strip (6 tabs)
            overflowed its card on phones — "Release" landed outside the box
            (flex items refuse to shrink below their label's min-content).
-           Segmented rows now scroll edge-to-edge instead of clipping:
-           buttons grow from natural width (equal fill when everything fits,
-           never squeezed), the track scrolls with no visible scrollbar.
-           .formatter-tabs re-asserts its proportional 1/1/1.5 fill — its
-           three short labels always fit the full-width row. */
+           Task 515 (owner: "Fix this not fitting properly in formatter
+           section for this, its showing our of box, fix properly to fit"):
+           the edge-to-edge SCROLL still read as broken — the nowrap row's
+           min-content forced the whole card wider than the phone, so the
+           strip, the track inputs and their hints ALL bled past the screen
+           edge (IMG_5481). Segmented rows now WRAP into full-width toolbar
+           rows that fit inside the card edge-to-end: buttons keep natural
+           width and fill their row (8 field tabs wrap to 2 rows of 4 on a
+           390px phone), the card never grows past the viewport again. */
         .segmented {
-          overflow-x: auto;
-          scrollbar-width: none;
-          -webkit-overflow-scrolling: touch;
+          flex-wrap: wrap;
         }
 
-        .segmented::-webkit-scrollbar { display: none; }
-
         .segmented-btn {
-          flex: 1 0 auto;
+          flex: 1 1 auto;
           min-height: 36px;
           font-size: 0.8rem;
           white-space: nowrap;

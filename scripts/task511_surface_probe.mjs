@@ -24,7 +24,7 @@ const textOf = async (p) => (await get(p)).text();
 
 // 1. manifest
 const man = j(await textOf('/manifest.json'));
-assert(man.version === '1.9.314', `manifest.version = ${man.version} (expect 1.9.314)`);
+assert(man.version === '1.9.316', `manifest.version = ${man.version} (expect 1.9.316)`);
 
 // 2. /chip/ policy
 const chipRes = await get('/chip/');
@@ -53,9 +53,9 @@ assert(!/href="#credits"/.test(nav), 'sub-nav has no Credits link');
 assert(/<b>STREAM BADGE<\/b>/.test(chipHtml), 'brand renamed to STREAM BADGE (Task 512)');
 assert(!/formatter\.html/.test(chipHtml), 'chip tool switcher has NO Formatter link (Task 512)');
 assert(!/href="[^"]*github\.com\/aljaz-h\/chip"/.test(chipHtml), 'no upstream GitHub links in chip chrome (og:image metadata stays upstream)');
-assert(/style\.css\?v=21/.test(chipHtml) && /app\.js\?v=21/.test(chipHtml) && /catalog\.js\?v=21/.test(chipHtml), 'chip asset tags bumped to v=21');
-assert(/data-v="21"/.test(chipHtml), 'chip data-v=21 matches catalog CHIP_V');
-assert(/embed-bridge\.js\?v=21/.test(chipHtml), 'chip embed-bridge.js v=21 wired in index.html (Task 513 height/theme/anchor channel + Task 514 chipBand)');
+assert(/style\.css\?v=22/.test(chipHtml) && /app\.js\?v=22/.test(chipHtml) && /catalog\.js\?v=22/.test(chipHtml), 'chip asset tags bumped to v=22');
+assert(/data-v="22"/.test(chipHtml), 'chip data-v=22 matches catalog CHIP_V');
+assert(/embed-bridge\.js\?v=22/.test(chipHtml), 'chip embed-bridge.js v=22 wired in index.html (Task 513 height/theme/anchor channel + Task 514 chipBand)');
 
 // 3b. Task 514: real section tabs, no .here label, editor+preview inside the Badges tab
 {
@@ -68,6 +68,13 @@ assert(/embed-bridge\.js\?v=21/.test(chipHtml), 'chip embed-bridge.js v=21 wired
   assert(/<section id="editor" class="sec" hidden>/.test(chipHtml) && /<section id="preview" class="sec" hidden>/.test(chipHtml), 'editor + preview sections carry the tab-controlled hidden attribute (Task 514)');
   assert(chipHtml.includes('+ New catalogue') && !chipHtml.includes('+ New custom badge'), '"+ New catalogue" replaced "+ New custom badge" (Task 514)');
   assert(/<main class="wrap one">/.test(chipHtml), 'Badges page wrap carries the single-column modifier (Task 514)');
+}
+
+// 3c. Task 515: the pack Reset in the top tab row + the toolbar-law tab bar
+{
+  const sub = /<nav class="sub tabs"[^>]*>[\s\S]*?<\/nav>/.exec(chipHtml)?.[0] || '';
+  assert(sub.includes('id="btn-reset-pack"') && sub.includes('\u21ba Reset'), 'top tab row carries the \u21ba Reset pack control (Task 515)');
+  assert(sub.includes('class="pack-reset"'), 'the Reset control is a distinct non-segment button (Task 515)');
 }
 
 // 4. assets: regex deps stay, formatter page GONE
@@ -89,10 +96,10 @@ for (const a of ['chip/badges/pill/r-4k.png', 'chip/badges/ash-round/a-aac.png',
   assert((r.headers.get('cache-control') || '').includes('immutable'), `/${a} cache-control immutable (Task 512 law)`);
 }
 {
-  const r = await get('/chip/app.js?v=21');
-  assert(r.status === 200 && (r.headers.get('cache-control') || '').includes('immutable'), `/chip/app.js?v=21 → ${r.status} immutable (versioned-asset law)`);
-  const rb = await get('/chip/embed-bridge.js?v=21');
-  assert(rb.status === 200 && (rb.headers.get('cache-control') || '').includes('immutable'), `/chip/embed-bridge.js?v=21 → ${rb.status} immutable (versioned-asset law)`);
+  const r = await get('/chip/app.js?v=22');
+  assert(r.status === 200 && (r.headers.get('cache-control') || '').includes('immutable'), `/chip/app.js?v=22 → ${r.status} immutable (versioned-asset law)`);
+  const rb = await get('/chip/embed-bridge.js?v=22');
+  assert(rb.status === 200 && (rb.headers.get('cache-control') || '').includes('immutable'), `/chip/embed-bridge.js?v=22 → ${rb.status} immutable (versioned-asset law)`);
   const bridgeText = await rb.text();
   assert(bridgeText.includes('phoenix-badge-height') && bridgeText.includes('phoenix-badge-anchor'), 'embed-bridge.js carries the height + anchor channels (Task 513)');
   assert(bridgeText.includes('chipBand'), 'embed-bridge.js exposes the visible-band helper chipBand() (Task 514 dialog/toast positioning)');
@@ -100,15 +107,19 @@ for (const a of ['chip/badges/pill/r-4k.png', 'chip/badges/ash-round/a-aac.png',
   for (const m of ['confirmDelete', 'chipBand', 'newBadgeIn', 'newCatalogue', '+ ADD', 'Rename category', 'will be removed from your badge pack. This cannot be undone.', '.sub.tabs button', "'phoenix-badge-anchor'"])
     assert(appText.includes(m), `chip app.js carries Task-514 marker: ${JSON.stringify(m.length > 40 ? m.slice(0, 40) + '…' : m)}`);
   assert(!appText.includes('Tap the red button again'), 'the invisible two-tap toast wording is gone (Task 514 formatter-style dialog)');
-  const cssRes = await get('/chip/style.css?v=21');
+  for (const m of ['phoenix-badge-state', 'parentPack', 'confirmDialog', "'Reset Stream Badge?'", 'Pack reset to defaults.', 'btn-reset-pack', '__phoenixBadges'])
+    assert(appText.includes(m), `chip app.js carries Task-515 marker: ${JSON.stringify(m.length > 40 ? m.slice(0, 40) + '…' : m)}`);
+  const cssRes = await get('/chip/style.css?v=22');
   const cssText = await cssRes.text();
   for (const m of ['.dlg-backdrop', '.dlg.abs', '.btn.danger', '.btn.add-badge', '.grp-rename', '.wrap.one', '.sub button.on'])
     assert(cssText.includes(m), `chip style.css carries Task-514 rule: ${m}`);
+  for (const m of ['.top .sub.tabs{width:100%', '.top .sub.tabs button[data-tab]{flex:1 1 0', 'button.pack-reset'])
+    assert(cssText.includes(m), `chip style.css carries the Task-515 toolbar law: ${m}`);
   const r2 = await get('/chip/');
   const cc2 = r2.headers.get('cache-control') || '';
   assert(!cc2.includes('immutable') && (!cc2.includes('max-age') || cc2.includes('max-age=0')), `/chip/ HTML revalidation-only (Cache-Control: ${cc2 || 'none'})`);
   const rRx = await get('/chip/regex.html');
-  assert(/embed-bridge\.js\?v=21/.test(await rRx.text()), 'regex.html carries the embed bridge too (Task 513/514 tags)');
+  assert(/embed-bridge\.js\?v=22/.test(await rRx.text()), 'regex.html carries the embed bridge too (Task 513/514/515 tags)');
 }
 
 // 6. sub-pages carry the chip policy
@@ -134,13 +145,13 @@ assert(jsRes.status === 200, `/public/configure.js?v=${m?.[1]} → ${jsRes.statu
 assert((jsRes.headers.get('cache-control') || '').includes('immutable'), `configure.js cache-control immutable with v= (${jsRes.headers.get('cache-control')})`);
 const markers = [
   'id: "streambadges"', 'label: "Stream Badge"', 'Stream Badge', 'BadgeIcon', 'badges-embed-host', 'badges-embed-box',
-  'badgesMounted', 'badgesSrcRef', '/chip/?v=514', 'phoenix-badge-height', 'phoenix-badge-anchor',
+  'badgesMounted', 'badgesSrcRef', '/chip/?v=515', 'phoenix-badge-height', 'phoenix-badge-anchor', 'phoenix-badge-state', 'window.__phoenixBadges', 'commitBadgePack',
   'activeTab === "streambadges"', 'title: "Stream Badge editor"',
   'setBadgesMounted(true)', 'key: `pane-',
 ];
 const missingMarkers = markers.filter((k) => !js.includes(k));
 assert(!missingMarkers.length, `deployed configure.js Stream Badge markers ${markers.length - missingMarkers.length}/${markers.length}` + (missingMarkers.length ? ` — missing: ${missingMarkers.join(', ')}` : ''));
-assert(!js.includes('/chip/?v=512') && !js.includes('/chip/?v=511') && !js.includes('/chip/?v=510'), 'old ?v=512/?v=511/?v=510 iframe src gone');
+assert(!js.includes('/chip/?v=514') && !js.includes('/chip/?v=512') && !js.includes('/chip/?v=511'), 'old ?v=514/?v=512/?v=511 iframe src gone');
 assert(!/href: "\/chip\/", target: "_blank"/.test(js), 'no Open-full-page external link to /chip/ (Task 512)');
 assert(!/h2", null, "Stream Badges"/.test(js), 'no "Stream Badges" pane header remains (renamed)');
 assert(!/h\("p", \{ style: \{ whiteSpace: "nowrap" \} \}, "Design a Nuvio Fusion badge pack/.test(js), 'pane hero (h2 + Design-a-Nuvio-Fusion line) fully removed (Task 513)');
@@ -160,6 +171,13 @@ assert(!manRes.headers.get('content-security-policy'), 'manifest keeps header-in
   assert(boxRule.includes('calc(100dvh - 80px)'), 'badges-embed-box carries the first-paint fallback (fit effect owns the final height)');
   assert(!boxRule.includes('max-height'), 'badges-embed-box max-height removed (content sizing is unclamped)');
   assert(!css.includes('height: calc(100dvh - 175px)') && !css.includes('height: calc(100dvh - 163px)'), 'Task-512 viewport constants gone (the black-blank-box class)');
+  // Task 515: the formatter section's segmented rows WRAP into in-card toolbars
+  // (the IMG_5481 out-of-box class — the nowrap edge-scroll forced the card wider
+  // than the phone). Asserted inside the ≤720px block that owns the mobile shape.
+  const mobileBlock = css.match(/@media \(max-width: 720px\) \{[\s\S]*$/)?.[0] || '';
+  assert(/\.segmented \{\s*flex-wrap: wrap;/.test(mobileBlock), 'mobile .segmented wraps into in-card toolbar rows (Task 515)');
+  assert(/\.segmented-btn \{\s*flex: 1 1 auto;/.test(mobileBlock), 'mobile .segmented-btn keeps natural width + fills its row (Task 515)');
+  assert(!/\.segmented \{\s*overflow-x: auto;/.test(mobileBlock), 'the mobile edge-scroll .segmented rule is gone (Task 515)');
 }
 
 console.log(fails ? `\n${fails} FAILURE(S)` : '\nALL SURFACE CHECKS GREEN');

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="21">
+<html lang="en" data-v="22">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -30,8 +30,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=21"></script>
-<link rel="stylesheet" href="style.css?v=21">
+<script src="embed-bridge.js?v=22"></script>
+<link rel="stylesheet" href="style.css?v=22">
 </head>
 <body>
 
@@ -40,7 +40,7 @@
     <div class="brand"><b>STREAM BADGE</b></div>
     <nav class="tools" aria-label="Tools"><a href="./" aria-current="page"><b>Badges</b><small>Nuvio badge packs</small></a><a href="regex.html"><b>Regex</b><small>Nuvio auto-play</small></a></nav>
   </div>
-  <nav class="sub tabs" role="tablist" aria-label="Editor sections"><button type="button" role="tab" data-tab="start" aria-selected="true">Start</button><button type="button" role="tab" data-tab="style" aria-selected="false">Style</button><button type="button" role="tab" data-tab="badges" aria-selected="false">Badges</button><button type="button" role="tab" data-tab="export" aria-selected="false">Export</button></nav>
+  <nav class="sub tabs" role="tablist" aria-label="Editor sections"><button type="button" role="tab" data-tab="start" aria-selected="true">Start</button><button type="button" role="tab" data-tab="style" aria-selected="false">Style</button><button type="button" role="tab" data-tab="badges" aria-selected="false">Badges</button><button type="button" role="tab" data-tab="export" aria-selected="false">Export</button><button type="button" id="btn-reset-pack" class="pack-reset" title="Reset the whole badge pack to the default badges, catalogues and styles">↺ Reset</button></nav>
 </header>
 
 <main class="wrap one">
@@ -266,7 +266,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="catalog.js?v=22"></script>
+<script src="app.js?v=22"></script>
 </body>
 </html>

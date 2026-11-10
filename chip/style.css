@@ -45,6 +45,16 @@ h2 i{font-style:normal;color:var(--mut);margin-right:10px;font-weight:500}
 .top .sub button:hover{background:var(--white);color:var(--ink)}
 .top .sub button.on{background:var(--white);color:var(--ink)}
 .top .sub a.ext{margin-left:auto}
+/* Task 515 (owner: "for those 4 tabs make it 4 toolbars to fit properly upto end"): the four
+   section tabs become ONE full-width toolbar — four equal segments spanning the row edge to
+   end at every width. No horizontal scroll, no cut labels, no dead space after Export.
+   Scoped to .tabs (the section tab bar) so the regex page's anchor sub-nav keeps its own
+   shape; the pack Reset rides the same row as a distinct non-segment control (the owner's
+   "reset on the top beside of badges"). */
+.top .sub.tabs{width:100%;padding:0 8px;gap:4px;overflow-x:visible}
+.top .sub.tabs button[data-tab]{flex:1 1 0;min-width:0;text-align:center;padding:6px 4px}
+.top .sub.tabs button.pack-reset{flex:0 0 auto;margin-left:2px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;color:var(--dim-a)}
+@media(max-width:420px){.top .sub.tabs{padding:0 6px;gap:3px}.top .sub.tabs button[data-tab]{font-size:11px;letter-spacing:.04em;padding:6px 2px}.top .sub.tabs button.pack-reset{padding:4px 7px;font-size:11px}}
 @media(max-width:640px){.top .bar{padding:0 0 0 12px;gap:8px}.brand b{letter-spacing:.2em}.tools a{padding:0 10px}.tools a small{display:none}.tools a b{letter-spacing:.08em}}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:0;max-width:1280px;margin:0 auto}
 @media(min-width:1000px){.wrap{grid-template-columns:minmax(0,1fr) 440px}}
