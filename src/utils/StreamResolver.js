@@ -757,14 +757,28 @@ export function enrichMeta(urlResult) {
   }
 
   // 5. Parse HDR info from title
+  // Task 515: COLLECT every family the release text carries. The measured
+  // 4khdhub dual-format spellings ("…2160p UHD BluRay REMUX DV HDR10P 10bit
+  // HEVC…") previously stamped ONLY the first family — the owner's
+  // {stream.visualTags} face showed "Dolby Vision" and never HDR10+ on the
+  // exact releases their screenshots compare against other addons (which
+  // show both). Compound shape = the preview samples' own
+  // 'Dolby Vision,HDR10+' form; the adapter splits it into visualTags, the
+  // native Line-2 spec carries the joined string. "HDR10P" (P = plus, the
+  // live 4khdhub spelling) joins the HDR10+ arm; "hdr10plus" too.
+  // "HDR10bit"-class spellings still fall to the HDR10 arm (p is
+  // word-locked before b/t). SDR joins the collected set (word-locked, last)
+  // — releases that SAY "SDR" previously left meta.hdr unset and
+  // {stream.visualTags} rendered empty for every non-HDR release.
   if (!meta.hdr) {
-    if (/dolby\s*vision|\bdv\b/i.test(title)) meta.hdr = 'Dolby Vision';
-    else if (/hdr10\+/i.test(title)) meta.hdr = 'HDR10+';
-    // Task 285: plain "HDR10" (the \bhdr\b guard never matched it — "1" is a
-    // word char) and HLG, the other broadcast HDR family.
-    else if (/hdr10/i.test(title)) meta.hdr = 'HDR10';
-    else if (/\bhlg\b/i.test(title)) meta.hdr = 'HLG';
-    else if (/\bhdr\b/i.test(title)) meta.hdr = 'HDR';
+    const hdrFamilies = [];
+    if (/dolby\s*vision|\bdv\b/i.test(title)) hdrFamilies.push('Dolby Vision');
+    if (/hdr10\+|hdr10p(?!h)|hdr10plus/i.test(title)) hdrFamilies.push('HDR10+');
+    else if (/hdr10/i.test(title)) hdrFamilies.push('HDR10');
+    if (/\bhlg\b/i.test(title)) hdrFamilies.push('HLG');
+    else if (/\bhdr\b/i.test(title)) hdrFamilies.push('HDR');
+    if (/\bsdr\b/i.test(title)) hdrFamilies.push('SDR');
+    if (hdrFamilies.length) meta.hdr = hdrFamilies.join(',');
   }
 
   // 6. Parse bit depth from title
@@ -837,7 +851,14 @@ export function enrichMeta(urlResult) {
   if (!meta.audioChannels) {
     const chLadder = [
       /\b(\d(?:\.\d)?)\s*(?:ch|channels?)\b/gi,
-      /\b(\d(?:\.\d)?)\b(?=\s*(?:ddp|dd|truehd|dts|atmos|eac3|ac3))/gi,
+      // Task 515: (?<![.\d]) — the bare \b before the digit sat INSIDE codec
+      // tokens: "…DDP5.1-English.DDP5.1 Atmos…" matched the "1" TAIL of
+      // "5.1" (the ".1" fraction) because \b exists between "." and "1" —
+      // the owner's measured Spider-Noir release stamped channels="1"
+      // instead of 5.1. The lookbehind keeps the ladder off fraction tails
+      // (H.264/1080p tails were already \b-safe) so only real boundary
+      // channels match; the codec-anchored ladder below answers this shape.
+      /\b(?<![.\d])(\d(?:\.\d)?)\b(?=\s*(?:ddp|dd|truehd|dts|atmos|eac3|ac3))/gi,
       /(?:ddp|dd|truehd|dts(?:[-.\s]?hd(?:[-.\s]?ma)?)?|dts[-.\s]?(?:x|es)|atmos|e-?ac-?3|aac|ac3|opus|flac|l?pcm)[\s.\-+]*(\d(?:\.\d)?)\b/gi,
     ];
     for (const cre of chLadder) {

@@ -236,6 +236,18 @@ export class CineWave extends Source {
             meta: {
               countryCodes: [CountryCode.multi, ...findCountryCodes(nameTitle)],
               title: cleanTitle,
+              // Task 515: the release text rides the parse-only releaseName
+              // channel like every Task-505 source. CineWave's Layer-1 API
+              // line IS the release grammar ("Moana (2026) Hybrid 2160p UHD
+              // BluRay REMUX DV HDR10P 10bit HEVC [Hindi-Tamil-Telugu …] x265
+              // (FraMeSToR-4kHdHub).mkv") — but only meta.title carried it,
+              // so the formatter's {stream.filename} channel (the owner's
+              // badge-format regexes test it) had NOTHING to read on CineWave
+              // cards. releaseName === title here, so enrichMeta's
+              // releaseExtra guard dedupes (no double parse); the adapter's
+              // Task-515 filename fallback (filename ← releaseName) lights
+              // the channel. Parse-only: no card face change.
+              releaseName: cleanTitle.slice(0, 200),
               ...(height && { height }),
               ...(fileSize && { bytes: fileSize }),
               sourceId: 'cinewave',

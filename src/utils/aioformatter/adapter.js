@@ -276,7 +276,19 @@ export function toParsedStream(meta, extras = {}) {
     ...(BOOL(meta?.seadex) != null || BOOL(meta?.seadexBest) != null
       ? { seadex: { isSeadex: BOOL(meta.seadex) ?? false, isBest: BOOL(meta.seadexBest) ?? false } }
       : {}),
-    ...(STR(meta?.filename, 300) ? { filename: STR(meta.filename, 300) } : {}),
+    // Task 515 — the release-file name channel. NO source stamps
+    // meta.filename (Task 505 attached the raw release text as
+    // meta.releaseName), so {stream.filename} — the channel the owner's
+    // badge-format regexes ({stream.filename::~b.and.w[...]}) test against —
+    // rendered EMPTY on every real card while the canary batteries (which
+    // set meta.filename by hand, task506_prod_noir) stayed green. Fall back
+    // to the releaseName channel: the same raw text, same cap, nothing
+    // invented — sources that carry neither keep the honest void.
+    ...(STR(meta?.filename, 300)
+      ? { filename: STR(meta.filename, 300) }
+      : STR(meta?.releaseName, 300)
+        ? { filename: STR(meta.releaseName, 300) }
+        : {}),
     ...(STR(meta?.folderName, 300) ? { folderName: STR(meta.folderName, 300) } : {}),
     ...(extras.service && STR(extras.service.id, 40) ? { service: { id: STR(extras.service.id, 40), cached: BOOL(extras.service.cached) ?? false } } : {}),
     ...(durationMs != null ? { duration: durationMs } : {}),
