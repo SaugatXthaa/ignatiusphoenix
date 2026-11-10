@@ -3016,7 +3016,17 @@ function QualityOption({ quality, selected, onToggle }) {
   );
 }
 
-function QualityLimitRow({ quality, providerId, providerName, mode, onChange }) {
+// Task 522 (owner: "add search option for sources in per source cap … same like
+// search in sources sections but without showing results for 4k,1080 resolution
+// tags in search results, and when pressing per source cap its opening too slow,
+// fix it to open faster"): the drawer mounts one row per selected source × quality
+// tier (82 sources × 10 tiers ≈ 820 rows on the default everything-selected wall —
+// every one of these rows was re-created on EVERY parent render). memo() bails a
+// row out of re-render unless one of its five props changed (quality/providerId/
+// providerName are stable module data, mode is a primitive, onChange is a stable
+// useCallback below) — typing in the drawer search or toggling anything elsewhere
+// in the app now reconciles the drawer without touching a single row.
+const QualityLimitRow = React.memo(function QualityLimitRow({ quality, providerId, providerName, mode, onChange }) {
   // Undefined/absent = included, no cap. 0 = explicit block. >0 = cap.
   const enabled = mode !== 0;
   const currentLimit = enabled ? (mode || "") : "";
@@ -3048,32 +3058,101 @@ function QualityLimitRow({ quality, providerId, providerName, mode, onChange }) 
       onClick: () => onChange(`${providerId}_${quality.rank}`, enabled ? 0 : ""),
     }),
   );
-}
+});
 
+// Task 522 (owner: "when pressing per source cap its opening too slow, fix it to
+// open faster" + "add search option for sources in per source cap … same like
+// search in sources sections but without showing results for 4k,1080 resolution
+// tags in search results"). Three laws:
+//   1. KEEP-MOUNTED AFTER THE FIRST OPEN — the old drawer returned null whenever it
+//      was closed, so EVERY open synchronously mounted ~820 rows (82 selected
+//      sources × 10 tiers, each row an input + an ∞ badge + a toggle) in one
+//      render — the "pressing per source cap is too slow". The drawer now mounts
+//      ONCE (first open) and afterwards just flips `hidden` (display:none via
+//      configure.css — the class's display:grid would beat the UA [hidden] rule):
+//      every subsequent open is a visibility flip, zero mounting.
+//   2. PROGRESSIVE FIRST MOUNT — even the first open paints instantly: the shell
+//      (search row + hint + box) plus the first chunk of source sections mounts
+//      with the open, and the rest fills in through requestIdleCallback chunks
+//      (setTimeout fallback) until every selected source is in. The user sees the
+//      top of the drawer immediately; by the time they scroll, the tail exists.
+//      Once fully ramped the limiter is Infinity, so sources selected later always
+//      appear immediately.
+//   3. THE DRAWER SEARCH — same rankProviders law as the Sources wall (prefix →
+//      contains → tag buckets, multi-token, accent-folded, deterministic), with ONE
+//      deliberate difference: a token that IS a resolution tag ("4k", "1080",
+//      "1080p", "1440", … — RESOLUTION_TAG_TOKENS below) can never tag-match, so
+//      searching "4k" here does NOT return the 30 tag-only 4K sources; sources
+//      named like 4KHDHub still lead through the name buckets. Non-resolution
+//      tags (Anime, HLS, Regional, …) keep the wall's full three-bucket behavior.
+//      The query state is LOCAL to this component, so typing re-renders only the
+//      drawer subtree (and the memo'd rows make even that near-free).
+const QUALITY_DRAWER_FIRST_CHUNK = 6;
+const QUALITY_DRAWER_RAMP_CHUNK = 12;
 function QualityDrawer({ open, providers: selectedProviders, qualityLimits, onChange }) {
-  if (!open || !selectedProviders.length) return null;
+  const [everOpened, setEverOpened] = useState(false);
+  const [capSearch, setCapSearch] = useState("");
+  // The first-mount limiter: starts at FIRST_CHUNK so the very first open render
+  // is small, ramps up chunk by chunk, and ends at Infinity (unlimited).
+  const [renderLimit, setRenderLimit] = useState(QUALITY_DRAWER_FIRST_CHUNK);
+  const rampRef = useRef(false);
+  const providersRef = useRef(null);
+  providersRef.current = selectedProviders;
+  useEffect(() => { if (open) setEverOpened(true); }, [open]);
+  useEffect(() => {
+    if (!everOpened || rampRef.current) return;
+    rampRef.current = true;
+    let n = QUALITY_DRAWER_FIRST_CHUNK;
+    const idle = typeof window.requestIdleCallback === "function"
+      ? (fn) => window.requestIdleCallback(fn, { timeout: 400 })
+      : (fn) => setTimeout(fn, 40);
+    const step = () => {
+      n += QUALITY_DRAWER_RAMP_CHUNK;
+      const total = (providersRef.current || []).length;
+      if (n >= total) setRenderLimit(Infinity);
+      else { setRenderLimit(n); idle(step); }
+    };
+    idle(step);
+  }, [everOpened]);
+  if (!everOpened || !selectedProviders.length) return null;
+  const q = capSearch.trim();
+  const matched = q ? rankProviders(selectedProviders, q, { tagDeny: RESOLUTION_TAG_TOKENS }) : selectedProviders;
+  // The progressive limiter applies ONLY to the unsearched wall; a filtered
+  // result set is exactly what the user asked to see, so it always mounts whole.
+  const shown = q ? matched : matched.slice(0, renderLimit);
   return h(
     "div",
-    { className: "quality-drawer" },
-    selectedProviders.map((provider) =>
-      h(
-        "div",
-        { key: provider.id, className: "quality-drawer-section" },
-        h("div", { className: "quality-drawer-heading" }, provider.name),
-        h(
-          "div",
-          { className: "quality-limits-grid" },
-          qualities.map((quality) =>
-            h(QualityLimitRow, {
-              key: quality.rank, quality,
-              providerId: provider.id, providerName: provider.name,
-              mode: qualityLimits[`${provider.id}_${quality.rank}`],
-              onChange,
-            }),
-          ),
-        ),
-      ),
+    { className: "quality-drawer", hidden: !open },
+    h("div", { className: "quality-drawer-search" },
+      h("input", {
+        type: "search", value: capSearch, onChange: (e) => setCapSearch(e.target.value),
+        placeholder: "Search providers (name or tag)…",
+        "aria-label": "Search providers in per-source caps",
+      }),
+      q ? h("button", { className: "clear-button", type: "button", "aria-label": "Clear per-source caps search", onClick: () => setCapSearch("") }, "Clear") : null,
     ),
+    h("p", { className: "quality-drawer-hint" }, "Same search as the Sources wall — except resolution tags (4K, 1080p, …) never match here; search by name."),
+    shown.length
+      ? shown.map((provider) =>
+          h(
+            "div",
+            { key: provider.id, className: "quality-drawer-section" },
+            h("div", { className: "quality-drawer-heading" }, provider.name),
+            h(
+              "div",
+              { className: "quality-limits-grid" },
+              qualities.map((quality) =>
+                h(QualityLimitRow, {
+                  key: quality.rank, quality,
+                  providerId: provider.id, providerName: provider.name,
+                  mode: qualityLimits[`${provider.id}_${quality.rank}`],
+                  onChange,
+                }),
+              ),
+            ),
+          ),
+        )
+      : h("p", { className: "quality-drawer-empty" }, `No providers match "${q}" — resolution tags don't match here; clear the search to see all ${selectedProviders.length} selected.`),
   );
 }
 
@@ -3336,12 +3415,26 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
 // through NFD + strip combining marks, so "CinéCafé" answers to "cine".
 // ③ DETERMINISM — equal names tie-break on id, so the order never depends
 // on registry insertion order.
-function rankProviders(all, q) {
+// Task 522 (owner: "add search option for sources in per source cap … same like
+// search in sources sections but without showing results for 4k,1080 resolution
+// tags in search results"): an optional opts.tagDeny (a Set of folded tokens)
+// makes those tokens TAG-INERT — they still match through the name/id buckets,
+// but they can never ride the tag bucket. The Sources wall passes no opts (the
+// wall's law is byte-identical); the per-source caps drawer passes
+// RESOLUTION_TAG_TOKENS so a "4k" search there lists the sources NAMED 4k-something
+// instead of every one of the 30 sources carrying the 4K tag.
+const RESOLUTION_TAG_TOKENS = new Set([
+  "4k", "8k", "2160", "2160p", "1440", "1440p", "1080", "1080p", "720", "720p",
+  "576", "576p", "480", "480p", "360", "360p", "240", "240p", "144", "144p",
+  "uhd", "fhd", "qhd", "hd", "sd",
+]);
+function rankProviders(all, q, opts = {}) {
   const fold = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const raw = String(q ?? "").trim();
   if (!raw) return all;
   const tokens = raw.split(/\s+/).map(fold).filter(Boolean);
   if (!tokens.length) return all;
+  const tagDeny = opts.tagDeny || null;
   const prefixHit = [], containsHit = [], tagHit = [];
   for (const p of all) {
     const nm = fold(p.name), id = fold(p.id);
@@ -3351,6 +3444,7 @@ function rankProviders(all, q) {
       let t;
       if (nm.startsWith(tok) || id.startsWith(tok)) t = 0;
       else if (nm.includes(tok) || id.includes(tok)) t = 1;
+      else if (tagDeny && tagDeny.has(tok)) { matched = false; break; }
       else if (tags.includes(tok)) t = 2;
       else { matched = false; break; }
       if (t > worst) worst = t;
@@ -7638,7 +7732,11 @@ function App() {
     setProviderOrder([]);
     setQualityLimits({});
   }
-  function handleQualityLimitChange(limitKey, limit) {
+  // Task 522: wrapped in useCallback (setQualityLimits is a stable setter and
+  // the body reads nothing else) so the memo'd QualityLimitRow's onChange prop
+  // never changes identity — the drawer's ~820 rows skip re-render on every
+  // unrelated parent render.
+  const handleQualityLimitChange = useCallback((limitKey, limit) => {
     setQualityLimits((prev) => {
       if (limit === "") {
         const next = { ...prev };
@@ -7647,7 +7745,7 @@ function App() {
       }
       return { ...prev, [limitKey]: limit };
     });
-  }
+  }, []);
 
   const selectedProvidersList = providers().filter(({ key }) => selectedSources?.[key]);
 

@@ -24,7 +24,7 @@ const textOf = async (p) => (await get(p)).text();
 
 // 1. manifest
 const man = j(await textOf('/manifest.json'));
-assert(man.version === '1.9.322', `manifest.version = ${man.version} (expect 1.9.322)`);
+assert(man.version === '1.9.323', `manifest.version = ${man.version} (expect 1.9.323)`);
 
 // 2. /chip/ policy
 const chipRes = await get('/chip/');
@@ -242,6 +242,10 @@ const markers = [
   // Task 516: the hashed token remember + the topbar flush + the theme bridge
   'phoenix-badge-token', '/api/account/gist-token', 'topbar-flush', '"--boxR", tok("--lk-radius")', 'dataset.lookSurf',
   'activeTab === "streambadges"', 'title: "Stream Badge editor"',
+  // Task 522: the per-source caps drawer search + the fast keep-mounted open
+  'RESOLUTION_TAG_TOKENS', 'tagDeny', 'Search providers in per-source caps', 'quality-drawer-search',
+  'quality-drawer-hint', 'quality-drawer-empty', 'QUALITY_DRAWER_FIRST_CHUNK', 'QUALITY_DRAWER_RAMP_CHUNK',
+  'Clear per-source caps search',
   'setBadgesMounted(true)', 'key: `pane-',
 ];
 const missingMarkers = markers.filter((k) => !js.includes(k));
@@ -276,6 +280,13 @@ assert(!manRes.headers.get('content-security-policy'), 'manifest keeps header-in
   // Task 516: the small gap above the Stream Badge/Badges/Regex options — the topbar
   // margin is zeroed ONLY while that pane is active
   assert(/\.topbar\.topbar-flush \{ margin-bottom: 0; \}/.test(css), 'configure.css carries the scoped .topbar.topbar-flush law (Task 516)');
+  // Task 522: the per-source caps drawer is KEEP-MOUNTED and hides through [hidden]
+  // (the class's display:grid would beat the UA rule) + the search-row/hint/empty
+  // styles + the content-visibility smooth-scroll law
+  assert(/\.quality-drawer\[hidden\] \{\s*display: none;/.test(css), 'configure.css carries the .quality-drawer[hidden] display:none law (Task 522 keep-mounted drawer)');
+  assert(/\.quality-drawer-search \{/.test(css) && /\.quality-drawer-search input \{/.test(css), 'configure.css carries the drawer search-row styles (Task 522)');
+  assert(/\.quality-drawer-hint \{/.test(css) && /\.quality-drawer-empty \{/.test(css), 'configure.css carries the drawer hint + empty-state styles (Task 522)');
+  assert(/\.quality-drawer-section \{[^}]*content-visibility: auto;/.test(css) && /\.quality-drawer-section \{[^}]*contain-intrinsic-size: auto 240px;/.test(css), 'configure.css sections carry content-visibility + intrinsic-size (Task 522 smooth scroll)');
   // Task 520: the formatter Tracks fit law — the mobile grid clamps its min
   assert(/grid-template-columns: minmax\(0, 1fr\)/.test(mobileBlock), 'mobile .scenario-grid clamps to minmax(0,1fr) — the Tracks min-content blowout is fixed (Task 520, IMG_5504/5505)');
   assert(/\.lk-grid-4 \{ grid-template-columns: repeat\(auto-fill, minmax\(min\(100%, 150px\), 1fr\)\)/.test(css), 'lk-grid-4 mobile min fits the 390px card (Task 520 Themes overflow audit)');

@@ -739,9 +739,51 @@
         gap: var(--space-3);
       }
 
+      /* Task 522 (owner: "when pressing per source cap its opening too slow"): the
+         drawer is KEEP-MOUNTED after its first open and hides through [hidden] —
+         this rule is REQUIRED because the class's display:grid above would beat
+         the UA's [hidden] { display: none }. Every reopen after the first is a
+         pure visibility flip with zero mounting. */
+      .quality-drawer[hidden] {
+        display: none;
+      }
+
+      /* Task 522 (owner: "add search option for sources in per source cap … same
+         like search in sources sections"): the drawer's own search row, styled
+         like the Sources wall's search row. */
+      .quality-drawer-search {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+
+      .quality-drawer-search input {
+        flex: 1 1 170px;
+        min-width: 130px;
+      }
+
+      .quality-drawer-hint {
+        margin: -6px 0 0;
+        color: var(--subtle);
+        font-size: 0.74rem;
+      }
+
+      .quality-drawer-empty {
+        margin: 0;
+        color: var(--subtle);
+        font-size: 0.84rem;
+      }
+
+      /* Task 522: offscreen source sections skip layout/paint (content-visibility)
+         so scrolling the ~82-section drawer stays smooth; contain-intrinsic-size
+         keeps a stable placeholder height before first render (auto keeps the
+         last-rendered size afterwards). Unsupported engines ignore both. */
       .quality-drawer-section {
         display: grid;
         gap: var(--space-2);
+        content-visibility: auto;
+        contain-intrinsic-size: auto 240px;
       }
 
       .quality-drawer-heading {
