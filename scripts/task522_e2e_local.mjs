@@ -87,7 +87,9 @@ const nameMatch4K = entries.filter((e) => fold(e.label).includes('4k') || fold(e
 assert(tagOnly4K.length > 0, `the registry HAS tag-only 4K sources to prove the differential (${tagOnly4K.length})`);
 const drawerInput = page.locator('[aria-label="Search providers in per-source caps"]');
 await drawerInput.fill('4k');
-await page.waitForTimeout(250);
+// Task 523: the applied query rides a 140ms debounce — wait long enough for the
+// commit + the filtered mount (was 250ms pre-debounce).
+await page.waitForTimeout(450);
 const drawer4k = await page.locator('.quality-drawer-section .quality-drawer-heading').allTextContents();
 const want4k = entries.filter((e) => mirrorMatch(e, '4k', RES_DENY)).map((e) => e.label);
 assert(JSON.stringify([...drawer4k].sort()) === JSON.stringify([...want4k].sort()),
@@ -122,7 +124,7 @@ await page.waitForTimeout(200);
 // ---------- D. drawer "1080": resolution tag, likely zero — honest empty state ----------
 const nameMatch1080 = entries.filter((e) => fold(e.label).includes('1080') || fold(e.id).includes('1080'));
 await drawerInput.fill('1080');
-await page.waitForTimeout(250);
+await page.waitForTimeout(450);
 const drawer1080 = await page.locator('.quality-drawer-section .quality-drawer-heading').allTextContents();
 assert(drawer1080.length === nameMatch1080.length, `drawer "1080" == name matches only (${drawer1080.length}, expected ${nameMatch1080.length})`);
 if (nameMatch1080.length === 0) {
@@ -134,7 +136,7 @@ if (nameMatch1080.length === 0) {
 const wantAnime = entries.filter((e) => mirrorMatch(e, 'anime', RES_DENY)).map((e) => e.label);
 assert(wantAnime.length > 0, 'the registry has Anime-tagged sources (tag bucket usable)');
 await drawerInput.fill('anime');
-await page.waitForTimeout(250);
+await page.waitForTimeout(450);
 const drawerAnime = await page.locator('.quality-drawer-section .quality-drawer-heading').allTextContents();
 assert(JSON.stringify([...drawerAnime].sort()) === JSON.stringify([...wantAnime].sort()),
   `drawer "anime" results == the wall's three-bucket law (${drawerAnime.length} shown)`);

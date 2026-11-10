@@ -155,8 +155,11 @@ console.log('§1 static source pins (configure page)');
 
 // ⑤ Asset pins bumped (stale-cache class).
 {
-  t('configure.html pins css v=268 (Task 516 topbar flush)', html.includes('/public/configure.css?v=268'));
-  t('configure.html pins js v=282 (Task 417b polish)', html.includes('/public/configure.js?v=282'));
+  // Task 523 re-aim: the pins ride the CURRENT tags (css v=269 Task 522, js v=284
+  // Task 523) — the suite's intent is 'the html pins the FRESH tag' so caches bust;
+  // the historical needles (v=268/v=282) went stale with the forward-only re-tags.
+  t('configure.html pins css v=269 (Task 522, forward-only)', html.includes('/public/configure.css?v=269'));
+  t('configure.html pins js v=284 (Task 523, forward-only)', html.includes('/public/configure.js?v=284'));
   t('no stale v=263/v=273/v=275 pins remain', !html.includes('configure.css?v=263') && !html.includes('configure.js?v=273') && !html.includes('configure.js?v=275'));
 }
 
@@ -232,8 +235,8 @@ try {
   t('served configure.js carries the consent buttons (single-press decline)', servedJs.includes('"I CONSENT"') && servedJs.includes('"I DO NOT CONSENT"') && !servedJs.includes('legalDeclineArm'));
   t('served configure.js carries the split notices + footer links', servedJs.includes('function PrivacyPolicyBody()') && servedJs.includes('className: "app-footer"') && servedJs.includes('noticeOpen === "privacy" ? h("div", { className: "install-modal-backdrop"') && servedJs.includes('noticeOpen === "disclaimer" ? h("div", { className: "install-modal-backdrop"'));
   t('served configure.js scrubs the stale consent flag', servedJs.slice(servedJs.indexOf('localStorage.removeItem(LS.config);'), servedJs.indexOf('} catch {}', servedJs.indexOf('localStorage.removeItem(LS.config);'))).includes('localStorage.removeItem("phoenix-legal-agreed")'));
-  const cssRes = await fetch(`${BASE}/public/configure.css?v=268`);
-  t('GET configure.css?v=268 → 200', cssRes.status === 200, cssRes.status);
+  const cssRes = await fetch(`${BASE}/public/configure.css?v=269`);
+  t('GET configure.css?v=269 → 200', cssRes.status === 200, cssRes.status);
   const servedCss = await cssRes.text();
   t('served css carries the gate + 404 + footer + notice-modal styles', servedCss.includes('.legal-gate-backdrop') && servedCss.includes('.legal-notfound') && servedCss.includes('.app-footer') && servedCss.includes('.legal-notice-modal'));
 

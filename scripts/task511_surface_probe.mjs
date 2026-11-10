@@ -24,7 +24,7 @@ const textOf = async (p) => (await get(p)).text();
 
 // 1. manifest
 const man = j(await textOf('/manifest.json'));
-assert(man.version === '1.9.323', `manifest.version = ${man.version} (expect 1.9.323)`);
+assert(man.version === '1.9.324', `manifest.version = ${man.version} (expect 1.9.324)`);
 
 // 2. /chip/ policy
 const chipRes = await get('/chip/');
@@ -246,6 +246,8 @@ const markers = [
   'RESOLUTION_TAG_TOKENS', 'tagDeny', 'Search providers in per-source caps', 'quality-drawer-search',
   'quality-drawer-hint', 'quality-drawer-empty', 'QUALITY_DRAWER_FIRST_CHUNK', 'QUALITY_DRAWER_RAMP_CHUNK',
   'Clear per-source caps search',
+  // Task 523: the instant-echo drawer search (uncontrolled input + debounced applied query)
+  'scheduleSearch', 'applySearch', 'searchTimer',
   'setBadgesMounted(true)', 'key: `pane-',
 ];
 const missingMarkers = markers.filter((k) => !js.includes(k));

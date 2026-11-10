@@ -119,6 +119,13 @@ console.log('§2 census closure');
   // api3.devcorp.me armoured vod API is a self-contained verified chain
   // (fixed host, pinned by URL construction; bare-200 measured from both
   // egresses before integration).
+  // Task 523 re-aim: utils/antarcticaHarvest.cjs + utils/antarcticaLibrary.cjs
+  // join — hand-written (Task 491-502 era, production since ~1.9.289) with
+  // bare fetch to PINNED public origins only (v3-cinemeta.strem.io,
+  // pixeldrain.com/api, env-overridable domain allowlists), verified live in
+  // their own tasks' E2E; the data-plane hosts are fixed and pinned by URL
+  // construction, the same doctrine class the Nexa/OneTouchTV re-aims
+  // documented. Any NEW bare dialer still fails this check.
   const allowed = [
     'nuvio/cinecat-engine/Dibo53rH.js',
     'nuvio/cinecat-engine/Qz09uYWU.js',
@@ -127,6 +134,8 @@ console.log('§2 census closure');
     'nuvio/playimdb.cjs',
     'source/Nexa.js',
     'source/OneTouchTV.js',
+    'utils/antarcticaHarvest.cjs',
+    'utils/antarcticaLibrary.cjs',
     'vendor/nexa/sources.mjs',
   ];
   const { execSync } = await import('child_process');

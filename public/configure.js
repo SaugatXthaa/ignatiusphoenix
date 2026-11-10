@@ -3091,7 +3091,36 @@ const QUALITY_DRAWER_FIRST_CHUNK = 6;
 const QUALITY_DRAWER_RAMP_CHUNK = 12;
 function QualityDrawer({ open, providers: selectedProviders, qualityLimits, onChange }) {
   const [everOpened, setEverOpened] = useState(false);
+  // Task 523 (owner: "the search is too slow typing even i have finished typing its
+  // too slow to type, fix this latency error for per source cap in source sections"):
+  // the old search input was CONTROLLED — every keystroke scheduled a synchronous
+  // React re-render of the whole drawer subtree (82 sections × 10 tiers ≈ 820 row
+  // elements rebuilt + rankProviders over all providers) BEFORE the typed character
+  // could even appear, so on slower devices characters landed seconds late. Now:
+  //   ① the input is UNCONTROLLED (defaultValue + ref) — the browser owns the echo,
+  //     a keystroke paints instantly with ZERO React work, whatever the device;
+  //   ② the APPLIED query (the state that drives the list) rides a 140ms debounce,
+  //     so the filtered list settles once after the typing pause instead of once per
+  //     keystroke; Clear commits immediately (no debounce);
+  //   ③ the rank is memoized on the applied query + the selected-provider id set
+  //     (the providers ARRAY identity changes every parent render — a filter() — so
+  //     keying on it would re-rank every render); toggling a cap, a ramp step or any
+  //     unrelated parent render no longer re-ranks or rebuilds the list.
+  // The search LAW is untouched: same rankProviders + tagDeny, same limiter rules
+  // (a filtered result always mounts whole), same Clear/empty state/aria/hint text.
   const [capSearch, setCapSearch] = useState("");
+  const searchRef = useRef(null);
+  const searchTimer = useRef(0);
+  useEffect(() => () => clearTimeout(searchTimer.current), []);
+  const applySearch = useCallback(() => {
+    clearTimeout(searchTimer.current);
+    searchTimer.current = 0;
+    setCapSearch(searchRef.current ? searchRef.current.value : "");
+  }, []);
+  const scheduleSearch = useCallback(() => {
+    clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(applySearch, 140);
+  }, [applySearch]);
   // The first-mount limiter: starts at FIRST_CHUNK so the very first open render
   // is small, ramps up chunk by chunk, and ends at Infinity (unlimited).
   const [renderLimit, setRenderLimit] = useState(QUALITY_DRAWER_FIRST_CHUNK);
@@ -3114,9 +3143,16 @@ function QualityDrawer({ open, providers: selectedProviders, qualityLimits, onCh
     };
     idle(step);
   }, [everOpened]);
-  if (!everOpened || !selectedProviders.length) return null;
   const q = capSearch.trim();
-  const matched = q ? rankProviders(selectedProviders, q, { tagDeny: RESOLUTION_TAG_TOKENS }) : selectedProviders;
+  // Task 523: memoized rank — runs on the APPLIED query only, keyed on the query and
+  // the id set (identity of selectedProviders changes every parent render). All hooks
+  // stay ABOVE the early return (Rules of Hooks).
+  const providersSig = selectedProviders.map((p) => p.id).join("\n");
+  const matched = useMemo(
+    () => (q ? rankProviders(providersRef.current, q, { tagDeny: RESOLUTION_TAG_TOKENS }) : providersRef.current),
+    [q, providersSig],
+  );
+  if (!everOpened || !selectedProviders.length) return null;
   // The progressive limiter applies ONLY to the unsearched wall; a filtered
   // result set is exactly what the user asked to see, so it always mounts whole.
   const shown = q ? matched : matched.slice(0, renderLimit);
@@ -3125,11 +3161,11 @@ function QualityDrawer({ open, providers: selectedProviders, qualityLimits, onCh
     { className: "quality-drawer", hidden: !open },
     h("div", { className: "quality-drawer-search" },
       h("input", {
-        type: "search", value: capSearch, onChange: (e) => setCapSearch(e.target.value),
+        type: "search", ref: searchRef, defaultValue: "", onChange: scheduleSearch,
         placeholder: "Search providers (name or tag)…",
         "aria-label": "Search providers in per-source caps",
       }),
-      q ? h("button", { className: "clear-button", type: "button", "aria-label": "Clear per-source caps search", onClick: () => setCapSearch("") }, "Clear") : null,
+      q ? h("button", { className: "clear-button", type: "button", "aria-label": "Clear per-source caps search", onClick: () => { if (searchRef.current) searchRef.current.value = ""; applySearch(); } }, "Clear") : null,
     ),
     h("p", { className: "quality-drawer-hint" }, "Same search as the Sources wall — except resolution tags (4K, 1080p, …) never match here; search by name."),
     shown.length

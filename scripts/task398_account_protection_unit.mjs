@@ -69,7 +69,9 @@ t('rotate state + handlers are GONE', ['rotatePwOpen', 'requestRotateInstall', '
 t('rotate dialog inputs are GONE', !jsSrc.includes('rotate-pw-input') && !jsSrc.includes('rotate-addon-pw-input'));
 t('no code posts to the rotate route', !jsSrc.includes('/api/account/rotate-install/'));
 t('Danger Zone keeps Reset + Delete (the surviving arms)', jsSrc.includes('"Reset to defaults"') && jsSrc.includes('"Permanently delete account"'));
-t('js hand pin bumped v281 → v282 (Task 417b polish)', htmlSrc.includes('configure.js?v=282'));
+// Task 523 re-aim: forward-only — the needle rides the CURRENT js tag (v=284)
+// instead of the historical v=282; the intent (html pins the fresh tag) is unchanged.
+t('js hand pin bumped to v284 (Task 523, forward-only)', htmlSrc.includes('configure.js?v=284'));
 
 // ── §4: real-server serve arms ─────────────────────────────────────────────
 console.log('§4 real-server arms (:7199)');

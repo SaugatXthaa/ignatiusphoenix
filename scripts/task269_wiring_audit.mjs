@@ -355,7 +355,11 @@ chain('max_timeout', {
 chain('quality_limit_*', {
   emit: ['config[`quality_limit_${limitKey}`] = String(limit)'],
   parse: ["k.startsWith('quality_limit_')", 'cfg.qualityCaps = caps'],
-  consume: ['if (ac.qualityCaps) {', 'const cap = ac.qualityCaps[`${sid}_${rankOf(h)}`]'],
+  // Task 523 re-pin (stale): the consumption needle rode the pre-Task-520/521
+  // rank naming (rankOf(h)); the resolver's tier lookup is the REAL current
+  // consumption (StreamResolver.js — 'unknown' for the unknown tier, rankOf(h)
+  // otherwise) and the enforcement is count-based per `${sid}_${tier}`.
+  consume: ['if (ac.qualityCaps) {', 'const cap = ac.qualityCaps[`${sid}_${tier}`]'],
 });
 chain('res_<rank> heights', {
   emit: ['config[quality.key] = selectedQualities[quality.key] ? "on" : "off";'],
