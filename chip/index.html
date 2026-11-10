@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="20">
+<html lang="en" data-v="21">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -30,8 +30,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=20"></script>
-<link rel="stylesheet" href="style.css?v=20">
+<script src="embed-bridge.js?v=21"></script>
+<link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
 
@@ -40,10 +40,10 @@
     <div class="brand"><b>STREAM BADGE</b></div>
     <nav class="tools" aria-label="Tools"><a href="./" aria-current="page"><b>Badges</b><small>Nuvio badge packs</small></a><a href="regex.html"><b>Regex</b><small>Nuvio auto-play</small></a></nav>
   </div>
-  <nav class="sub" aria-label="On this page"><span class="here">Badges</span><a href="#start">Start</a><a href="#style">Style</a><a href="#badges">Badges</a><a href="#export">Export</a></nav>
+  <nav class="sub tabs" role="tablist" aria-label="Editor sections"><button type="button" role="tab" data-tab="start" aria-selected="true">Start</button><button type="button" role="tab" data-tab="style" aria-selected="false">Style</button><button type="button" role="tab" data-tab="badges" aria-selected="false">Badges</button><button type="button" role="tab" data-tab="export" aria-selected="false">Export</button></nav>
 </header>
 
-<main class="wrap">
+<main class="wrap one">
   <div class="main">
 
     <section id="start" class="sec">
@@ -78,7 +78,7 @@
       </div>
     </section>
 
-    <section id="style" class="sec">
+    <section id="style" class="sec" hidden>
       <h2><i>02</i> Style</h2>
       <div class="lbl">Palette <span class="tagline">colored labels Nuvio draws itself</span></div>
       <div id="presets" class="pgrid"></div>
@@ -147,19 +147,36 @@
       <div class="row" id="global"></div>
     </section>
 
-    <section id="badges" class="sec">
+    <section id="badges" class="sec" hidden>
       <h2><i>03</i> Badges</h2>
       <div class="row nowrap">
         <input id="search" type="search" placeholder="Search badges (e.g. atmos, 4k, netflix)" aria-label="Search badges">
         <button class="btn" id="btn-all">All on</button>
         <button class="btn" id="btn-none">All off</button>
       </div>
-      <p class="hint"><span id="count"></span> Use ✎ to edit a badge in the panel on the right, 🗑 to delete it (it asks first). Order here is the order badges appear in.</p>
+      <p class="hint"><span id="count"></span> Use ✎ to edit a badge in the editor below, 🗑 to delete it (it asks first), and + ADD on a category to add your own badge. Order here is the order badges appear in.</p>
       <div id="catalog"></div>
-      <button class="btn" id="btn-new">+ New custom badge</button>
+      <button class="btn" id="btn-new">+ New catalogue</button>
     </section>
 
-    <section id="export" class="sec">
+    <!-- Task 514 (owner: its own tabs like the formatter section — the badges editor lives
+         INSIDE the Badges tab, with the Preview at the END of the Badges tab, not on Export). -->
+    <section id="editor" class="sec" hidden>
+      <h2>Badge editor</h2>
+      <div id="editor-body"></div>
+    </section>
+
+    <section id="preview" class="sec" hidden>
+      <h2>Preview</h2>
+      <label class="lbl" for="titles">Stream titles, one per line <span class="tagline">paste real ones from your addon</span></label>
+      <textarea id="titles" rows="5" spellcheck="false"></textarea>
+      <label class="chk"><input type="checkbox" id="nround" checked> Round corners like Nuvio</label>
+      <p class="hint">Nuvio rounds the corners of every badge and cuts off anything outside the curve, even sharp-cornered artwork. This switch shows the preview that way. Turn it off to see the artwork as drawn.</p>
+      <div id="coverage" class="coverage" hidden></div>
+      <div id="cards"></div>
+    </section>
+
+    <section id="export" class="sec" hidden>
       <h2><i>04</i> Export</h2>
       <div class="lbl" style="margin-top:0">Import URL for Nuvio</div>
       <div class="seg" id="urlmode" role="group" aria-label="How to create the link">
@@ -237,23 +254,6 @@
     </section>
 
   </div>
-
-  <aside class="side">
-    <section id="preview" class="sec">
-      <h2>Preview</h2>
-      <label class="lbl" for="titles">Stream titles, one per line <span class="tagline">paste real ones from your addon</span></label>
-      <textarea id="titles" rows="5" spellcheck="false"></textarea>
-      <label class="chk"><input type="checkbox" id="nround" checked> Round corners like Nuvio</label>
-      <p class="hint">Nuvio rounds the corners of every badge and cuts off anything outside the curve, even sharp-cornered artwork. This switch shows the preview that way. Turn it off to see the artwork as drawn.</p>
-      <div id="coverage" class="coverage" hidden></div>
-      <div id="cards"></div>
-    </section>
-
-    <section id="editor" class="sec">
-      <h2>Badge editor</h2>
-      <div id="editor-body"></div>
-    </section>
-  </aside>
 </main>
 
 <footer id="credits" class="foot" hidden>
@@ -266,7 +266,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=20"></script>
-<script src="app.js?v=20"></script>
+<script src="catalog.js?v=21"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

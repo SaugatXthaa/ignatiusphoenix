@@ -44,6 +44,22 @@
         if (bf) document.documentElement.style.setProperty('--sans', bf);
       } catch (e) { /* parent unreachable — chip defaults stay */ }
     }
+    /* 4 — VISIBLE BAND (Task 514): position:fixed inside a content-sized embed is pinned to
+       the WHOLE iframe document (several thousand px), so fixed toasts/dialogs land off-screen
+       — exactly why the Task-513 confirm toast never showed. chipBand() returns the band of
+       this document the parent can currently see, in THIS document's coordinates:
+       band.top = -frameRect.top (the iframe-doc Y that sits at the parent viewport's top),
+       band.height = the parent viewport height. app.js uses it for the delete dialog and the
+       toast. Same-origin only; null when the parent is unreachable. */
+    try {
+      window.chipBand = () => {
+        try {
+          const fe = window.frameElement;
+          if (!fe || window.parent === window) return null;
+          return { top: -fe.getBoundingClientRect().top, height: window.parent.innerHeight };
+        } catch (e) { return null; }
+      };
+    } catch (e) { /* never blocks the bridge */ }
     /* 3 — forward in-page anchor jumps to the parent (top is made document-absolute by adding
        this window's own scrollY, which is non-zero only while the first-paint fallback is up). */
     document.addEventListener('click', (e) => {

@@ -51,14 +51,21 @@ const designs = new Set(art.map((m) => m[1]));
 if (missingArt.length) bad(`catalog artwork missing on disk: ${missingArt.length} e.g. ${missingArt.slice(0, 3).map((m) => m[0]).join(', ')}`);
 else ok(`catalog.js: ${art.length} artwork refs across ${designs.size} designs all resolve on disk`);
 
-// ---- 4. sub-nav anchors exist per page ----
+// ---- 4. sub-nav targets exist per page (Task 514: index.html is a TAB bar now) ----
 for (const page of ['index.html', 'regex.html']) {
   const html = readFileSync(join(CHIP, page), 'utf8');
-  const nav = /<nav class="sub"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
+  const nav = /<nav class="sub[^"]*"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
   const anchors = [...nav.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]);
   const missing = anchors.filter((a) => !new RegExp(`id="${a}"`).test(html));
   if (missing.length) bad(`${page}: sub-nav anchors missing targets → ${missing.join(', ')}`);
   else ok(`${page}: ${anchors.length} sub-nav anchors all resolve`);
+  if (page === 'index.html') {
+    const tabs = [...nav.matchAll(/data-tab="([^"]+)"/g)].map((m) => m[1]);
+    const tabMiss = tabs.filter((t) => !new RegExp(`id="${t}"`).test(html));
+    if (!tabs.length) bad('index.html: no data-tab buttons found (Task 514 tab bar missing)');
+    else if (tabMiss.length) bad(`index.html: tabs without target sections → ${tabMiss.join(', ')}`);
+    else ok(`index.html: ${tabs.length} section tabs (Start/Style/Badges/Export) all target real sections`);
+  }
 }
 
 console.log(fails ? `\n${fails} FAILURE(S)` : '\nALL CONSISTENCY CHECKS GREEN');

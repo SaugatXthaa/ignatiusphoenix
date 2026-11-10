@@ -9,6 +9,7 @@
 //   6. /chip/regex.html also carries the chip policy (branch law)
 //   7. dashboard /configure: XFO + dashboard CSP + Task-354 buster on configure.js; Stream Badge markers incl. NO Open-full-page on the badges pane (Task 512)
 //   8. dashboard CSP bytes must NOT have grown (connect-src unchanged: 'self' https://fonts.googleapis.com)
+//   9. Task 514: real section tabs (no .here label beside Start), editor + preview INSIDE the Badges tab, per-catalogue + ADD, + New catalogue with rename, formatter-style delete dialog, chipBand bridge
 import { createHash } from 'node:crypto';
 
 const base = process.argv[2] || 'http://127.0.0.1:7788';
@@ -23,7 +24,7 @@ const textOf = async (p) => (await get(p)).text();
 
 // 1. manifest
 const man = j(await textOf('/manifest.json'));
-assert(man.version === '1.9.313', `manifest.version = ${man.version} (expect 1.9.313)`);
+assert(man.version === '1.9.314', `manifest.version = ${man.version} (expect 1.9.314)`);
 
 // 2. /chip/ policy
 const chipRes = await get('/chip/');
@@ -52,9 +53,22 @@ assert(!/href="#credits"/.test(nav), 'sub-nav has no Credits link');
 assert(/<b>STREAM BADGE<\/b>/.test(chipHtml), 'brand renamed to STREAM BADGE (Task 512)');
 assert(!/formatter\.html/.test(chipHtml), 'chip tool switcher has NO Formatter link (Task 512)');
 assert(!/href="[^"]*github\.com\/aljaz-h\/chip"/.test(chipHtml), 'no upstream GitHub links in chip chrome (og:image metadata stays upstream)');
-assert(/style\.css\?v=20/.test(chipHtml) && /app\.js\?v=20/.test(chipHtml) && /catalog\.js\?v=20/.test(chipHtml), 'chip asset tags bumped to v=20');
-assert(/data-v="20"/.test(chipHtml), 'chip data-v=20 matches catalog CHIP_V');
-assert(/embed-bridge\.js\?v=20/.test(chipHtml), 'chip embed-bridge.js v=20 wired in index.html (Task 513 height/theme/anchor channel)');
+assert(/style\.css\?v=21/.test(chipHtml) && /app\.js\?v=21/.test(chipHtml) && /catalog\.js\?v=21/.test(chipHtml), 'chip asset tags bumped to v=21');
+assert(/data-v="21"/.test(chipHtml), 'chip data-v=21 matches catalog CHIP_V');
+assert(/embed-bridge\.js\?v=21/.test(chipHtml), 'chip embed-bridge.js v=21 wired in index.html (Task 513 height/theme/anchor channel + Task 514 chipBand)');
+
+// 3b. Task 514: real section tabs, no .here label, editor+preview inside the Badges tab
+{
+  const sub = /<nav class="sub tabs"[^>]*>[\s\S]*?<\/nav>/.exec(chipHtml)?.[0] || '';
+  assert(sub.includes('data-tab="start"') && sub.includes('data-tab="style"') && sub.includes('data-tab="badges"') && sub.includes('data-tab="export"'), 'index.html sub-nav is the Start/Style/Badges/Export TAB bar (Task 514)');
+  assert(!/<span class="here"/.test(chipHtml), 'no .here "Badges" label beside the Start option (Task 514)');
+  assert(!/<aside class="side"/.test(chipHtml), 'no sidebar aside on the Badges page (single-column tabs layout, Task 514)');
+  const badgesIdx = chipHtml.indexOf('<section id="badges"'), editorIdx = chipHtml.indexOf('<section id="editor"'), previewIdx = chipHtml.indexOf('<section id="preview"'), exportIdx = chipHtml.indexOf('<section id="export"');
+  assert(badgesIdx > -1 && editorIdx > badgesIdx && previewIdx > editorIdx && exportIdx > previewIdx, 'document order: badges → editor → preview (END of Badges tab) → export (Task 514)');
+  assert(/<section id="editor" class="sec" hidden>/.test(chipHtml) && /<section id="preview" class="sec" hidden>/.test(chipHtml), 'editor + preview sections carry the tab-controlled hidden attribute (Task 514)');
+  assert(chipHtml.includes('+ New catalogue') && !chipHtml.includes('+ New custom badge'), '"+ New catalogue" replaced "+ New custom badge" (Task 514)');
+  assert(/<main class="wrap one">/.test(chipHtml), 'Badges page wrap carries the single-column modifier (Task 514)');
+}
 
 // 4. assets: regex deps stay, formatter page GONE
 for (const a of ['chip/style.css', 'chip/app.js', 'chip/catalog.js', 'chip/regex.html', 'chip/formatter-engine.js', 'chip/formatter-data.js', 'chip/favicon.svg', 'chip/CREDITS.md', 'chip/embed-bridge.js']) {
@@ -75,17 +89,26 @@ for (const a of ['chip/badges/pill/r-4k.png', 'chip/badges/ash-round/a-aac.png',
   assert((r.headers.get('cache-control') || '').includes('immutable'), `/${a} cache-control immutable (Task 512 law)`);
 }
 {
-  const r = await get('/chip/app.js?v=20');
-  assert(r.status === 200 && (r.headers.get('cache-control') || '').includes('immutable'), `/chip/app.js?v=20 → ${r.status} immutable (versioned-asset law)`);
-  const rb = await get('/chip/embed-bridge.js?v=20');
-  assert(rb.status === 200 && (rb.headers.get('cache-control') || '').includes('immutable'), `/chip/embed-bridge.js?v=20 → ${rb.status} immutable (versioned-asset law)`);
+  const r = await get('/chip/app.js?v=21');
+  assert(r.status === 200 && (r.headers.get('cache-control') || '').includes('immutable'), `/chip/app.js?v=21 → ${r.status} immutable (versioned-asset law)`);
+  const rb = await get('/chip/embed-bridge.js?v=21');
+  assert(rb.status === 200 && (rb.headers.get('cache-control') || '').includes('immutable'), `/chip/embed-bridge.js?v=21 → ${rb.status} immutable (versioned-asset law)`);
   const bridgeText = await rb.text();
   assert(bridgeText.includes('phoenix-badge-height') && bridgeText.includes('phoenix-badge-anchor'), 'embed-bridge.js carries the height + anchor channels (Task 513)');
+  assert(bridgeText.includes('chipBand'), 'embed-bridge.js exposes the visible-band helper chipBand() (Task 514 dialog/toast positioning)');
+  const appText = await r.text();
+  for (const m of ['confirmDelete', 'chipBand', 'newBadgeIn', 'newCatalogue', '+ ADD', 'Rename category', 'will be removed from your badge pack. This cannot be undone.', '.sub.tabs button', "'phoenix-badge-anchor'"])
+    assert(appText.includes(m), `chip app.js carries Task-514 marker: ${JSON.stringify(m.length > 40 ? m.slice(0, 40) + '…' : m)}`);
+  assert(!appText.includes('Tap the red button again'), 'the invisible two-tap toast wording is gone (Task 514 formatter-style dialog)');
+  const cssRes = await get('/chip/style.css?v=21');
+  const cssText = await cssRes.text();
+  for (const m of ['.dlg-backdrop', '.dlg.abs', '.btn.danger', '.btn.add-badge', '.grp-rename', '.wrap.one', '.sub button.on'])
+    assert(cssText.includes(m), `chip style.css carries Task-514 rule: ${m}`);
   const r2 = await get('/chip/');
   const cc2 = r2.headers.get('cache-control') || '';
   assert(!cc2.includes('immutable') && (!cc2.includes('max-age') || cc2.includes('max-age=0')), `/chip/ HTML revalidation-only (Cache-Control: ${cc2 || 'none'})`);
   const rRx = await get('/chip/regex.html');
-  assert(/embed-bridge\.js\?v=20/.test(await rRx.text()), 'regex.html carries the embed bridge too (Task 513)');
+  assert(/embed-bridge\.js\?v=21/.test(await rRx.text()), 'regex.html carries the embed bridge too (Task 513/514 tags)');
 }
 
 // 6. sub-pages carry the chip policy
@@ -111,13 +134,13 @@ assert(jsRes.status === 200, `/public/configure.js?v=${m?.[1]} → ${jsRes.statu
 assert((jsRes.headers.get('cache-control') || '').includes('immutable'), `configure.js cache-control immutable with v= (${jsRes.headers.get('cache-control')})`);
 const markers = [
   'id: "streambadges"', 'label: "Stream Badge"', 'Stream Badge', 'BadgeIcon', 'badges-embed-host', 'badges-embed-box',
-  'badgesMounted', 'badgesSrcRef', '/chip/?v=512', 'phoenix-badge-height', 'phoenix-badge-anchor',
+  'badgesMounted', 'badgesSrcRef', '/chip/?v=514', 'phoenix-badge-height', 'phoenix-badge-anchor',
   'activeTab === "streambadges"', 'title: "Stream Badge editor"',
   'setBadgesMounted(true)', 'key: `pane-',
 ];
 const missingMarkers = markers.filter((k) => !js.includes(k));
 assert(!missingMarkers.length, `deployed configure.js Stream Badge markers ${markers.length - missingMarkers.length}/${markers.length}` + (missingMarkers.length ? ` — missing: ${missingMarkers.join(', ')}` : ''));
-assert(!js.includes('/chip/?v=511') && !js.includes('/chip/?v=510'), 'old ?v=511/?v=510 iframe src gone');
+assert(!js.includes('/chip/?v=512') && !js.includes('/chip/?v=511') && !js.includes('/chip/?v=510'), 'old ?v=512/?v=511/?v=510 iframe src gone');
 assert(!/href: "\/chip\/", target: "_blank"/.test(js), 'no Open-full-page external link to /chip/ (Task 512)');
 assert(!/h2", null, "Stream Badges"/.test(js), 'no "Stream Badges" pane header remains (renamed)');
 assert(!/h\("p", \{ style: \{ whiteSpace: "nowrap" \} \}, "Design a Nuvio Fusion badge pack/.test(js), 'pane hero (h2 + Design-a-Nuvio-Fusion line) fully removed (Task 513)');

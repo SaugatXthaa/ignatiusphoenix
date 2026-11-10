@@ -4695,8 +4695,9 @@ function App() {
   // grows to exactly that height (+ borders + slack) and the OUTER page
   // scrolls: no inner scrollbar, no viewport-constant guess, no dead strip.
   // The anchor channel (phoenix-badge-anchor) forwards chip's in-page jumps
-  // (sub-nav Start/Style/Badges/Export, the ✎ editor jump) because the embed
-  // has no internal scroll left. Fallback for a cached pre-bridge embed:
+  // (Task 514: the tab switches Start/Style/Badges/Export, the ✎ editor jump, the + New
+  // catalogue jump) because the embed has no internal scroll left. Fallback for a cached
+  // pre-bridge embed:
   // same-origin <body> read every few seconds until the channel answers
   // (never documentElement.scrollHeight — the ratchet); hidden-phase reads are
   // skipped, exactly like Status.
@@ -11293,7 +11294,7 @@ function App() {
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
         h("div", { className: "badges-embed-box" },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=512`),
+            src: (badgesSrcRef.current ||= `/chip/?v=514`),
             title: "Stream Badge editor",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),

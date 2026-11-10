@@ -5,6 +5,12 @@ const C = window.CATALOG;
 if (document.documentElement.dataset.v !== window.CHIP_V && window.chipBanner) window.chipBanner('This page loaded mismatched files from an update. Hard-refresh (Ctrl+Shift+R, or Cmd+Shift+R on Mac).');
 const KEY = 'chip:v1';
 const STYLES = ['filled', 'bordered', 'filled and bordered'];
+/* Task 514 (owner: "create its own tabs for each of the section like in formatter section"):
+   Start / Style / Badges / Export are real TABS now (one section visible at a time). The
+   Badges tab owns THREE sections: the catalog, the badge editor, and the Preview at its END
+   ("with preview at the end of the badge tab not on export or other"). */
+const TABS = ['start', 'style', 'badges', 'export'];
+const TAB_SECTIONS = { start: ['start'], style: ['style'], badges: ['badges', 'editor', 'preview'], export: ['export'] };
 const PRESETS = Object.fromEntries(C.presets.map(p => [p.key, { ...p, theme: p.key }]));
 PRESETS.yours = { key: 'yours', label: 'Yours', style: 'filled and bordered', fill: '#1a2233', border: '#8fb4ff', text: '#c4d6ff', theme: 'ash' };
 PRESETS.custom = { key: 'custom', label: 'Yours', art: true, style: 'bordered', fill: 'none', border: 'none', text: '#ffffff', theme: 'custom' };
@@ -46,7 +52,7 @@ let S;
 function fresh(preset = 'ash') {
   const p = PRESETS[preset];
   return {
-    v: 1, mode: 'text', theme: p.theme, preset, base: '', sel: null, q: '', deletedIds: [], embed: true, urlMode: 'gist', nround: true, corners: 'round', fillStyle: 'default', accent: '#8fb4ff', design: seedDesign('clean'),
+    v: 1, mode: 'text', theme: p.theme, preset, base: '', sel: null, q: '', tab: 'start', deletedIds: [], embed: true, urlMode: 'gist', nround: true, corners: 'round', fillStyle: 'default', accent: '#8fb4ff', design: seedDesign('clean'),
     titles: C.samples.join('\n'),
     groups: C.groups.map((g, i) => ({ id: g.id, name: g.name, ...presetFor(p, g.id, 'default'), open: i === 0 })),
     badges: C.badges.map(b => ({ ...b, base: true })),
@@ -59,6 +65,7 @@ function normalize(s) {
   if (s.corners !== 'sharp') s.corners = 'round';
   if (!FILL_STYLES.some(f => f[0] === s.fillStyle)) s.fillStyle = 'default';
   if (!hex6(s.accent)) s.accent = '#8fb4ff';
+  if (!TABS.includes(s.tab)) s.tab = 'start'; // Task 514: additive field — old saved states land on Start
   const have = new Set(s.badges.map(b => b.id)), gh = new Set(s.groups.map(g => g.id));
   const del = new Set(s.deletedIds || []); // Task 513: owner-deleted catalog badges stay deleted across loads
   C.groups.forEach(g => { if (!gh.has(g.id)) s.groups.push({ ...s.groups[0], id: g.id, name: g.name, open: false }); });
@@ -80,6 +87,28 @@ function save() {
 function flush() { clearTimeout(saveT); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } }
 addEventListener('pagehide', flush);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flush(); });
+
+/* ---------- tabs (Task 514: the formatter-section tab pattern) ---------- */
+function applyTab() {
+  document.querySelectorAll('.sub.tabs button').forEach(b => {
+    const on = b.dataset.tab === S.tab;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', String(on));
+  });
+  for (const [tab, ids] of Object.entries(TAB_SECTIONS)) {
+    for (const id of ids) { const n = document.getElementById(id); if (n) n.hidden = tab !== S.tab; }
+  }
+}
+function setTab(t) {
+  if (!TABS.includes(t)) return;
+  S.tab = t;
+  applyTab(); save();
+  // Land on the top of the freshly shown tab (the tab bar + the section head) — the embed is
+  // content-sized and the OUTER page scrolls, so the switch is forwarded through the same
+  // anchor channel the ✎ editor jump uses. Standalone visits scroll natively.
+  if (window.parent !== window) { try { window.parent.postMessage({ type: 'phoenix-badge-anchor', id: 'chip-top', top: 0 }, '*'); } catch (e) { /* parent gone */ } }
+  else scrollTo({ top: 0, behavior: 'smooth' });
+}
 
 const G = id => S.groups.find(g => g.id === id) || S.groups[0];
 const B = id => S.badges.find(b => b.id === id);
@@ -197,6 +226,22 @@ let msgT;
 function msg(text, err) {
   const t = $('#toast'); clearTimeout(msgT);
   t.textContent = text || ''; t.className = 'toast' + (err ? ' err' : '') + (text ? ' show' : '');
+  // Task 514: in the EMBED the toast's position:fixed bottom edge is the BOTTOM OF THE WHOLE
+  // content-sized iframe document (several thousand px down) — the Task-513 delete toast was
+  // invisible for exactly this reason ("its not showing conform delete"). Anchor the toast to
+  // the bottom of the band the parent can actually SEE (embed-bridge's chipBand), standalone
+  // keeps the viewport-fixed default.
+  if (text && typeof window.chipBand === 'function') {
+    const band = window.chipBand();
+    if (band) {
+      // Clamp into the overlap of the parent's visible band AND the document itself — on a
+      // SHORT tab (Start) the band bottom can sit below the document bottom, and an
+      // absolutely-positioned toast past the document edge is just as invisible.
+      const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
+      t.style.position = 'absolute'; t.style.bottom = 'auto';
+      t.style.top = Math.max(8, Math.round(Math.min(band.top + band.height, bodyBottom) - 72)) + 'px';
+    }
+  }
   if (text && !text.endsWith('…')) msgT = setTimeout(() => t.classList.remove('show'), err ? 14000 : 5000);
 }
 
@@ -301,21 +346,30 @@ function renderCatalog() {
     if (q && !list.length) return;
     const open = q ? true : g.open;
     const onN = all.filter(b => b.on).length;
+    // Task 514: the ✎ on a CATEGORY renames it (the ✎ on a ROW still edits the badge). The
+    // rename row replaces the toggle while active and survives unrelated re-renders.
+    const toggle = renameId === g.id ? renameRow(g)
+      : el('button', { className: 'grp-toggle', type: 'button', 'aria-expanded': String(open), onclick: () => { g.open = !g.open; renderCatalog(); save(); } },
+        el('span', { className: 'car' }, open ? '▾' : '▸'), g.name, el('span', { className: 'n' }, `${onN}/${all.length}`));
     const head = el('div', { className: 'grp-head' },
-      el('button', { className: 'grp-toggle', type: 'button', 'aria-expanded': String(open), onclick: () => { g.open = !g.open; renderCatalog(); save(); } },
-        el('span', { className: 'car' }, open ? '▾' : '▸'), g.name, el('span', { className: 'n' }, `${onN}/${all.length}`)),
+      toggle,
       el('button', { className: 'sq', type: 'button', title: 'Turn category on', textContent: '+', onclick: () => { all.forEach(b => b.on = true); afterToggle(); } }),
       el('button', { className: 'sq', type: 'button', title: 'Turn category off', textContent: '−', onclick: () => { all.forEach(b => b.on = false); afterToggle(); } }),
       el('button', { className: 'sq', type: 'button', title: 'Move category up', textContent: '↑', disabled: gi === 0, onclick: () => { swap(S.groups, gi, gi - 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
-      el('button', { className: 'sq', type: 'button', title: 'Move category down', textContent: '↓', disabled: gi === S.groups.length - 1, onclick: () => { swap(S.groups, gi, gi + 1); renderCatalog(); renderPreview(); renderExport(); save(); } }));
-    const sec = el('div', { className: 'grp' }, head);
+      el('button', { className: 'sq', type: 'button', title: 'Move category down', textContent: '↓', disabled: gi === S.groups.length - 1, onclick: () => { swap(S.groups, gi, gi + 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
+      el('button', { className: 'sq', type: 'button', title: 'Rename category', 'aria-label': 'Rename category ' + g.name, textContent: '✎', onclick: () => { renameId = g.id; renderCatalog(); } }));
+    const sec = el('div', { className: 'grp', 'data-gid': g.id }, head);
     if (open) {
       const commit = () => renderEditor();
       const gs = el('div', { className: 'grp-style' },
         colorCtl('Fill', g.fill, v => { g.fill = v; liveUpdate(); }, { onCommit: commit }),
         colorCtl('Border', g.border, v => { g.border = v; liveUpdate(); }, { onCommit: commit }),
         colorCtl('Text', g.text, v => { g.text = v; liveUpdate(); }, { onCommit: commit }),
-        styleSel(g.style, v => { g.style = v; liveUpdate(); commit(); }));
+        styleSel(g.style, v => { g.style = v; liveUpdate(); commit(); }),
+        // Task 514 (owner: "add option for ADD with + mark beside of the border selecting option
+        // instead of the add custom badge at end for each catalogues"): every category — built-in
+        // AND newly created — grows its own + ADD button beside its fill/border/text + style row.
+        el('button', { className: 'btn add-badge', type: 'button', title: 'Add a badge to ' + g.name, 'aria-label': 'Add a badge to ' + g.name, textContent: '+ ADD', onclick: () => newBadgeIn(g) }));
       const rows = el('ul', { className: 'rows' });
       if (!list.length) rows.append(el('li', { className: 'empty' }, 'No badges in this category.'));
       for (const b of list) {
@@ -326,7 +380,7 @@ function renderCatalog() {
           el('button', { className: 'sq', type: 'button', title: 'Move up', textContent: '↑', disabled: idx === 0 || !!q, onclick: () => { swapIn(all, idx, idx - 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
           el('button', { className: 'sq', type: 'button', title: 'Move down', textContent: '↓', disabled: idx === all.length - 1 || !!q, onclick: () => { swapIn(all, idx, idx + 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
           el('button', { className: 'sq' + (S.sel === b.id ? ' on' : ''), type: 'button', title: 'Edit', textContent: '✎', onclick: () => { S.sel = b.id; renderCatalog(); renderEditor(); save(); jumpToEditor(); } }),
-          el('button', { className: 'sq', type: 'button', title: 'Delete badge — tap again to confirm', 'aria-label': 'Delete ' + b.n, textContent: '🗑', onclick: e => armConfirm(e.currentTarget, '"' + b.n + '"', () => delBadge(b)) })));
+          el('button', { className: 'sq', type: 'button', title: 'Delete badge', 'aria-label': 'Delete ' + b.n, textContent: '🗑', onclick: e => confirmDelete(b.n, e.currentTarget, () => delBadge(b)) })));
       }
       sec.append(el('div', { className: 'grp-body' }, gs, rows));
     }
@@ -364,12 +418,31 @@ function applyPack(pk) {
 }
 function afterToggle() { renderCatalog(); renderPreview(); renderExport(); save(); }
 
+/* ---------- rename + catalogue (Task 514) ---------- */
+let renameId = null;
+function renameRow(g) {
+  const inp = el('input', { type: 'text', value: g.name, 'aria-label': 'Category name', maxlength: '40', spellcheck: false,
+    onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); commitRename(g, inp.value); } else if (e.key === 'Escape') { renameId = null; renderCatalog(); } } });
+  const row = el('div', { className: 'grp-rename' }, inp,
+    el('button', { className: 'sq', type: 'button', title: 'Save name', 'aria-label': 'Save name', textContent: '✓', onclick: () => commitRename(g, inp.value) }),
+    el('button', { className: 'sq', type: 'button', title: 'Cancel', 'aria-label': 'Cancel rename', textContent: '✕', onclick: () => { renameId = null; renderCatalog(); } }));
+  setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) { /* detached */ } }, 0);
+  return row;
+}
+function commitRename(g, v) {
+  const name = String(v || '').trim().slice(0, 40);
+  if (name) g.name = name;
+  renameId = null;
+  // The name flows into the export JSON (build) and the editor's category select, so both
+  // surfaces re-render with it.
+  renderCatalog(); renderEditor(); renderExport(); save();
+}
+
 function renderEditor() {
   const root = $('#editor-body'); root.replaceChildren();
   const b = S.sel && B(S.sel);
   if (!b) {
-    root.append(el('p', { className: 'hint' }, 'Pick a badge with ✎ to change its name, pattern or colors. Or start a new one.'),
-      el('button', { className: 'btn', type: 'button', onclick: newBadge }, '+ New custom badge'));
+    root.append(el('p', { className: 'hint' }, 'Pick a badge with ✎ to change its name, pattern or colors, or press + ADD on a category above to start a new one.'));
     return;
   }
   const upd = () => liveUpdate();
@@ -402,18 +475,34 @@ function renderEditor() {
       el('label', { className: 'row', style: { gap: '8px' } }, el('input', { type: 'checkbox', checked: b.on, onchange: e => { b.on = e.target.checked; renderCatalog(); liveUpdate(); } }), 'Include in pack'),
       b.base ? el('button', { className: 'btn', type: 'button', onclick: () => resetBadge(b) }, 'Reset') : null,
       el('button', { className: 'btn', type: 'button', onclick: () => dupBadge(b) }, 'Duplicate'),
-      b.base ? null : el('button', { className: 'btn', type: 'button', onclick: e => armConfirm(e.currentTarget, '"' + b.n + '"', () => delBadge(b)) }, 'Delete'),
+      b.base ? null : el('button', { className: 'btn', type: 'button', onclick: e => confirmDelete(b.n, e.currentTarget, () => delBadge(b)) }, 'Delete'),
       el('button', { className: 'btn ghost', type: 'button', onclick: () => { S.sel = null; renderCatalog(); renderEditor(); save(); } }, 'Close')),
   ];
   root.append(...fields);
 }
 
 function uid() { return 'c-' + Math.random().toString(36).slice(2, 8); }
-function newBadge() {
-  const cur = S.sel && B(S.sel);
-  const b = { id: uid(), g: cur ? cur.g : S.groups[0].id, n: 'NEW', p: '(?i)\\bnew\\b', on: true, base: false };
-  S.badges.push(b); S.sel = b.id; G(b.g).open = true;
+function newBadgeIn(g) {
+  // Task 514: the per-catalogue + ADD path — the badge is born in THIS category (the group is
+  // opened if needed) and the editor below opens straight onto it.
+  const b = { id: uid(), g: g.id, n: 'NEW', p: '(?i)\\bnew\\b', on: true, base: false };
+  S.badges.push(b); S.sel = b.id; g.open = true;
+  renderAll(); save(); jumpToEditor();
+}
+function newCatalogue() {
+  // Task 514 (owner: "change the add custom badge to add new catalogue and create a new
+  // catalogue like resolution, codex and like other with add an option to rename the
+  // catalogue"): the old end-of-list "+ New custom badge" is now "+ New catalogue". The new
+  // category behaves like every built-in one (toggle rows, +/−, reorder, + ADD, rename) and
+  // the rename row opens straight away so it can be named on the spot.
+  const proto = S.groups[0] || {};
+  const g = { id: 'g-' + Math.random().toString(36).slice(2, 8), name: 'New catalogue', fill: proto.fill, border: proto.border, text: proto.text, style: proto.style, open: true };
+  S.groups.push(g);
+  renameId = g.id;
   renderAll(); save();
+  const node = document.querySelector(`.grp[data-gid="${g.id}"]`);
+  if (node && window.parent !== window) { try { window.parent.postMessage({ type: 'phoenix-badge-anchor', id: 'catalog', top: node.getBoundingClientRect().top + window.scrollY }, '*'); } catch (e) { /* parent gone */ } }
+  else if (node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function dupBadge(b) {
   const c = { ...b, id: uid(), base: false, n: b.n + ' 2' };
@@ -421,32 +510,68 @@ function dupBadge(b) {
   renderAll(); save();
 }
 function delBadge(b) {
-  // Task 513 (owner: "add an option of delete option with confirmation on each of the badge
-  // editors after the pencil logo"): the confirmation itself lives on the button — a two-tap
-  // armed state (armConfirm, red .arm styling) — so this only mutates state. Catalog badges
-  // must persist as deleted: normalize() would otherwise resurrect them on every load, so their
-  // ids land in S.deletedIds (additive state field; v1 stays v1, old saved states load fine).
+  // Task 513: owner-deleted catalog badges persist as deleted (normalize() would otherwise
+  // resurrect them on every load, so their ids land in S.deletedIds — additive state field;
+  // v1 stays v1, old saved states load fine). Since Task 514 the confirmation that guards
+  // this is the formatter-style DIALOG (confirmDelete) instead of the two-tap arm.
   S.badges.splice(S.badges.indexOf(b), 1);
   if (b.base) (S.deletedIds ||= []).push(b.id);
   if (S.sel === b.id) S.sel = null;
   renderAll(); save();
 }
-function armConfirm(btn, label, fn) {
-  // Task 513: first tap arms the button (red) and asks via the toast; the second tap within 4s
-  // runs it. Any re-render replaces the node and disarms silently — no stuck armed states.
-  if (btn.dataset.armed) { fn(); return; }
-  btn.dataset.armed = '1'; btn.classList.add('arm');
-  msg('Tap the red button again to delete ' + label + '.');
-  setTimeout(() => { if (!btn.isConnected) return; delete btn.dataset.armed; btn.classList.remove('arm'); }, 4000);
+/* Task 514 (owner: "Use the same remove option that you have used in formatter saved sections
+   for saved formats with confirmation as well — its not showing confirm delete"): the two-tap
+   arm + toast from Task 513 was INVISIBLE in the embed — the toast is position:fixed at the
+   bottom of the whole content-sized iframe document, several thousand px below the visible
+   band. Replaced with the formatter's own saved-template dialog (configure.js deleteConfirm):
+   backdrop + alertdialog, "will be removed … This cannot be undone.", Delete (red) first,
+   Cancel last, backdrop/✕/Escape cancel. The dialog is anchored to the TAPPED BUTTON's
+   document position (the user just tapped there, so it is on screen by construction; the
+   visible-band clamp via chipBand() refines it), so no parent round-trip is needed. */
+let dlgNode = null, dlgKey = null;
+function closeDeleteDialog() {
+  if (dlgKey) { removeEventListener('keydown', dlgKey); dlgKey = null; }
+  if (dlgNode) { dlgNode.remove(); dlgNode = null; }
 }
+function confirmDelete(label, btn, fn) {
+  closeDeleteDialog();
+  const box = el('section', { className: 'dlg', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-title' },
+    el('div', { className: 'dlg-head' },
+      el('h2', { id: 'dlg-title', textContent: 'Delete badge?' }),
+      el('button', { className: 'sq', type: 'button', 'aria-label': 'Cancel', textContent: '✕', onclick: closeDeleteDialog })),
+    el('p', { className: 'dlg-copy' }, `"${label}" will be removed from your badge pack. This cannot be undone.`),
+    el('div', { className: 'dlg-actions' },
+      el('button', { className: 'btn danger', type: 'button', textContent: 'Delete', onclick: () => { closeDeleteDialog(); fn(); } }),
+      el('button', { className: 'btn', type: 'button', textContent: 'Cancel', onclick: closeDeleteDialog })));
+  const bd = el('div', { className: 'dlg-backdrop', onclick: e => { if (e.target === bd) closeDeleteDialog(); } }, box);
+  dlgNode = bd;
+  document.body.append(bd);
+  // In the embed, anchor the dialog to the tapped button's document Y (iframe scrollY is 0 —
+  // the content-sized document never scrolls internally), clamped into the visible band.
+  const band = typeof window.chipBand === 'function' ? window.chipBand() : null;
+  if (band) {
+    box.classList.add('abs');
+    const y = (btn && btn.getBoundingClientRect ? btn.getBoundingClientRect().top : 0) + window.scrollY;
+    const dh = box.offsetHeight;
+    const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
+    const limit = Math.min(band.top + band.height, bodyBottom) - dh - 8;
+    const top = Math.max(band.top + 8, Math.min(y - dh / 2, limit));
+    box.style.top = Math.max(8, Math.round(top)) + 'px';
+  }
+  dlgKey = e => { if (e.key === 'Escape') closeDeleteDialog(); };
+  addEventListener('keydown', dlgKey);
+  const del = box.querySelector('.btn.danger'); if (del) del.focus();
+}
+function armConfirm() { /* removed in Task 514 — superseded by confirmDelete (kept as a stub only so no stale caller can throw) */ }
 function jumpToEditor() {
-  // Task 513: the embed is CONTENT-SIZED now (the outer configuration page scrolls, there is no
+  // Task 513/514: the embed is CONTENT-SIZED (the outer configuration page scrolls, there is no
   // internal scroll left to jump inside), so a framed editor jump is forwarded to the parent
-  // (phoenix-badge-anchor). Standalone visits keep the native behaviour (desktop's sticky side
-  // panel already shows the editor — the old mobile-only scrollIntoView).
+  // (phoenix-badge-anchor). Standalone visits scrollIntoView at every width now — with the
+  // editor and preview inside the Badges tab (single column) there is no sticky side panel to
+  // lean on anymore.
   const ed = $('#editor'); if (!ed) return;
   if (window.parent !== window) { try { window.parent.postMessage({ type: 'phoenix-badge-anchor', id: 'editor', top: ed.getBoundingClientRect().top + window.scrollY }, '*'); } catch (e) { /* parent gone */ } }
-  else if (matchMedia('(max-width:999px)').matches) ed.scrollIntoView();
+  else ed.scrollIntoView();
 }
 function resetBadge(b) {
   const d = C.badges.find(x => x.id === b.id); if (!d) return;
@@ -904,7 +1029,7 @@ function packSetup(st) {
   const ids = st.badges.map(b => b.id), dids = C.badges.map(b => b.id);
   if (!(ids.length === dids.length && ids.every((x, i) => x === dids[i]))) o.order = ids;
   if (st.titles === C.samples.join('\n')) delete o.titles;
-  delete o.sel; delete o.q;
+  delete o.sel; delete o.q; delete o.tab; // Task 514: shared setups and save files always land on the Start tab
   return o;
 }
 function unpackSetup(o) {
@@ -1064,7 +1189,10 @@ function wire() {
   $('#search').addEventListener('input', e => { S.q = e.target.value; renderCatalog(); });
   $('#btn-all').addEventListener('click', () => { S.badges.forEach(b => b.on = true); afterToggle(); });
   $('#btn-none').addEventListener('click', () => { S.badges.forEach(b => b.on = false); afterToggle(); });
-  $('#btn-new').addEventListener('click', newBadge);
+  $('#btn-new').addEventListener('click', newCatalogue);
+  // Task 514: the section tabs (Start / Style / Badges / Export) — same pattern as the
+  // formatter section's editor/saved/preview tabs.
+  document.querySelectorAll('.sub.tabs button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
   $('#titles').addEventListener('input', e => { S.titles = e.target.value; renderPreview(); renderExport(); renderEditor(); save(); });
   $('#btn-copy').addEventListener('click', async () => { await ensurePngs(); msg(await copyText($('#out').value) ? 'Copied the pack JSON.' : 'Copy failed. Select the text and copy it manually.', false); });
   $('#btn-download').addEventListener('click', async () => {
@@ -1093,6 +1221,7 @@ $('#titles').value = S.titles;
 $('#search').value = S.q = '';
 renderCredits();
 wire();
+applyTab(); // Task 514: honor the persisted tab before the first render
 { const tk = lsGet('chip:token'); if (tk) { $('#gist-token').value = tk; $('#gist-remember').checked = true; } }
 updateUrlUI();
 renderAll();
