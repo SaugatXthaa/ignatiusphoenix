@@ -24,7 +24,7 @@ const textOf = async (p) => (await get(p)).text();
 
 // 1. manifest
 const man = j(await textOf('/manifest.json'));
-assert(man.version === '1.9.319', `manifest.version = ${man.version} (expect 1.9.319)`);
+assert(man.version === '1.9.320', `manifest.version = ${man.version} (expect 1.9.320)`);
 
 // 2. /chip/ policy
 const chipRes = await get('/chip/');
@@ -53,7 +53,9 @@ assert(!/href="#credits"/.test(nav), 'sub-nav has no Credits link');
 assert(/<b>STREAM BADGE<\/b>/.test(chipHtml), 'brand renamed to STREAM BADGE (Task 512)');
 assert(!/formatter\.html/.test(chipHtml), 'chip tool switcher has NO Formatter link (Task 512)');
 assert(!/href="[^"]*github\.com\/aljaz-h\/chip"/.test(chipHtml), 'no upstream GitHub links in chip chrome (og:image metadata stays upstream)');
-assert(/style\.css\?v=25/.test(chipHtml) && /app\.js\?v=25/.test(chipHtml) && /catalog\.js\?v=25/.test(chipHtml), 'chip asset tags bumped to v=25 (Task 518)');
+assert(/style\.css\?v=25/.test(chipHtml) && /catalog\.js\?v=25/.test(chipHtml), 'unchanged chip assets keep their v=25 tags (style.css + catalog.js — cache continuity, Task 519)');
+assert(/app\.js\?v=26/.test(chipHtml), 'app.js tag bumped to v=26 (Task 519 — the only byte-changed chip asset)');
+assert(!/app\.js\?v=25/.test(chipHtml), 'the old app.js v=25 tag is gone (Task 519)');
 assert(/data-v="25"/.test(chipHtml), 'chip data-v=25 matches catalog CHIP_V');
 assert(/embed-bridge\.js\?v=25/.test(chipHtml), 'chip embed-bridge.js v=25 wired in index.html (Task 513 height/theme/anchor channel + Task 514 chipBand + Task 516 theme forwards)');
 
@@ -126,8 +128,8 @@ for (const a of ['chip/badges/pill/r-4k.png', 'chip/badges/ash-round/a-aac.png',
   assert((r.headers.get('cache-control') || '').includes('immutable'), `/${a} cache-control immutable (Task 512 law)`);
 }
 {
-  const r = await get('/chip/app.js?v=25');
-  assert(r.status === 200 && (r.headers.get('cache-control') || '').includes('immutable'), `/chip/app.js?v=25 → ${r.status} immutable (versioned-asset law)`);
+  const r = await get('/chip/app.js?v=26');
+  assert(r.status === 200 && (r.headers.get('cache-control') || '').includes('immutable'), `/chip/app.js?v=26 → ${r.status} immutable (versioned-asset law)`);
   const rb = await get('/chip/embed-bridge.js?v=25');
   assert(rb.status === 200 && (rb.headers.get('cache-control') || '').includes('immutable'), `/chip/embed-bridge.js?v=25 → ${rb.status} immutable (versioned-asset law)`);
   const bridgeText = await rb.text();
@@ -146,6 +148,11 @@ for (const a of ['chip/badges/pill/r-4k.png', 'chip/badges/ash-round/a-aac.png',
   assert(!appText.includes('\U0001F5D1'), 'the dustbin delete icon is gone (Task 516 \u2715 law)');
   assert(!appText.includes("lsSet('chip:token'"), 'no plaintext token localStorage write survives (Task 516 hashed-server law)');
   assert(!appText.includes('encodeSetup'), 'the share-link encoder is gone (Task 516: only Save/Load setup remain)');
+  // Task 519: the tune/polish/optimize batch — coalescing, flush-before-read, URI cache, guards
+  for (const m of ['liveRaf', 'flushLive', 'catRaf', 'scheduleCatalog', 'svgUri', 'dUriCache', 'dlgOpener', 'reCache.size > 400', 'artCache.size > 400', 'Keep at least one catalogue', 'a stale row (deleted mid-render) must never splice at -1'])
+    assert(appText.includes(m), `chip app.js carries Task-519 marker: ${m}`);
+  assert(!appText.includes('armConfirm'), 'the dead Task-514 armConfirm stub is REMOVED (Task 519 cleanup)');
+  assert(!appText.includes('for (const b of order) if (!S.badges.includes(b)) S.badges.push(b);'), 'the dead importPack re-push loop is gone (Task 519 cleanup)');
   const cssRes = await get('/chip/style.css?v=25');
   const cssText = await cssRes.text();
   for (const m of ['.dlg-backdrop', '.dlg.abs', '.btn.danger', '.btn.add-badge', '.grp-rename', '.wrap.one', '.sub button.on'])
@@ -193,7 +200,7 @@ assert(jsRes.status === 200, `/public/configure.js?v=${m?.[1]} → ${jsRes.statu
 assert((jsRes.headers.get('cache-control') || '').includes('immutable'), `configure.js cache-control immutable with v= (${jsRes.headers.get('cache-control')})`);
 const markers = [
   'id: "streambadges"', 'label: "Stream Badge"', 'Stream Badge', 'BadgeIcon', 'badges-embed-host', 'badges-embed-box',
-  'badgesMounted', 'badgesSrcRef', '/chip/?v=518', 'phoenix-badge-height', 'phoenix-badge-anchor', 'phoenix-badge-state', 'window.__phoenixBadges', 'commitBadgePack',
+  'badgesMounted', 'badgesSrcRef', '/chip/?v=519', 'phoenix-badge-height', 'phoenix-badge-anchor', 'phoenix-badge-state', 'window.__phoenixBadges', 'commitBadgePack',
   // Task 516: the hashed token remember + the topbar flush + the theme bridge
   'phoenix-badge-token', '/api/account/gist-token', 'topbar-flush', '"--boxR", tok("--lk-radius")', 'dataset.lookSurf',
   'activeTab === "streambadges"', 'title: "Stream Badge editor"',
@@ -201,7 +208,7 @@ const markers = [
 ];
 const missingMarkers = markers.filter((k) => !js.includes(k));
 assert(!missingMarkers.length, `deployed configure.js Stream Badge markers ${markers.length - missingMarkers.length}/${markers.length}` + (missingMarkers.length ? ` — missing: ${missingMarkers.join(', ')}` : ''));
-assert(!js.includes('/chip/?v=517') && !js.includes('/chip/?v=516') && !js.includes('/chip/?v=515') && !js.includes('/chip/?v=514') && !js.includes('/chip/?v=512') && !js.includes('/chip/?v=511'), 'old ?v=517/?v=516/?v=515/?v=514/?v=512/?v=511 iframe src gone');
+assert(!js.includes('/chip/?v=518') && !js.includes('/chip/?v=517') && !js.includes('/chip/?v=516') && !js.includes('/chip/?v=515') && !js.includes('/chip/?v=514') && !js.includes('/chip/?v=512') && !js.includes('/chip/?v=511'), 'old ?v=518/?v=517/?v=516/?v=515/?v=514/?v=512/?v=511 iframe src gone');
 assert(!/href: "\/chip\/", target: "_blank"/.test(js), 'no Open-full-page external link to /chip/ (Task 512)');
 assert(!/h2", null, "Stream Badges"/.test(js), 'no "Stream Badges" pane header remains (renamed)');
 assert(!/h\("p", \{ style: \{ whiteSpace: "nowrap" \} \}, "Design a Nuvio Fusion badge pack/.test(js), 'pane hero (h2 + Design-a-Nuvio-Fusion line) fully removed (Task 513)');

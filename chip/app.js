@@ -73,6 +73,15 @@ function normalize(s) {
   const delG = new Set(s.deletedGroups); // Task 516: owner-deleted catalog CATALOGUES stay deleted across loads
   C.groups.forEach(g => { if (!gh.has(g.id) && !delG.has(g.id)) s.groups.push({ ...s.groups[0], id: g.id, name: g.name, open: false }); });
   C.badges.forEach(b => { if (!have.has(b.id) && !del.has(b.id)) s.badges.push({ ...b, base: true }); });
+  /* Task 519: a degenerate legacy state (EVERY catalogue deleted) can no longer be reached
+     (delGroup refuses to remove the last one), but a pack saved by an older build could
+     carry it — recover honestly instead of booting an editor with zero categories (the
+     import path reads S.groups[0] and would throw). */
+  if (!s.groups.length) {
+    const p = PRESETS[s.preset] || PRESETS.ash;
+    s.deletedGroups = [];
+    s.groups = C.groups.map(g => ({ id: g.id, name: g.name, ...presetFor(p, g.id, s.fillStyle), open: false }));
+  }
   return s;
 }
 /* Task 515 (owner: "If user removes the badges tags and doesn't save the configuration ui then
@@ -167,6 +176,9 @@ function compile(p) {
   if (s.startsWith('(?i)')) { flags = 'i'; s = s.slice(4); }
   try { out = { re: new RegExp(s, flags) }; } catch (e) { out = { err: e.message.replace(/^Invalid regular expression: /, '') }; }
   reCache.set(p, out);
+  // Task 519: typing a pattern caches every intermediate prefix — keep the cache bounded
+  // so a long editing session cannot grow it without limit.
+  if (reCache.size > 400) reCache.clear();
   return out;
 }
 const matches = (b, text) => { const c = compile(b.p); return !!(c.re && c.re.test(text)); };
@@ -189,7 +201,7 @@ function exportImg(b) {
 }
 function previewImg(b) {
   if (b.img) return b.img;
-  if (customOn(b)) return dataUri(artSvg(b));
+  if (customOn(b)) return svgUri(artSvg(b));
   if (S.mode === 'image' && b.base) return `badges/${S.theme}${sfx()}/${b.id}.png`;
   return '';
 }
@@ -235,10 +247,9 @@ function colorCtl(label, val, onChange, { inherit = false, onCommit } = {}) {
     none.classList.toggle('on', v === 'none'); if (inh) inh.classList.toggle('on', v === undefined);
   };
   paint(val);
-  inp.addEventListener('input', () => { paint(inp.value); onChange(inp.value); });
+  inp.addEventListener('input', () => { val = inp.value; paint(val); onChange(val); }); // Task 519: the two per-input listeners merged into one
   none.addEventListener('click', () => { const nv = val === 'none' ? (inherit ? undefined : inp.value) : 'none'; val = nv; paint(nv); onChange(nv); });
   if (inh) inh.addEventListener('click', () => { val = undefined; paint(undefined); onChange(undefined); });
-  inp.addEventListener('input', () => { val = inp.value; });
   if (onCommit) inp.addEventListener('change', onCommit);
   w.append(el('span', null, label), inp, none);
   if (inh) w.append(inh);
@@ -286,7 +297,7 @@ function miniBadge(p, gid, text) {
 function presetCard(k, p) {
   const mini = p.art
     ? el('span', { className: 'pmini art' }, [['r-4k', 'gr', '4K'], ['v-dv', 'gv', 'DV'], ['a-atmos', 'ga', 'ATMOS']].map(([id, g, n]) =>
-        el('img', { src: k === 'custom' ? dataUri(renderDesign(S.design, n, g)) : `badges/${k}${sfxFor(k)}/${id}.png`, alt: '', className: 'badge-img', loading: 'lazy', decoding: 'async' })))
+        el('img', { src: k === 'custom' ? svgUri(renderDesign(S.design, n, g)) : `badges/${k}${sfxFor(k)}/${id}.png`, alt: '', className: 'badge-img', loading: 'lazy', decoding: 'async' })))
     : el('span', { className: 'pmini' }, miniBadge(p, 'gr', '4K'), miniBadge(p, 'gv', 'DV'), miniBadge(p, 'ga', 'ATMOS'));
   return el('button', { className: 'preset' + (k === 'custom' ? ' mine' : '') + (S.preset === k ? ' on' : ''), type: 'button', 'aria-pressed': String(S.preset === k), onclick: () => applyPreset(k) },
     el('span', { className: 'pname' }, k === 'custom' ? 'Yours · customize' : p.label), mini);
@@ -437,6 +448,7 @@ function swap(arr, i, j) { if (j < 0 || j >= arr.length) return; [arr[i], arr[j]
 function swapIn(groupList, i, j) { // swap two badges inside S.badges while keeping other badges where they are
   if (j < 0 || j >= groupList.length) return;
   const a = S.badges.indexOf(groupList[i]), b = S.badges.indexOf(groupList[j]);
+  if (a < 0 || b < 0) return; // Task 519: a stale row (deleted mid-render) must never splice at -1
   [S.badges[a], S.badges[b]] = [S.badges[b], S.badges[a]];
 }
 function repaintBadges() {
@@ -445,7 +457,28 @@ function repaintBadges() {
   });
   const p = $('#ed-prev'); if (p && S.sel && B(S.sel)) p.replaceChildren(badgeEl(B(S.sel)));
 }
-function liveUpdate() { repaintBadges(); renderPreview(); renderExport(); save(); }
+/* Task 519 (owner: "tune, polish, optimize our stream badge section all settings and option"):
+   liveUpdate is the PER-PIXEL path — a color-picker drag fires one input event per pixel and
+   each used to synchronously rebuild the preview AND re-stringify the whole export JSON
+   (megabytes with embedded PNG artwork) plus the health list. The visual pass is COALESCED
+   to one per animation frame; code that must READ the freshly rendered export (publish,
+   copy, download) calls flushLive() first so a pending pass can never serve stale JSON. */
+let liveRaf = 0;
+function liveUpdate() {
+  if (liveRaf) return;
+  liveRaf = requestAnimationFrame(() => { liveRaf = 0; repaintBadges(); renderPreview(); renderExport(); save(); });
+}
+function flushLive() {
+  if (liveRaf) { cancelAnimationFrame(liveRaf); liveRaf = 0; }
+  repaintBadges(); renderPreview(); renderExport(); save();
+}
+/* Task 519: the search box rebuilt the WHOLE catalog DOM (every row, checkbox, color row)
+   on every keystroke — coalesced to one rebuild per animation frame the same way. */
+let catRaf = 0;
+function scheduleCatalog() {
+  if (catRaf) return;
+  catRaf = requestAnimationFrame(() => { catRaf = 0; renderCatalog(); });
+}
 function renderPacks() {
   const box = $('#packs'); if (!box) return; box.replaceChildren();
   for (const pk of C.packs) box.append(el('button', { type: 'button', className: 'preset pack', onclick: () => applyPack(pk) },
@@ -572,6 +605,13 @@ function delGroup(g) {
   // additive S.deletedGroups list (v1 schema unchanged, old saved states load fine) so the
   // catalogue does not come back on the next load either. Both Resets (the badges-section
   // ↺ Reset and Start's Reset everything) restore deleted catalogues.
+  // Task 519: the pack needs at least ONE catalogue — deleting the last one used to leave
+  // an editor whose Import path (S.groups[0]) would throw. Refuse honestly instead.
+  if (S.groups.length <= 1) {
+    renderCatalog();
+    msg('Keep at least one catalogue — badges need a category to live in. Reset brings the defaults back.', true);
+    return;
+  }
   const idx = S.groups.indexOf(g); if (idx >= 0) S.groups.splice(idx, 1);
   const gone = S.badges.filter(b => b.g === g.id);
   S.badges = S.badges.filter(b => b.g !== g.id);
@@ -641,10 +681,14 @@ function attachSwipe(slider) {
    Cancel last, backdrop/✕/Escape cancel. The dialog is anchored to the TAPPED BUTTON's
    document position (the user just tapped there, so it is on screen by construction; the
    visible-band clamp via chipBand() refines it), so no parent round-trip is needed. */
-let dlgNode = null, dlgKey = null;
+let dlgNode = null, dlgKey = null, dlgOpener = null;
 function closeDeleteDialog() {
   if (dlgKey) { removeEventListener('keydown', dlgKey); dlgKey = null; }
   if (dlgNode) { dlgNode.remove(); dlgNode = null; }
+  // Task 519: hand the focus BACK to the control that opened the dialog — closing via
+  // backdrop/✕/Escape used to drop it on <body>, throwing keyboard and screen-reader users
+  // back to the top of the document.
+  if (dlgOpener) { try { dlgOpener.focus(); } catch (e) { /* detached */ } dlgOpener = null; }
 }
 /* Task 515: the Task-514 delete dialog generalized (same DOM, same order, same focus law —
    the deletes keep their exact copy through confirmDelete below). The pack Reset uses it with
@@ -661,6 +705,7 @@ function confirmDialog(opts) {
       el('button', { className: 'btn', type: 'button', textContent: 'Cancel', onclick: closeDeleteDialog })));
   const bd = el('div', { className: 'dlg-backdrop', onclick: e => { if (e.target === bd) closeDeleteDialog(); } }, box);
   dlgNode = bd;
+  dlgOpener = (opts.btn && opts.btn.nodeType) ? opts.btn : (document.activeElement || null); // Task 519: focus return target
   document.body.append(bd);
   // In the embed, anchor the dialog to the tapped button's document Y (iframe scrollY is 0 —
   // the content-sized document never scrolls internally), clamped into the visible band.
@@ -674,14 +719,24 @@ function confirmDialog(opts) {
     const top = Math.max(band.top + 8, Math.min(y - dh / 2, limit));
     box.style.top = Math.max(8, Math.round(top)) + 'px';
   }
-  dlgKey = e => { if (e.key === 'Escape') closeDeleteDialog(); };
+  dlgKey = e => {
+    if (e.key === 'Escape') { closeDeleteDialog(); return; }
+    // Task 519: keep Tab cycling INSIDE the dialog (a real focus trap — the page behind a
+    // modal must not take focus while the dialog is open).
+    if (e.key !== 'Tab' || !dlgNode) return;
+    const f = [...dlgNode.querySelectorAll('button,[href],input,select,textarea')].filter(n => !n.disabled);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (!dlgNode.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
   addEventListener('keydown', dlgKey);
   const del = box.querySelector('.btn.danger'); if (del) del.focus();
 }
 function confirmDelete(label, btn, fn) {
   confirmDialog({ title: 'Delete badge?', copy: `"${label}" will be removed from your badge pack. This cannot be undone.`, action: 'Delete', btn, fn });
 }
-function armConfirm() { /* removed in Task 514 — superseded by confirmDelete (kept as a stub only so no stale caller can throw) */ }
 function jumpToEditor() {
   // Task 513/514: the embed is CONTENT-SIZED (the outer configuration page scrolls, there is no
   // internal scroll left to jump inside), so a framed editor jump is forwarded to the parent
@@ -699,6 +754,9 @@ function resetBadge(b) {
 }
 
 function renderCoverage(box, lines, list) {
+  // Task 519: the summary was a fresh <details> on every pass, so TYPING in the titles box
+  // or the editor collapsed it mid-read. Reopen it when it was open before the rebuild.
+  const wasOpen = !!box.querySelector('details')?.open;
   box.replaceChildren();
   if (!lines.length || !list.length) { box.hidden = true; return; }
   box.hidden = false;
@@ -712,6 +770,7 @@ function renderCoverage(box, lines, list) {
   const chip = (b, n) => el('span', { className: 'ccount' }, b.n, n == null ? '' : el('i', null, ` ×${n}`));
   const sum = `${lines.length - bare.length} of ${lines.length} titles get a badge · ${used.length} of ${list.length} badges matched`;
   const d = el('details', { className: 'cov' }, el('summary', null, 'Coverage: ' + sum));
+  if (wasOpen) d.open = true; // Task 519: typing no longer collapses the coverage summary
   if (bare.length) d.append(el('p', { className: 'hint' }, 'Titles with no badge (check your patterns, or these titles are missing tags):'),
     el('ul', { className: 'cbare' }, bare.slice(0, 8).map(t => el('li', null, t))));
   if (used.length) d.append(el('p', { className: 'hint' }, 'Matched most often:'), el('div', { className: 'cwrap' }, used.slice(0, 12).map(b => chip(b, counts.get(b)))));
@@ -788,6 +847,11 @@ const measure = (t, size, weight, fam) => { mctx.font = `${weight} ${size}px ${f
 const mixc = (c, k) => { const n = parseInt(c.slice(1), 16); return '#' + [n >> 16 & 255, n >> 8 & 255, n & 255].map(x => Math.min(255, Math.round(x * k)).toString(16).padStart(2, '0')).join(''); };
 const xesc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/'/g, '&#39;').replace(/"/g, '&quot;');
 const dataUri = svg => 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg)));
+/* Task 519: the SVG string is cached in artCache, but its data URI (a full btoa of the
+   markup) was recomputed for EVERY placement — preview rows, preview cards, preset minis,
+   the design lab. Cache the URI beside the SVG; cleared wherever artCache clears. */
+const dUriCache = new Map();
+const svgUri = svg => { let u = dUriCache.get(svg); if (!u) { u = dataUri(svg); if (dUriCache.size < 500) dUriCache.set(svg, u); } return u; };
 
 const BASE = { shape: 'box', radius: 0, height: 24, padX: 9, borderW: 1, borderStyle: 'solid', borderColor: 'accent',
   fillMode: 'solid', fill: '#18181a', fill2: 'accentMid', bar: 'none', tag: false, shadow: 'none', shadowColor: '#f4f4f5',
@@ -901,10 +965,12 @@ const b64bytes = u => { const s = atob(u.split(',')[1]), a = new Uint8Array(s.le
 function artSvg(b) {
   const k = artKey + '|' + b.g + '|' + b.n;
   let v = artCache.get(k); if (!v) { v = renderDesign(S.design, b.n, b.g); artCache.set(k, v); }
+  // Task 519: typing a badge name caches every prefix SVG — keep the cache bounded.
+  if (artCache.size > 400) { artCache.clear(); dUriCache.clear(); }
   return v;
 }
 function designChanged() {
-  artKey = JSON.stringify(S.design); artCache.clear();
+  artKey = JSON.stringify(S.design); artCache.clear(); dUriCache.clear();
   renderPresets(); renderLabPreview(); repaintBadges(); renderPreview(); renderExport(); save();
 }
 
@@ -925,7 +991,7 @@ function lowContrast() {
 function renderLabPreview() {
   const box = $('#labprev'); if (!box) return; box.replaceChildren();
   const w = $('#labwarn'); if (w) { const bad = lowContrast(); w.textContent = bad ? `Heads up: text is hard to read on the ${bad} category (and maybe others). Try a lighter or darker text color.` : ''; }
-  for (const [n, g] of SAMPLE_ART) box.append(el('img', { src: dataUri(renderDesign(S.design, n, g)), alt: n, className: 'badge-img', loading: 'lazy', decoding: 'async' }));
+  for (const [n, g] of SAMPLE_ART) box.append(el('img', { src: svgUri(renderDesign(S.design, n, g)), alt: n, className: 'badge-img', loading: 'lazy', decoding: 'async' }));
 }
 
 function renderLab() {
@@ -1060,8 +1126,7 @@ function importPack(data) {
   });
   const orderSet = new Set(order);
   S.badges.forEach(b => { if (!orderSet.has(b)) b.on = false; });
-  S.badges = [...order, ...S.badges.filter(b => !orderSet.has(b))];
-  for (const b of order) if (!S.badges.includes(b)) S.badges.push(b);
+  S.badges = [...order, ...S.badges.filter(b => !orderSet.has(b))]; // every ordered badge is already here first — the old re-push loop was dead (Task 519)
   S.sel = null;
   renderAll(); save();
   msg(`Imported ${filters.length} badges (${matched} known, ${added} added as custom).`);
@@ -1200,6 +1265,7 @@ async function manualGist() {
   msg(ok ? 'Pack copied. Paste it into the new Gist tab.' : 'Could not copy automatically. Use Copy JSON, then paste it into the Gist tab.', !ok);
 }
 async function createUrl() {
+  flushLive(); // Task 519: publish reads the RENDERED export — force any pending coalesced pass first
   if (!readyToUpload()) return;
   try { await ensurePngs(); } catch (e) { return msg('Could not draw the images: ' + e.message + '.', true); }
   const btn = $('#btn-url'); btn.disabled = true;
@@ -1241,7 +1307,7 @@ async function decodeSetup(t) {
   return unpackSetup(JSON.parse(new TextDecoder().decode(u8)));
 }
 function useSetup(st) {
-  S = st; artKey = JSON.stringify(S.design); artCache.clear();
+  S = st; artKey = JSON.stringify(S.design); artCache.clear(); dUriCache.clear();
   $('#titles').value = S.titles; $('#search').value = '';
   $('#nround').checked = !!S.nround; $('#cards').classList.toggle('nround', !!S.nround);
   updateUrlUI(); renderAll(); save();
@@ -1342,7 +1408,7 @@ function wire() {
   $('#setup-file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadSetupFile(f); });
   $('#btn-reset').addEventListener('click', () => {
     if (!confirm('Reset all badges, colors and custom badges?')) return;
-    S = fresh(); artKey = JSON.stringify(S.design); artCache.clear(); reCache.clear(); $('#titles').value = S.titles; renderAll(); save(); msg('Reset.');
+    S = fresh(); artKey = JSON.stringify(S.design); artCache.clear(); dUriCache.clear(); reCache.clear(); $('#titles').value = S.titles; renderAll(); save(); msg('Reset.');
   });
   /* Task 515 + Task 516 (owner: "for reset option in badges section is only to reset the
      badges sections options and settings only, not for other tabs, for other tab/everything
@@ -1389,7 +1455,7 @@ function wire() {
   document.querySelectorAll('#corners button').forEach(b => b.addEventListener('click', () => { S.corners = b.dataset.c; renderStyle(); renderPresets(); renderCatalog(); renderEditor(); renderPreview(); renderExport(); save(); }));
   $('#theme').addEventListener('change', e => { S.theme = e.target.value; renderPreview(); renderCatalog(); renderEditor(); renderExport(); save(); });
   $('#base').addEventListener('input', e => { S.base = e.target.value.trim(); renderExport(); save(); });
-  $('#search').addEventListener('input', e => { S.q = e.target.value; renderCatalog(); });
+  $('#search').addEventListener('input', e => { S.q = e.target.value; scheduleCatalog(); }); // Task 519: keystroke-coalesced rebuild
   $('#btn-all').addEventListener('click', () => { S.badges.forEach(b => b.on = true); afterToggle(); });
   $('#btn-none').addEventListener('click', () => { S.badges.forEach(b => b.on = false); afterToggle(); });
   $('#btn-new').addEventListener('click', newCatalogue);
@@ -1397,8 +1463,9 @@ function wire() {
   // formatter section's editor/saved/preview tabs.
   document.querySelectorAll('.sub.tabs button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
   $('#titles').addEventListener('input', e => { S.titles = e.target.value; renderPreview(); renderExport(); renderEditor(); save(); });
-  $('#btn-copy').addEventListener('click', async () => { await ensurePngs(); msg(await copyText($('#out').value) ? 'Copied the pack JSON.' : 'Copy failed. Select the text and copy it manually.', false); });
+  $('#btn-copy').addEventListener('click', async () => { flushLive(); await ensurePngs(); msg(await copyText($('#out').value) ? 'Copied the pack JSON.' : 'Copy failed. Select the text and copy it manually.', false); });
   $('#btn-download').addEventListener('click', async () => {
+    flushLive(); // Task 519: same rendered-export law as Copy/publish
     await ensurePngs();
     const a = el('a', { href: URL.createObjectURL(new Blob([$('#out').value], { type: 'application/json' })), download: 'stream-badge.json' });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -1442,6 +1509,7 @@ function wire() {
 
 S = load();
 artKey = JSON.stringify(S.design);
+dUriCache.clear(); // Task 519: boot with empty URI cache (belt + suspenders; it starts empty)
 $('#titles').value = S.titles;
 $('#search').value = S.q = '';
 renderCredits();
