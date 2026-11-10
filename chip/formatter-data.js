@@ -1,4 +1,4 @@
-/* Shared sample streams and formatter presets (used by formatter.html and regex.html). */
+/* Shared sample streams and formatter presets (used by regex.html). */
 (function () {
 'use strict';
   /* ------------------------------------------------------------- samples */

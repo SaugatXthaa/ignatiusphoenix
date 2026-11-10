@@ -2454,21 +2454,27 @@
       @media (max-width: 900px) {
         .status-embed-box { margin-left: -16px; margin-right: -16px; }
       }
-      /* Task 510: the Stream Badges box — the Chip editor is a full-height
+      /* Task 510+512: the Stream Badge box — the Chip editor is a full-height
          app that scrolls INTERNALLY (unlike /status's postMessage height
          channel), so the box fills the host's remaining column height and
-         the iframe inside scrolls. Same full-bleed negative margins. */
+         the iframe inside scrolls. Same full-bleed negative margins.
+         Task 512 (owner: "exact fitting properly like our other section …
+         remove excess space"): the constant is the box's own top offset
+         (topbar + tab-head + host top edge, measured live) so the box bottom
+         lands EXACTLY on the viewport bottom edge — desktop 175px, mobile
+         163px (the topbar/tab-head are shorter on phones). If the tab chrome
+         heights ever change, re-measure and retune these two constants. */
       .badges-embed-box {
         margin-left: -24px;
         margin-right: -24px;
         border-top: 1px solid var(--line);
         border-bottom: 1px solid var(--line);
-        height: calc(100dvh - 170px);
+        height: calc(100dvh - 175px);
         max-height: 100%;
         overflow: hidden;
       }
       @media (max-width: 900px) {
-        .badges-embed-box { margin-left: -16px; margin-right: -16px; }
+        .badges-embed-box { margin-left: -16px; margin-right: -16px; height: calc(100dvh - 163px); }
       }
 
       /* ── Task 392 (reworked Task 393): LEGAL DISCLAIMER (every-load consent

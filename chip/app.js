@@ -1,4 +1,4 @@
-/* CHIP - Fusion badge builder for Nuvio. Plain JS, no dependencies. */
+/* Stream Badge - Fusion badge builder for Nuvio. Plain JS, no dependencies. */
 (() => {
 'use strict';
 const C = window.CATALOG;
@@ -155,7 +155,7 @@ function build() {
 /* ---------- small UI parts ---------- */
 function badgeEl(b) {
   const r = resolve(b), u = previewImg(b);
-  if (u) return el('img', { className: 'badge-img', src: u, alt: b.n, title: b.n });
+  if (u) return el('img', { className: 'badge-img', src: u, alt: b.n, title: b.n, loading: 'lazy', decoding: 'async' });
   const filled = r.style.includes('filled') && r.fill !== 'none';
   const bordered = r.style.includes('bordered') && r.border !== 'none';
   return el('span', { className: 'badge', title: b.n, style: {
@@ -205,25 +205,28 @@ function miniBadge(p, gid, text) {
     background: c.style.includes('filled') && c.fill !== 'none' ? c.fill : 'transparent',
     borderColor: c.style.includes('bordered') ? c.border : 'transparent', color: c.text } }, text);
 }
-function renderPresets() {
-  const colors = $('#presets'), designs = $('#designs');
-  colors.replaceChildren(); designs.replaceChildren();
-  const card = (k, p) => {
-    const mini = p.art
-      ? el('span', { className: 'pmini art' }, [['r-4k', 'gr', '4K'], ['v-dv', 'gv', 'DV'], ['a-atmos', 'ga', 'ATMOS']].map(([id, g, n]) =>
-          el('img', { src: k === 'custom' ? dataUri(renderDesign(S.design, n, g)) : `badges/${k}${sfxFor(k)}/${id}.png`, alt: '', className: 'badge-img' })))
-      : el('span', { className: 'pmini' }, miniBadge(p, 'gr', '4K'), miniBadge(p, 'gv', 'DV'), miniBadge(p, 'ga', 'ATMOS'));
-    return el('button', { className: 'preset' + (k === 'custom' ? ' mine' : '') + (S.preset === k ? ' on' : ''), type: 'button', 'aria-pressed': String(S.preset === k), onclick: () => applyPreset(k) },
-      el('span', { className: 'pname' }, k === 'custom' ? 'Yours · customize' : p.label), mini);
-  };
-  const mine = el('div', { className: 'pgrid' }, card('custom', PRESETS.custom)); designs.append(mine);
-  for (const [k, p] of Object.entries(PRESETS)) if (!p.art && k !== 'custom' && k !== 'outline') colors.append(card(k, p));
+function presetCard(k, p) {
+  const mini = p.art
+    ? el('span', { className: 'pmini art' }, [['r-4k', 'gr', '4K'], ['v-dv', 'gv', 'DV'], ['a-atmos', 'ga', 'ATMOS']].map(([id, g, n]) =>
+        el('img', { src: k === 'custom' ? dataUri(renderDesign(S.design, n, g)) : `badges/${k}${sfxFor(k)}/${id}.png`, alt: '', className: 'badge-img', loading: 'lazy', decoding: 'async' })))
+    : el('span', { className: 'pmini' }, miniBadge(p, 'gr', '4K'), miniBadge(p, 'gv', 'DV'), miniBadge(p, 'ga', 'ATMOS'));
+  return el('button', { className: 'preset' + (k === 'custom' ? ' mine' : '') + (S.preset === k ? ' on' : ''), type: 'button', 'aria-pressed': String(S.preset === k), onclick: () => applyPreset(k) },
+    el('span', { className: 'pname' }, k === 'custom' ? 'Yours · customize' : p.label), mini);
+}
+function renderPalette() { // the palette cards — their minis follow the fill style
+  const colors = $('#presets'); colors.replaceChildren();
+  for (const [k, p] of Object.entries(PRESETS)) if (!p.art && k !== 'custom' && k !== 'outline') colors.append(presetCard(k, p));
+}
+function renderDesigns() { // the artwork designs grid — static PNG artwork, independent of the fill style
+  const designs = $('#designs'); designs.replaceChildren();
+  const mine = el('div', { className: 'pgrid' }, presetCard('custom', PRESETS.custom)); designs.append(mine);
   for (const cat of ['Soft', 'Sharp', 'Technical', 'Minimal']) {
     const grid = el('div', { className: 'pgrid' });
-    for (const [k, p] of Object.entries(PRESETS)) if (p.art && p.cat === cat) grid.append(card(k, p));
+    for (const [k, p] of Object.entries(PRESETS)) if (p.art && p.cat === cat) grid.append(presetCard(k, p));
     designs.append(el('div', { className: 'sublbl', textContent: cat }), grid);
   }
 }
+function renderPresets() { renderPalette(); renderDesigns(); }
 function applyPreset(k) {
   const p = PRESETS[k], prev = PRESETS[S.preset];
   if (p.art) S.mode = 'image'; else if (prev && prev.art) S.mode = 'text';
@@ -237,7 +240,22 @@ function renderFillStyle() {
   const native = !PRESETS[S.preset].art;
   const seg = $('#fillstyle'); seg.replaceChildren();
   for (const [v, l] of FILL_STYLES) seg.append(el('button', { type: 'button', className: S.fillStyle === v ? 'on' : '', textContent: l,
-    onclick: () => { S.fillStyle = v; if (!PRESETS[S.preset].art) applyPreset(S.preset); else { renderFillStyle(); save(); } } }));
+    onclick: () => {
+      S.fillStyle = v;
+      if (!PRESETS[S.preset].art) {
+        // Task 512 (owner): picking a fill style must NOT refresh everything
+        // below it — the designs artwork grid, the starter packs and the
+        // borrow box do not depend on the fill style at all. Recolor exactly
+        // like applyPreset does, then re-render ONLY the fill-style-dependent
+        // surfaces in place and hold the scroll position.
+        const y = scrollY, p = PRESETS[S.preset];
+        for (const g of S.groups) Object.assign(g, presetFor(p, g.id));
+        for (const b of S.badges) if (!b.borrowed) { delete b.fill; delete b.border; delete b.text; delete b.style; }
+        renderPalette(); renderFillStyle(); renderGlobal(); renderCatalog(); renderEditor(); renderPreview(); renderExport();
+        if (scrollY !== y) scrollTo(0, y);
+      } else { renderFillStyle(); save(); }
+      save();
+    } }));
   $('#fill-wrap').hidden = !native;
   $('#yours-row').hidden = !(native && S.preset === 'yours');
   $('#yours-color').value = S.accent;
@@ -257,6 +275,9 @@ function renderStyle() {
   $('#mode-hint').textContent = S.mode === 'text'
     ? 'Colored labels drawn by Nuvio from the settings below. Nothing needs hosting.'
     : 'Each badge uses a small PNG image from this site. Needs a public address (see below). Custom badges stay text unless you give them an image URL.';
+  renderGlobal();
+}
+function renderGlobal() { // the "Apply to every category" row — shows the first group's live colors
   const g = $('#global'); g.replaceChildren();
   const first = S.groups[0] || {};
   const set = (key) => v => { for (const x of S.groups) x[key] = v; liveUpdate(); };
@@ -631,7 +652,7 @@ function lowContrast() {
 function renderLabPreview() {
   const box = $('#labprev'); if (!box) return; box.replaceChildren();
   const w = $('#labwarn'); if (w) { const bad = lowContrast(); w.textContent = bad ? `Heads up: text is hard to read on the ${bad} category (and maybe others). Try a lighter or darker text color.` : ''; }
-  for (const [n, g] of SAMPLE_ART) box.append(el('img', { src: dataUri(renderDesign(S.design, n, g)), alt: n, className: 'badge-img' }));
+  for (const [n, g] of SAMPLE_ART) box.append(el('img', { src: dataUri(renderDesign(S.design, n, g)), alt: n, className: 'badge-img', loading: 'lazy', decoding: 'async' }));
 }
 
 function renderLab() {
@@ -724,7 +745,7 @@ async function downloadArt() {
   try { files = await Promise.all(S.badges.map(async b => ({ name: 'custom/' + artName(b), bytes: b64bytes(await rasterize(artSvg(b))) }))); }
   catch (e) { return msg('Could not create the images: ' + e.message + '.', true); }
   const url = URL.createObjectURL(makeZip(files));
-  const a = el('a', { href: url, download: 'chip-custom-artwork.zip' }); document.body.append(a); a.click(); a.remove();
+  const a = el('a', { href: url, download: 'stream-badge-custom-artwork.zip' }); document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1500);
   msg(`Downloaded ${files.length} PNG files. Unzip into your repo's badges/ folder so they sit at badges/custom/.`);
 }
@@ -817,7 +838,7 @@ async function publishGist() {
   msg('Publishing to GitHub…');
   try {
     if (g) { r = await tfetch('https://api.github.com/gists/' + g.id, { method: 'PATCH', headers: hdr, body: JSON.stringify({ files }) }); if (r.status === 404) g = null; }
-    if (!g) r = await tfetch('https://api.github.com/gists', { method: 'POST', headers: hdr, body: JSON.stringify({ description: 'Chip badge pack for Nuvio', public: true, files }) });
+    if (!g) r = await tfetch('https://api.github.com/gists', { method: 'POST', headers: hdr, body: JSON.stringify({ description: 'Stream Badge pack for Nuvio', public: true, files }) });
     if (!r.ok) throw new Error(r.status === 401 ? 'GitHub rejected the token' : (r.status === 403 || r.status === 404) ? 'the token needs the "gist" permission (or GitHub is rate limiting you)' : 'GitHub replied ' + r.status);
     const j = await r.json(), login = j.owner && j.owner.login;
     if (!j.id || !login) throw new Error('unexpected reply from GitHub');
@@ -858,7 +879,7 @@ function packSetup(st) {
   return o;
 }
 function unpackSetup(o) {
-  if (!o || o.v !== 1 || !Array.isArray(o.groups)) throw new Error('that is not a Chip setup');
+  if (!o || o.v !== 1 || !Array.isArray(o.groups)) throw new Error('that is not a Stream Badge setup');
   const base = C.badges.map(b => ({ ...b, base: true })), got = Array.isArray(o.badges) ? o.badges : [];
   const m = new Map(got.map(b => [b.id, b]));
   let list = base.map(b => m.get(b.id) || b);
@@ -896,9 +917,9 @@ async function copyShareLink() {
 }
 function saveSetupFile() {
   const blob = new Blob([JSON.stringify({ chip: 'setup', ...packSetup(S) }, null, 1)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob), a = el('a', { href: url, download: 'chip-setup.json' });
+  const url = URL.createObjectURL(blob), a = el('a', { href: url, download: 'stream-badge-setup.json' });
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1500);
-  msg('Saved chip-setup.json. Use Load setup to bring it back on any device.');
+  msg('Saved stream-badge-setup.json. Use Load setup to bring it back on any device.');
 }
 async function loadSetupFile(file) {
   try { const st = unpackSetup(JSON.parse(await file.text())); if (!confirm('Load this setup? It replaces what you have now.')) return; useSetup(st); msg('Setup loaded.'); }
@@ -1017,7 +1038,7 @@ function wire() {
   $('#btn-copy').addEventListener('click', async () => { await ensurePngs(); msg(await copyText($('#out').value) ? 'Copied the pack JSON.' : 'Copy failed. Select the text and copy it manually.', false); });
   $('#btn-download').addEventListener('click', async () => {
     await ensurePngs();
-    const a = el('a', { href: URL.createObjectURL(new Blob([$('#out').value], { type: 'application/json' })), download: 'chip-badges.json' });
+    const a = el('a', { href: URL.createObjectURL(new Blob([$('#out').value], { type: 'application/json' })), download: 'stream-badge.json' });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
   $('#seed').addEventListener('change', e => { if (!e.target.value) return; S.design = seedDesign(e.target.value); e.target.value = ''; renderLab(); designChanged(); });

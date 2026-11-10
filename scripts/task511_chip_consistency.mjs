@@ -1,6 +1,6 @@
 // Task 511 — chip internal consistency audit (verification-only, no repo changes).
 // Checks, against the SHIPPED chip/ tree:
-//   1. every local href/src referenced by index.html / formatter.html / regex.html
+//   1. every local href/src referenced by index.html / regex.html (formatter.html removed in Task 512)
 //      resolves to a real file (relative resolution against each page's dir);
 //   2. the two DOM targets app.js writes into UNCONDITIONALLY (#credit-list,
 //      #borrow-credit) still exist in shipped index.html (hidden ≠ absent);
@@ -15,7 +15,7 @@ const bad = (m) => { console.log('FAIL  ' + m); fails++; };
 const ok = (m) => console.log('ok    ' + m);
 
 // ---- 1. local asset references resolve ----
-for (const page of ['index.html', 'formatter.html', 'regex.html']) {
+for (const page of ['index.html', 'regex.html']) {
   const html = readFileSync(join(CHIP, page), 'utf8');
   const refs = [...html.matchAll(/(?:href|src)="([^"#?]+)(?:\?[^"]*)?"/g)]
     .map((m) => m[1])
@@ -52,7 +52,7 @@ if (missingArt.length) bad(`catalog artwork missing on disk: ${missingArt.length
 else ok(`catalog.js: ${art.length} artwork refs across ${designs.size} designs all resolve on disk`);
 
 // ---- 4. sub-nav anchors exist per page ----
-for (const page of ['index.html', 'formatter.html', 'regex.html']) {
+for (const page of ['index.html', 'regex.html']) {
   const html = readFileSync(join(CHIP, page), 'utf8');
   const nav = /<nav class="sub"[^>]*>([\s\S]*?)<\/nav>/.exec(html)?.[1] ?? '';
   const anchors = [...nav.matchAll(/href="#([^"]+)"/g)].map((m) => m[1]);

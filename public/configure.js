@@ -4691,9 +4691,13 @@ function App() {
   // loads hidden, so even the FIRST Status open of a session is instant. The
   // cost is one no-store HTML fetch + the embed's own 30s /api/status cadence
   // — the same load the page already makes whenever Status is open.
+  // Task 512 (owner: Stream Badge must load faster — no latency): the Badge
+  // embed prewarms IMMEDIATELY (timeout 0 — mount at the first tick, hidden)
+  // instead of waiting 3s, so the editor's assets are already in flight when
+  // the tab is pressed. The Status prewarm timing is untouched.
   useEffect(() => {
     const t = window.setTimeout(() => setStatusMounted(true), 3000);
-    const tb = window.setTimeout(() => setBadgesMounted(true), 3000);
+    const tb = window.setTimeout(() => setBadgesMounted(true), 0);
     return () => { window.clearTimeout(t); window.clearTimeout(tb); };
   }, []);
 
@@ -8867,7 +8871,10 @@ function App() {
     // hidden — a keyed-pane mount would remount it on every tab switch and
     // destroy the in-progress pack design), the same way the Status embed
     // lives outside .content.
-    { id: "streambadges", label: "Stream Badges", icon: BadgeIcon, badge: null },
+    // Task 512 (user order): the section is named "Stream Badge" (singular);
+    // the internal id stays "streambadges" — no URL/hash contract, but the
+    // stable id keeps the pane/condition code and any saved state intact.
+    { id: "streambadges", label: "Stream Badge", icon: BadgeIcon, badge: null },
     // r24 THEMES (user order): the reference page's Look section, renamed
     // Themes, as its own tab right before Status.
     { id: "themes", label: "Themes", icon: LookIcon, badge: null },
@@ -10523,10 +10530,12 @@ function App() {
         // destroy the editor's in-progress pack design on each visit. The
         // embed mounts once and only its visibility flips (the Task-471
         // Status-embed law, reused verbatim).
+        // Task 512 (user order): the header says "Stream Badge" and the
+        // "Open full page" link is GONE — the editor now opens fully inside
+        // this configuration UI only; there is no external escape hatch.
         activeTab === "streambadges" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Stream Badges"), h("p", { style: { whiteSpace: "nowrap" } }, "Design a Nuvio Fusion badge pack — everything runs in your browser.")),
-            h("div", { className: "tab-actions" }, h("a", { className: "button ghost", href: "/chip/", target: "_blank", rel: "noopener noreferrer" }, "Open full page")),
+            h("div", null, h("h2", null, "Stream Badge"), h("p", { style: { whiteSpace: "nowrap" } }, "Design a Nuvio Fusion badge pack — everything runs in your browser.")),
           ),
         ) : null,
 
@@ -11183,8 +11192,8 @@ function App() {
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
         h("div", { className: "badges-embed-box" },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=510`),
-            title: "Stream Badges editor",
+            src: (badgesSrcRef.current ||= `/chip/?v=511`),
+            title: "Stream Badge editor",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" },
           }),
         ),

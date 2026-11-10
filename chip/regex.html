@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en" data-v="18">
+<html lang="en" data-v="19">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chip · Auto-play regex builder for Nuvio</title>
+<title>Stream Badge · Auto-play regex builder for Nuvio</title>
 <meta name="description" content="Build and test the regex Nuvio uses to auto-select a stream. Tick what you want and what you never want, and see which stream Nuvio would play.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 <link rel="stylesheet" href="formatter.css?v=18">
 <link rel="stylesheet" href="regex.css?v=17">
 </head>
@@ -14,10 +14,10 @@
 
 <header class="top">
   <div class="bar">
-    <div class="brand"><b>CHIP</b></div>
-    <nav class="tools" aria-label="Tools"><a href="./"><b>Badges</b><small>Nuvio badge packs</small></a><a href="formatter.html"><b>Formatter</b><small>AIOStreams text</small></a><a href="regex.html" aria-current="page"><b>Regex</b><small>Nuvio auto-play</small></a></nav>
+    <div class="brand"><b>STREAM BADGE</b></div>
+    <nav class="tools" aria-label="Tools"><a href="./"><b>Badges</b><small>Nuvio badge packs</small></a><a href="regex.html" aria-current="page"><b>Regex</b><small>Nuvio auto-play</small></a></nav>
   </div>
-  <nav class="sub" aria-label="On this page"><span class="here">Regex</span><a href="#rx-start">Presets</a><a href="#rx-build">Build</a><a href="#rx-pattern">Pattern</a><a href="#rx-how">Use it</a><a href="#rx-credits">Credits</a><a class="ext" href="https://github.com/aljaz-h/chip" target="_blank" rel="noopener noreferrer">GitHub</a></nav>
+  <nav class="sub" aria-label="On this page"><span class="here">Regex</span><a href="#rx-start">Presets</a><a href="#rx-build">Build</a><a href="#rx-pattern">Pattern</a><a href="#rx-how">Use it</a><a href="#rx-credits">Limits</a></nav>
 </header>
 
 <main class="wrap">
@@ -101,7 +101,7 @@
     <section class="sec">
       <h2><i>●</i>Tester</h2>
       <div class="seg" id="rx-src" role="tablist" aria-label="Stream text">
-        <button type="button" data-m="fmt" class="on">From my formatter</button>
+        <button type="button" data-m="fmt" class="on">Sample streams</button>
         <button type="button" data-m="custom">Custom text</button>
       </div>
       <p class="hint" id="rx-srcnote"></p>
@@ -119,6 +119,6 @@
 
 <script src="formatter-engine.js?v=18"></script>
 <script src="formatter-data.js?v=17"></script>
-<script src="regex.js?v=17"></script>
+<script src="regex.js?v=18"></script>
 </body>
 </html>

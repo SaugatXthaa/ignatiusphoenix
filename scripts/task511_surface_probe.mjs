@@ -4,10 +4,10 @@
 //   1. /manifest.json VERSION
 //   2. /chip/ HTML policy: XFO, CSP (frame-ancestors/script-src hash/style/img/connect/font/object/base-uri), COOP/COEP/CORP
 //   3. credits footer hidden in served index.html + no Credits nav link
-//   4. chip assets 200 (style.css, app.js, catalog.js, formatter.html, regex.html, formatter-engine.js, favicon)
-//   5. artwork 200 + image/png (pill/r-4k.png, ash-round/a-aac.png, underline/r-2160.png)
-//   6. /chip/formatter.html + /chip/regex.html also carry the chip policy (branch law)
-//   7. dashboard /configure: XFO + dashboard CSP + Task-354 buster on configure.js; 13 streambadges markers in deployed configure.js
+//   4. chip assets 200 (style.css, app.js, catalog.js, regex.html, formatter-engine.js, formatter-data.js — regex.html deps stay) + formatter.html GONE (404, Task 512)
+//   5. artwork 200 + image/png + Task-512 immutable cache law (badges/* + ?v= assets)
+//   6. /chip/regex.html also carries the chip policy (branch law)
+//   7. dashboard /configure: XFO + dashboard CSP + Task-354 buster on configure.js; Stream Badge markers incl. NO Open-full-page on the badges pane (Task 512)
 //   8. dashboard CSP bytes must NOT have grown (connect-src unchanged: 'self' https://fonts.googleapis.com)
 import { createHash } from 'node:crypto';
 
@@ -23,7 +23,7 @@ const textOf = async (p) => (await get(p)).text();
 
 // 1. manifest
 const man = j(await textOf('/manifest.json'));
-assert(man.version === '1.9.311', `manifest.version = ${man.version} (expect 1.9.311)`);
+assert(man.version === '1.9.312', `manifest.version = ${man.version} (expect 1.9.312)`);
 
 // 2. /chip/ policy
 const chipRes = await get('/chip/');
@@ -44,26 +44,45 @@ assert(h.get('cross-origin-opener-policy') === 'same-origin-allow-popups', `COOP
 assert(h.get('cross-origin-embedder-policy') === 'credentialless', `COEP = ${h.get('cross-origin-embedder-policy')}`);
 assert(h.get('cross-origin-resource-policy') === 'same-origin', `CORP = ${h.get('cross-origin-resource-policy')}`);
 
-// 3. credits hidden
+// 3. credits hidden + Task 512 renames
 const footer = /<footer id="credits"[^>]*>/.exec(chipHtml)?.[0] || '';
 assert(/\bhidden\b/.test(footer), 'credits footer present + [hidden]');
 const nav = /<nav class="sub"[^>]*>[\s\S]*?<\/nav>/.exec(chipHtml)?.[0] || '';
 assert(!/href="#credits"/.test(nav), 'sub-nav has no Credits link');
+assert(/<b>STREAM BADGE<\/b>/.test(chipHtml), 'brand renamed to STREAM BADGE (Task 512)');
+assert(!/formatter\.html/.test(chipHtml), 'chip tool switcher has NO Formatter link (Task 512)');
+assert(!/href="[^"]*github\.com\/aljaz-h\/chip"/.test(chipHtml), 'no upstream GitHub links in chip chrome (og:image metadata stays upstream)');
+assert(/style\.css\?v=19/.test(chipHtml) && /app\.js\?v=19/.test(chipHtml) && /catalog\.js\?v=19/.test(chipHtml), 'chip asset tags bumped to v=19');
+assert(/data-v="19"/.test(chipHtml), 'chip data-v=19 matches catalog CHIP_V');
 
-// 4. assets 200
-for (const a of ['chip/style.css', 'chip/app.js', 'chip/catalog.js', 'chip/formatter.html', 'chip/regex.html', 'chip/formatter-engine.js', 'chip/favicon.svg', 'chip/CREDITS.md']) {
+// 4. assets: regex deps stay, formatter page GONE
+for (const a of ['chip/style.css', 'chip/app.js', 'chip/catalog.js', 'chip/regex.html', 'chip/formatter-engine.js', 'chip/formatter-data.js', 'chip/favicon.svg', 'chip/CREDITS.md']) {
   const r = await get('/' + a);
   assert(r.status === 200, `/${a} → ${r.status}`);
 }
+{
+  const r = await get('/chip/formatter.html');
+  assert(r.status === 404, `/chip/formatter.html → ${r.status} (Task 512: formatter option removed)`);
+  const r2 = await get('/chip/formatter.js');
+  assert(r2.status === 404, `/chip/formatter.js → ${r2.status} (Task 512)`);
+}
 
-// 5. artwork 200 + image/png
+// 5. artwork 200 + image/png + cache law
 for (const a of ['chip/badges/pill/r-4k.png', 'chip/badges/ash-round/a-aac.png', 'chip/badges/underline/r-8k.png']) {
   const r = await get('/' + a);
   assert(r.status === 200 && (r.headers.get('content-type') || '').includes('image/png'), `/${a} → ${r.status} ${r.headers.get('content-type')}`);
+  assert((r.headers.get('cache-control') || '').includes('immutable'), `/${a} cache-control immutable (Task 512 law)`);
+}
+{
+  const r = await get('/chip/app.js?v=19');
+  assert(r.status === 200 && (r.headers.get('cache-control') || '').includes('immutable'), `/chip/app.js?v=19 → ${r.status} immutable (versioned-asset law)`);
+  const r2 = await get('/chip/');
+  const cc2 = r2.headers.get('cache-control') || '';
+  assert(!cc2.includes('immutable') && (!cc2.includes('max-age') || cc2.includes('max-age=0')), `/chip/ HTML revalidation-only (Cache-Control: ${cc2 || 'none'})`);
 }
 
 // 6. sub-pages carry the chip policy
-for (const p of ['/chip/formatter.html', '/chip/regex.html']) {
+for (const p of ['/chip/regex.html']) {
   const r = await get(p);
   const c = r.headers.get('content-security-policy') || '';
   assert(r.status === 200 && c.includes("script-src 'self' 'sha256-") && c.includes("connect-src 'self' https:") && !c.includes('fonts.googleapis'), `${p} → ${r.status} chip policy`);
@@ -84,13 +103,16 @@ const js = await jsRes.text();
 assert(jsRes.status === 200, `/public/configure.js?v=${m?.[1]} → ${jsRes.status}`);
 assert((jsRes.headers.get('cache-control') || '').includes('immutable'), `configure.js cache-control immutable with v= (${jsRes.headers.get('cache-control')})`);
 const markers = [
-  'id: "streambadges"', 'Stream Badges', 'BadgeIcon', 'badges-embed-host', 'badges-embed-box',
-  'badgesMounted', 'badgesSrcRef', '/chip/?v=510', 'Open full page',
-  'activeTab === "streambadges"', 'title: "Stream Badges editor"',
+  'id: "streambadges"', 'label: "Stream Badge"', 'Stream Badge', 'BadgeIcon', 'badges-embed-host', 'badges-embed-box',
+  'badgesMounted', 'badgesSrcRef', '/chip/?v=511',
+  'activeTab === "streambadges"', 'title: "Stream Badge editor"',
   'setBadgesMounted(true)', 'key: `pane-',
 ];
 const missingMarkers = markers.filter((k) => !js.includes(k));
-assert(!missingMarkers.length, `deployed configure.js streambadges markers ${markers.length - missingMarkers.length}/${markers.length}` + (missingMarkers.length ? ` — missing: ${missingMarkers.join(', ')}` : ''));
+assert(!missingMarkers.length, `deployed configure.js Stream Badge markers ${markers.length - missingMarkers.length}/${markers.length}` + (missingMarkers.length ? ` — missing: ${missingMarkers.join(', ')}` : ''));
+assert(!js.includes('/chip/?v=510'), 'old ?v=510 iframe src gone');
+assert(!/href: "\/chip\/", target: "_blank"/.test(js), 'no Open-full-page external link to /chip/ (Task 512)');
+assert(!/h2", null, "Stream Badges"/.test(js), 'no "Stream Badges" pane header remains (renamed)');
 
 // 8. vendor pin gate untouched + manifest headers inert
 const manRes = await get('/manifest.json');

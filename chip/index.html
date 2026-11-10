@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="en" data-v="18">
+<html lang="en" data-v="19">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Chip · Fusion badges for Nuvio</title>
+<title>Stream Badge · Fusion badges for Nuvio</title>
 <meta name="description" content="A minimal browser editor for Nuvio Fusion stream badge packs. Pick badges, change colors, export JSON.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Chip · Fusion badges for Nuvio">
+<meta property="og:title" content="Stream Badge · Fusion badges for Nuvio">
 <meta property="og:description" content="Pick badges, style them, design your own, export a pack. Minimal, in your browser.">
 <meta property="og:image" content="https://aljaz-h.github.io/chip/assets/social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -30,16 +30,16 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 
 <header class="top">
   <div class="bar">
-    <div class="brand"><b>CHIP</b></div>
-    <nav class="tools" aria-label="Tools"><a href="./" aria-current="page"><b>Badges</b><small>Nuvio badge packs</small></a><a href="formatter.html"><b>Formatter</b><small>AIOStreams text</small></a><a href="regex.html"><b>Regex</b><small>Nuvio auto-play</small></a></nav>
+    <div class="brand"><b>STREAM BADGE</b></div>
+    <nav class="tools" aria-label="Tools"><a href="./" aria-current="page"><b>Badges</b><small>Nuvio badge packs</small></a><a href="regex.html"><b>Regex</b><small>Nuvio auto-play</small></a></nav>
   </div>
-  <nav class="sub" aria-label="On this page"><span class="here">Badges</span><a href="#start">Start</a><a href="#style">Style</a><a href="#badges">Badges</a><a href="#export">Export</a><a class="ext" href="https://github.com/aljaz-h/chip" target="_blank" rel="noopener noreferrer">GitHub</a></nav>
+  <nav class="sub" aria-label="On this page"><span class="here">Badges</span><a href="#start">Start</a><a href="#style">Style</a><a href="#badges">Badges</a><a href="#export">Export</a></nav>
 </header>
 
 <main class="wrap">
@@ -102,7 +102,7 @@
 
       <div class="lbl">Borrow images <span class="tagline">use another pack's logos</span></div>
       <div class="box" id="borrow-box">
-        <p class="hint">Paste the link to a pack that already has logo images (for example a Dolby, DTS or HDR logo set). Chip matches its images to your badges by name and uses them in place of the drawn badge. The images stay on the other pack's server and its author gets credit below.</p>
+        <p class="hint">Paste the link to a pack that already has logo images (for example a Dolby, DTS or HDR logo set). Stream Badge matches its images to your badges by name and uses them in place of the drawn badge. The images stay on the other pack's server and its author gets credit below.</p>
         <div class="row nowrap">
           <input id="borrow-url" type="url" placeholder="https://raw.githubusercontent.com/…/badges.json" spellcheck="false" aria-label="Pack link">
           <button class="btn" id="btn-borrow" type="button">Borrow</button>
@@ -170,7 +170,7 @@
         <label class="lbl" for="gist-token">GitHub token</label>
         <input id="gist-token" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_…">
         <div class="row" style="margin-top:10px">
-          <a class="btn" href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Chip" target="_blank" rel="noopener noreferrer">Create a token</a>
+          <a class="btn" href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Stream%20Badge" target="_blank" rel="noopener noreferrer">Create a token</a>
           <label class="row" style="gap:8px"><input type="checkbox" id="gist-remember"> Remember on this device</label>
           <button class="btn ghost" id="btn-forget" type="button">Forget token</button>
         </div>
@@ -179,7 +179,7 @@
       <div id="manual-box" class="box" hidden>
         <ol class="steps" style="margin-top:12px">
           <li>Click <em>Copy JSON &amp; open Gist</em> below. The pack is copied and gist.github.com opens in a new tab.</li>
-          <li>Paste it into the box, name the file <em>chip-badges.json</em>, choose <em>Create public gist</em>.</li>
+          <li>Paste it into the box, name the file <em>stream-badge.json</em>, choose <em>Create public gist</em>.</li>
           <li>Paste the gist's page address here to get the link for Nuvio.</li>
         </ol>
         <label class="lbl" for="raw-in">Gist page address</label>
@@ -265,7 +265,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="catalog.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>

@@ -315,7 +315,7 @@
     state.src = m;
     Array.prototype.forEach.call(document.querySelectorAll('#rx-src button'), function (b) { b.classList.toggle('on', b.dataset.m === m); });
     $('#rx-custombox').hidden = m !== 'custom';
-    $('#rx-srcnote').textContent = m === 'fmt' ? 'Streams are the sample streams rendered with the template saved in the Formatter builder (or its Detailed preset).' : 'Edit the text below or paste real stream text from your addon.';
+    $('#rx-srcnote').textContent = m === 'fmt' ? 'Streams are the built-in sample streams rendered with the Detailed template.' : 'Edit the text below or paste real stream text from your addon.';
     if (m === 'custom' && !state.custom.trim()) { state.custom = serialize(fmtStreams()); }
     $('#rx-custom').value = state.custom;
     lastKey = '';
