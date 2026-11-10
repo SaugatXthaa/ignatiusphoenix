@@ -37,7 +37,7 @@
   function blank(name) { return { name: name, sel: {}, avsel: {}, avoid: [], words: '', mode: 'any', avwords: '', raw: null }; }
   var state = { profiles: [blank('A')], active: 0, src: 'fmt', custom: '', order: [], playable: {} };
   function P() { return state.profiles[state.active]; }
-  function save() { lsSet('chip:rx', JSON.stringify({ profiles: state.profiles, active: state.active, src: state.src, custom: state.custom })); }
+  function save() { lsSet('chip:rx', JSON.stringify({ profiles: state.profiles, active: state.active, src: state.src, custom: state.custom, tab: state.tab })); }
   function sane(profiles) {
     return Array.isArray(profiles) && profiles.length && profiles.length <= 3 && profiles.every(function (p) { return p && typeof p === 'object' && p.sel && typeof p.sel === 'object'; });
   }
@@ -55,6 +55,7 @@
       if (s && sane(s.profiles)) {
         state.profiles = s.profiles.map(norm); state.active = Math.min(Math.max(+s.active || 0, 0), state.profiles.length - 1);
         state.src = s.src === 'custom' ? 'custom' : 'fmt'; state.custom = typeof s.custom === 'string' ? s.custom : '';
+        state.tab = typeof s.tab === 'string' ? s.tab : 'rx-start'; // Task 516: the tab follows the same store
       }
     } catch (e) {}
     return '';
@@ -307,9 +308,27 @@
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
     else { var t = el('textarea', { value: text }); document.body.append(t); t.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); done(ok); }
   }
-  function shareLink() {
-    var j = JSON.stringify({ profiles: state.profiles });
-    return location.origin + location.pathname + '#r=' + btoa(unescape(encodeURIComponent(j))).replace(/\+/g, '-').replace(/\//g, '_');
+  /* Task 516: the regex page uses the SAME tab law as the Badges page — real tab buttons
+     (Presets / Build / Pattern / Use it / Limits), ONE section visible at a time, the active
+     tab persisted in the chip:rx store. Old #rx-* deep links still land on their tab; in the
+     embed the switch is forwarded through the same phoenix-badge-anchor channel the Badges
+     page uses (the outer page scrolls, the content-sized iframe never does). */
+  var RX_TABS = ['rx-start', 'rx-build', 'rx-pattern', 'rx-how', 'rx-credits'];
+  function applyRxTab() {
+    if (RX_TABS.indexOf(state.tab) < 0) state.tab = 'rx-start';
+    Array.prototype.forEach.call(document.querySelectorAll('.sub.tabs button'), function (b) {
+      var on = b.dataset.tab === state.tab;
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', String(on));
+    });
+    RX_TABS.forEach(function (id) { var n = document.getElementById(id); if (n) n.hidden = id !== state.tab; });
+  }
+  function setRxTab(t) {
+    if (RX_TABS.indexOf(t) < 0) return;
+    state.tab = t;
+    applyRxTab(); save();
+    if (window.parent !== window) { try { window.parent.postMessage({ type: 'phoenix-badge-anchor', id: 'chip-top', top: 0 }, '*'); } catch (e) {} }
+    else window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   function setSrc(m) {
     state.src = m;
@@ -323,16 +342,21 @@
 
   function init() {
     var how = load();
+    // Task 516: an old #rx-* anchor deep link still opens its tab (the anchor scroll itself
+    // is gone — tabs replace anchors, the embed forwards the jump instead).
+    var hashTab = (location.hash.match(/^#(rx-[a-z]+)$/) || [])[1];
+    if (hashTab && RX_TABS.indexOf(hashTab) >= 0) state.tab = hashTab;
     $('#rx-words').addEventListener('input', function () { var p = P(); p.words = this.value; p.raw = null; update(); });
     $('#rx-wordmode').addEventListener('change', function () { var p = P(); p.mode = this.value; p.raw = null; update(); });
     $('#rx-avwords').addEventListener('input', function () { var p = P(); p.avwords = this.value; p.raw = null; update(); });
     $('#rx-out').addEventListener('input', function () { P().raw = this.value; update(true); });
     $('#rx-copy').onclick = function () { copy($('#rx-out').value, 'Pattern'); };
-    $('#rx-share').onclick = function () { copy(shareLink(), 'Link'); };
     $('#rx-clear').onclick = function () { var p = P(), n = p.name; state.profiles[state.active] = blank(n); renderBuild(); update(); };
     $('#rx-addprof').onclick = function () { var names = ['A', 'B', 'C'].filter(function (n) { return !state.profiles.some(function (p) { return p.name === n; }); }); state.profiles.push(blank(names[0] || 'D')); state.active = state.profiles.length - 1; renderBuild(); update(); };
     $('#rx-delprof').onclick = function () { state.profiles.splice(state.active, 1); state.active = 0; renderBuild(); update(); };
     Array.prototype.forEach.call(document.querySelectorAll('#rx-src button'), function (b) { b.onclick = function () { setSrc(b.dataset.m); update(); }; });
+    Array.prototype.forEach.call(document.querySelectorAll('.sub.tabs button'), function (b) { b.onclick = function () { setRxTab(b.dataset.tab); }; });
+    applyRxTab();
     $('#rx-custom').addEventListener('input', function () { state.custom = this.value; update(); });
     renderPresets(); renderBuild(); setSrc(state.src); update();
     if (how === 'shared') $('#rx-note').textContent = 'Loaded from a share link.';

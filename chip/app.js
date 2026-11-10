@@ -66,9 +66,12 @@ function normalize(s) {
   if (!FILL_STYLES.some(f => f[0] === s.fillStyle)) s.fillStyle = 'default';
   if (!hex6(s.accent)) s.accent = '#8fb4ff';
   if (!TABS.includes(s.tab)) s.tab = 'start'; // Task 514: additive field — old saved states land on Start
+  if (!Array.isArray(s.deletedGroups)) s.deletedGroups = []; // Task 516: additive — slide-deleted catalogues stay deleted
+  else s.deletedGroups = s.deletedGroups.filter(x => typeof x === 'string');
   const have = new Set(s.badges.map(b => b.id)), gh = new Set(s.groups.map(g => g.id));
   const del = new Set(s.deletedIds || []); // Task 513: owner-deleted catalog badges stay deleted across loads
-  C.groups.forEach(g => { if (!gh.has(g.id)) s.groups.push({ ...s.groups[0], id: g.id, name: g.name, open: false }); });
+  const delG = new Set(s.deletedGroups); // Task 516: owner-deleted catalog CATALOGUES stay deleted across loads
+  C.groups.forEach(g => { if (!gh.has(g.id) && !delG.has(g.id)) s.groups.push({ ...s.groups[0], id: g.id, name: g.name, open: false }); });
   C.badges.forEach(b => { if (!have.has(b.id) && !del.has(b.id)) s.badges.push({ ...b, base: true }); });
   return s;
 }
@@ -387,7 +390,20 @@ function renderCatalog() {
       el('button', { className: 'sq', type: 'button', title: 'Move category up', textContent: '↑', disabled: gi === 0, onclick: () => { swap(S.groups, gi, gi - 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
       el('button', { className: 'sq', type: 'button', title: 'Move category down', textContent: '↓', disabled: gi === S.groups.length - 1, onclick: () => { swap(S.groups, gi, gi + 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
       el('button', { className: 'sq', type: 'button', title: 'Rename category', 'aria-label': 'Rename category ' + g.name, textContent: '✎', onclick: () => { renameId = g.id; renderCatalog(); } }));
-    const sec = el('div', { className: 'grp', 'data-gid': g.id }, head);
+    const sec = el('div', { className: 'grp', 'data-gid': g.id });
+    // Task 516 (owner: "add this slide to delete feature from right to left only for
+    // categories options with confirm delete option to delete it"): the card is a two-layer
+    // slide unit — the red Delete panel sits BEHIND, the content slides left over it.
+    const delPanel = el('div', { className: 'grp-del' },
+      el('button', { className: 'btn danger', type: 'button', textContent: 'Delete', 'aria-label': 'Delete category ' + g.name,
+        onclick: () => confirmDialog({
+          title: 'Delete category?',
+          copy: `"${g.name}" and its ${all.length} badge${all.length === 1 ? '' : 's'} will be removed from your badge pack. This cannot be undone.`,
+          action: 'Delete', btn: delPanel, fn: () => delGroup(g),
+        }) }));
+    const inner = el('div', { className: 'grp-inner' }, head);
+    sec.append(delPanel, inner);
+    attachSwipe(inner); // AFTER the append — the swipe needs the .grp ancestor to exist
     if (open) {
       const commit = () => renderEditor();
       const gs = el('div', { className: 'grp-style' },
@@ -409,9 +425,9 @@ function renderCatalog() {
           el('button', { className: 'sq', type: 'button', title: 'Move up', textContent: '↑', disabled: idx === 0 || !!q, onclick: () => { swapIn(all, idx, idx - 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
           el('button', { className: 'sq', type: 'button', title: 'Move down', textContent: '↓', disabled: idx === all.length - 1 || !!q, onclick: () => { swapIn(all, idx, idx + 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
           el('button', { className: 'sq' + (S.sel === b.id ? ' on' : ''), type: 'button', title: 'Edit', textContent: '✎', onclick: () => { S.sel = b.id; renderCatalog(); renderEditor(); save(); jumpToEditor(); } }),
-          el('button', { className: 'sq', type: 'button', title: 'Delete badge', 'aria-label': 'Delete ' + b.n, textContent: '🗑', onclick: e => confirmDelete(b.n, e.currentTarget, () => delBadge(b)) })));
+          el('button', { className: 'sq sq-del', type: 'button', title: 'Delete badge', 'aria-label': 'Delete ' + b.n, textContent: '✕', onclick: e => confirmDelete(b.n, e.currentTarget, () => delBadge(b)) })));
       }
-      sec.append(el('div', { className: 'grp-body' }, gs, rows));
+      inner.append(el('div', { className: 'grp-body' }, gs, rows));
     }
     root.append(sec);
   });
@@ -530,7 +546,7 @@ function newCatalogue() {
   renameId = g.id;
   renderAll(); save();
   const node = document.querySelector(`.grp[data-gid="${g.id}"]`);
-  if (node && window.parent !== window) { try { window.parent.postMessage({ type: 'phoenix-badge-anchor', id: 'catalog', top: node.getBoundingClientRect().top + window.scrollY }, '*'); } catch (e) { /* parent gone */ } }
+  if (node && window.parent !== window) { try { const z = (typeof window.chipZoom === 'function') ? window.chipZoom() : 1; window.parent.postMessage({ type: 'phoenix-badge-anchor', id: 'catalog', top: (node.getBoundingClientRect().top + window.scrollY) * z }, '*'); } catch (e) { /* parent gone */ } }
   else if (node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function dupBadge(b) {
@@ -547,6 +563,74 @@ function delBadge(b) {
   if (b.base) (S.deletedIds ||= []).push(b.id);
   if (S.sel === b.id) S.sel = null;
   renderAll(); save();
+}
+function delGroup(g) {
+  // Task 516: the slide-to-delete CATEGORY delete (owner: "add this slide to delete feature
+  // from right to left only for categories options with confirm delete option to delete it").
+  // The group AND its badges leave the pack; base badge ids land in S.deletedIds (the
+  // Task-513 law — normalize() would otherwise resurrect them) and the group id lands in the
+  // additive S.deletedGroups list (v1 schema unchanged, old saved states load fine) so the
+  // catalogue does not come back on the next load either. Both Resets (the badges-section
+  // ↺ Reset and Start's Reset everything) restore deleted catalogues.
+  const idx = S.groups.indexOf(g); if (idx >= 0) S.groups.splice(idx, 1);
+  const gone = S.badges.filter(b => b.g === g.id);
+  S.badges = S.badges.filter(b => b.g !== g.id);
+  for (const b of gone) if (b.base) (S.deletedIds ||= []).push(b.id);
+  (S.deletedGroups ||= []).push(g.id);
+  if (S.sel && !B(S.sel)) S.sel = null;
+  renderAll(); save();
+  msg(`Category "${g.name}" deleted. Reset brings it back.`);
+}
+/* Task 516: the right-to-left slide gesture on a CATEGORY card. Pointer-event based (touch
+   and mouse), RIGHT-TO-LEFT ONLY (the owner's "from right to left only"): the content layer
+   slides left over the red Delete panel that sits behind it in .grp. Vertical scrolling stays
+   native (touch-action: pan-y on the card; the gesture is only claimed after it proves
+   horizontal — |dx| > |dy| past 8px), a dragged card never fires the row's toggle click
+   (capture-phase suppression), a release past the latch keeps the panel open, and any
+   re-render simply rebuilds the card closed. */
+function attachSwipe(slider) {
+  const DEL_W = 86, LATCH = 52;
+  let sx = 0, sy = 0, pid = null, locked = null, dx = 0, open = false, dragged = false;
+  const card = slider.closest('.grp');
+  const setX = x => { slider.style.transform = x ? `translateX(${x}px)` : ''; };
+  slider.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (slider.querySelector('.grp-rename')) return; // renaming — never steal the input's gesture
+    pid = e.pointerId; sx = e.clientX; sy = e.clientY; locked = null; dx = 0; dragged = false;
+  }, { passive: true });
+  slider.addEventListener('pointermove', e => {
+    if (pid === null || e.pointerId !== pid) return;
+    const mx = e.clientX - sx, my = e.clientY - sy;
+    if (locked === null) {
+      if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
+      locked = Math.abs(mx) > Math.abs(my) ? 'h' : 'v';
+      if (locked === 'h') { try { slider.setPointerCapture(pid); } catch (err) { /* detached */ } }
+    }
+    if (locked !== 'h') return;
+    dragged = Math.abs(mx) > 8;
+    dx = Math.max(-DEL_W - 12, Math.min(0, open ? -DEL_W + mx : mx)); // right-to-left only
+    setX(dx);
+  }, { passive: true });
+  const end = e => {
+    if (pid === null || e.pointerId !== pid) return;
+    if (locked === 'h') {
+      open = dx <= -LATCH;
+      setX(open ? -DEL_W : 0);
+      if (dragged) { // a horizontal drag must never also toggle the category open/closed
+        card.dataset.swipeSup = '1';
+        setTimeout(() => { delete card.dataset.swipeSup; }, 350);
+      }
+    }
+    pid = null; locked = null; dx = 0;
+  };
+  slider.addEventListener('pointerup', end, { passive: true });
+  slider.addEventListener('pointercancel', e => {
+    if (pid === null || e.pointerId !== pid) return;
+    open = false; setX(0); pid = null; locked = null; dx = 0;
+  }, { passive: true });
+  card.addEventListener('click', e => {
+    if (card.dataset.swipeSup) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
 }
 /* Task 514 (owner: "Use the same remove option that you have used in formatter saved sections
    for saved formats with confirmation as well — its not showing confirm delete"): the two-tap
@@ -605,7 +689,7 @@ function jumpToEditor() {
   // editor and preview inside the Badges tab (single column) there is no sticky side panel to
   // lean on anymore.
   const ed = $('#editor'); if (!ed) return;
-  if (window.parent !== window) { try { window.parent.postMessage({ type: 'phoenix-badge-anchor', id: 'editor', top: ed.getBoundingClientRect().top + window.scrollY }, '*'); } catch (e) { /* parent gone */ } }
+  if (window.parent !== window) { try { const z = (typeof window.chipZoom === 'function') ? window.chipZoom() : 1; window.parent.postMessage({ type: 'phoenix-badge-anchor', id: 'editor', top: (ed.getBoundingClientRect().top + window.scrollY) * z }, '*'); } catch (e) { /* parent gone */ } }
   else ed.scrollIntoView();
 }
 function resetBadge(b) {
@@ -1001,6 +1085,66 @@ const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return 
 const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* ignore */ } };
 const gistInfo = () => { try { return JSON.parse(lsGet('chip:gist') || 'null'); } catch (e) { return null; } };
 
+/* ---------- Task 516: the GitHub token NEVER lives in this browser ----------
+   Old builds kept a remembered token in localStorage ('chip:token') — a plaintext
+   secret at rest. The owner's law now mirrors the account password exactly: the
+   token may be remembered ONLY as a salted hash stored on the addon's server,
+   bound to the logged-in configuration account, and this browser keeps NOTHING.
+   The PARENT (configure.js) performs the authenticated server calls through the
+   phoenix-badge-token channel — the chip never learns the account UUID or
+   password. A hash cannot be turned back into the token, so a new visit pastes
+   the token again to publish — the same way a password is re-entered to log in.
+   Standalone /chip/ visits have no account to bind to, so the remember option
+   hides there and nothing is ever persisted. */
+let tokenReqSeq = 0;
+const tokenRpcWaiters = new Map();
+function tokenRpc(payload) {
+  return new Promise(resolve => {
+    if (!EMBED) return resolve({ error: 'standalone' });
+    const id = 'tk' + (++tokenReqSeq);
+    tokenRpcWaiters.set(id, resolve);
+    const bail = setTimeout(() => { if (tokenRpcWaiters.has(id)) { tokenRpcWaiters.delete(id); resolve({ error: 'timed out' }); } }, 15000);
+    try {
+      window.parent.postMessage({ type: 'phoenix-badge-token', id, ...payload }, '*');
+    } catch (e) { clearTimeout(bail); tokenRpcWaiters.delete(id); resolve({ error: 'parent gone' }); }
+  });
+}
+addEventListener('message', e => {
+  if (e.data && e.data.type === 'phoenix-badge-token' && tokenRpcWaiters.has(e.data.id)) {
+    const resolve = tokenRpcWaiters.get(e.data.id);
+    tokenRpcWaiters.delete(e.data.id);
+    resolve(e.data.res || {});
+  }
+  // Task 516: the parent pushes a status nudge whenever the account session changes
+  // (login / sign-out) so the remembered line never goes stale on a live embed.
+  if (e.data && e.data.type === 'phoenix-badge-token-status') {
+    tokenStatus().then(renderRemembered).catch(() => {});
+  }
+});
+async function tokenStatus() {
+  const res = await tokenRpc({ action: 'status' });
+  // Cross-device bonus of the server-side bookkeeping: the gist this account's
+  // badges live in is remembered WITH the hashed token, so a fresh browser can
+  // keep updating the same Gist. chip:gist holds only a gist id + login — never
+  // a secret — so keeping it in localStorage stays within the old envelope.
+  if (res && !res.error && res.remembered && res.gistId && !gistInfo()) {
+    lsSet('chip:gist', JSON.stringify({ id: res.gistId, login: res.login || '' }));
+  }
+  return res;
+}
+function renderRemembered(res) {
+  const line = $('#gist-remembered'); if (!line) return;
+  if (!res || res.error === 'standalone' || res.error === 'no-account') { line.hidden = true; return; }
+  if (res.error) { line.hidden = false; line.textContent = 'Could not reach the token store (' + res.error + '). Nothing was remembered.'; return; }
+  if (res.remembered) {
+    const gi = gistInfo();
+    line.hidden = false;
+    line.textContent = 'Remembered on your account' + (res.fp ? ' (token ····' + res.fp + ')' : '') +
+      '. Only the salted hash is stored — paste the token again to publish in a new visit.' +
+      (gi && gi.id ? ' Your pack lives in Gist ' + gi.id + '.' : '');
+  } else line.hidden = true;
+}
+
 function showUrl(url, note) {
   urlFor = $('#out').value; $('#url-out').value = url; $('#url-box').hidden = false;
   $('#url-note').textContent = note; renderExport(); $('#url-out').select();
@@ -1020,7 +1164,9 @@ function readyToUpload() {
 async function publishGist() {
   const token = $('#gist-token').value.trim();
   if (!token) return msg('Paste a GitHub token first. "Create a token" opens the right page.', true);
-  lsSet('chip:token', $('#gist-remember').checked ? token : null);
+  // Task 516: the token is NEVER written to this browser (the old plaintext
+  // chip:token remember is gone). Remembering = the parent stores a salted hash
+  // of the token on the logged-in account, exactly like the account password.
   const hdr = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
   const files = { 'chip-badges.json': { content: $('#out').value } };
   let g = gistInfo(), r;
@@ -1033,6 +1179,11 @@ async function publishGist() {
     if (!j.id || !login) throw new Error('unexpected reply from GitHub');
     lsSet('chip:gist', JSON.stringify({ id: j.id, login }));
     updateUrlUI(); msg('');
+    if ($('#gist-remember').checked) {
+      const res = await tokenRpc({ action: 'save', token, gistId: j.id, login });
+      renderRemembered(res && res.error ? res : { ...res, remembered: true, fp: res && res.fp, gistId: j.id, login });
+      if (res && res.error === 'no-account') msg('Published. Log in to the configuration UI to remember the token on your account.', false);
+    }
     const ver = j.history && j.history[0] && j.history[0].version;
     showUrl(`https://gist.githubusercontent.com/${login}/${j.id}/raw/${ver ? ver + '/' : ''}chip-badges.json`,
       'Public Gist. This link is pinned to this exact version, so Nuvio and GitHub cannot serve an older copy. After every Update Gist the link changes: copy the new one and import it (remove the old pack in Nuvio first).');
@@ -1055,8 +1206,10 @@ async function createUrl() {
   finally { btn.disabled = false; updateUrlUI(); }
 }
 
-/* ---------- save / share a setup ---------- */
-/* Only what differs from the built-in catalog is stored, so a share link stays short. */
+/* ---------- save / load a setup (Task 516: the share-link option is gone — only Save
+   setup + Load setup remain; the #setup= deep-link decoder below STAYS so links that are
+   already out in the wild keep working) ---------- */
+/* Only what differs from the built-in catalog is stored, so a save file stays small. */
 function packSetup(st) {
   const def = new Map(C.badges.map(b => [b.id, JSON.stringify({ ...b, base: true })]));
   const o = { ...st };
@@ -1078,16 +1231,7 @@ function unpackSetup(o) {
   list = list.filter(b => !del.has(b.id));
   return normalize({ ...fresh(), ...o, badges: list, titles: o.titles ?? C.samples.join('\n'), sel: null, q: '' });
 }
-const toB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
 const fromB64 = t => { const s = atob(t.replace(/-/g, '+').replace(/_/g, '/')), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
-async function encodeSetup(st) {
-  const raw = new TextEncoder().encode(JSON.stringify(packSetup(st)));
-  if (window.CompressionStream) {
-    const out = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer());
-    return 's.' + toB64(out);
-  }
-  return 'j.' + toB64(raw);
-}
 async function decodeSetup(t) {
   const [kind, data] = [t.slice(0, 2), t.slice(2)], bytes = fromB64(data);
   const u8 = kind === 's.' ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()) : bytes;
@@ -1098,13 +1242,6 @@ function useSetup(st) {
   $('#titles').value = S.titles; $('#search').value = '';
   $('#nround').checked = !!S.nround; $('#cards').classList.toggle('nround', !!S.nround);
   updateUrlUI(); renderAll(); save();
-}
-async function copyShareLink() {
-  try {
-    const url = location.href.split('#')[0] + '#setup=' + await encodeSetup(S);
-    const ok = await copyText(url);
-    msg(ok ? `Share link copied (${Math.round(url.length / 1024 * 10) / 10} KB). Anyone who opens it gets your setup.` : 'Could not copy. Try Save setup instead.', !ok);
-  } catch (e) { msg('Could not create a link: ' + e.message + '. Try Save setup instead.', true); }
 }
 function saveSetupFile() {
   const blob = new Blob([JSON.stringify({ chip: 'setup', ...packSetup(S) }, null, 1)], { type: 'application/json' });
@@ -1198,30 +1335,38 @@ function wire() {
   $('#btn-borrow').addEventListener('click', borrowUrl);
   $('#btn-borrow-paste').addEventListener('click', () => doBorrow($('#borrow-text').value, ''));
   $('#btn-unborrow').addEventListener('click', () => { S.badges.forEach(b => { if (b.borrowed) undoBorrow(b); }); delete S.borrow; renderAll(); save(); msg('Removed the borrowed images.'); });
-  $('#btn-share').addEventListener('click', copyShareLink);
   $('#btn-save').addEventListener('click', saveSetupFile);
   $('#setup-file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadSetupFile(f); });
   $('#btn-reset').addEventListener('click', () => {
     if (!confirm('Reset all badges, colors and custom badges?')) return;
     S = fresh(); artKey = JSON.stringify(S.design); artCache.clear(); reCache.clear(); $('#titles').value = S.titles; renderAll(); save(); msg('Reset.');
   });
-  /* Task 515 (owner: "add an option for reset on the top beside of badges, if user press the
-     reset then reset back to all changes to default — if deleted readd the default delete
-     badges, if added new badges then reset back"): the TOP-ROW Reset restores the FACTORY pack
-     (fresh()) — every deleted catalog badge returns, every added badge/custom catalogue/renamed
-     catalogue is gone, styles and fill choices revert — routed through the SAME confirmation
-     dialog pattern the deletes use (Task 514 law: destructive actions never fire bare). Under
-     the staging law the reset is itself an UNSAVED change: it survives tab switches in this
-     page session and reaches the committed store only through the configuration UI's Save. */
+  /* Task 515 + Task 516 (owner: "for reset option in badges section is only to reset the
+     badges sections options and settings only, not for other tabs, for other tab/everything
+     reset (which also include the badge section) it has already in the start section which is
+     working perfectly no need to do anything for that"): the TOP-ROW Reset is SCOPED to the
+     badges section — the factory badges and catalogues come back (deleted badges/catalogues
+     restored, added badges/custom catalogues/renames/category edits/per-category colors
+     reverted) while the STYLE tab (palette, fill style, designs, badge type, artwork set),
+     the START tab (titles) and the EXPORT tab keep every setting. Start's "Reset everything"
+     stays the full reset (fresh()) — untouched. Same confirmation dialog law (Task 514),
+     same staging law (Task 515): the reset is an UNSAVED change until the configuration
+     UI's Save. */
   $('#btn-reset-pack').addEventListener('click', (ev) => {
     confirmDialog({
-      title: 'Reset Stream Badge?',
-      copy: 'The whole badge pack returns to the default badges, catalogues and styles. This cannot be undone.',
+      title: 'Reset badges?',
+      copy: 'The badges section returns to the default badges and catalogues. Your style, titles and export settings are not touched. This cannot be undone.',
       action: 'Reset',
       btn: ev.currentTarget,
       fn: () => {
-        S = fresh(); artKey = JSON.stringify(S.design); artCache.clear(); reCache.clear();
-        $('#titles').value = S.titles; applyTab(); renderAll(); save(); msg('Pack reset to defaults.');
+        const p = PRESETS[S.preset] || PRESETS.ash;
+        S.groups = C.groups.map((g, i) => ({ id: g.id, name: g.name, ...presetFor(p, g.id), open: i === 0 }));
+        S.badges = C.badges.map(b => ({ ...b, base: true }));
+        S.deletedIds = []; S.deletedGroups = []; delete S.borrow;
+        S.sel = null; S.q = '';
+        $('#search').value = '';
+        reCache.clear();
+        renderAll(); save(); msg('Badges reset to defaults. Styles and other tabs kept.');
       },
     });
   });
@@ -1260,7 +1405,15 @@ function wire() {
   $('#btn-art').addEventListener('click', downloadArt);
   $('#btn-url').addEventListener('click', createUrl);
   document.querySelectorAll('#urlmode button').forEach(b => b.addEventListener('click', () => { S.urlMode = b.dataset.m; updateUrlUI(); save(); }));
-  $('#btn-forget').addEventListener('click', () => { lsSet('chip:token', null); lsSet('chip:gist', null); $('#gist-token').value = ''; $('#gist-remember').checked = false; updateUrlUI(); msg('Token forgotten. The next publish creates a new Gist.'); });
+  $('#btn-forget').addEventListener('click', async () => {
+    // Task 516: forget clears the SERVER-side salted hash (via the parent) plus the
+    // non-secret gist bookkeeping. The browser holds no token to clear — it never did
+    // under the new law.
+    const res = await tokenRpc({ action: 'forget' });
+    lsSet('chip:gist', null); $('#gist-token').value = ''; $('#gist-remember').checked = false;
+    renderRemembered(res && res.error ? res : { remembered: false });
+    updateUrlUI(); msg('Token forgotten. The next publish creates a new Gist.');
+  });
   $('#btn-url-copy').addEventListener('click', async () => { const i = $('#url-out'); i.select(); let ok = false; try { await navigator.clipboard.writeText(i.value); ok = true; } catch (e) { try { ok = document.execCommand('copy'); } catch (e2) { /* ignore */ } } msg(ok ? 'Copied the import URL.' : 'Copy failed. Select the link and copy it manually.', !ok); });
   $('#btn-raw-copy').addEventListener('click', async () => { const i = $('#raw-out'); if (!i.value) return msg('Get the link first.', true); i.select(); let ok = false; try { await navigator.clipboard.writeText(i.value); ok = true; } catch (e) { try { ok = document.execCommand('copy'); } catch (e2) { /* ignore */ } } msg(ok ? 'Copied the import link.' : 'Copy failed. Select the link and copy it manually.', !ok); });
   $('#btn-raw').addEventListener('click', () => {
@@ -1268,6 +1421,20 @@ function wire() {
     o.value = r || ''; if (!r) { o.placeholder = 'Not a Gist address. Paste the page address of your gist.'; msg('That does not look like a gist address (gist.github.com/you/…).', true); }
     if (r) { o.focus(); o.select(); }
   });
+  /* Task 516: standalone /chip/ visits have no configuration account to bind a remembered
+     token to — the remember option hides there (the input still works for one publish;
+     nothing is ever persisted). The Themes hover-glow radial rides one passive pointermove
+     delegation, gated by the look engine's data-look-glow attribute the parent writes. */
+  if (!EMBED) { const r = $('#gist-remember-row'); if (r) r.hidden = true; }
+  document.addEventListener('pointermove', e => {
+    if (document.documentElement.dataset.lookGlow !== 'on') return;
+    const t = e.target && e.target.closest && e.target.closest('.grp,.card,.box,.dlg,.lab,.cov,.preset');
+    if (!t) return;
+    const r = t.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    t.style.setProperty('--mx', ((e.clientX - r.left) / r.width * 100).toFixed(2) + '%');
+    t.style.setProperty('--my', ((e.clientY - r.top) / r.height * 100).toFixed(2) + '%');
+  }, { passive: true });
 }
 
 S = load();
@@ -1277,7 +1444,10 @@ $('#search').value = S.q = '';
 renderCredits();
 wire();
 applyTab(); // Task 514: honor the persisted tab before the first render
-{ const tk = lsGet('chip:token'); if (tk) { $('#gist-token').value = tk; $('#gist-remember').checked = true; } }
+// Task 516: NO token is pre-filled from storage — there is no stored token anywhere in
+// this browser under the new law. The embed asks the parent for the server-side
+// remembered state (a hash fingerprint + gist bookkeeping, never the token itself).
+if (EMBED) tokenStatus().then(renderRemembered).catch(() => {});
 updateUrlUI();
 renderAll();
 applyHash();

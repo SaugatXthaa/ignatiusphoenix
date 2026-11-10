@@ -1,13 +1,13 @@
 <!doctype html>
-<html lang="en" data-v="22">
+<html lang="en" data-v="23">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stream Badge · Auto-play regex builder for Nuvio</title>
 <meta name="description" content="Build and test the regex Nuvio uses to auto-select a stream. Tick what you want and what you never want, and see which stream Nuvio would play.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<script src="embed-bridge.js?v=22"></script>
-<link rel="stylesheet" href="style.css?v=22">
+<script src="embed-bridge.js?v=23"></script>
+<link rel="stylesheet" href="style.css?v=23">
 <link rel="stylesheet" href="formatter.css?v=18">
 <link rel="stylesheet" href="regex.css?v=17">
 </head>
@@ -18,7 +18,13 @@
     <div class="brand"><b>STREAM BADGE</b></div>
     <nav class="tools" aria-label="Tools"><a href="./"><b>Badges</b><small>Nuvio badge packs</small></a><a href="regex.html" aria-current="page"><b>Regex</b><small>Nuvio auto-play</small></a></nav>
   </div>
-  <nav class="sub" aria-label="On this page"><span class="here">Regex</span><a href="#rx-start">Presets</a><a href="#rx-build">Build</a><a href="#rx-pattern">Pattern</a><a href="#rx-how">Use it</a><a href="#rx-credits">Limits</a></nav>
+  <!-- Task 516 (owner: "for regex option use same tab layout system like for badges, for all
+       options. And remove regex tab text from before of the preset tab option"): the anchor
+       sub-nav and its "Regex" .here label are GONE — the SAME .sub.tabs tab toolbar the Badges
+       page uses (Task 514/515 law: real tab buttons, one section visible at a time, the
+       full-width equal-segment toolbar styling rides the shared .sub.tabs rules). The old
+       #rx-* anchors still work: a matching deep link opens its tab. -->
+  <nav class="sub tabs" role="tablist" aria-label="Regex sections"><button type="button" role="tab" data-tab="rx-start" aria-selected="true">Presets</button><button type="button" role="tab" data-tab="rx-build" aria-selected="false">Build</button><button type="button" role="tab" data-tab="rx-pattern" aria-selected="false">Pattern</button><button type="button" role="tab" data-tab="rx-how" aria-selected="false">Use it</button><button type="button" role="tab" data-tab="rx-credits" aria-selected="false">Limits</button></nav>
 </header>
 
 <main class="wrap">
@@ -64,7 +70,6 @@
       <textarea id="rx-out" rows="4" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
       <div class="row" style="margin-top:12px">
         <button class="btn solid" id="rx-copy" type="button">Copy pattern</button>
-        <button class="btn" id="rx-share" type="button">Copy share link</button>
         <button class="btn ghost" id="rx-clear" type="button">Clear</button>
       </div>
       <p class="hint" id="rx-note" aria-live="polite"></p>
@@ -120,6 +125,6 @@
 
 <script src="formatter-engine.js?v=18"></script>
 <script src="formatter-data.js?v=17"></script>
-<script src="regex.js?v=18"></script>
+<script src="regex.js?v=19"></script>
 </body>
 </html>

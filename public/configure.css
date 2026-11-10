@@ -109,6 +109,13 @@
         margin-bottom: var(--space-4);
       }
 
+      /* Task 516 (owner: "Also remove this small gap above of stream badge, badge and regex
+         options"): the topbar's 16px bottom margin reads as a floating dead strip above the
+         Stream Badge pane's FULL-BLEED embed box (the pane's .content has padding 0 there).
+         The flush class zeroes the margin ONLY while that pane is active — configure.js adds
+         it conditionally — so every other tab renders the topbar byte-identically. */
+      .topbar.topbar-flush { margin-bottom: 0; }
+
       .brand {
         display: inline-flex;
         align-items: center;

@@ -267,3 +267,81 @@ input[type=password]:focus{outline:2px solid var(--white);outline-offset:1px}
 .sublbl{margin:14px 0 6px;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim-d)}
 #fillstyle{display:flex;flex-wrap:wrap;max-width:100%}
 #fillstyle button{flex:1 1 auto}
+
+/* ════ Task 516: THE STREAM BADGE SECTION WEARS THE FULL THEMES ENGINE ════
+   The parent (configure.js applyChipTheme + chip/embed-bridge.js) forwards the
+   Themes-tab state the Task-513 color bridge did not cover yet: corner roundness,
+   text size, spacing, surface style, motion (+ speed), hover glow and the theme
+   CANVAS (bg color/gradient). Every rule below is gated on an attribute/var the
+   parent writes, so STANDALONE /chip/ visits and any pre-bridge embed render
+   byte-identically to before (defaults reproduce the old bytes exactly).
+   LAW (owner: "make it work for corner roundness for outer box, not for the
+   styles of badges and badges templates/boxes"): the theme radius rounds the
+   OUTER BOXES only — never the badge artwork (.badge/.badge-img/.pmini keep
+   their own corner law; the preview's Nuvio-rounding switch stays theme-free). */
+:root{ --boxR:0px; --chipFs:100; --chipPadV:24px; --chipGap:8px; --chipSpd:1; }
+/* corner roundness → outer boxes (full radius), controls (scaled, the dashboard's
+   own .72/.6 law). The !important matches the global square-corner rule above and
+   comes AFTER it, so these win. Badge artwork is deliberately absent. */
+html[data-look] .box,html[data-look] .grp,html[data-look] .card,html[data-look] .dlg,
+html[data-look] .cov,html[data-look] .lab,html[data-look] .lgrp,html[data-look] .health,
+html[data-look] .credits,html[data-look] .preset,html[data-look] .toast{
+  border-radius:var(--boxR,0px)!important}
+html[data-look] .btn,html[data-look] input,html[data-look] select,html[data-look] textarea,
+html[data-look] .seg,html[data-look] .toast.err{
+  border-radius:calc(var(--boxR,0px)*.6)!important}
+html[data-look] .sq,html[data-look] .col .sq{
+  border-radius:calc(var(--boxR,0px)*.5)!important}
+/* text size → the whole editor canvas scales (zoom keeps the px-based sheet intact;
+   100% = exactly the old bytes) */
+html[data-look] body{zoom:calc(var(--chipFs,100)*1%)}
+/* spacing → section padding + the grids' gaps follow Compact/Cozy/Roomy */
+html[data-look] .sec{padding:var(--chipPadV,24px) 20px}
+html[data-look] #presets,html[data-look] .pgrid,html[data-look] #cards{gap:var(--chipGap,8px)}
+/* surface style → the panel boxes wear Glass/Solid/Outline/Liquid exactly like the
+   dashboard's own cards (mirrored from configure.css, chip tokens substituted) */
+html[data-look][data-look-surf="solid"] .box,html[data-look][data-look-surf="solid"] .grp,
+html[data-look][data-look-surf="solid"] .card,html[data-look][data-look-surf="solid"] .dlg{
+  background:color-mix(in srgb,var(--bg) 90%,var(--text) 9%)}
+html[data-look][data-look-surf="glass"] .box,html[data-look][data-look-surf="glass"] .grp,
+html[data-look][data-look-surf="glass"] .card,html[data-look][data-look-surf="glass"] .dlg{
+  background:color-mix(in srgb,var(--text) 6%,transparent)}
+html[data-look][data-look-surf="outline"] .box,html[data-look][data-look-surf="outline"] .grp,
+html[data-look][data-look-surf="outline"] .card,html[data-look][data-look-surf="outline"] .dlg{
+  background:transparent}
+html[data-look][data-look-surf="liquid"] .box,html[data-look][data-look-surf="liquid"] .grp,
+html[data-look][data-look-surf="liquid"] .card,html[data-look][data-look-surf="liquid"] .dlg{
+  background:linear-gradient(145deg,color-mix(in srgb,var(--text) 13%,transparent),color-mix(in srgb,var(--text) 3%,transparent))}
+/* the theme CANVAS (backgrounds incl. custom gradients) reaches into the iframe */
+html[data-look] body{background:var(--chipBgC,var(--bg));background-image:var(--chipBgI,none)}
+/* hover glow — the same radial law as the dashboard's cards (app.js paints --mx/--my) */
+html[data-look-glow="on"] .grp,html[data-look-glow="on"] .card,html[data-look-glow="on"] .box{
+  position:relative}
+html[data-look-glow="on"] .grp::before,html[data-look-glow="on"] .card::before,
+html[data-look-glow="on"] .box::before{
+  content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+  background:radial-gradient(280px circle at var(--mx,50%) var(--my,0%),color-mix(in srgb,var(--white) 20%,transparent),transparent 70%);
+  opacity:0;transition:opacity .3s}
+html[data-look-glow="on"] .grp:hover::before,html[data-look-glow="on"] .card:hover::before,
+html[data-look-glow="on"] .box:hover::before,html[data-look-glow="on"] .grp:active::before,
+html[data-look-glow="on"] .card:active::before,html[data-look-glow="on"] .box:active::before{
+  opacity:1}
+/* motion — section entries animate exactly like the dashboard's pane children
+   (unhiding a .sec restarts the animation; speed rides --chipSpd) */
+@keyframes chipBreathe { 0% { opacity: 0; transform: translateY(28px) scale(.94); } 55% { opacity: 1; transform: translateY(-4px) scale(1.012); } 78% { transform: translateY(1px) scale(.998); } 100% { opacity: 1; transform: none; } }
+@keyframes chipSlide { from { opacity: 0; transform: translateX(-34px); } to { opacity: 1; transform: none; } }
+@keyframes chipPop { 0% { opacity: 0; transform: scale(.72); } 60% { opacity: 1; transform: scale(1.04); } 100% { transform: none; } }
+@keyframes chipBlur { from { opacity: 0; filter: blur(14px); transform: translateY(16px); } to { opacity: 1; filter: none; transform: none; } }
+@keyframes chipFade { from { opacity: 0; } to { opacity: 1; } }
+html[data-look-anim="breathe"] .main .sec:not([hidden]){animation:chipBreathe calc(.85s*var(--chipSpd,1)) cubic-bezier(.22,.9,.28,1) backwards}
+html[data-look-anim="slide"] .main .sec:not([hidden]){animation:chipSlide calc(.6s*var(--chipSpd,1)) cubic-bezier(.22,.9,.28,1) backwards}
+html[data-look-anim="pop"] .main .sec:not([hidden]){animation:chipPop calc(.55s*var(--chipSpd,1)) cubic-bezier(.22,.9,.28,1) backwards}
+html[data-look-anim="blur"] .main .sec:not([hidden]){animation:chipBlur calc(.6s*var(--chipSpd,1)) cubic-bezier(.22,.9,.28,1) backwards}
+html[data-look-anim="fade"] .main .sec:not([hidden]){animation:chipFade calc(.5s*var(--chipSpd,1)) ease backwards}
+
+/* ════ Task 516: the category slide-to-delete two-layer card ════ */
+.grp{position:relative;overflow:hidden}
+.grp-inner{position:relative;z-index:1;background:var(--panel);transition:transform .18s ease;touch-action:pan-y}
+.grp-inner[style*="translateX"]{transition:none}
+.grp-del{position:absolute;top:0;right:0;bottom:0;width:86px;display:flex;align-items:center;justify-content:center;z-index:0}
+.grp-del .btn.danger{height:calc(100% - 12px);min-height:40px;max-height:64px;padding:0 14px}

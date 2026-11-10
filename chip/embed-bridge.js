@@ -37,13 +37,40 @@
         '--text': parentTok('--text'), '--mut': sub,
         '--white': parentTok('--accent'), '--ink': '#111827',
         '--dim-a': sub, '--dim-b': sub, '--dim-c': '#111827', '--dim-d': sub, '--dim-e': sub, '--dim-f': parentTok('--muted'),
+        /* Task 516: the REST of the Themes engine — corner roundness (--lk-radius → the
+           OUTER-box radius law in style.css), text size (--lk-fs), spacing (--lk-pad /
+           --lk-gap), animation speed, and the theme canvas (--lk-bgc / --lk-bgimg). The
+           style.css defaults reproduce the old bytes, so a missed forward changes nothing. */
+        '--boxR': parentTok('--lk-radius'), '--chipFs': parentTok('--lk-fs'),
+        '--chipPadV': parentTok('--lk-pad'), '--chipGap': parentTok('--lk-gap'),
+        '--chipSpd': parentTok('--lk-anim-spd'),
+        '--chipBgC': parentTok('--lk-bgc'), '--chipBgI': parentTok('--lk-bgimg'),
       };
       for (const [k, v] of Object.entries(map)) if (v) document.documentElement.style.setProperty(k, v);
       try {
+        const pd = window.parent.document.documentElement;
+        /* Task 516: the surface style / motion / glow ride the same data-attributes the
+           dashboard's own look CSS keys on. */
+        if (pd.dataset.look) document.documentElement.dataset.look = 'on';
+        if (pd.dataset.lookSurf) document.documentElement.dataset.lookSurf = pd.dataset.lookSurf;
+        if (pd.dataset.lookAnim) document.documentElement.dataset.lookAnim = pd.dataset.lookAnim;
+        if (pd.dataset.lookGlow) document.documentElement.dataset.lookGlow = pd.dataset.lookGlow;
         const bf = getComputedStyle(window.parent.document.body).fontFamily;
         if (bf) document.documentElement.style.setProperty('--sans', bf);
       } catch (e) { /* parent unreachable — chip defaults stay */ }
     }
+    /* Task 516 — ZOOM AWARENESS: the Themes text-size law scales this document with
+       body{zoom:var(--chipFs)}. Every px value this bridge exchanges with the parent
+       (the content height, the anchor offsets, the visible band) is measured in THIS
+       document's (zoomed) CSS px while the parent lives in unzoomed px — so the raw
+       numbers are converted with chipZoom() at every crossing. At the default 100%
+       zoom this is exactly 1 and every value is byte-identical to the old behaviour. */
+    try {
+      window.chipZoom = () => {
+        try { const z = parseFloat(getComputedStyle(document.body).zoom); return Number.isFinite(z) && z > 0 ? z : 1; }
+        catch (e) { return 1; }
+      };
+    } catch (e) { /* never blocks the bridge */ }
     /* 4 — VISIBLE BAND (Task 514): position:fixed inside a content-sized embed is pinned to
        the WHOLE iframe document (several thousand px), so fixed toasts/dialogs land off-screen
        — exactly why the Task-513 confirm toast never showed. chipBand() returns the band of
@@ -56,19 +83,25 @@
         try {
           const fe = window.frameElement;
           if (!fe || window.parent === window) return null;
-          return { top: -fe.getBoundingClientRect().top, height: window.parent.innerHeight };
+          /* Task 516: the parent-px band is converted into THIS document's (zoomed) px. */
+          const z = (typeof window.chipZoom === 'function') ? window.chipZoom() : 1;
+          return { top: -fe.getBoundingClientRect().top / z, height: window.parent.innerHeight / z };
         } catch (e) { return null; }
       };
     } catch (e) { /* never blocks the bridge */ }
     /* 3 — forward in-page anchor jumps to the parent (top is made document-absolute by adding
-       this window's own scrollY, which is non-zero only while the first-paint fallback is up). */
+       this window's own scrollY, which is non-zero only while the first-paint fallback is up;
+       Task 516: converted out of this document's zoomed px into parent px). */
     document.addEventListener('click', (e) => {
       const a = e.target && e.target.closest && e.target.closest('a[href^="#"]');
       if (!a) return;
       const t = document.getElementById(decodeURIComponent(a.getAttribute('href').slice(1)));
       if (!t) return;
       e.preventDefault();
-      try { window.parent.postMessage({ type: 'phoenix-badge-anchor', id: t.id, top: t.getBoundingClientRect().top + window.scrollY }, '*'); } catch (err) {}
+      try {
+        const z = (typeof window.chipZoom === 'function') ? window.chipZoom() : 1;
+        window.parent.postMessage({ type: 'phoenix-badge-anchor', id: t.id, top: (t.getBoundingClientRect().top + window.scrollY) * z }, '*');
+      } catch (err) {}
     }, true);
   }
 
@@ -79,7 +112,10 @@
     if (!EMBED) return;
     const b = document.body;
     if (!b) return;
-    const h = Math.max(0, Math.ceil(b.getBoundingClientRect().bottom + window.scrollY));
+    /* Task 516: the measured height is converted out of this document's (zoomed) px into
+       parent px — at zoom 1 the factor is exactly 1 (old bytes). */
+    const z = (typeof window.chipZoom === 'function') ? window.chipZoom() : 1;
+    const h = Math.max(0, Math.ceil((b.getBoundingClientRect().bottom + window.scrollY) * z));
     if (h === posted) return;
     posted = h;
     try { window.parent.postMessage({ type: 'phoenix-badge-height', height: h }, '*'); } catch (e) { /* parent navigated away */ }

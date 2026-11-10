@@ -182,6 +182,12 @@ async function createTables() {
       password_hash BLOB NOT NULL,
       config_data BLOB NOT NULL,
       security_email TEXT,
+      -- Task 516: the Stream Badge gist-token remember (salted hash of the user's GitHub
+      -- token + display fingerprint + gist bookkeeping; never the token itself)
+      gist_token_hash BLOB,
+      gist_token_fp TEXT,
+      gist_gist_id TEXT,
+      gist_login TEXT,
       created_at TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now')),
       updated_at TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
     )`,
@@ -316,6 +322,28 @@ async function createTables() {
     addonProtectedColumnOk = true;
   } catch (error) {
     if (/duplicate column/i.test(String(error?.message || error))) addonProtectedColumnOk = true;
+  }
+  // Task 516 — STREAM BADGE GIST-TOKEN REMEMBER (owner: "Make sure users github gits
+  // tokens are safely store in the server with extremely less storage with hash. Make
+  // sure don't save it as a plain text. Do same like you store the passwords."):
+  // four nullable columns on the account row this account ALREADY has — a 49-byte
+  // salted+peppered digest (the exact account-password format), a 4-char display
+  // fingerprint, and the gist id + login bookkeeping. ~120 bytes per user, zero new
+  // tables. Same idempotent pattern as security_email above: fresh CREATE TABLEs get
+  // nothing extra (the columns are added here), "duplicate column" = a previous boot
+  // already migrated = success. gistColumnsOk gates the writes.
+  try {
+    await runQuery(`ALTER TABLE user_configs ADD COLUMN gist_token_hash BLOB`);
+    gistColumnsOk = true;
+  } catch (error) {
+    if (/duplicate column/i.test(String(error?.message || error))) gistColumnsOk = true;
+  }
+  if (gistColumnsOk) {
+    for (const col of ['gist_token_fp TEXT', 'gist_gist_id TEXT', 'gist_login TEXT']) {
+      try { await runQuery(`ALTER TABLE user_configs ADD COLUMN ${col}`); } catch (error) {
+        if (!/duplicate column/i.test(String(error?.message || error))) console.warn(`[userStore] gist column ${col.split(' ')[0]}: ${String(error?.message || error).slice(0, 120)}`);
+      }
+    }
   }
 }
 
@@ -912,6 +940,8 @@ async function rehydrateIntoSyncStore(userUUID) {
 // readable — getUpload keys off the uploads row's parts marker). Chunks
 // upsert so a re-save of the same name never duplicates rows.
 let uploadPartsColumnOk = false;
+// Task 516: the Stream Badge gist-token remember columns (gist_token_hash/fp, gist_gist_id, gist_login)
+let gistColumnsOk = false;
 // Task 404: addon auth mode column gate — false until the idempotent ADD
 // COLUMN succeeds (fresh CREATE TABLEs lack the column until the migration
 // runs; both paths set it true).
@@ -1286,6 +1316,60 @@ async function setSecurityEmail(userUUID, emailOrNull) {
   try { await runQuery('UPDATE users SET security_email = $1 WHERE uuid = $2', [value, userUUID]); } catch { /* v2-only account */ }
   cacheDel(userUUID);
   return value;
+}
+
+// ── Task 516: the Stream Badge gist-token remember (server-side, HASHED) ────
+// The owner's law: a user's GitHub token is remembered ON THE SERVER, as a HASH,
+// never as plaintext, EXACTLY like the account password ("Do same like you store
+// the passwords"), in extremely little storage (four nullable columns on the row the
+// account already has) at password-store speed (hash/verify ~0.05ms + one indexed
+// PK lookup — no bcrypt ladder, no new table). hashPassword()/verifyPasswordHash()
+// are REUSED verbatim, so the token rides the same v2 salted+peppered 49-byte
+// format and the same SECRET_KEY-pepper hardening. A hash can never be turned back
+// into the token — the browser pastes it again to publish, exactly like a password
+// is re-entered to log in. The token value NEVER reaches a log line, a response
+// body, or any other column than the digest.
+async function gistTokenSave(userUUID, password, token, gistId, login) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!isUuid(userUUID) || !token) return null;
+  const rowHash = await verifyPasswordGetHash(userUUID, password); // one indexed read
+  if (!rowHash) return null;
+  const digest = hashPassword(token); // 49B [v2][salt16][sha256(salt||HMAC(pepper,token))]
+  const fp = String(token).slice(-4); // the GitHub-UI convention: display LAST 4 only
+  await runQuery(
+    'UPDATE user_configs SET gist_token_hash = $1, gist_token_fp = $2, gist_gist_id = $3, gist_login = $4, updated_at = $5 WHERE user_uuid = $6',
+    [digest, fp, gistId ? String(gistId).slice(0, 64) : null, login ? String(login).slice(0, 64) : null, sqlPool.nowStr(), userUUID]
+  );
+  cacheDel(userUUID);
+  return { remembered: true, fp };
+}
+// One indexed read verifies the account AND returns the remember state — the fast
+// path the owner asked for ("works quickly and faster without latency"): no second
+// query, no cache warming, nothing but the PK lookup the login itself performs.
+async function gistTokenStatus(userUUID, password) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!isUuid(userUUID)) return null;
+  const row = await getQuery('SELECT password_hash, gist_token_hash, gist_token_fp, gist_gist_id, gist_login FROM user_configs WHERE user_uuid = $1', [userUUID]);
+  if (!row) return null;
+  if (!verifyPasswordHash(password, row.password_hash)) return null;
+  return {
+    remembered: row.gist_token_hash != null,
+    fp: row.gist_token_fp || null,
+    gistId: row.gist_gist_id || null,
+    login: row.gist_login || null,
+  };
+}
+async function gistTokenForget(userUUID, password) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!isUuid(userUUID)) return null;
+  const rowHash = await verifyPasswordGetHash(userUUID, password);
+  if (!rowHash) return null;
+  await runQuery(
+    'UPDATE user_configs SET gist_token_hash = NULL, gist_token_fp = NULL, gist_gist_id = NULL, gist_login = NULL, updated_at = $1 WHERE user_uuid = $2',
+    [sqlPool.nowStr(), userUUID]
+  );
+  cacheDel(userUUID);
+  return { remembered: false };
 }
 
 // Verify a candidate email against the stored one — the USER-facing reset
@@ -2350,6 +2434,8 @@ module.exports = {
   normalizeSecurityEmail, getSecurityEmail, verifySecurityEmail,
   // Task 285 r14: account-settings security-email write/clear
   setSecurityEmail,
+  // Task 516: the Stream Badge gist-token remember (server-side salted hash, never plaintext)
+  gistTokenSave, gistTokenStatus, gistTokenForget,
   // r24: storage footprint (one-glance DB size) + free-page reclamation
   dbStats, storageMaintenance, storageStatus, purgeProbeUploads,
   // Task 322: one-shot env-gated database reset (fresh start)

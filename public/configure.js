@@ -4811,8 +4811,25 @@ function App() {
       set("--white", tok("--accent")); set("--ink", "#111827");
       set("--dim-a", tok("--subtle")); set("--dim-b", tok("--subtle")); set("--dim-c", "#111827");
       set("--dim-d", tok("--subtle")); set("--dim-e", tok("--subtle")); set("--dim-f", tok("--muted"));
+      // Task 516 (owner: "Also make it work all the themes options and settings in stream badge
+      // section, also make it work for corner roundness for outer box"): the REST of the Themes
+      // engine rides the same bridge — corner roundness (--lk-radius → the chip's OUTER-box
+      // radius law; the badge artwork keeps its own corner law chip-side), text size, spacing,
+      // animation speed and the theme canvas (incl. custom gradients). The chip's stylesheet
+      // defaults reproduce the old bytes, so a missed forward changes nothing.
+      set("--boxR", tok("--lk-radius")); set("--chipFs", tok("--lk-fs"));
+      set("--chipPadV", tok("--lk-pad")); set("--chipGap", tok("--lk-gap"));
+      set("--chipSpd", tok("--lk-anim-spd"));
+      set("--chipBgC", tok("--lk-bgc")); set("--chipBgI", tok("--lk-bgimg"));
       const bodyFont = getComputedStyle(document.body).fontFamily;
       if (bodyFont) doc.documentElement.style.setProperty("--sans", bodyFont);
+      // Task 516: surface style / motion / hover glow ride the SAME data-attributes the
+      // dashboard's own look CSS keys on — the chip stylesheet mirrors those selectors.
+      const de = document.documentElement, chipDe = doc.documentElement;
+      chipDe.dataset.look = de.dataset.look || "on";
+      if (de.dataset.lookSurf) chipDe.dataset.lookSurf = de.dataset.lookSurf; else delete chipDe.dataset.lookSurf;
+      if (de.dataset.lookAnim) chipDe.dataset.lookAnim = de.dataset.lookAnim; else delete chipDe.dataset.lookAnim;
+      if (de.dataset.lookGlow) chipDe.dataset.lookGlow = de.dataset.lookGlow; else delete chipDe.dataset.lookGlow;
     };
     applyChipTheme();
     const t1 = window.setTimeout(applyChipTheme, 400);
@@ -4820,6 +4837,53 @@ function App() {
     const t3 = window.setTimeout(applyChipTheme, 3200);
     return () => { window.clearTimeout(t1); window.clearTimeout(t2); window.clearTimeout(t3); };
   }, [badgesMounted, theme, look, activeTab]);
+
+  // ── Task 516: the Stream Badge token-remember RPC ──────────────────────
+  // The chip NEVER learns the account UUID/password: it posts {type:"phoenix-badge-token",
+  // id, action: save|status|forget, token?, gistId?, login?} and THIS parent performs the
+  // authenticated /api/account/gist-token call with the logged-in session, replying
+  // {id, res} to e.source. The server stores ONLY a salted hash of the token — the exact
+  // 49-byte salted+peppered digest the account password uses (userStore.cjs) — plus a 4-char
+  // fingerprint and the gist bookkeeping. The token itself is never persisted anywhere
+  // (owner: "Make sure users github gits tokens are safely store in the server with extremely
+  // less storage with hash. Make sure don't save it as a plain text. Do same like you store
+  // the passwords. But make sure it works quickly and faster without latency and slow.").
+  // Signed out (or standalone chip) the reply is {error:"no-account"} and the chip hides the
+  // remember option's status line — no server identity, no storage.
+  useEffect(() => {
+    if (!badgesMounted) return;
+    let alive = true;
+    const onTokMsg = async (e) => {
+      if (e.origin !== window.location.origin) return;
+      if (!e.data || e.data.type !== "phoenix-badge-token" || !e.data.id) return;
+      let res;
+      try {
+        if (!accountRef.current?.uuid || !account.password) res = { error: "no-account" };
+        else {
+          const body = { uuid: accountRef.current.uuid, password: account.password, addonPassword: accountAddonPassword || undefined, action: e.data.action };
+          if (e.data.action === "save") {
+            body.token = String(e.data.token || "");
+            if (e.data.gistId) body.gistId = String(e.data.gistId);
+            if (e.data.login) body.login = String(e.data.login);
+          }
+          const r = await fetch("/api/account/gist-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+          const j = await r.json().catch(() => ({}));
+          res = r.ok ? j : { error: j.error || ("HTTP " + r.status) };
+        }
+      } catch { res = { error: "network" }; }
+      if (!alive) return;
+      try { e.source?.postMessage?.({ type: "phoenix-badge-token", id: e.data.id, res }, window.location.origin); } catch { /* frame gone */ }
+    };
+    window.addEventListener("message", onTokMsg);
+    return () => { alive = false; window.removeEventListener("message", onTokMsg); };
+  }, [badgesMounted, account.password, accountAddonPassword]);
+
+  // Task 516: when the session changes (login / sign-out) the already-booted chip learns the
+  // new remembered-state with one push (the chip re-asks through the RPC above).
+  useEffect(() => {
+    if (!badgesMounted) return;
+    try { document.querySelector(".badges-embed-host iframe")?.contentWindow?.postMessage({ type: "phoenix-badge-token-status" }, window.location.origin); } catch { /* frame not ready */ }
+  }, [badgesMounted, account.password, accountAddonPassword]);
 
   // Task 471 prewarm: ~3s after the dashboard mounts (consent gate included —
   // hooks run regardless of the gate's early return), the persistent embed
@@ -9212,7 +9276,13 @@ function App() {
 
     // ── main column ──
     h("div", { className: "main-col" },
-      h("header", { className: "topbar" },
+      // Task 516 (owner: "Also remove this small gap above of stream badge, badge and regex
+      // options"): on the Stream Badge pane the topbar's 16px bottom margin reads as a
+      // floating dead strip above the FULL-BLEED embed box (every other pane has its own
+      // padding there, so the margin is invisible elsewhere — the Status pane is untouched).
+      // The flush class only zeroes the margin while THIS pane is active; every other tab
+      // renders the topbar byte-identically.
+      h("header", { className: "topbar" + (activeTab === "streambadges" ? " topbar-flush" : "") },
         h("div", { className: "topbar-left" },
           h("button", { className: "topbar-hamburger", onClick: () => setMobileOpen((v) => !v), "aria-label": "Toggle navigation", "aria-expanded": mobileOpen },
             h(Menu, { size: 18 }),
@@ -11337,7 +11407,7 @@ function App() {
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
         h("div", { className: "badges-embed-box" },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=515`),
+            src: (badgesSrcRef.current ||= `/chip/?v=516`),
             title: "Stream Badge editor",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),
