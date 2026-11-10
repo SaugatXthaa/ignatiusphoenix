@@ -9848,7 +9848,7 @@ function App() {
                     previewFieldTab === "source" ? [
                       scenarioInput("", "filename", "Filename", "Feeds {stream.filename} — parsed for resolution and file facts", { always: true }),
                       scenarioInput("", "folderName", "Folder name", "Feeds {stream.folderName}", { always: true }),
-                      h("p", { key: "srcnote", style: { gridColumn: "1 / -1", margin: "0", color: "var(--subtle)", fontSize: "0.76rem" } }, "Both names are treated exactly as a real stream's file and folder names. Everything they and the parser produce is on the Parsed File tab."),
+                      h("p", { key: "srcnote", style: { gridColumn: "1 / -1", margin: "0", color: "var(--subtle)", fontSize: "0.76rem", overflowWrap: "anywhere" } }, "Both names are treated exactly as a real stream's file and folder names. Everything they and the parser produce is on the Parsed File tab."),
                     ]
                     : previewFieldTab === "stream" ? [
                       scenarioSelect("", "type", "Stream type", PREVIEW_STREAM_TYPES.map((t) => [t, t.charAt(0).toUpperCase() + t.slice(1)])),
@@ -9906,7 +9906,7 @@ function App() {
                     : previewFieldTab === "tracks" ? [
                       scenarioInput("", "audioTracks", "Audio tracks", "lang:tag:channels:flags — flags: default/commentary/dub/original/visualImpaired — {stream.audioTracks}"),
                       scenarioInput("", "subtitleTracks", "Subtitle tracks", "lang:title:flags — flags: forced/hearingImpaired/default/commentary — {stream.subtitleTracks}"),
-                      h("p", { key: "tracknote", style: { gridColumn: "1 / -1", margin: "0", color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } },
+                      h("p", { key: "tracknote", style: { gridColumn: "1 / -1", margin: "0", color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5, overflowWrap: "anywhere" } },
                         "Track lists power ::where / ::pluck / ::each — e.g. {stream.subtitleTracks::where('forced')::pluck('lang')::languageEmoji::join(' ')} or {stream.audioTracks::each(\"{track.lang::languageCode} {track.tag} {track.channels}\")::join(' | ')}"),
                     ]
                     : previewFieldTab === "release" ? [
@@ -11407,7 +11407,7 @@ function App() {
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
         h("div", { className: "badges-embed-box" },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=519`),
+            src: (badgesSrcRef.current ||= `/chip/?v=520`),
             title: "Stream Badge editor",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),

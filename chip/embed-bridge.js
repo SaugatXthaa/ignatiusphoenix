@@ -45,6 +45,11 @@
         '--chipPadV': parentTok('--lk-pad'), '--chipGap': parentTok('--lk-gap'),
         '--chipSpd': parentTok('--lk-anim-spd'),
         '--chipBgC': parentTok('--lk-bgc'), '--chipBgI': parentTok('--lk-bgimg'),
+        /* Task 520: the Themes HEAD font rides too — the dashboard's h2-class
+           headings wear --lk-font-head while the chip's h2 labels inherited
+           the body font, so a Sora/Manrope/Fredoka pick looked different
+           inside the editor than everywhere else. Same-to-same parity. */
+        '--chipHead': parentTok('--lk-font-head'),
       };
       for (const [k, v] of Object.entries(map)) if (v) document.documentElement.style.setProperty(k, v);
       try {
@@ -59,6 +64,21 @@
         if (bf) document.documentElement.style.setProperty('--sans', bf);
       } catch (e) { /* parent unreachable — chip defaults stay */ }
     }
+    /* Task 520 — the ONE-SHOT motion latch (owner: the badge↔regex switch and every
+       tab/options move felt "too slow"): the Themes entry animation replayed on EVERY
+       tab re-entry (each .sec unhides per switch). The first run of each section latches
+       .anim-done (style.css kills further replays); when the parent flips the motion
+       STYLE the latch clears so the new move still plays once. Delegated + observed, so
+       BOTH chip pages (badges + regex) get it from this shared script. */
+    document.addEventListener('animationend', (ev) => {
+      const sec = ev.target && ev.target.closest && ev.target.closest('.main .sec');
+      if (sec) sec.classList.add('anim-done');
+    }, true);
+    try {
+      new MutationObserver(() => {
+        document.querySelectorAll('.main .sec.anim-done').forEach((n) => n.classList.remove('anim-done'));
+      }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-look-anim'] });
+    } catch (e) { /* observer optional */ }
     /* Task 516 — ZOOM AWARENESS: the Themes text-size law scales this document with
        body{zoom:var(--chipFs)}. Every px value this bridge exchanges with the parent
        (the content height, the anchor offsets, the visible band) is measured in THIS

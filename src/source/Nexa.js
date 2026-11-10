@@ -102,13 +102,21 @@ const RESULT_TTL_MS = 5 * 60 * 1000;      // token-bound payload URLs
 const ANILIST_TTL_MS = 24 * 60 * 60 * 1000;
 const UPDATE_CACHE_DIR = '/tmp/nexa-runtime';
 
-// ── provider runtime loader (vendored + self-updating) ─────────────────────
-// The module instance is { sourcesAbi, configVersion, catalogue, plan, open }.
-// plan()/open() are synchronous WASM calls (cheap, no network). The module
-// import is cached per file URL; versioned filenames make an updated runtime
-// a fresh import naturally.
-
-let runtimeState = null; // { inst, configVersion, checkedAt }
+// ── provider runtime loader (vendored + self-updating, ABI-aware — Task 520) ─
+// The site's plane moved to ABI 3 (measured 2026-11-10: runtime.json →
+// { abi:3, configVersion:34, wasm sources.b74604fb.wasm }; the old abi-2
+// envelopes now answer 400 BAD_ENVELOPE from every egress). The abi-3
+// contract adds a SESSION: inst.handshake(ticket) → sealed bytes → POST
+// /v1/session → 200 response bytes → inst.accept(bytes) → plan() armed.
+// The playlist POST itself keeps the same shape (octet-stream envelope,
+// origin+referer), answers 200 open-bytes / 401 session-expired / 409
+// version-bump / 404 NO_STREAM / 502 upstream / 429 rate-limit, and
+// inst.open(ENTRY, bytes) now takes the whole planned entry (abi-2 took the
+// bare codename). The instance no longer exposes configVersion() — the
+// runtime.json value is authoritative. Decoded from the site's own host
+// chunk (ZAvKPKWu.js) + verified end-to-end from Node: handshake(null) →
+// session 200/92B → accept → plan 9 servers → open real/placeholder.
+let runtimeState = null; // { inst, abi, configVersion, checkedAt }
 let runtimeRefresh = null; // in-flight refresh promise (single-flight)
 
 function runtimeFetch(url, timeout, asBuffer = false) {
@@ -132,6 +140,35 @@ async function instantiateModule(mjsPath, wasmBytes) {
   return inst;
 }
 
+/* Task 520: the abi-3 session law. Establish (or re-establish after a 401)
+   exactly the way the site's host does: handshake(null) — the ticket is a
+   puzzle artifact the site itself passes as null when absent — POST the
+   sealed bytes to /v1/session, feed the 200 body to inst.accept(). Returns
+   true only when hasSession() confirms. Never throws. */
+async function ensureSession(inst) {
+  try {
+    if (typeof inst.hasSession === 'function' && inst.hasSession()) return true;
+    if (typeof inst.handshake !== 'function' || typeof inst.accept !== 'function') return false;
+    const sealed = await inst.handshake(null);
+    const res = await fetch(`${SOURCES_ORIGIN}/v1/session`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream' },
+      body: Buffer.from(sealed),
+      signal: AbortSignal.timeout(PLAN_POST_TIMEOUT + 7_000),
+    });
+    if (res.status !== 200) {
+      console.log(`[nexa] session POST ${res.status} — lanes will answer 401 until it recovers`);
+      return false;
+    }
+    const ok = inst.accept(new Uint8Array(await res.arrayBuffer())) === true;
+    if (!ok) console.log('[nexa] session accept rejected — plane refused this client handshake');
+    return ok;
+  } catch (e) {
+    console.log(`[nexa] session establish failed (${e?.message || e})`);
+    return false;
+  }
+}
+
 async function loadRuntime(force = false) {
   const now = Date.now();
   if (!force && runtimeState && now - runtimeState.checkedAt < RUNTIME_POLL_MS) {
@@ -142,7 +179,10 @@ async function loadRuntime(force = false) {
     try {
       const cfg = await runtimeFetch(RUNTIME_URL, 5_000).then((t) => JSON.parse(t));
       const cv = Number(cfg?.configVersion);
-      const fresh = Number.isFinite(cv) && (!runtimeState || cv !== runtimeState.configVersion);
+      const abi = Number(cfg?.abi);
+      // Task 520: freshness now keys on configVersion AND abi (the site bumps
+      // abi when the wire contract itself moves — exactly what broke v1).
+      const fresh = Number.isFinite(cv) && (!runtimeState || cv !== runtimeState.configVersion || (Number.isFinite(abi) && abi !== runtimeState.abi));
       if (!force && runtimeState && !fresh) {
         runtimeState.checkedAt = now;
         return runtimeState;
@@ -153,7 +193,7 @@ async function loadRuntime(force = false) {
         // deploy-safe fallback). Any failure here keeps the current state.
         try {
           fs.mkdirSync(UPDATE_CACHE_DIR, { recursive: true });
-          const base = `${UPDATE_CACHE_DIR}/sources-${cv}`;
+          const base = `${UPDATE_CACHE_DIR}/sources-${cv}-${abi}`;
           const [mjs, wasm] = await Promise.all([
             runtimeFetch(`${SOURCES_ORIGIN}${cfg.moduleUrl}`, RUNTIME_FETCH_TIMEOUT),
             runtimeFetch(`${SOURCES_ORIGIN}${cfg.wasmUrl}`, RUNTIME_FETCH_TIMEOUT, true),
@@ -161,8 +201,14 @@ async function loadRuntime(force = false) {
           fs.writeFileSync(`${base}.mjs`, mjs);
           fs.writeFileSync(`${base}.wasm`, wasm);
           const inst = await instantiateModule(`${base}.mjs`, wasm);
+          // Task 520: the instance must MATCH the plane's abi — an abi-2
+          // module against an abi-3 plane is the exact BAD_ENVELOPE zero.
+          const instAbi = Number.isFinite(typeof inst.sourcesAbi === 'function' ? Number(inst.sourcesAbi()) : NaN) ? Number(inst.sourcesAbi()) : abi;
+          if (Number.isFinite(abi) && instAbi !== abi) throw new Error(`module sourcesAbi=${instAbi} != plane abi=${abi}`);
+          if (typeof inst.hasSession === 'function') await ensureSession(inst);
           pruneUpdateCache(cv);
-          runtimeState = { inst, configVersion: cv, checkedAt: now };
+          runtimeState = { inst, abi: Number.isFinite(abi) ? abi : instAbi, configVersion: cv, checkedAt: now };
+          console.log(`[nexa] runtime v${cv} (abi ${runtimeState.abi}) loaded + ${runtimeState.inst.hasSession?.() ? 'session armed' : 'session pending'}`);
           return runtimeState;
         } catch (e) {
           console.log(`[nexa] runtime update to v${cv} failed (${e?.message || e}); keeping current`);
@@ -172,15 +218,17 @@ async function loadRuntime(force = false) {
       // runtime.json unreachable — fall through to the current/vendored state
     }
     if (!runtimeState) {
-      // First boot (or every path above failed): the vendored pair. The
-      // configVersion is read from the instance itself; runtime.json polling
-      // still upgrades it on the next poll if the site moved ahead.
-      const wasmPath = new URL('../vendor/nexa/sources.53fb4ca0.wasm', import.meta.url);
+      // First boot (or every path above failed): the vendored abi-3 pair.
+      // The session needs the plane anyway — if the CDN is unreachable at
+      // boot the lanes log honest 401s and resolveOne retries the session.
+      const wasmPath = new URL('../vendor/nexa/sources.b74604fb.wasm', import.meta.url);
       const inst = await instantiateModule(
         new URL('../vendor/nexa/sources.mjs', import.meta.url).pathname,
         fs.readFileSync(wasmPath),
       );
-      runtimeState = { inst, configVersion: inst.configVersion?.() ?? 0, checkedAt: now };
+      await ensureSession(inst);
+      runtimeState = { inst, abi: Number(inst.sourcesAbi?.()) || 3, configVersion: 0, checkedAt: now };
+      console.log(`[nexa] vendored runtime (abi ${runtimeState.abi}) booted, session ${inst.hasSession?.() ? 'armed' : 'pending'}`);
     } else {
       runtimeState.checkedAt = now;
     }
@@ -192,7 +240,7 @@ async function loadRuntime(force = false) {
 function pruneUpdateCache(keepVersion) {
   try {
     for (const f of fs.readdirSync(UPDATE_CACHE_DIR)) {
-      const m = /^sources-(\d+)\.mjs$/.exec(f);
+      const m = /^sources-(\d+)(?:-\d+)?\.mjs$/.exec(f); // Task 520: names carry the abi too (sources-34-3.mjs)
       if (m && Number(m[1]) !== keepVersion) {
         const v = m[1];
         for (const ext of ['.mjs', '.wasm']) {
@@ -533,28 +581,61 @@ export class Nexa extends Source {
     // re-plan/re-POST first (plan() is local WASM; the ban windows flap — the
     // monitor measured nexa up 10.8% of samples through the same ban), then
     // an honest skip so a banned window costs zero cards instead of dead ones.
+    // Task 520: the plane moved to ABI 3 — resolveOne speaks the new wire
+    // contract (401 session-expired → reset+handshake+retry; 409 → runtime
+    // reload; open(ENTRY, bytes) takes the whole planned entry). Every lane's
+    // outcome lands in the laneLedger so a zero result states WHY per server
+    // (the old build swallowed per-lane failures silently — the owner's
+    // "don't guess" law).
     const isBannedPlaceholder = (out) => Boolean(out?.url && String(out.url).includes('/nexa-banned/'));
+    const openLane = (instRef, entry, bytes) =>
+      (entry.header instanceof Uint8Array || entry.header)
+        ? instRef.open(entry, bytes)   // abi≥3: whole entry (carries the 24B header)
+        : instRef.open(entry.codename, bytes); // abi 2 heritage
     const resolveOne = async (instRef, q, entry) => {
       const res = await postEnvelope(entry.envelope);
-      if (res.status === 409) {
-        // configVersion moved — refresh once and retry this entry
-        const rt = await loadRuntime(true);
-        const retry = (() => { try { return rt.inst.plan(q).find((e) => e.codename === entry.codename); } catch { return null; } })();
+      if (res.status === 401) {
+        // session expired — reset + re-handshake + re-plan + retry once
+        laneLedger.push(`${entry.codename}:401`);
+        instRef.reset?.();
+        if (!(await ensureSession(instRef))) return null;
+        const retry = (() => { try { return instRef.plan(q).find((e) => e.codename === entry.codename); } catch { return null; } })();
         if (!retry) return null;
         const res2 = await postEnvelope(retry.envelope);
-        if (res2.status !== 200) return null;
-        const out = rt.inst.open(entry.codename, new Uint8Array(await res2.arrayBuffer()));
+        if (res2.status !== 200) { laneLedger.push(`${entry.codename}:r${res2.status}`); return null; }
+        const out = openLane(instRef, retry, new Uint8Array(await res2.arrayBuffer()));
         if (!out?.url || isBannedPlaceholder(out)) {
-          if (out?.url) console.log(`[nexa] ${entry.codename} banned-placeholder after 409 re-plan — lane skipped`);
+          if (out?.url) console.log(`[nexa] ${entry.codename} banned-placeholder after session retry — lane skipped`);
+          laneLedger.push(`${entry.codename}:banned`);
           return null;
         }
         return { server: entry.codename, ...out };
       }
-      if (res.status !== 200) return null; // 404/502/429 = per-server weather
+      if (res.status === 409) {
+        // configVersion moved — refresh once and retry this entry
+        laneLedger.push(`${entry.codename}:409`);
+        const rt = await loadRuntime(true);
+        const retry = (() => { try { return rt.inst.plan(q).find((e) => e.codename === entry.codename); } catch { return null; } })();
+        if (!retry) return null;
+        const res2 = await postEnvelope(retry.envelope);
+        if (res2.status !== 200) { laneLedger.push(`${entry.codename}:r${res2.status}`); return null; }
+        const out = openLane(rt.inst, retry, new Uint8Array(await res2.arrayBuffer()));
+        if (!out?.url || isBannedPlaceholder(out)) {
+          if (out?.url) console.log(`[nexa] ${entry.codename} banned-placeholder after 409 re-plan — lane skipped`);
+          laneLedger.push(`${entry.codename}:banned`);
+          return null;
+        }
+        return { server: entry.codename, ...out };
+      }
+      if (res.status !== 200) {
+        laneLedger.push(`${entry.codename}:${res.status}`); // 404 NO_STREAM / 429 / 502 — per-server weather, logged not swallowed
+        return null;
+      }
       const bytes = new Uint8Array(await res.arrayBuffer());
-      const out = instRef.open(entry.codename, bytes);
-      if (!out?.url) return null;
+      const out = openLane(instRef, entry, bytes);
+      if (!out?.url) { laneLedger.push(`${entry.codename}:null`); return null; }
       if (isBannedPlaceholder(out)) {
+        laneLedger.push(`${entry.codename}:banned`);
         await new Promise((r) => setTimeout(r, 1500)); // ride out the flap phase
         const retryEntry = (() => { try { return instRef.plan(q).find((e) => e.codename === entry.codename); } catch { return null; } })();
         if (retryEntry) {
@@ -574,9 +655,16 @@ export class Nexa extends Source {
       }
       return { server: entry.codename, ...out };
     };
+    const laneLedger = []; // Task 520: per-lane verdicts ride the summary log
     const resolvePlan = async (q, instRef) => {
       let entries;
-      try { entries = instRef.plan(q); } catch { return; }
+      try { entries = instRef.plan(q); } catch (e) {
+        // abi-3 plan() throws without a session — one honest recovery attempt
+        laneLedger.push(`plan:${String(e?.message || e).slice(0, 24)}`);
+        if (await ensureSession(instRef)) {
+          try { entries = instRef.plan(q); } catch { return; }
+        } else return;
+      }
       await Promise.all(entries.map(async (entry) => {
         try {
           const out = await resolveOne(instRef, q, entry);
@@ -585,7 +673,9 @@ export class Nexa extends Source {
           if (seen.has(key)) return;
           seen.add(key);
           resolved.push(out);
-        } catch { /* per-server weather — skip */ }
+        } catch (e) {
+          laneLedger.push(`${entry.codename}:err`); // per-server weather — skip, but SAY SO
+        }
       }));
     };
 
@@ -596,7 +686,12 @@ export class Nexa extends Source {
     const alWave = alQuery ? resolvePlan(alQuery, inst) : Promise.resolve();
     const plans = alQuery ? [alQuery, tmdbQuery] : [tmdbQuery];
     await Promise.all([tmdbWave, alWave]);
-    if (!resolved.length) return [];
+    if (!resolved.length) {
+      // Task 520: NEVER silent — a zero result states why, per lane, so the
+      // status page and debug probes can tell weather from breakage.
+      console.log(`[nexa] ${type} ${title} → 0 card(s) — lanes: ${laneLedger.length ? laneLedger.join(' ') : 'none planned'}`);
+      return [];
+    }
 
     const catalogue = (() => { try { return inst.catalogue() || []; } catch { return []; } })();
     const serverNameOf = (codename) => {
@@ -753,7 +848,7 @@ export class Nexa extends Source {
         },
       });
     }
-    console.log(`[nexa] ${type} ${title} → ${results.length} card(s) from ${resolved.length} resolved lane(s)`);
+    console.log(`[nexa] ${type} ${title} → ${results.length} card(s) from ${resolved.length} resolved lane(s)${laneLedger.length ? ` — lanes: ${laneLedger.join(' ')}` : ''}`);
     return results;
   }
 }

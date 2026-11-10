@@ -257,7 +257,17 @@ async function guardedText(url, { headers = {}, timeout = REQUEST_TIMEOUT_MS, pl
 }
 
 async function fetchPage(url) {
-  const { status, text } = await guardedText(url, { headers: BROWSER_HEADERS, proxy: true });
+  let { status, text } = await guardedText(url, { headers: BROWSER_HEADERS, proxy: true });
+  // Task 520 (owner: "check nexa and cineby sources ... verify first in production"): a
+  // Cloudflare 403 RESPONSE returned by the plain rung used to end the fetch — but the WAF
+  // verdict often differs by TLS fingerprint, and the got-scraping rung (real browser
+  // fingerprint) below never got its chance. Production measured cineby zeroed by exactly
+  // this: "vidly page 403" with the got rung untouched. A 403/503 page answer now falls
+  // through to the CF-resilient transport before the honest error.
+  if ((status === 403 || status === 503) || !text) {
+    const retry = await guardedText(url, { headers: BROWSER_HEADERS, proxy: true, plainFirst: false });
+    if (retry.status === 200 && retry.text) { status = retry.status; text = retry.text; }
+  }
   if (status !== 200 || !text) throw new Error(`vidly page ${status} for ${url}`);
   return text;
 }
@@ -498,6 +508,17 @@ async function resolveMedia(media) {
       const perServer = await Promise.allSettled(
         servers.map((s) => fetchProviderSources(media, s.id, token))
       );
+      // Task 520: per-server verdicts are LOGGED, not swallowed — a fleet-wide
+      // Cloudflare block (measured 2026-11-10: /api/sources 403 "Attention
+      // Required" for every server from datacenter egress while the SSR row
+      // still ships) must be visible in production telemetry, and a future
+      // relax must be observable the moment it happens.
+      perServer.forEach((r, i) => {
+        if (r.status === 'rejected') {
+          const why = String(r.reason && r.reason.message || r.reason || 'error').slice(0, 90);
+          console.log(`[vidly] server ${servers[i] && servers[i].id || servers[i]}: ${why}`);
+        }
+      });
 
       const candidates = [];
       // Default provider's SSR streams first (measured present on movie/TV).

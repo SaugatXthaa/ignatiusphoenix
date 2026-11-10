@@ -296,6 +296,10 @@ html[data-look] .sq,html[data-look] .col .sq{
 /* text size → the whole editor canvas scales (zoom keeps the px-based sheet intact;
    100% = exactly the old bytes) */
 html[data-look] body{zoom:calc(var(--chipFs,100)*1%)}
+/* Task 520: the Themes HEAD font — the dashboard's h2-class headings wear --lk-font-head;
+   the chip's h2 labels now wear the same (embed-bridge forwards it as --chipHead), so a
+   Sora/Manrope/Fredoka pick reads identical inside the editor. Defaults reproduce old bytes. */
+html[data-look] h2{font-family:var(--chipHead,var(--sans))}
 /* spacing → section padding + the grids' gaps follow Compact/Cozy/Roomy */
 html[data-look] .sec{padding:var(--chipPadV,24px) 20px}
 html[data-look] #presets,html[data-look] .pgrid,html[data-look] #cards{gap:var(--chipGap,8px)}
@@ -339,6 +343,13 @@ html[data-look-anim="slide"] .main .sec:not([hidden]){animation:chipSlide calc(.
 html[data-look-anim="pop"] .main .sec:not([hidden]){animation:chipPop calc(.55s*var(--chipSpd,1)) cubic-bezier(.22,.9,.28,1) backwards}
 html[data-look-anim="blur"] .main .sec:not([hidden]){animation:chipBlur calc(.6s*var(--chipSpd,1)) cubic-bezier(.22,.9,.28,1) backwards}
 html[data-look-anim="fade"] .main .sec:not([hidden]){animation:chipFade calc(.5s*var(--chipSpd,1)) ease backwards}
+/* Task 520 (owner: the badge↔regex switch and every tab/options move felt "too slow"):
+   the entry animation replayed on EVERY tab re-entry (each .sec unhides on every switch,
+   and the 0.55-0.85s move delayed the content every time). The motion is now ONE-SHOT per
+   section per page load (and once more per motion-STYLE change): the first run latches
+   .anim-done and later tab switches are instant. embed-bridge.js adds the latch + clears
+   it when the parent flips the motion style, so a new Themes pick still plays once. */
+html[data-look-anim] .main .sec.anim-done{animation:none!important}
 
 /* ════ Task 516: the category slide-to-delete two-layer card ════ */
 .grp{position:relative;overflow:hidden}

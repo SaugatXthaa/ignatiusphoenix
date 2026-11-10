@@ -24,7 +24,7 @@ const textOf = async (p) => (await get(p)).text();
 
 // 1. manifest
 const man = j(await textOf('/manifest.json'));
-assert(man.version === '1.9.320', `manifest.version = ${man.version} (expect 1.9.320)`);
+assert(man.version === '1.9.321', `manifest.version = ${man.version} (expect 1.9.321)`);
 
 // 2. /chip/ policy
 const chipRes = await get('/chip/');
@@ -38,9 +38,11 @@ assert(/script-src 'self' 'sha256-[^']+'/.test(csp), 'CSP: script-src self + boo
 assert(csp.includes("style-src 'self' 'unsafe-inline'"), 'CSP: style-src self unsafe-inline');
 assert(csp.includes("img-src 'self' data: https:"), 'CSP: img-src self data https');
 assert(csp.includes("connect-src 'self' https:"), 'CSP: connect-src self https (gist/import/borrow)');
-assert(csp.includes("font-src 'self' data:"), 'CSP: font-src self data');
+assert(csp.includes("font-src 'self' data: https://fonts.gstatic.com"), 'CSP: font-src self data + gstatic (Task 520 font parity)');
+assert(csp.includes("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com"), 'CSP: style-src carries the Google-Fonts stylesheet origin (Task 520 font parity)');
+assert(!/connect-src[^;]*fonts\.googleapis/.test(csp) && !/script-src[^;]*fonts\.googleapis/.test(csp), 'CSP: the font origins NEVER leak into connect-src/script-src (Task 520 boundary)');
+assert(!h.get('speculation-rules') || (() => { try { const r = JSON.parse(h.get('speculation-rules')); return JSON.stringify(r.prerender?.[0]?.urls || []).includes('regex.html'); } catch { return false; } })(), 'chip / Speculation-Rules header prerenders the regex sibling (Task 520 switch speed)');
 assert(csp.includes("object-src 'none'") && csp.includes("base-uri 'self'"), 'CSP: object-src none + base-uri self');
-assert(!csp.includes('fonts.googleapis'), 'CSP: dashboard font origins NOT leaked into chip policy');
 assert(h.get('cross-origin-opener-policy') === 'same-origin-allow-popups', `COOP = ${h.get('cross-origin-opener-policy')}`);
 assert(h.get('cross-origin-embedder-policy') === 'credentialless', `COEP = ${h.get('cross-origin-embedder-policy')}`);
 assert(h.get('cross-origin-resource-policy') === 'same-origin', `CORP = ${h.get('cross-origin-resource-policy')}`);
@@ -53,11 +55,12 @@ assert(!/href="#credits"/.test(nav), 'sub-nav has no Credits link');
 assert(/<b>STREAM BADGE<\/b>/.test(chipHtml), 'brand renamed to STREAM BADGE (Task 512)');
 assert(!/formatter\.html/.test(chipHtml), 'chip tool switcher has NO Formatter link (Task 512)');
 assert(!/href="[^"]*github\.com\/aljaz-h\/chip"/.test(chipHtml), 'no upstream GitHub links in chip chrome (og:image metadata stays upstream)');
-assert(/style\.css\?v=25/.test(chipHtml) && /catalog\.js\?v=25/.test(chipHtml), 'unchanged chip assets keep their v=25 tags (style.css + catalog.js — cache continuity, Task 519)');
-assert(/app\.js\?v=26/.test(chipHtml), 'app.js tag bumped to v=26 (Task 519 — the only byte-changed chip asset)');
-assert(!/app\.js\?v=25/.test(chipHtml), 'the old app.js v=25 tag is gone (Task 519)');
+assert(/style\.css\?v=26/.test(chipHtml) && /catalog\.js\?v=25/.test(chipHtml), 'chip asset tags: style.css v=26 (Task 520 one-shot motion + head-font law), catalog.js stays v=25');
+assert(/app\.js\?v=26/.test(chipHtml), 'app.js tag stays v=26 (Task 519)');
+assert(/embed-bridge\.js\?v=26/.test(chipHtml), 'embed-bridge.js v=26 (Task 520: motion latch + head-font forward)');
+assert(/fonts\.googleapis\.com\/css2/.test(chipHtml), 'chip/index.html loads the dashboard\'s Google-Fonts stylesheet (Task 520 UI parity)');
 assert(/data-v="25"/.test(chipHtml), 'chip data-v=25 matches catalog CHIP_V');
-assert(/embed-bridge\.js\?v=25/.test(chipHtml), 'chip embed-bridge.js v=25 wired in index.html (Task 513 height/theme/anchor channel + Task 514 chipBand + Task 516 theme forwards)');
+assert(/embed-bridge\.js\?v=26/.test(chipHtml), 'chip embed-bridge.js v=26 wired in index.html (Task 513 height/theme/anchor channel + Task 514 chipBand + Task 516 theme forwards + Task 520 motion latch/head-font)');
 
 // 3b. Task 514: real section tabs, no .here label, editor+preview inside the Badges tab
 {
@@ -130,7 +133,7 @@ for (const a of ['chip/badges/pill/r-4k.png', 'chip/badges/ash-round/a-aac.png',
 {
   const r = await get('/chip/app.js?v=26');
   assert(r.status === 200 && (r.headers.get('cache-control') || '').includes('immutable'), `/chip/app.js?v=26 → ${r.status} immutable (versioned-asset law)`);
-  const rb = await get('/chip/embed-bridge.js?v=25');
+  const rb = await get('/chip/embed-bridge.js?v=26');
   assert(rb.status === 200 && (rb.headers.get('cache-control') || '').includes('immutable'), `/chip/embed-bridge.js?v=25 → ${rb.status} immutable (versioned-asset law)`);
   const bridgeText = await rb.text();
   assert(bridgeText.includes('phoenix-badge-height') && bridgeText.includes('phoenix-badge-anchor'), 'embed-bridge.js carries the height + anchor channels (Task 513)');
@@ -153,7 +156,7 @@ for (const a of ['chip/badges/pill/r-4k.png', 'chip/badges/ash-round/a-aac.png',
     assert(appText.includes(m), `chip app.js carries Task-519 marker: ${m}`);
   assert(!appText.includes('armConfirm'), 'the dead Task-514 armConfirm stub is REMOVED (Task 519 cleanup)');
   assert(!appText.includes('for (const b of order) if (!S.badges.includes(b)) S.badges.push(b);'), 'the dead importPack re-push loop is gone (Task 519 cleanup)');
-  const cssRes = await get('/chip/style.css?v=25');
+  const cssRes = await get('/chip/style.css?v=26');
   const cssText = await cssRes.text();
   for (const m of ['.dlg-backdrop', '.dlg.abs', '.btn.danger', '.btn.add-badge', '.grp-rename', '.wrap.one', '.sub button.on'])
     assert(cssText.includes(m), `chip style.css carries Task-514 rule: ${m}`);
@@ -167,6 +170,8 @@ for (const a of ['chip/badges/pill/r-4k.png', 'chip/badges/ash-round/a-aac.png',
   for (const m of ['--boxR:0px', 'html[data-look] body{zoom:calc(var(--chipFs,100)*1%)}', 'data-look-surf="glass"', 'data-look-surf="liquid"', 'data-look-glow="on"', 'chipBreathe', '.grp-del{', '.grp-inner{position:relative;z-index:1;background:var(--panel);transition:transform .18s ease;touch-action:pan-y}'])
     assert(cssText.includes(m), `chip style.css carries the Task-516 themes/swipe law: ${m.slice(0, 60)}`);
   assert(!/html\[data-look\] \.badge/.test(cssText), 'the theme radius never touches the badge artwork (Task 516 outer-box-only law)');
+  for (const m of ['.main .sec.anim-done{animation:none!important}', 'html[data-look] h2{font-family:var(--chipHead,var(--sans))}'])
+    assert(cssText.includes(m), `chip style.css carries the Task-520 speed/parity rule: ${m}`);
   // Task 517: the tweaked remembered-token fingerprint wording
   assert(appText.includes('Token remembered on your account') && appText.includes("'(\u00b7\u00b7\u00b7\u00b7' + res.fp + ')'"), 'the remembered line leads with the token state + GitHub-style fingerprint (Task 517)');
   assert(!appText.includes('token \u00b7\u00b7\u00b7\u00b7'), 'the old doubled-word fingerprint wording is gone (Task 517)');
@@ -174,14 +179,18 @@ for (const a of ['chip/badges/pill/r-4k.png', 'chip/badges/ash-round/a-aac.png',
   const cc2 = r2.headers.get('cache-control') || '';
   assert(!cc2.includes('immutable') && (!cc2.includes('max-age') || cc2.includes('max-age=0')), `/chip/ HTML revalidation-only (Cache-Control: ${cc2 || 'none'})`);
   const rRx = await get('/chip/regex.html');
-  assert(/embed-bridge\.js\?v=25/.test(await rRx.text()), 'regex.html carries the embed bridge too (Task 513/514/515/516/518 tags)');
+  const rxHtml = await rRx.text();
+  assert(/embed-bridge\.js\?v=26/.test(rxHtml), 'regex.html carries the embed bridge too (Task 513/514/515/516/518/520 tags)');
+  assert(/fonts\.googleapis\.com\/css2/.test(rxHtml), 'regex.html loads the dashboard fonts too (Task 520 parity)');
+  assert(rRx.headers.get('speculation-rules') && rRx.headers.get('speculation-rules').includes('/chip/'), 'regex.html / Speculation-Rules header prerenders the badges sibling (Task 520 switch speed)');
 }
 
 // 6. sub-pages carry the chip policy
 for (const p of ['/chip/regex.html']) {
   const r = await get(p);
   const c = r.headers.get('content-security-policy') || '';
-  assert(r.status === 200 && c.includes("script-src 'self' 'sha256-") && c.includes("connect-src 'self' https:") && !c.includes('fonts.googleapis'), `${p} → ${r.status} chip policy`);
+  assert(r.status === 200 && c.includes("script-src 'self' 'sha256-") && c.includes("connect-src 'self' https:") && c.includes('style-src') && c.includes('fonts.googleapis'), `${p} → ${r.status} chip policy (fonts allowed in style/font-src only, Task 520)`);
+  assert(!/connect-src[^;]*fonts/.test(c) && !/script-src[^;]*fonts/.test(c), 'sub-page: font origins never reach connect-src/script-src');
 }
 
 // 7. dashboard surface
@@ -200,7 +209,7 @@ assert(jsRes.status === 200, `/public/configure.js?v=${m?.[1]} → ${jsRes.statu
 assert((jsRes.headers.get('cache-control') || '').includes('immutable'), `configure.js cache-control immutable with v= (${jsRes.headers.get('cache-control')})`);
 const markers = [
   'id: "streambadges"', 'label: "Stream Badge"', 'Stream Badge', 'BadgeIcon', 'badges-embed-host', 'badges-embed-box',
-  'badgesMounted', 'badgesSrcRef', '/chip/?v=519', 'phoenix-badge-height', 'phoenix-badge-anchor', 'phoenix-badge-state', 'window.__phoenixBadges', 'commitBadgePack',
+  'badgesMounted', 'badgesSrcRef', '/chip/?v=520', 'phoenix-badge-height', 'phoenix-badge-anchor', 'phoenix-badge-state', 'window.__phoenixBadges', 'commitBadgePack',
   // Task 516: the hashed token remember + the topbar flush + the theme bridge
   'phoenix-badge-token', '/api/account/gist-token', 'topbar-flush', '"--boxR", tok("--lk-radius")', 'dataset.lookSurf',
   'activeTab === "streambadges"', 'title: "Stream Badge editor"',
@@ -208,7 +217,7 @@ const markers = [
 ];
 const missingMarkers = markers.filter((k) => !js.includes(k));
 assert(!missingMarkers.length, `deployed configure.js Stream Badge markers ${markers.length - missingMarkers.length}/${markers.length}` + (missingMarkers.length ? ` — missing: ${missingMarkers.join(', ')}` : ''));
-assert(!js.includes('/chip/?v=518') && !js.includes('/chip/?v=517') && !js.includes('/chip/?v=516') && !js.includes('/chip/?v=515') && !js.includes('/chip/?v=514') && !js.includes('/chip/?v=512') && !js.includes('/chip/?v=511'), 'old ?v=518/?v=517/?v=516/?v=515/?v=514/?v=512/?v=511 iframe src gone');
+assert(!js.includes('/chip/?v=519') && !js.includes('/chip/?v=518') && !js.includes('/chip/?v=517') && !js.includes('/chip/?v=516') && !js.includes('/chip/?v=515') && !js.includes('/chip/?v=514') && !js.includes('/chip/?v=512') && !js.includes('/chip/?v=511'), 'old ?v=519/?v=518/?v=517/?v=516/?v=515/?v=514/?v=512/?v=511 iframe src gone');
 assert(!/href: "\/chip\/", target: "_blank"/.test(js), 'no Open-full-page external link to /chip/ (Task 512)');
 assert(!/h2", null, "Stream Badges"/.test(js), 'no "Stream Badges" pane header remains (renamed)');
 assert(!/h\("p", \{ style: \{ whiteSpace: "nowrap" \} \}, "Design a Nuvio Fusion badge pack/.test(js), 'pane hero (h2 + Design-a-Nuvio-Fusion line) fully removed (Task 513)');
@@ -238,6 +247,9 @@ assert(!manRes.headers.get('content-security-policy'), 'manifest keeps header-in
   // Task 516: the small gap above the Stream Badge/Badges/Regex options — the topbar
   // margin is zeroed ONLY while that pane is active
   assert(/\.topbar\.topbar-flush \{ margin-bottom: 0; \}/.test(css), 'configure.css carries the scoped .topbar.topbar-flush law (Task 516)');
+  // Task 520: the formatter Tracks fit law — the mobile grid clamps its min
+  assert(/grid-template-columns: minmax\(0, 1fr\)/.test(mobileBlock), 'mobile .scenario-grid clamps to minmax(0,1fr) — the Tracks min-content blowout is fixed (Task 520, IMG_5504/5505)');
+  assert(/\.lk-grid-4 \{ grid-template-columns: repeat\(auto-fill, minmax\(min\(100%, 150px\), 1fr\)\)/.test(css), 'lk-grid-4 mobile min fits the 390px card (Task 520 Themes overflow audit)');
 }
 
 console.log(fails ? `\n${fails} FAILURE(S)` : '\nALL SURFACE CHECKS GREEN');

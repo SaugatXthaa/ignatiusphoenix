@@ -485,6 +485,11 @@
       .scenario-field input,
       .scenario-field select {
         width: 100%;
+        /* Task 520: a flex item's min-width:auto is the item's min-content — the Tracks
+           input's long unbreakable value ("en:TrueHD:7.1:default, …") measured 432px of
+           min-content on a 326px card and blew the box open even with the grid clamped.
+           min-width:0 lets the input shrink to its field; the value scrolls INSIDE. */
+        min-width: 0;
         padding: 7px 10px;
         border: 1px solid var(--line);
         border-radius: 6px;
@@ -507,7 +512,14 @@
 
       @media (max-width: 720px) {
         .scenario-grid {
-          grid-template-columns: 1fr;
+          /* Task 520 (owner, IMG_5504/5505: the formatter preview Tracks tab
+             "going out of boxes"): the bare 1fr is minmax(auto, 1fr) — the
+             track's MIN is the items' min-content contribution, and a tracks
+             input's long unbreakable value ("en:TrueHD:7.1:default, …")
+             measured min-content 432px on a 326px card, blowing the grid
+             (and the input) past the box edge. minmax(0, 1fr) = the desktop
+             rule's own clamp — the track can never exceed its container. */
+          grid-template-columns: minmax(0, 1fr);
         }
       }
 
@@ -2372,7 +2384,10 @@
       .lk-sub { margin: 3px 0 14px; color: var(--muted); font-size: 0.82rem; }
       .lk-grid { display: grid; gap: 12px; margin-bottom: 4px; }
       .lk-grid-3 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); }
-      .lk-grid-4 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr)); }
+      /* Task 520: the 160px min measured +7px past the 326px card on a 390px
+         phone (2 tracks × 160px + 12px gap = 332 > 326) — 150px keeps the
+         same 2-up mobile shape inside the box edge. Desktop unchanged. */
+      .lk-grid-4 { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
       .lk { padding: 14px; text-align: left; cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--text); border-radius: 12px; transition: transform .25s var(--ease), border-color .2s; display: flex; flex-direction: column; gap: 3px; }
       .lk:hover { transform: translateY(-3px); border-color: var(--accent); }
       .lk.on { border-color: var(--accent); } /* Task 485: Looks preset selected state — mirrors .thm.on exactly (owner img_5434/5435) */

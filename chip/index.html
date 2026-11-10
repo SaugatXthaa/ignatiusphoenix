@@ -6,6 +6,15 @@
 <title>Stream Badge · Fusion badges for Nuvio</title>
 <meta name="description" content="A minimal browser editor for Nuvio Fusion stream badge packs. Pick badges, change colors, export JSON.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
+<!-- Task 520 (owner: "make its ui/ux looks same to same our configuration ui/ux"): the
+     dashboard loads its UI fonts from Google Fonts — this iframe could only FALL BACK to
+     system-ui, so a Themes font pick (Sora/Manrope/Fredoka…) looked different inside the
+     editor than everywhere else. The SAME stylesheet URL as configure.html loads here (the
+     browser serves it from cache after the dashboard boot — zero extra bytes in practice),
+     and the chip CSP carries the matching style-src/font-src allowances. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Sora:wght@400;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800&family=Figtree:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Stream Badge · Fusion badges for Nuvio">
 <meta property="og:description" content="Pick badges, style them, design your own, export a pack. Minimal, in your browser.">
@@ -30,8 +39,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=25"></script>
-<link rel="stylesheet" href="style.css?v=25">
+<script src="embed-bridge.js?v=26"></script>
+<link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
 
