@@ -1,12 +1,7 @@
-/* Regex builder UI for Nuvio's "Auto-play regex match". Independent implementation.
-   Task 517 (owner: "remove the tester from the preset, use it, limit from the regex
-   section"): the Tester aside, the "Use it" tab and the "Limits" tab are gone — this
-   script now builds the pattern and checks it (syntax + Nuvio gotchas) only. The dead
-   tester machinery (sample/custom streams, match simulation, per-stream verdicts, the
-   formatter engine it rendered with) is removed with it, so the page boots on ONE
-   script and none of the removed DOM is ever touched. */
+/* Regex builder UI for Nuvio's "Auto-play regex match". Independent implementation. */
 (function () {
   'use strict';
+  var F = window.ChipFormatter, D = window.ChipData;
   var $ = function (s) { return document.querySelector(s); };
   function el(tag, props) {
     var e = document.createElement(tag);
@@ -40,9 +35,9 @@
 
   /* --------------------------------------------------------------- state */
   function blank(name) { return { name: name, sel: {}, avsel: {}, avoid: [], words: '', mode: 'any', avwords: '', raw: null }; }
-  var state = { profiles: [blank('A')], active: 0 };
+  var state = { profiles: [blank('A')], active: 0, src: 'fmt', custom: '', order: [], playable: {} };
   function P() { return state.profiles[state.active]; }
-  function save() { lsSet('chip:rx', JSON.stringify({ profiles: state.profiles, active: state.active, tab: state.tab })); }
+  function save() { lsSet('chip:rx', JSON.stringify({ profiles: state.profiles, active: state.active, src: state.src, custom: state.custom, tab: state.tab })); }
   function sane(profiles) {
     return Array.isArray(profiles) && profiles.length && profiles.length <= 3 && profiles.every(function (p) { return p && typeof p === 'object' && p.sel && typeof p.sel === 'object'; });
   }
@@ -59,6 +54,7 @@
       var s = JSON.parse(lsGet('chip:rx') || 'null');
       if (s && sane(s.profiles)) {
         state.profiles = s.profiles.map(norm); state.active = Math.min(Math.max(+s.active || 0, 0), state.profiles.length - 1);
+        state.src = s.src === 'custom' ? 'custom' : 'fmt'; state.custom = typeof s.custom === 'string' ? s.custom : '';
         state.tab = typeof s.tab === 'string' ? s.tab : 'rx-start'; // Task 516: the tab follows the same store
       }
     } catch (e) {}
@@ -110,9 +106,7 @@
   }
   function patternOf(p) { return p.raw !== null ? p.raw : generate(p); }
 
-  /* -------------------------------------------------- pattern checks (the Checks list
-     on the Pattern tab — the tester-free Task-517 shape: syntax, Nuvio gotchas and the
-     skip-word law; the removed tester's per-stream verdicts went with the Tester) */
+  /* -------------------------------------------------- Nuvio-style matching */
   function toJs(pattern) {
     var warns = [], flags = { i: 1 }, body = pattern.trim(), m;
     while ((m = /^\(\?([a-zA-Z]+)\)/.exec(body))) {
@@ -126,10 +120,74 @@
     try { return { re: new RegExp(body, Object.keys(flags).join('')), warns: warns }; }
     catch (e) { return { err: e.message, warns: warns }; }
   }
+  function configured(pattern) { var t = pattern.trim(); return !!t && /[A-Za-z0-9]/.test(t) && !toJs(t).err; }
   function exclusion(pattern) {
     var re = /\(\?![^)]*?\(([^)]+)\)/g, m, w = [];
     while ((m = re.exec(pattern))) m[1].split('|').forEach(function (x) { x = x.trim(); if (x) w.push(x); });
     return w;
+  }
+  function searchable(s) { return s.addon + ' ' + s.name + ' ' + '' + ' ' + s.desc + ' ' + ''; }
+  function evaluate(pattern, p, streams) {
+    var res = streams.map(function () { return { match: false, why: '' }; });
+    if (!configured(pattern)) return { res: res, ok: false, win: -1 };
+    var js = toJs(pattern), ex = exclusion(pattern);
+    var exRe = ex.length ? new RegExp('\\b(' + ex.map(esc).join('|') + ')\\b', 'i') : null;
+    var rr = p && p.raw === null ? rows(p) : [];
+    streams.forEach(function (s, i) {
+      var t = searchable(s), r = res[i];
+      js.re.lastIndex = 0;
+      if (!js.re.test(t)) {
+        r.why = 'pattern does not match';
+        if (p && p.raw === null) {
+          var hit = avoidWords(p).filter(function (w) { return new RegExp('\\b' + esc(w) + '\\b', 'i').test(t); });
+          if (hit.length) { r.why = 'skipped: contains "' + hit[0] + '"'; return; }
+          var ah = avRows(p).filter(function (x) { return new RegExp(x.frag, 'i').test(t); });
+          if (ah.length) { r.why = 'skipped: has excluded ' + ah[0].label.toLowerCase(); return; }
+        }
+        if (rr.length) {
+          var miss = rr.filter(function (x) { return !new RegExp(x.frag, 'is').test(t); }).map(function (x) { return x.label; });
+          if (miss.length) r.why = 'missing: ' + miss.join(', ');
+        }
+        return;
+      }
+      var h = exRe && exRe.exec(t);
+      if (h) { r.why = 'skipped: contains "' + h[0] + '"'; return; }
+      r.match = true;
+    });
+    return { res: res, ok: true, win: -1 };
+  }
+  function winner(ev, streams, order) {
+    if (!ev.ok) return -1;
+    for (var k = 0; k < order.length; k++) { var i = order[k]; if (ev.res[i] && ev.res[i].match && streams[i].playable) return i; }
+    return -1;
+  }
+
+  /* ------------------------------------------------------------- streams */
+  function fmtTemplates() {
+    try { var s = JSON.parse(lsGet('chip:fmt') || 'null'); if (s && typeof s.n === 'string' && typeof s.d === 'string') return s; } catch (e) {}
+    var d = D.PRESETS.filter(function (p) { return p.id === 'detailed'; })[0];
+    return { n: d.name, d: d.desc };
+  }
+  function fmtStreams() {
+    var t = fmtTemplates();
+    return D.SAMPLES.map(function (s) {
+      return { label: s.label, addon: (s.data.addon && s.data.addon.name) || '', name: F.render(t.n, s.data, []), desc: F.render(t.d, s.data, []), playableDefault: !(s.data.service && s.data.service.cached === false) };
+    });
+  }
+  function parseCustom(text) {
+    return text.split(/^\s*---\s*$/m).map(function (b) { return b.replace(/^\s*\n/, '').replace(/\s+$/, ''); }).filter(Boolean).map(function (b, i) {
+      var lines = b.split('\n'), first = lines.shift(), bar = first.indexOf('|');
+      return { label: 'Stream ' + (i + 1), addon: bar >= 0 ? first.slice(0, bar).trim() : '', name: bar >= 0 ? first.slice(bar + 1).trim() : first.trim(), desc: lines.join('\n'), playableDefault: true };
+    });
+  }
+  function serialize(streams) { return streams.map(function (s) { return s.addon + ' | ' + s.name + (s.desc ? '\n' + s.desc : ''); }).join('\n---\n'); }
+  var cur = [], lastKey = '';
+  function currentStreams() {
+    var base = state.src === 'custom' ? parseCustom(state.custom) : fmtStreams();
+    var key = state.src + ':' + base.length;
+    if (key !== lastKey) { lastKey = key; state.order = base.map(function (_, i) { return i; }); state.playable = {}; }
+    cur = base.map(function (s, i) { s.playable = state.playable[i] !== undefined ? state.playable[i] : s.playableDefault; return s; });
+    return cur;
   }
 
   /* ----------------------------------------------------------- rendering */
@@ -176,7 +234,7 @@
     });
   }
   function issue(list, lvl, msg) { list.push({ lvl: lvl, msg: msg }); }
-  function renderChecks(pattern) {
+  function renderChecks(pattern, ev, streams) {
     var list = [], t = pattern.trim();
     if (!t) issue(list, 'bad', 'Empty pattern. Nuvio treats this as not set, so nothing auto-plays.');
     else if (!/[A-Za-z0-9]/.test(t)) issue(list, 'bad', 'The pattern has no letters or digits. Nuvio ignores it.');
@@ -187,17 +245,49 @@
       if (!js.err) {
         if (/\.\*/.test(t) && !/^\(\?[a-z]*s[a-z]*\)/i.test(t)) issue(list, 'bad', 'This uses .* without (?s). Stream descriptions have line breaks, and . stops at them, so matches may be missed.');
         if (P().raw !== null) exclusion(t).forEach(function (w) { if (/[^\w .\-]/.test(w)) issue(list, 'bad', 'The skip word "' + w + '" has special characters. Nuvio pulls skip words out of the pattern and the TV app does not escape them. Use plain words.'); });
+        if (streams.length) {
+          var n = ev.res.filter(function (r) { return r.match; }).length;
+          if (!n) issue(list, 'bad', 'Matches none of the ' + streams.length + ' test streams. Nuvio would auto-play nothing for them.');
+          else if (n === streams.length) issue(list, 'bad', 'Matches every test stream, so it does not narrow anything. Nuvio plays the first playable one.');
+        }
       }
     }
-    if (!list.length) issue(list, 'ok', 'No problems found.');
+    if (!list.length) issue(list, 'ok', 'No problems found against the test streams.');
     var ul = $('#rx-checks'); ul.replaceChildren();
     list.forEach(function (x) { ul.append(el('li', { className: x.lvl, textContent: x.msg })); });
   }
+  function renderTester(pattern, ev, streams) {
+    var win = winner(ev, streams, state.order), sum = $('#rx-summary');
+    if (!streams.length) sum.textContent = 'No streams to test. Add some in Custom text.';
+    else if (!ev.ok) sum.textContent = 'Pattern not set or invalid: Nuvio ignores it and nothing auto-plays.';
+    else if (win < 0) sum.textContent = 'No playable stream matches. Nuvio would auto-play nothing and show the list.';
+    else { sum.replaceChildren(document.createTextNode('Nuvio would play: '), el('b', { textContent: streams[win].label }), document.createTextNode(' (position ' + (state.order.indexOf(win) + 1) + ' of ' + streams.length + ')')); }
+    var box = $('#rx-streams'); box.replaceChildren();
+    state.order.forEach(function (i, pos) {
+      var s = streams[i]; if (!s) return;
+      var r = ev.res[i] || { match: false, why: '' }, isWin = i === win;
+      var tag = el('span', { className: 'tag' + (r.match ? ' yes' : ''), textContent: isWin ? 'plays' : r.match ? (s.playable ? 'match' : 'match, not playable') : 'no match' });
+      var up = el('button', { type: 'button', className: 'sq', textContent: '↑', title: 'Move up', 'aria-label': 'Move up', disabled: pos === 0, onclick: function () { var o = state.order; o.splice(pos - 1, 0, o.splice(pos, 1)[0]); update(); } });
+      var dn = el('button', { type: 'button', className: 'sq', textContent: '↓', title: 'Move down', 'aria-label': 'Move down', disabled: pos === state.order.length - 1, onclick: function () { var o = state.order; o.splice(pos + 1, 0, o.splice(pos, 1)[0]); update(); } });
+      var cb = el('input', { type: 'checkbox', checked: s.playable, onchange: function () { state.playable[i] = cb.checked; update(); } });
+      box.append(el('div', { className: 'rs' + (isWin ? ' win' : '') + (r.match ? '' : ' no') },
+        el('h4', null, document.createTextNode((pos + 1) + '. ' + s.label), tag),
+        el('div', { className: 'ctl' }, el('label', { className: 'ply', title: 'Uncached or unresolved streams are skipped by auto-play' }, cb, document.createTextNode('playable')), up, dn),
+        el('div', { className: 'tx', textContent: s.addon + ' · ' + s.name + (s.desc ? '\n' + s.desc : '') }),
+        r.why ? el('div', { className: 'why', textContent: r.why }) : null));
+    });
+    var cmp = $('#rx-compare'); cmp.replaceChildren();
+    state.profiles.forEach(function (q, i) {
+      var pat = patternOf(q), e = evaluate(pat, q, streams), w = winner(e, streams, state.order);
+      cmp.append(el('div', null, el('b', { textContent: 'Profile ' + q.name + ': ' }), document.createTextNode(!pat.trim() ? 'no pattern yet' : !e.ok ? 'pattern not valid' : w >= 0 ? streams[w].label : 'no stream plays')));
+    });
+  }
   function update(skipOut) {
-    var p = P(), pattern = patternOf(p);
+    var streams = currentStreams(), p = P(), pattern = patternOf(p);
     if (!skipOut) $('#rx-out').value = pattern;
+    var ev = evaluate(pattern, p, streams);
     renderBuild_light();
-    renderChecks(pattern); save();
+    renderChecks(pattern, ev, streams); renderTester(pattern, ev, streams); save();
   }
   function renderBuild_light() { /* chips keep state through full re-render; avoid it while typing */
     var p = P();
@@ -218,13 +308,12 @@
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
     else { var t = el('textarea', { value: text }); document.body.append(t); t.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); done(ok); }
   }
-  /* Task 516: the regex page uses the SAME tab law as the Badges page — real tab buttons,
-     ONE section visible at a time, the active tab persisted in the chip:rx store.
-     Task 517: the row is Presets / Build / Pattern — the owner removed the "Use it" and
-     "Limits" tabs; a stale saved tab or an old #rx-how/#rx-credits deep link falls back
-     to the saved/default tab (the RX_TABS guard below). In the embed the switch is
-     forwarded through the same phoenix-badge-anchor channel the Badges page uses. */
-  var RX_TABS = ['rx-start', 'rx-build', 'rx-pattern'];
+  /* Task 516: the regex page uses the SAME tab law as the Badges page — real tab buttons
+     (Presets / Build / Pattern / Use it / Limits), ONE section visible at a time, the active
+     tab persisted in the chip:rx store. Old #rx-* deep links still land on their tab; in the
+     embed the switch is forwarded through the same phoenix-badge-anchor channel the Badges
+     page uses (the outer page scrolls, the content-sized iframe never does). */
+  var RX_TABS = ['rx-start', 'rx-build', 'rx-pattern', 'rx-how', 'rx-credits'];
   function applyRxTab() {
     if (RX_TABS.indexOf(state.tab) < 0) state.tab = 'rx-start';
     Array.prototype.forEach.call(document.querySelectorAll('.sub.tabs button'), function (b) {
@@ -241,6 +330,16 @@
     if (window.parent !== window) { try { window.parent.postMessage({ type: 'phoenix-badge-anchor', id: 'chip-top', top: 0 }, '*'); } catch (e) {} }
     else window.scrollTo({ top: 0, behavior: 'smooth' });
   }
+  function setSrc(m) {
+    state.src = m;
+    Array.prototype.forEach.call(document.querySelectorAll('#rx-src button'), function (b) { b.classList.toggle('on', b.dataset.m === m); });
+    $('#rx-custombox').hidden = m !== 'custom';
+    $('#rx-srcnote').textContent = m === 'fmt' ? 'Streams are the built-in sample streams rendered with the Detailed template.' : 'Edit the text below or paste real stream text from your addon.';
+    if (m === 'custom' && !state.custom.trim()) { state.custom = serialize(fmtStreams()); }
+    $('#rx-custom').value = state.custom;
+    lastKey = '';
+  }
+
   function init() {
     var how = load();
     // Task 516: an old #rx-* anchor deep link still opens its tab (the anchor scroll itself
@@ -255,9 +354,11 @@
     $('#rx-clear').onclick = function () { var p = P(), n = p.name; state.profiles[state.active] = blank(n); renderBuild(); update(); };
     $('#rx-addprof').onclick = function () { var names = ['A', 'B', 'C'].filter(function (n) { return !state.profiles.some(function (p) { return p.name === n; }); }); state.profiles.push(blank(names[0] || 'D')); state.active = state.profiles.length - 1; renderBuild(); update(); };
     $('#rx-delprof').onclick = function () { state.profiles.splice(state.active, 1); state.active = 0; renderBuild(); update(); };
+    Array.prototype.forEach.call(document.querySelectorAll('#rx-src button'), function (b) { b.onclick = function () { setSrc(b.dataset.m); update(); }; });
     Array.prototype.forEach.call(document.querySelectorAll('.sub.tabs button'), function (b) { b.onclick = function () { setRxTab(b.dataset.tab); }; });
     applyRxTab();
-    renderPresets(); renderBuild(); update();
+    $('#rx-custom').addEventListener('input', function () { state.custom = this.value; update(); });
+    renderPresets(); renderBuild(); setSrc(state.src); update();
     if (how === 'shared') $('#rx-note').textContent = 'Loaded from a share link.';
   }
   init();

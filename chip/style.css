@@ -50,8 +50,9 @@ h2 i{font-style:normal;color:var(--mut);margin-right:10px;font-weight:500}
    end at every width. No horizontal scroll, no cut labels, no dead space after Export.
    Task 517 (owner: "remove the reset option from the tab option and move it to badge no 3
    tab"): the pack Reset left this row (it rode it as a fifth, non-segment control since
-   Task 515) and now lives at the END of the 03 Badges tab (.end-reset below) — the bar is
-   the four equal segments again, exactly the Task-515 toolbar law. */
+   Task 515) — the bar is the four equal segments again, exactly the Task-515 toolbar law.
+   Task 518: the Reset now lives at the TOP of the 03 Badges tab, in the heading row
+   (.badges-head below). */
 .top .sub.tabs{width:100%;padding:0 8px;gap:4px;overflow-x:visible}
 .top .sub.tabs button[data-tab]{flex:1 1 0;min-width:0;text-align:center;padding:6px 4px}
 @media(max-width:420px){.top .sub.tabs{padding:0 6px;gap:3px}.top .sub.tabs button[data-tab]{font-size:11px;letter-spacing:.04em;padding:6px 2px}}
@@ -346,12 +347,13 @@ html[data-look-anim="fade"] .main .sec:not([hidden]){animation:chipFade calc(.5s
 .grp-del{position:absolute;top:0;right:0;bottom:0;width:86px;display:flex;align-items:center;justify-content:center;z-index:0}
 .grp-del .btn.danger{height:calc(100% - 12px);min-height:40px;max-height:64px;padding:0 14px}
 
-/* ════ Task 517: the pack Reset at the END of the 03 Badges tab ════
-   (owner: "remove the reset option from the tab option and move it to badge no 3 tab and
-   put vertically at the end side … only works for the badge tab only"). Full-width action
-   at the very end of the tab content, under its own rule so it reads as the tab's closing
-   action; the handler (app.js #btn-reset-pack) is byte-identical to the Task-516 scoped
-   reset — badges ONLY, style/titles/export survive. */
-.end-reset{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
-.end-reset .btn{width:100%;text-align:center}
-.end-reset .hint{margin-bottom:0}
+/* ════ Task 518: the pack Reset at the TOP of the 03 Badges tab ════
+   (owner: "move the reset button above of the all off in the badge section, on this
+   circled area"). The Reset rides the heading row: title left, Reset right — directly
+   ABOVE the All on/All off row, exactly where the owner's circle was. The handler
+   (app.js #btn-reset-pack) is byte-identical to the Task-516 scoped reset — badges
+   ONLY, style/titles/export survive; the tooltip carries the scope note that used to
+   be the end-of-tab hint. */
+.badges-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.badges-head h2{margin:0}
+.badges-head .btn{flex:0 0 auto;white-space:nowrap}

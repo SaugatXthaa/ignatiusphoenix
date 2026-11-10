@@ -1,7 +1,12 @@
-// Task 517 — real-browser E2E on the LOCAL server (:7788).
-// Covers the owner batch: (1) Reset moved from the tab row to the END of the 03 Badges
-// tab (badges-only), (2) regex page = Presets/Build/Pattern only, Tester/Use it/Limits
-// gone, builder still works, (3) remembered-token wording, (4) no console errors anywhere.
+// Task 518 — real-browser E2E on the LOCAL server (:7788).
+// Covers the owner batch: (1) regex section REVERTED to the full Task-516 contract — five
+// tabs Presets/Build/Pattern/Use it/Limits, the Tester aside back and ALIVE (summary
+// verdict + per-stream rows + profiles compare), two-column layout, formatter deps, and
+// the #rx-credits deep link opens the Limits tab again; (2) the ↺ Reset badges button
+// moved to the TOP of the 03 Badges tab — the .badges-head heading row, right of the
+// "03 Badges" title, directly ABOVE the All on/All off row (the owner's circled area),
+// same Task-516 scoped handler + confirm dialog; (3) remembered-token wording stays the
+// Task-517 text; (4) zero console errors anywhere.
 import { chromium } from 'playwright';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:7788';
@@ -26,32 +31,39 @@ const errors = [];
   assert(JSON.stringify(tabs) === JSON.stringify(['start', 'style', 'badges', 'export']), 'tab bar is exactly Start/Style/Badges/Export — got ' + JSON.stringify(tabs));
   const rowHasReset = await page.$('.sub.tabs #btn-reset-pack');
   assert(!rowHasReset, 'no reset control in the tab row');
+  const endResetGone = await page.evaluate(() => !document.querySelector('.end-reset'));
+  assert(endResetGone, 'the Task-517 end-of-tab Reset block is gone');
 
-  // A2. Badges tab: end-reset present, after + New catalogue, full width, at the end
+  // A2. Badges tab: reset rides the .badges-head heading row, ABOVE the All on/All off row
   await page.click('.sub.tabs button[data-tab="badges"]');
   await page.waitForTimeout(150);
   const geo = await page.evaluate(() => {
     const sec = document.getElementById('badges');
-    const nw = document.getElementById('btn-new');
     const rst = document.getElementById('btn-reset-pack');
-    const box = rst.closest('.end-reset');
-    const r1 = nw.getBoundingClientRect(), r2 = rst.getBoundingClientRect(), rs = box.getBoundingClientRect();
-    const secR = sec.getBoundingClientRect();
+    const head = rst ? rst.closest('.badges-head') : null;
+    const h2 = head ? head.querySelector('h2') : null;
+    const all = document.getElementById('btn-all'), none = document.getElementById('btn-none');
+    const rr = rst ? rst.getBoundingClientRect() : null;
+    const rh = head ? head.getBoundingClientRect() : null;
+    const ra = all.getBoundingClientRect(), rn = none.getBoundingClientRect();
     return {
-      after: r2.top >= r1.bottom - 2,
-      fullWidth: Math.abs(r2.width - rs.width) < 3,
-      atEnd: secR.bottom - rs.bottom < 60,
-      hint: (box.querySelector('.hint') || {}).textContent || '',
-      label: rst.textContent.trim(),
-      inTab: !!sec.contains(rst) && !document.querySelector('.sub.tabs').contains(rst),
+      hasHead: !!head, hasH2: !!h2 && h2.textContent.includes('Badges'),
+      sameRow: h2 && rr ? Math.abs(h2.getBoundingClientRect().top - rr.top) < 60 : false,
+      aboveAllOn: rr ? rr.bottom <= ra.top + 2 : false,
+      aboveAllOff: rr ? rr.bottom <= rn.top + 2 : false,
+      beforeNew: rr ? rr.top < document.getElementById('btn-new').getBoundingClientRect().top : false,
+      label: rst ? rst.textContent.trim() : '',
+      scope: rst ? (rst.getAttribute('title') || '') : '',
+      inTab: !!rst && !!sec.contains(rst) && !document.querySelector('.sub.tabs').contains(rst),
     };
   });
   assert(geo.inTab, 'the Reset lives INSIDE the Badges tab, not in the tab row');
-  assert(geo.after, 'the Reset sits AFTER + New catalogue (end side)');
-  assert(geo.fullWidth, 'the Reset button is full-width (vertical flow at the end)');
-  assert(geo.atEnd, 'the Reset block is at the very END of the Badges tab content (bottom gap ' + Math.round(geo.atEnd === true ? 0 : 0) + 'px class)');
+  assert(geo.hasHead && geo.hasH2, 'the Reset rides the .badges-head row beside the 03 Badges title');
+  assert(geo.sameRow, 'the Reset sits on the heading row — the circled spot (title left, Reset right)');
+  assert(geo.aboveAllOn && geo.aboveAllOff, 'the Reset sits ABOVE the All on/All off row');
+  assert(geo.beforeNew, 'the Reset is at the TOP of the tab content, well before + New catalogue');
   assert(geo.label === '↺ Reset badges', 'the Reset reads "↺ Reset badges" — got ' + JSON.stringify(geo.label));
-  assert(geo.hint.includes('Only this Badges tab is touched'), 'the hint states the badges-only scope');
+  assert(geo.scope.includes('your style, titles and export settings are not touched'), 'the tooltip carries the badges-only scope note');
 
   // A3. the badges-only reset works: delete a badge, reset, it comes back; Style survives
   const countBefore = await page.textContent('#count');
@@ -102,7 +114,7 @@ const errors = [];
   await ctx.close();
 }
 
-// ---------- B. Regex page, desktop 1440x900 ----------
+// ---------- B. Regex page, desktop 1440x900 — the FULL Task-516 contract is BACK ----------
 {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const page = await ctx.newPage();
@@ -111,23 +123,36 @@ const errors = [];
   await page.goto(BASE + '/chip/regex.html', { waitUntil: 'networkidle' });
 
   const tabs = await page.$$eval('.sub.tabs button', (bs) => bs.map((b) => b.textContent.trim()));
-  assert(JSON.stringify(tabs) === JSON.stringify(['Presets', 'Build', 'Pattern']), 'regex tab row is exactly Presets/Build/Pattern — got ' + JSON.stringify(tabs));
-  assert(await page.evaluate(() => !document.querySelector('aside.side')), 'no Tester aside on the regex page');
-  assert(await page.evaluate(() => !document.getElementById('rx-how') && !document.getElementById('rx-credits')), 'no Use it / Limits sections');
-  assert(await page.evaluate(() => document.body.textContent.includes('Use it in Nuvio') === false), 'no "Use it in Nuvio" copy anywhere');
-  const oneCol = await page.$eval('main', (m) => m.className);
-  assert(oneCol.includes('one'), 'regex page is single-column (wrap one)');
+  assert(JSON.stringify(tabs) === JSON.stringify(['Presets', 'Build', 'Pattern', 'Use it', 'Limits']), 'regex tab row is exactly Presets/Build/Pattern/Use it/Limits — got ' + JSON.stringify(tabs));
+  assert(await page.evaluate(() => !!document.querySelector('aside.side')), 'the Tester aside is BACK on the regex page');
+  assert(await page.evaluate(() => !!document.getElementById('rx-how') && !!document.getElementById('rx-credits')), 'Use it / Limits sections are BACK');
+  assert(await page.evaluate(() => document.body.textContent.includes('Use it in Nuvio')), 'the "Use it in Nuvio" copy is back');
+  const twoCol = await page.$eval('main', (m) => m.className);
+  assert(!twoCol.includes('one'), 'regex page is two-column again (wrap, no single-column modifier)');
 
-  // presets grid renders 5 presets
+  // the Tester is ALIVE: honest empty state first (no pattern yet), then a preset drives
+  // the full simulation — summary verdict + per-stream rows + winner + profiles compare
+  const sumEmpty = await page.textContent('#rx-summary');
+  assert(sumEmpty.includes('Pattern not set or invalid'), 'the Tester reacts to the empty state honestly ("Pattern not set or invalid…")');
   const presetCount = await page.$$eval('#rx-presets .preset', (p) => p.length);
   assert(presetCount === 5, '5 preset cards render — got ' + presetCount);
+  await page.click('#rx-presets .preset');
+  await page.waitForTimeout(150);
+  const sum = await page.textContent('#rx-summary');
+  assert(sum.includes('Nuvio would play'), 'after a preset the Tester simulates — summary reads "' + sum.trim().slice(0, 60) + '…"');
+  const rowCount = await page.$$eval('#rx-streams .rs', (r) => r.length);
+  assert(rowCount >= 3, 'the Tester renders the per-stream verdict rows — got ' + rowCount);
+  const winRow = await page.$('#rx-streams .rs.win');
+  assert(!!winRow, 'a winner row (.rs.win) is highlighted');
+  const cmpRows = await page.$$eval('#rx-compare > *', (r) => r.length);
+  assert(cmpRows >= 1, 'Profiles side by side renders — got ' + cmpRows + ' profile line(s)');
 
   // Build tab works: toggle a chip, profile buttons alive
   await page.click('.sub.tabs button[data-tab="rx-build"]');
   const chipCount = await page.$$eval('#rx-cats .tog', (c) => c.length);
   assert(chipCount > 10, 'Build tab renders the category chips — got ' + chipCount);
 
-  // Pattern tab: checks list reacts (the tester-free Checks law)
+  // Pattern tab: checks list reacts
   await page.click('.sub.tabs button[data-tab="rx-pattern"]');
   await page.fill('#rx-out', '');
   await page.waitForTimeout(120);
@@ -136,16 +161,19 @@ const errors = [];
   await page.fill('#rx-out', '^(?=.*(2160p|4k|uhd)).*');
   await page.waitForTimeout(120);
   const dotCheck = await page.textContent('#rx-checks');
-  assert(dotCheck.includes('without (?s)'), '.* without (?s) check fires (Checks alive without the tester)');
+  assert(dotCheck.includes('without (?s)'), '.* without (?s) check fires');
   await page.fill('#rx-out', '(?is)^(?=.*(2160p|4k|uhd))(?=.*hdr)');
   await page.waitForTimeout(120);
   const okCheck = await page.textContent('#rx-checks');
   assert(okCheck.includes('No problems found'), 'clean pattern → "No problems found."');
 
-  // stale deep link falls back safely
+  // the #rx-credits deep link opens its own tab again (Task 518 revert of the 517 fallback).
+  // A hash-only goto is a SAME-DOCUMENT navigation (init never re-runs), so force a real
+  // boot via about:blank first — then the hash must beat the saved chip:rx tab.
+  await page.goto('about:blank');
   await page.goto(BASE + '/chip/regex.html#rx-credits', { waitUntil: 'networkidle' });
   const active = await page.$eval('.sub.tabs button.on', (b) => b.textContent.trim());
-  assert(['Presets', 'Build', 'Pattern'].includes(active), 'stale #rx-credits deep link falls back to a real tab — got ' + active);
+  assert(active === 'Limits', '#rx-credits deep link opens the Limits tab on a real boot — got ' + active);
 
   const errsB = errors.filter((e) => e.startsWith('rx '));
   assert(errsB.length === 0, 'zero console/page errors on the regex page' + (errsB.length ? ' — ' + errsB.join(' | ') : ''));
@@ -169,5 +197,5 @@ const errors = [];
 }
 
 await browser.close();
-console.log(fails ? `\n${fails} FAILURE(S)` : '\nTASK-517 E2E ALL GREEN');
+console.log(fails ? `\n${fails} FAILURE(S)` : '\nTASK-518 E2E ALL GREEN');
 process.exit(fails ? 1 : 0);

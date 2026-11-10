@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="24">
+<html lang="en" data-v="25">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -30,8 +30,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=24"></script>
-<link rel="stylesheet" href="style.css?v=24">
+<script src="embed-bridge.js?v=25"></script>
+<link rel="stylesheet" href="style.css?v=25">
 </head>
 <body>
 
@@ -40,9 +40,10 @@
     <div class="brand"><b>STREAM BADGE</b></div>
     <nav class="tools" aria-label="Tools"><a href="./" aria-current="page"><b>Badges</b><small>Nuvio badge packs</small></a><a href="regex.html"><b>Regex</b><small>Nuvio auto-play</small></a></nav>
   </div>
-  <!-- Task 517 (owner: "remove the reset option from the tab option and move it to badge
-       no 3 tab"): the ↺ Reset control LEFT the tab row — the bar is the four equal segments
-       again; the Reset now lives at the END of the 03 Badges tab (see the #badges section). -->
+  <!-- Task 517: the ↺ Reset control LEFT the tab row — the bar is the four equal segments
+       again. Task 518 (owner: "move the reset button above of the all off in the badge
+       section, on this circled area"): the Reset now lives at the TOP of the 03 Badges tab,
+       in the heading row right of the title — see the #badges section. -->
   <nav class="sub tabs" role="tablist" aria-label="Editor sections"><button type="button" role="tab" data-tab="start" aria-selected="true">Start</button><button type="button" role="tab" data-tab="style" aria-selected="false">Style</button><button type="button" role="tab" data-tab="badges" aria-selected="false">Badges</button><button type="button" role="tab" data-tab="export" aria-selected="false">Export</button></nav>
 </header>
 
@@ -150,7 +151,16 @@
     </section>
 
     <section id="badges" class="sec" hidden>
-      <h2><i>03</i> Badges</h2>
+      <!-- Task 518 (owner: "move the reset button above of the all off in the badge section,
+           on this circled area"): the ↺ Reset sits in the heading row, right of the "03
+           Badges" title — directly ABOVE the All on/All off row, where the circle was.
+           Same handler as ever (app.js #btn-reset-pack) — badges ONLY: your style, titles
+           and export settings survive; the full reset stays in the Start tab (the tooltip
+           carries the scope). -->
+      <div class="badges-head">
+        <h2><i>03</i> Badges</h2>
+        <button class="btn" id="btn-reset-pack" title="Reset the badges tab to the default badges and catalogues — your style, titles and export settings are not touched">↺ Reset badges</button>
+      </div>
       <div class="row nowrap">
         <input id="search" type="search" placeholder="Search badges (e.g. atmos, 4k, netflix)" aria-label="Search badges">
         <button class="btn" id="btn-all">All on</button>
@@ -159,15 +169,8 @@
       <p class="hint"><span id="count"></span> Use ✎ to edit a badge in the editor below, ✕ to delete it (it asks first), and + ADD on a category to add your own badge. Swipe a category left to delete it. Order here is the order badges appear in.</p>
       <div id="catalog"></div>
       <button class="btn" id="btn-new">+ New catalogue</button>
-      <!-- Task 517 (owner: "move it to badge no 3 tab and put vertically at the end side for
-           reset option, and that reset option is only works for the badge tab only"): the
-           Reset sits at the very END of the Badges tab, full width. Same handler as the old
-           top-row control (app.js #btn-reset-pack) — badges ONLY: the Style, Start and
-           Export settings survive; the full reset stays in the Start tab. -->
-      <div class="end-reset">
-        <button class="btn" id="btn-reset-pack" title="Reset the badges tab to the default badges and catalogues — your style, titles and export settings are not touched">↺ Reset badges</button>
-        <p class="hint">Puts the badges and catalogues back to the defaults. Only this Badges tab is touched — your style, titles and export settings are kept. A full reset lives in the Start tab.</p>
-      </div>
+      <!-- Task 518: the Task-517 end-of-tab Reset block is GONE — the Reset moved to the
+           heading row at the top of this tab (see .badges-head above). -->
     </section>
 
     <!-- Task 514 (owner: its own tabs like the formatter section — the badges editor lives
@@ -278,7 +281,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=24"></script>
-<script src="app.js?v=24"></script>
+<script src="catalog.js?v=25"></script>
+<script src="app.js?v=25"></script>
 </body>
 </html>
