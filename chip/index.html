@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="19">
+<html lang="en" data-v="20">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -30,7 +30,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<link rel="stylesheet" href="style.css?v=19">
+<script src="embed-bridge.js?v=20"></script>
+<link rel="stylesheet" href="style.css?v=20">
 </head>
 <body>
 
@@ -153,7 +154,7 @@
         <button class="btn" id="btn-all">All on</button>
         <button class="btn" id="btn-none">All off</button>
       </div>
-      <p class="hint"><span id="count"></span> Use ✎ to edit a badge in the panel on the right. Order here is the order badges appear in.</p>
+      <p class="hint"><span id="count"></span> Use ✎ to edit a badge in the panel on the right, 🗑 to delete it (it asks first). Order here is the order badges appear in.</p>
       <div id="catalog"></div>
       <button class="btn" id="btn-new">+ New custom badge</button>
     </section>
@@ -265,7 +266,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=19"></script>
-<script src="app.js?v=19"></script>
+<script src="catalog.js?v=20"></script>
+<script src="app.js?v=20"></script>
 </body>
 </html>

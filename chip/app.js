@@ -46,7 +46,7 @@ let S;
 function fresh(preset = 'ash') {
   const p = PRESETS[preset];
   return {
-    v: 1, mode: 'text', theme: p.theme, preset, base: '', sel: null, q: '', embed: true, urlMode: 'gist', nround: true, corners: 'round', fillStyle: 'default', accent: '#8fb4ff', design: seedDesign('clean'),
+    v: 1, mode: 'text', theme: p.theme, preset, base: '', sel: null, q: '', deletedIds: [], embed: true, urlMode: 'gist', nround: true, corners: 'round', fillStyle: 'default', accent: '#8fb4ff', design: seedDesign('clean'),
     titles: C.samples.join('\n'),
     groups: C.groups.map((g, i) => ({ id: g.id, name: g.name, ...presetFor(p, g.id, 'default'), open: i === 0 })),
     badges: C.badges.map(b => ({ ...b, base: true })),
@@ -60,8 +60,9 @@ function normalize(s) {
   if (!FILL_STYLES.some(f => f[0] === s.fillStyle)) s.fillStyle = 'default';
   if (!hex6(s.accent)) s.accent = '#8fb4ff';
   const have = new Set(s.badges.map(b => b.id)), gh = new Set(s.groups.map(g => g.id));
+  const del = new Set(s.deletedIds || []); // Task 513: owner-deleted catalog badges stay deleted across loads
   C.groups.forEach(g => { if (!gh.has(g.id)) s.groups.push({ ...s.groups[0], id: g.id, name: g.name, open: false }); });
-  C.badges.forEach(b => { if (!have.has(b.id)) s.badges.push({ ...b, base: true }); });
+  C.badges.forEach(b => { if (!have.has(b.id) && !del.has(b.id)) s.badges.push({ ...b, base: true }); });
   return s;
 }
 function load() {
@@ -324,7 +325,8 @@ function renderCatalog() {
           el('span', { className: 'pv' }, badgeEl(b), el('span', { className: 'nm' }, b.base ? b.id : 'custom')),
           el('button', { className: 'sq', type: 'button', title: 'Move up', textContent: '↑', disabled: idx === 0 || !!q, onclick: () => { swapIn(all, idx, idx - 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
           el('button', { className: 'sq', type: 'button', title: 'Move down', textContent: '↓', disabled: idx === all.length - 1 || !!q, onclick: () => { swapIn(all, idx, idx + 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
-          el('button', { className: 'sq' + (S.sel === b.id ? ' on' : ''), type: 'button', title: 'Edit', textContent: '✎', onclick: () => { S.sel = b.id; renderCatalog(); renderEditor(); save(); if (matchMedia('(max-width:999px)').matches) $('#editor').scrollIntoView(); } })));
+          el('button', { className: 'sq' + (S.sel === b.id ? ' on' : ''), type: 'button', title: 'Edit', textContent: '✎', onclick: () => { S.sel = b.id; renderCatalog(); renderEditor(); save(); jumpToEditor(); } }),
+          el('button', { className: 'sq', type: 'button', title: 'Delete badge — tap again to confirm', 'aria-label': 'Delete ' + b.n, textContent: '🗑', onclick: e => armConfirm(e.currentTarget, '"' + b.n + '"', () => delBadge(b)) })));
       }
       sec.append(el('div', { className: 'grp-body' }, gs, rows));
     }
@@ -400,7 +402,7 @@ function renderEditor() {
       el('label', { className: 'row', style: { gap: '8px' } }, el('input', { type: 'checkbox', checked: b.on, onchange: e => { b.on = e.target.checked; renderCatalog(); liveUpdate(); } }), 'Include in pack'),
       b.base ? el('button', { className: 'btn', type: 'button', onclick: () => resetBadge(b) }, 'Reset') : null,
       el('button', { className: 'btn', type: 'button', onclick: () => dupBadge(b) }, 'Duplicate'),
-      b.base ? null : el('button', { className: 'btn', type: 'button', onclick: () => delBadge(b) }, 'Delete'),
+      b.base ? null : el('button', { className: 'btn', type: 'button', onclick: e => armConfirm(e.currentTarget, '"' + b.n + '"', () => delBadge(b)) }, 'Delete'),
       el('button', { className: 'btn ghost', type: 'button', onclick: () => { S.sel = null; renderCatalog(); renderEditor(); save(); } }, 'Close')),
   ];
   root.append(...fields);
@@ -418,7 +420,34 @@ function dupBadge(b) {
   S.badges.splice(S.badges.indexOf(b) + 1, 0, c); S.sel = c.id; G(c.g).open = true;
   renderAll(); save();
 }
-function delBadge(b) { S.badges.splice(S.badges.indexOf(b), 1); S.sel = null; renderAll(); save(); }
+function delBadge(b) {
+  // Task 513 (owner: "add an option of delete option with confirmation on each of the badge
+  // editors after the pencil logo"): the confirmation itself lives on the button — a two-tap
+  // armed state (armConfirm, red .arm styling) — so this only mutates state. Catalog badges
+  // must persist as deleted: normalize() would otherwise resurrect them on every load, so their
+  // ids land in S.deletedIds (additive state field; v1 stays v1, old saved states load fine).
+  S.badges.splice(S.badges.indexOf(b), 1);
+  if (b.base) (S.deletedIds ||= []).push(b.id);
+  if (S.sel === b.id) S.sel = null;
+  renderAll(); save();
+}
+function armConfirm(btn, label, fn) {
+  // Task 513: first tap arms the button (red) and asks via the toast; the second tap within 4s
+  // runs it. Any re-render replaces the node and disarms silently — no stuck armed states.
+  if (btn.dataset.armed) { fn(); return; }
+  btn.dataset.armed = '1'; btn.classList.add('arm');
+  msg('Tap the red button again to delete ' + label + '.');
+  setTimeout(() => { if (!btn.isConnected) return; delete btn.dataset.armed; btn.classList.remove('arm'); }, 4000);
+}
+function jumpToEditor() {
+  // Task 513: the embed is CONTENT-SIZED now (the outer configuration page scrolls, there is no
+  // internal scroll left to jump inside), so a framed editor jump is forwarded to the parent
+  // (phoenix-badge-anchor). Standalone visits keep the native behaviour (desktop's sticky side
+  // panel already shows the editor — the old mobile-only scrollIntoView).
+  const ed = $('#editor'); if (!ed) return;
+  if (window.parent !== window) { try { window.parent.postMessage({ type: 'phoenix-badge-anchor', id: 'editor', top: ed.getBoundingClientRect().top + window.scrollY }, '*'); } catch (e) { /* parent gone */ } }
+  else if (matchMedia('(max-width:999px)').matches) ed.scrollIntoView();
+}
 function resetBadge(b) {
   const d = C.badges.find(x => x.id === b.id); if (!d) return;
   Object.assign(b, { n: d.n, p: d.p, g: d.g }); delete b.fill; delete b.border; delete b.text; delete b.style; delete b.img;
@@ -885,6 +914,8 @@ function unpackSetup(o) {
   let list = base.map(b => m.get(b.id) || b);
   list = list.concat(got.filter(b => !base.some(x => x.id === b.id)));
   if (Array.isArray(o.order)) { const pos = new Map(o.order.map((x, i) => [x, i])); list.sort((a, b) => (pos.has(a.id) ? pos.get(a.id) : 1e9) - (pos.has(b.id) ? pos.get(b.id) : 1e9)); }
+  const del = new Set(o.deletedIds || []); // Task 513: a saved/shared setup carries its deletions too
+  list = list.filter(b => !del.has(b.id));
   return normalize({ ...fresh(), ...o, badges: list, titles: o.titles ?? C.samples.join('\n'), sel: null, q: '' });
 }
 const toB64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };

@@ -4029,6 +4029,7 @@ function App() {
   // itself (self-contained look), so no theme channel rides the src.
   const [badgesMounted, setBadgesMounted] = useState(false);
   const badgesSrcRef = useRef(null);
+  const badgesTalkedRef = useRef(false); // Task 513: flips true on the embed's first phoenix-badge-height post
 
   // Local config versions (Account tab) — Task 198: SERVER-SIDE ONLY, same
   // model as the formatter library: boots EMPTY, rides the saved config
@@ -4685,6 +4686,99 @@ function App() {
       window.removeEventListener("orientationchange", nudge);
     };
   }, [statusMounted, activeTab]);
+
+  // ── Task 513: the Stream Badge embed joins the STATUS CONTENT-SIZING LAW ──
+  // (owner: "this new section is not fully fitted — it's showing this black
+  // blank box"). chip/embed-bridge.js measures the chip document's <body> and
+  // posts {type:"phoenix-badge-height"} on every real change (ResizeObserver,
+  // rAF-coalesced, change-guarded — the Task-297 ratchet lesson); this box
+  // grows to exactly that height (+ borders + slack) and the OUTER page
+  // scrolls: no inner scrollbar, no viewport-constant guess, no dead strip.
+  // The anchor channel (phoenix-badge-anchor) forwards chip's in-page jumps
+  // (sub-nav Start/Style/Badges/Export, the ✎ editor jump) because the embed
+  // has no internal scroll left. Fallback for a cached pre-bridge embed:
+  // same-origin <body> read every few seconds until the channel answers
+  // (never documentElement.scrollHeight — the ratchet); hidden-phase reads are
+  // skipped, exactly like Status.
+  useEffect(() => {
+    if (!badgesMounted) return;
+    badgesTalkedRef.current = false;
+    const boxOf = () => document.querySelector(".badges-embed-box");
+    const embedVisible = () => activeTab === "streambadges";
+    const apply = (h) => {
+      if (!embedVisible()) return; // Task 471 law: never size from hidden-phase reflows
+      const box = boxOf(); if (!box) return;
+      const next = Math.max(480, Math.round(h) + 6); // +2 borders + sub-pixel slack
+      if (Math.abs(box.offsetHeight - next) > 1) box.style.height = next + "px";
+    };
+    const onMsg = (e) => {
+      if (e.origin !== window.location.origin) return;
+      if (!e.data) return;
+      if (e.data.type === "phoenix-badge-height") {
+        badgesTalkedRef.current = true;
+        apply(e.data.height);
+      } else if (e.data.type === "phoenix-badge-anchor" && embedVisible()) {
+        const fr = boxOf()?.querySelector("iframe");
+        if (!fr) return;
+        const abs = fr.getBoundingClientRect().top + window.scrollY + (Number(e.data.top) || 0);
+        window.scrollTo({ top: Math.max(0, abs - 12), behavior: "smooth" });
+      }
+    };
+    const nudge = () => {
+      if (badgesTalkedRef.current || !embedVisible()) return;
+      try {
+        const d = boxOf()?.querySelector("iframe")?.contentDocument;
+        if (d && d.body) apply(d.body.getBoundingClientRect().bottom + (d.defaultView?.scrollY || 0));
+      } catch { /* not same-origin (never on this deployment) — ignore */ }
+    };
+    window.addEventListener("message", onMsg);
+    const t0 = window.setTimeout(nudge, 600);
+    const t1 = window.setTimeout(nudge, 1600);
+    const iv = window.setInterval(nudge, 4000);
+    window.addEventListener("resize", nudge);
+    window.addEventListener("orientationchange", nudge);
+    return () => {
+      window.removeEventListener("message", onMsg);
+      window.clearTimeout(t0); window.clearTimeout(t1); window.clearInterval(iv);
+      window.removeEventListener("resize", nudge);
+      window.removeEventListener("orientationchange", nudge);
+    };
+  }, [badgesMounted, activeTab]);
+
+  // ── Task 513 (owner: "fix the stream fusion to use our own configuration ui
+  // themes settings and our ui/ux"): the Chip editor WEARS OUR THEME. This
+  // effect reads the dashboard's live computed custom properties — which
+  // already fold in BOTH the theme state and the Themes-tab look engine
+  // (html[data-look] maps --lk-* onto the base tokens) — and writes them onto
+  // the persistent embed's :root (same-origin). chip/style.css consumes only
+  // variables (--dim-* cover every formerly hardcoded gray), so one var-set
+  // re-skins every surface. The embed's own head script (embed-bridge.js)
+  // applies the same tokens BEFORE first paint (no dark flash); this effect
+  // keeps it live on every theme/look flip. --ink is our own on-accent ink
+  // (#111827, the nav-badge precedent — ≥5.6:1 on both tones' accents).
+  useEffect(() => {
+    if (!badgesMounted) return;
+    const applyChipTheme = () => {
+      const doc = document.querySelector(".badges-embed-host iframe")?.contentDocument;
+      if (!doc || !doc.documentElement) return;
+      const cs = getComputedStyle(document.documentElement);
+      const tok = (n) => cs.getPropertyValue(n).trim();
+      const set = (k, v) => { if (v) doc.documentElement.style.setProperty(k, v); };
+      set("--bg", tok("--bg")); set("--panel", tok("--surface")); set("--panel2", tok("--surface-2"));
+      set("--line", tok("--line")); set("--line2", tok("--line-strong"));
+      set("--text", tok("--text")); set("--mut", tok("--subtle"));
+      set("--white", tok("--accent")); set("--ink", "#111827");
+      set("--dim-a", tok("--subtle")); set("--dim-b", tok("--subtle")); set("--dim-c", "#111827");
+      set("--dim-d", tok("--subtle")); set("--dim-e", tok("--subtle")); set("--dim-f", tok("--muted"));
+      const bodyFont = getComputedStyle(document.body).fontFamily;
+      if (bodyFont) doc.documentElement.style.setProperty("--sans", bodyFont);
+    };
+    applyChipTheme();
+    const t1 = window.setTimeout(applyChipTheme, 400);
+    const t2 = window.setTimeout(applyChipTheme, 1600);
+    const t3 = window.setTimeout(applyChipTheme, 3200);
+    return () => { window.clearTimeout(t1); window.clearTimeout(t2); window.clearTimeout(t3); };
+  }, [badgesMounted, theme, look, activeTab]);
 
   // Task 471 prewarm: ~3s after the dashboard mounts (consent gate included —
   // hooks run regardless of the gate's early return), the persistent embed
@@ -8994,6 +9088,7 @@ function App() {
     : tabId === "formatter" ? "Templates, saved formats & live preview"
     : tabId === "playback" ? "Grouping & timeouts"
     : tabId === "themes" ? "Looks, colors & motion"
+    : tabId === "streambadges" ? "Badge pack editor" // Task 513: this tab had no branch — it fell through to the account fallback
     : tabId === "status" ? "Provider health"
     : "Versions & session";
 
@@ -9147,7 +9242,7 @@ function App() {
             : IconButton({ label: "Log in with a saved configuration's UUID + password", onClick: () => openLogin(""), children: h(LogInIcon, { size: 17 }) }),
         ),
       ),
-      h("div", { className: "content", key: `pane-${activeTab}-${animNonce}`, "data-look-anim": look.anim, style: (activeTab === "status" || activeTab === "streambadges") ? { flex: "0 0 auto", paddingBottom: 0 } : undefined },
+      h("div", { className: "content", key: `pane-${activeTab}-${animNonce}`, "data-look-anim": look.anim, style: activeTab === "streambadges" ? { flex: "0 0 auto", padding: 0 } : activeTab === "status" ? { flex: "0 0 auto", paddingBottom: 0 } : undefined },
 
         activeTab === "overview" ? h("div", null,
           h("div", { className: "kpi-grid" },
@@ -10522,22 +10617,22 @@ function App() {
         // r24 THEMES pane (the reference Look section, renamed).
         activeTab === "themes" ? h(ThemesPane, { look, setLook, lookMsg, onReplay: () => setAnimNonce((v) => v + 1) }) : null,
 
-        // Task 510: the Stream Badges PANE renders only its header — the
-        // persistent Chip embed lives in .badges-embed-host (a SIBLING after
-        // .content, below) because .content carries key
-        // `pane-${activeTab}-${animNonce}`: the whole pane remounts on EVERY
-        // tab switch (the shipped look-animation entry contract), which would
-        // destroy the editor's in-progress pack design on each visit. The
+        // Task 510: the Stream Badges PANE — the persistent Chip embed lives in
+        // .badges-embed-host (a SIBLING after .content, below) because .content
+        // carries key `pane-${activeTab}-${animNonce}`: the whole pane remounts
+        // on EVERY tab switch (the shipped look-animation entry contract), which
+        // would destroy the editor's in-progress pack design on each visit. The
         // embed mounts once and only its visibility flips (the Task-471
         // Status-embed law, reused verbatim).
-        // Task 512 (user order): the header says "Stream Badge" and the
-        // "Open full page" link is GONE — the editor now opens fully inside
-        // this configuration UI only; there is no external escape hatch.
-        activeTab === "streambadges" ? h("div", null,
-          h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Stream Badge"), h("p", { style: { whiteSpace: "nowrap" } }, "Design a Nuvio Fusion badge pack — everything runs in your browser.")),
-          ),
-        ) : null,
+        // Task 512 (user order): the "Open full page" link was removed — the
+        // editor opens fully inside this configuration UI only.
+        // Task 513 (user order: "remove this stream badge design a fusion badge
+        // pack completely"): the pane header — the h2 "Stream Badge" + the
+        // "Design a Nuvio Fusion badge pack — everything runs in your browser."
+        // line — is GONE entirely. The tab label in the tab bar names the
+        // section; the editor starts immediately (the empty pane above carries
+        // zero padding, so no dead strip sits between the tab row and the
+        // embed).
 
         // Task 471: the Status PANE renders only its header — the persistent
         // embed lives in .status-embed-host (a SIBLING after .content, below)
@@ -11184,17 +11279,23 @@ function App() {
         ),
       ) : null,
       // Task 510: the Stream Badges embed — persistent sibling (Task-471 law,
-      // never inside the keyed .content pane). The chip editor scrolls
-      // INTERNALLY (it is a full-height app, unlike /status's postMessage
-      // height channel), so the box fills the host instead of being sized.
-      // The src freezes at first mount; the editor keeps its in-progress pack
-      // design alive across every tab switch for the whole session.
+      // never inside the keyed .content pane). The src freezes at first mount;
+      // the editor keeps its in-progress pack design alive across every tab
+      // switch for the whole session.
+      // Task 513: CONTENT-SIZED like the Status embed (the Task-297 law) — the
+      // chip document measures itself (chip/embed-bridge.js) and posts
+      // {type:"phoenix-badge-height"}; the fit effect above grows the box to
+      // exactly that height and the OUTER page scrolls. The old full-height
+      // internal-scroll box is gone: a viewport constant can never equal the
+      // real content height on every device — that leftover strip was the
+      // owner's black blank box. The iframe background matches the bridged
+      // chip body (--bg, not --surface) so even the loading frame is invisible.
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
         h("div", { className: "badges-embed-box" },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=511`),
+            src: (badgesSrcRef.current ||= `/chip/?v=512`),
             title: "Stream Badge editor",
-            style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" },
+            style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),
         ),
       ) : null,
