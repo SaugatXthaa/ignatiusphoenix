@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="25">
+<html lang="en" data-v="27">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -39,8 +39,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=26"></script>
-<link rel="stylesheet" href="style.css?v=26">
+<script src="embed-bridge.js?v=27"></script>
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
 
@@ -64,29 +64,36 @@
       <p class="lead">Pick a look, choose the badges you want, copy the JSON. Everything runs in your browser and nothing is uploaded.</p>
       <div class="lbl">Starter packs <span class="tagline">one click sets which badges are on</span></div>
       <div id="packs" class="pgrid packs"></div>
-      <div class="row" style="margin-top:14px">
-        <button class="btn" id="btn-import-toggle" aria-expanded="false" aria-controls="import-box">Import a pack</button>
-        <button class="btn ghost" id="btn-reset">Reset everything</button>
-      </div>
-      <div class="lbl">Your setup <span class="tagline">styles, badges, edits</span></div>
-      <div class="row">
-        <button class="btn" id="btn-save">Save setup</button>
-        <label class="btn file">Load setup<input type="file" id="setup-file" accept=".json,application/json" hidden></label>
-      </div>
-      <p class="hint">Everything is stored only in this browser, so clearing site data loses it. Save a file to keep a copy for any device. Your GitHub token is never part of it.</p>
-      <div id="import-box" class="box" hidden>
-        <label class="lbl" for="import-text">Paste badge JSON</label>
-        <textarea id="import-text" rows="5" spellcheck="false" placeholder='{"groups":[...],"filters":[...]}'></textarea>
-        <div class="row">
-          <button class="btn" id="btn-import-paste">Import pasted JSON</button>
-          <label class="btn file">Choose file<input type="file" id="import-file" accept=".json,application/json" hidden></label>
+      <!-- Task 521 (owner: "create a proper tools box for import/reset everything/save setup/load
+           setup. Create a proper tool box for all options and tools for the stream badge
+           sections"): the four Start-tab tools lived in TWO loose button rows with the import
+           box floating separately below — now ONE boxed Tools container holds all four (Import
+           a pack · Save setup · Load setup · Reset everything) with the import panel and the
+           storage hint INSIDE it. Every id/handler is byte-identical (btn-import-toggle,
+           btn-reset, btn-save, setup-file, import-box) — only the container changed. -->
+      <div class="lbl">Tools <span class="tagline">import · save · load · reset</span></div>
+      <div class="box tools-box">
+        <div class="tools-grid">
+          <button class="btn" id="btn-import-toggle" aria-expanded="false" aria-controls="import-box">Import a pack</button>
+          <button class="btn" id="btn-save">Save setup</button>
+          <label class="btn file">Load setup<input type="file" id="setup-file" accept=".json,application/json" hidden></label>
+          <button class="btn ghost" id="btn-reset">Reset everything</button>
         </div>
-        <label class="lbl" for="import-url">or load from a raw URL</label>
-        <div class="row nowrap">
-          <input id="import-url" type="url" placeholder="https://raw.githubusercontent.com/…/badges.json" spellcheck="false">
-          <button class="btn" id="btn-import-url">Load</button>
+        <div id="import-box" class="box" hidden>
+          <label class="lbl" for="import-text">Paste badge JSON</label>
+          <textarea id="import-text" rows="5" spellcheck="false" placeholder='{"groups":[...],"filters":[...]}'></textarea>
+          <div class="row">
+            <button class="btn" id="btn-import-paste">Import pasted JSON</button>
+            <label class="btn file">Choose file<input type="file" id="import-file" accept=".json,application/json" hidden></label>
+          </div>
+          <label class="lbl" for="import-url">or load from a raw URL</label>
+          <div class="row nowrap">
+            <input id="import-url" type="url" placeholder="https://raw.githubusercontent.com/…/badges.json" spellcheck="false">
+            <button class="btn" id="btn-import-url">Load</button>
+          </div>
+          <p class="hint">Imported badges keep their own colors. Badges that are not in the file are switched off, and unknown ones are added as custom badges.</p>
         </div>
-        <p class="hint">Imported badges keep their own colors. Badges that are not in the file are switched off, and unknown ones are added as custom badges.</p>
+        <p class="hint">Everything is stored only in this browser, so clearing site data loses it. Save a file to keep a copy for any device. Your GitHub token is never part of it.</p>
       </div>
     </section>
 
@@ -290,7 +297,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=25"></script>
-<script src="app.js?v=26"></script>
+<script src="catalog.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 // src/source/MoviesDriveV2.js
-// new3.moviesdrive.christmas — movies/TV/anime with direct GDrive streams (up to 4K)
+// new2.moviesdrive.cyou (Task 521 rotation) — movies/TV/anime with direct GDrive streams (up to 4K)
 //
 // Uses the all-in-one scraper (src/nuvio/moviesdrive_v2.cjs) which:
 //   1. Searches MoviesDrive via /search.php (Typesense backend)
@@ -93,10 +93,13 @@ export class MoviesDriveV2 extends Source {
     this.label = 'MoviesDrive';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    // 2026-10-12 Task 254: .christmas family 301/302s → new1.moviesdrive.beer
-    // (same rotation moviesdrive_v2.cjs Task 208b already followed; new1
-    // verified live: root 200 "MoviesDrive – Download Movies & Webseries in 4k")
-    this.baseUrl = 'https://new1.moviesdrive.beer';
+    // Task 254: family rotation history .christmas → .beer; Task 521
+    // 2026-11-11: the WHOLE family now 302s → new2.moviesdrive.cyou
+    // (measured live: root 200 "MoviesDrive – Download Movies & Webseries
+    // in 4k", wp-json search real-JSON: inception → 3 hits, nonsense → [];
+    // INTERMEDIATE members drop the path on redirect, so the base must be
+    // the final target itself — moviesdrive_v2.cjs Task 521 block).
+    this.baseUrl = 'https://new2.moviesdrive.cyou';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000;
   }

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="25">
+<html lang="en" data-v="27">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Sora:wght@400;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800&family=Figtree:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
-<script src="embed-bridge.js?v=26"></script>
-<link rel="stylesheet" href="style.css?v=26">
+<script src="embed-bridge.js?v=27"></script>
+<link rel="stylesheet" href="style.css?v=27">
 <link rel="stylesheet" href="formatter.css?v=18">
 <link rel="stylesheet" href="regex.css?v=19">
 </head>
@@ -39,6 +39,23 @@
       <h2><i>01</i>Start from a preset</h2>
       <p class="lead">In Nuvio, <b>Auto-play regex match</b> keeps the streams whose text matches one pattern and plays the <b>first playable one in list order</b>. The pattern filters, it does not rank. This page builds that pattern and shows which stream Nuvio would pick.</p>
       <div id="rx-presets" class="pgrid"></div>
+      <!-- Task 521 (owner: "create a proper tool box for all options and tools for the stream
+           badge sections and badge/regex sections"): the regex page's tools — copy the
+           pattern, clear the current build, add/remove a profile — lived scattered across the
+           Build and Pattern tabs; they now ALSO live in ONE boxed Tools container on the
+           Presets tab, the same .tools-box presentation the Badges page's Start tab uses. The
+           handlers are the same extracted functions (regex.js) the existing buttons call —
+           nothing new, one honest toolbox. -->
+      <div class="lbl">Tools <span class="tagline">copy · clear · profiles</span></div>
+      <div class="box tools-box">
+        <div class="tools-grid">
+          <button class="btn" id="rx-tool-copy" type="button">Copy pattern</button>
+          <button class="btn" id="rx-tool-clear" type="button">Clear build</button>
+          <button class="btn" id="rx-tool-addprof" type="button">+ Profile</button>
+          <button class="btn" id="rx-tool-delprof" type="button">Remove profile</button>
+        </div>
+        <p class="hint">The pattern copies from the Pattern tab. Clear resets the active profile's choices. Up to three profiles compare ideas side by side.</p>
+      </div>
     </section>
 
     <section id="rx-build" class="sec">
@@ -130,6 +147,6 @@
 
 <script src="formatter-engine.js?v=18"></script>
 <script src="formatter-data.js?v=17"></script>
-<script src="regex.js?v=21"></script>
+<script src="regex.js?v=22"></script>
 </body>
 </html>

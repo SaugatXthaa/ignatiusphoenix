@@ -53,7 +53,7 @@ import { HDHub4uV2 } from './HDHub4uV2.js';
 // contract, abhilinks → hubcloud.ist → 206-verified R2 4K finals, anime
 // season packs). Was removed Task 408 when new3 died.
 import { MoviesHuntV2 } from './MoviesHuntV2.js';
-// MoviesDrive v2 — movies/TV via new3.moviesdrive.christmas WP API (up to 4K)
+// MoviesDrive v2 — movies/TV via new2.moviesdrive.cyou WP API (up to 4K, Task 521)
 import { MoviesDriveV2 } from './MoviesDriveV2.js';
 // Task 209 (user-uploaded drafts ported to the .cjs layer, live-verified):
 // KatDrama — new.katmoviehd.top (movies) + new.katdrama.my (TV) SvelteKit
@@ -527,7 +527,7 @@ export const createSources = (fetcher) => {
     // → hubcloud.ist → R2/GDrive finals (up to 2160p 4K HDR10+/DV, ESub;
     // Task 410 revival — upstream verified live first)
     new MoviesHuntV2(fetcher),
-    // MoviesDrive v2 — movies/TV via new3.moviesdrive.christmas WP API (up to 4K)
+    // MoviesDrive v2 — movies/TV via new2.moviesdrive.cyou WP API (up to 4K, Task 521)
     new MoviesDriveV2(fetcher),
     // KatDrama — movies/TV via new.katmoviehd.top + new.katdrama.my (SvelteKit
     // NDJSON → kmhd/hubcloud/gdflix/mnmcloud/gofile; up to 4K, Task 209)

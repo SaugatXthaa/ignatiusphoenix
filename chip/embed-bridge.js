@@ -123,6 +123,28 @@
         window.parent.postMessage({ type: 'phoenix-badge-anchor', id: t.id, top: (t.getBoundingClientRect().top + window.scrollY) * z }, '*');
       } catch (err) {}
     }, true);
+
+    /* Task 521 — INSTANT BADGE↔REGEX TOOL SWITCH (owner: "still when choosing from badge to
+       regex its not working … its too slow and freezing, buffering"). Task 520's
+       Speculation-Rules header cannot help INSIDE the embed: prerendering is a top-level
+       navigation feature, so the iframe tool switch stayed a COLD document load each way
+       (full HTML + fonts + engine boot, a frozen band while the parent re-fit the box, and the
+       parent's scroll landing mid-document — "can't go back to badge section"). In the EMBED
+       the header's Badges/Regex links no longer navigate at all: the tap is forwarded to the
+       parent ({type:"phoenix-badge-tool"}), which keeps BOTH tool pages mounted as persistent
+       iframes and only flips their visibility — zero reload, zero boot, instant. Standalone
+       visits keep the real navigation byte-for-byte (this whole block is EMBED-only). */
+    document.addEventListener('click', (e) => {
+      const a = e.target && e.target.closest && e.target.closest('.tools a');
+      if (!a) return;
+      const href = a.getAttribute('href') || '';
+      const tool = /regex\.html(?:$|[?#])/.test(href) ? 'regex' : 'badges';
+      const here = /\/regex(?:\.html)?(?:$|[?#])/.test(location.pathname) ? 'regex' : 'badges';
+      if (tool === here) return; // already on it — keep the no-op navigation
+      e.preventDefault();
+      try { window.parent.postMessage({ type: 'phoenix-badge-tool', tool }, '*'); }
+      catch (err) { /* parent gone — let the plain navigation happen */ location.href = href; }
+    }, true);
   }
 
   /* 2 — content height to the parent, on real changes only (the change-guard kills any

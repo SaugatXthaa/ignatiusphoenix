@@ -200,7 +200,14 @@ function configFromQuery(query) {
   return out;
 }
 
-const RANKS = [2160, 1440, 1080, 720, 480, 360];
+// Task 521 (owner: "add more quality selection option 576p 240p, 144p and unknown"): the
+// tier ladder grows. 576p sits between 720 and 480 (PAL SD — heights 576..719 used to ride
+// the 480 tier, so ABSENT res_576 inherits the 480 toggle, the same law res_1440 has with
+// 1080). 240p/144p extend the low end — heights below 360 previously fell to rank 0 and
+// were DROPPED whenever any whitelist was active, so ABSENT res_240/res_144 keep exactly
+// that (off). res_unknown is the explicit Unknown tier: ABSENT key = legacy install, the
+// fail-open law (no-height cards kept) stays byte-identical; PRESENT key obeys the toggle.
+const RANKS = [2160, 1440, 1080, 720, 576, 480, 360, 240, 144];
 
 // Normalize a raw config map into the resolved options the resolver and the
 // /stream route consume. Anything not explicitly configured stays "unset"
@@ -220,7 +227,11 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     sortBy: null,              // 'size' | null
     providerOrder: null,       // [sourceId,...] | null
     maxTimeoutSec: null,       // 5..45 | null
-    qualityCaps: null,         // Map<'<sourceId>_<height>', n> (0 = block tier)
+    qualityCaps: null,         // Map<'<sourceId>_<height|unknown>', n> (0 = block tier)
+    // Task 521: the Unknown resolution tier — null = legacy install (no
+    // res_unknown key; no-height cards stay fail-open kept, byte-identical),
+    // 'keep' | 'drop' = the user's explicit Unknown toggle.
+    unknownHeights: null,
     formatterName: null,
     formatterDescription: null,
     // Task 266: official subtitle providers (subsource/subdl/wyzie/jimaku;
@@ -265,10 +276,23 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     // the 1080p toggle's state. The current UI always emits res_1440
     // explicitly (on AND off), so new installs are never affected.
     if (rank === 1440 && v == null) v = raw.res_1080;
+    // Task 521: the same inheritance for 576p — heights 576..719 rode the
+    // 480p tier before 576p got its own checkbox, so an ABSENT res_576 key
+    // inherits the 480p toggle's state (legacy installs keep 576p streams
+    // exactly when they kept them before).
+    if (rank === 576 && v == null) v = raw.res_480;
     if (v != null) {
       sawRes = true;
       if (v === 'on' || v === '1' || v === 'true') heights.push(rank);
     }
+  }
+  // Task 521: the Unknown tier — a stream with NO resolution tag anywhere.
+  // ABSENT key = legacy install → null → the resolver keeps its fail-open law
+  // (no-height cards are always kept). PRESENT key → obey it explicitly.
+  // (Inline on-test — the shared `on` helper is declared below this block.)
+  if (raw.res_unknown != null) {
+    cfg.unknownHeights = (raw.res_unknown === true || raw.res_unknown === 'on' || raw.res_unknown === '1' || raw.res_unknown === 'true') ? 'keep' : 'drop';
+    sawRes = true;
   }
   if (sawRes) {
     cfg.heights = heights;
@@ -304,9 +328,9 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   const caps = {};
   for (const [k, v] of Object.entries(raw)) {
     if (!k.startsWith('quality_limit_')) continue;
-    // key: quality_limit_<sourceId>_<rank>
+    // key: quality_limit_<sourceId>_<rank|unknown> (Task 521: the unknown tier caps too)
     const rest = k.slice('quality_limit_'.length);
-    const m = /^(.+)_(2160|1440|1080|720|480|360)$/.exec(rest);
+    const m = /^(.+)_(2160|1440|1080|720|576|480|360|240|144|unknown)$/.exec(rest);
     if (!m) continue;
     const n = Number(v);
     if (!Number.isFinite(n) || n < 0) continue;
@@ -319,6 +343,15 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   if (raw.res_1440 == null) {
     for (const [k, v] of Object.entries(caps)) {
       if (k.endsWith('_1080')) caps[`${k.slice(0, -5)}_1440`] = v;
+    }
+  }
+  // Task 521: the same mirror for 576p — heights 576..719 counted against the
+  // 480p caps before 576p got its own tier, so an ABSENT res_576 key mirrors
+  // every <src>_480 cap onto <src>_576 (legacy caps keep governing exactly the
+  // cards they governed before).
+  if (raw.res_576 == null) {
+    for (const [k, v] of Object.entries(caps)) {
+      if (k.endsWith('_480')) caps[`${k.slice(0, -4)}_576`] = v;
     }
   }
   if (Object.keys(caps).length) cfg.qualityCaps = caps;

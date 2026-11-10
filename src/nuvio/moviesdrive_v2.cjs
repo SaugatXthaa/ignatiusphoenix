@@ -80,17 +80,23 @@ const { TMDB_SECONDARY } = require('../utils/site-secrets.cjs');
 
 const PROVIDER_NAME = 'MoviesDrive';
 // Task 24: site rotates subdomains AND base TLDs (new2→new3→new4→new5 on
-// .christmas; Task 208b 2026-10-07: the WHOLE .christmas family now 302s to
-// new1.moviesdrive.beer root DROPPING the path+query — so every wp-json
-// search on .christmas domains lands on the .beer root HTML → "JSON parse
-// error: <!DOCTYPE" → honest zero). new1.moviesdrive.beer is the live home:
-// wp-json search contract UNCHANGED (Inception verified 3 JSON hits), post
-// pages → mdrive.lol/archive/<id>/ quality pages → hubcloud.ist/drive/<tok>
+// .christmas; Task 208b 2026-10-07: the .christmas family 302s to
+// new1.moviesdrive.beer root DROPPING the path+query; Task 521 2026-11-11:
+// the WHOLE family (.beer, .christmas, new1/new2.cyou) now 302s to
+// new2.moviesdrive.cyou — INTERMEDIATE members drop the path on redirect,
+// so a wp-json search aimed at new1.cyou lands on the new2 ROOT HTML →
+// "No confident match". MEASURED (sandbox): wp-json search on
+// new2.moviesdrive.cyou returns REAL query-dependent JSON ("inception" → 3
+// hits incl. the 4K row; nonsense → []), while new1.moviesdrive.beer
+// answers the same route with the root <html> page (dead search — the
+// Task-520 no-wrong-title refusal was correct). new2.moviesdrive.cyou is
+// the live home: wp-json search contract UNCHANGED (Inception verified 3
+// JSON hits), post pages → mdrive/archive/<id>/ quality pages → hubcloud
 // (the existing mdrive + hubcloud TLD-agnostic machinery downstream).
 // getMainUrl() adopts the family redirect target so the NEXT rotation
 // self-heals (Task 148 resolveMirrorOrigin pattern, 10min cache).
-const MAIN_URL = 'https://new1.moviesdrive.beer';
-const MAIN_URL_FALLBACK = 'https://new5.moviesdrive.christmas';
+const MAIN_URL = 'https://new2.moviesdrive.cyou';
+const MAIN_URL_FALLBACK = 'https://new1.moviesdrive.cyou';
 // Task 338 (run-11 ⑥): the old FAMILY_ORIGIN_RE was UNANCHORED at the tail —
 // /^https?:\/\/[a-z0-9.-]*moviesdrive\.[a-z]+/i matched
 // `https://x.moviesdrive.evil.com/…` as `https://x.moviesdrive.evil`, so a

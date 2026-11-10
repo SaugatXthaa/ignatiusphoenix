@@ -302,6 +302,13 @@
   }
 
   /* ---------------------------------------------------------------- misc */
+  /* Task 521: the toolbox actions, extracted so the Presets-tab Tools box and the existing
+     Build/Pattern buttons share ONE implementation (nothing new — copy/clear/add/remove are
+     the exact handlers the page always had). */
+  function copyPattern() { copy($('#rx-out').value, 'Pattern'); }
+  function clearProfile() { var p = P(), n = p.name; state.profiles[state.active] = blank(n); renderBuild(); update(); }
+  function addProfile() { var names = ['A', 'B', 'C'].filter(function (n) { return !state.profiles.some(function (p) { return p.name === n; }); }); state.profiles.push(blank(names[0] || 'D')); state.active = state.profiles.length - 1; renderBuild(); update(); }
+  function removeProfile() { state.profiles.splice(state.active, 1); state.active = 0; renderBuild(); update(); }
   function copy(text, label) {
     var note = $('#rx-note');
     function done(ok) { note.textContent = ok ? label + ' copied.' : 'Copy was blocked by the browser. Select the text and copy it by hand.'; }
@@ -350,10 +357,15 @@
     $('#rx-wordmode').addEventListener('change', function () { var p = P(); p.mode = this.value; p.raw = null; update(); });
     $('#rx-avwords').addEventListener('input', function () { var p = P(); p.avwords = this.value; p.raw = null; update(); });
     $('#rx-out').addEventListener('input', function () { P().raw = this.value; update(true); });
-    $('#rx-copy').onclick = function () { copy($('#rx-out').value, 'Pattern'); };
-    $('#rx-clear').onclick = function () { var p = P(), n = p.name; state.profiles[state.active] = blank(n); renderBuild(); update(); };
-    $('#rx-addprof').onclick = function () { var names = ['A', 'B', 'C'].filter(function (n) { return !state.profiles.some(function (p) { return p.name === n; }); }); state.profiles.push(blank(names[0] || 'D')); state.active = state.profiles.length - 1; renderBuild(); update(); };
-    $('#rx-delprof').onclick = function () { state.profiles.splice(state.active, 1); state.active = 0; renderBuild(); update(); };
+    $('#rx-copy').onclick = copyPattern;
+    $('#rx-clear').onclick = clearProfile;
+    $('#rx-addprof').onclick = addProfile;
+    $('#rx-delprof').onclick = removeProfile;
+    // Task 521: the Presets-tab Tools box — same functions, one toolbox.
+    $('#rx-tool-copy').onclick = copyPattern;
+    $('#rx-tool-clear').onclick = clearProfile;
+    $('#rx-tool-addprof').onclick = addProfile;
+    $('#rx-tool-delprof').onclick = removeProfile;
     Array.prototype.forEach.call(document.querySelectorAll('#rx-src button'), function (b) { b.onclick = function () { setSrc(b.dataset.m); update(); }; });
     Array.prototype.forEach.call(document.querySelectorAll('.sub.tabs button'), function (b) { b.onclick = function () { setRxTab(b.dataset.tab); }; });
     applyRxTab();

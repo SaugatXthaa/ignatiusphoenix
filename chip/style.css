@@ -224,6 +224,15 @@ input[type=range]{accent-color:var(--white);width:100%;margin:0;height:18px}
 #labwarn{margin:8px 0 0}
 .box.stale{border-color:var(--white)}
 
+/* Task 521: the START-tab TOOLS BOX — one boxed container for Import a pack / Save setup /
+   Load setup / Reset everything (owner: "create a proper tools box for import/reset everything/
+   save setup/load setup"). A 2×2 grid of equal-width buttons; on very narrow screens the grid
+   keeps 2 columns (the buttons shrink, never overflow — the 390px audit law). The import panel
+   and the storage hint live INSIDE the box. */
+.tools-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.tools-grid .btn{width:100%;text-align:center;justify-content:center}
+.tools-box>.hint{margin:10px 0 0}
+
 /* Task 514: delete-with-confirmation dialog — the SAME remove-with-confirmation option the
    formatter's saved formats use (backdrop + alertdialog, Delete first, Cancel last, backdrop
    click cancels). In the EMBED the dialog is positioned at the tap point (absolute, in-view

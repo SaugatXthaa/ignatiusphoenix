@@ -3083,6 +3083,12 @@ export class StreamResolver {
     // The old 1c default (was inside enrichMeta): a display label for video
     // streams that carry NO real height anywhere — real data already landed
     // above, so this guess is last-resort only.
+    // Task 521: the guess is now MARKED (meta.heightGuess) — the card keeps
+    // its 1080p display label and its sort position unchanged, but the addon-
+    // config filter can count it as the NEW Unknown tier (no resolution tag
+    // anywhere in the metadata) when the install is new-style (an explicit
+    // res_unknown key — unknownHeights != null). Legacy installs ignore the
+    // marker and keep the exact pre-521 tiering byte-for-byte.
     for (const r of urlResults) {
       if (r.error || r.meta?.height != null) continue;
       const href = String(r.url?.href || '').toLowerCase();
@@ -3090,6 +3096,7 @@ export class StreamResolver {
           href.includes('.m3u8') || href.includes('/hls') || href.includes('.mp4') || href.includes('.mkv')) {
         if (!r.meta) r.meta = {};
         r.meta.height = 1080;
+        r.meta.heightGuess = true;
       }
     }
 
@@ -3118,11 +3125,33 @@ export class StreamResolver {
     if (ac && ac.hasAny) {
       const heightsSet = Array.isArray(ac.heights) ? new Set(ac.heights) : null;
       // Bucket heights into the whitelist tiers the configure UI offers
-      // (2160/1440/1080/720/480/360). 1440p (QHD — Stellar/VidLink/VideasyTo
-      // emit it) is a first-class checkbox since the 1440p option shipped;
-      // installs whose config predates it inherit the 1080p toggle's state
-      // inside normalizeConfig (addonConfig.cjs), so legacy behavior holds.
-      const rankOf = (h) => (h >= 2160 ? 2160 : h >= 1440 ? 1440 : h >= 1080 ? 1080 : h >= 720 ? 720 : h >= 480 ? 480 : h >= 360 ? 360 : 0);
+      // (2160/1440/1080/720/576/480/360/240/144 — Task 521 ladder). 1440p
+      // (QHD — Stellar/VidLink/VideasyTo emit it) is a first-class checkbox
+      // since the 1440p option shipped; installs whose config predates it
+      // inherit the 1080p toggle's state inside normalizeConfig
+      // (addonConfig.cjs), so legacy behavior holds. 576p inherits the 480p
+      // toggle the same way; 240p/144p inherit "off" (heights below 360 had
+      // no tier before Task 521 — they fell to rank 0 and were dropped
+      // whenever a whitelist was active).
+      const rankOf = (h) => (h >= 2160 ? 2160 : h >= 1440 ? 1440 : h >= 1080 ? 1080 : h >= 720 ? 720 : h >= 576 ? 576 : h >= 480 ? 480 : h >= 360 ? 360 : h >= 240 ? 240 : h >= 144 ? 144 : 0);
+      // Task 521 — the UNKNOWN tier (the owner's law: "make it return those
+      // all streams which doesn't have any kinds of resolution tags even if
+      // its 8k, 4k if the resolution tags is not present in some of the
+      // sources metadata"). A card counts as Unknown when its height is 0
+      // (no tag anywhere — source metadata, probe and fallback all missed)
+      // or, in NEW-style installs only (an explicit res_unknown key), when
+      // its height is our own display-fallback GUESS (meta.heightGuess — the
+      // source never tagged it). The whitelist/ caps then address the
+      // 'unknown' tier: the toggle keeps or drops those cards explicitly,
+      // while per-source caps can block/ cap them per source. Legacy
+      // installs (unknownHeights == null) keep the fail-open law
+      // byte-for-byte: no-height cards are always kept and guessed cards
+      // stay in their 1080p tier.
+      const isUnknownTier = (r) => {
+        const h = heightOf(r);
+        if (h <= 0) return true;
+        return ac.unknownHeights != null && r.meta?.heightGuess === true;
+      };
       // provider_order: rank map — selected sources in the user's order first;
       // unranked sources keep registry order after them.
       const orderRank = Array.isArray(ac.providerOrder)
@@ -3133,12 +3162,22 @@ export class StreamResolver {
       // >0 = keep at most N of that source+resolution tier). Applied after
       // the sort above, so "first N" = the N best of the tier (the sort
       // already orders by height → size → priority).
+      // Task 521: the tier key is 'unknown' for no-tag/guessed cards (cap
+      // quality_limit_<sid>_unknown), the numeric rank otherwise — the
+      // owner's per-source override law: block every tier but 4K on one
+      // source and that source returns 4K ONLY (unknowns included, now that
+      // they have a tier), while every other source keeps the main whitelist.
       const tierSeen = new Map();
       urlResults = urlResults.filter((r) => {
         if (r.error) return true; // build loop skips errors; keep indexing stable
         const h = heightOf(r);
-        // quality whitelist (unknown height kept — cannot be verified)
-        if (heightsSet && h > 0 && !heightsSet.has(rankOf(h))) return false;
+        if (isUnknownTier(r)) {
+          // Unknown tier: obey the explicit toggle. Legacy installs
+          // (unknownHeights == null) keep the fail-open law (always kept).
+          if (ac.unknownHeights === 'drop') return false;
+        } else if (heightsSet && h > 0 && !heightsSet.has(rankOf(h))) {
+          return false;
+        }
         // filesize bounds (unknown size kept — cannot be verified)
         const b = bytesOf(r);
         if (ac.minBytes != null && b > 0 && b < ac.minBytes) return false;
@@ -3153,9 +3192,10 @@ export class StreamResolver {
         // per-source resolution caps
         if (ac.qualityCaps) {
           const sid = r.meta?.sourceId || '';
-          const cap = ac.qualityCaps[`${sid}_${rankOf(h)}`];
+          const tier = isUnknownTier(r) ? 'unknown' : rankOf(h);
+          const cap = ac.qualityCaps[`${sid}_${tier}`];
           if (cap != null) {
-            const key = `${sid}_${rankOf(h)}`;
+            const key = `${sid}_${tier}`;
             const c = tierSeen.get(key) || 0;
             tierSeen.set(key, c + 1);
             if (c >= cap) return false;

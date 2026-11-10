@@ -369,12 +369,15 @@ export function toUserData(extras = {}) {
   const fromList = (v) => (Array.isArray(v) && v.length ? v.map((i) => String(i).slice(0, 80)) : []);
   // docs: {user.resolutions} = the configured resolution whitelist; real
   // installs ride the NORMALIZED config (cfg.heights), raw res_* keys are the
-  // legacy fallback (Task 371 sweep law).
+  // legacy fallback (Task 371 sweep law). Task 521: the Unknown tier rides
+  // too — cfg.unknownHeights === 'keep' appends 'unknown' to the preference
+  // list; the legacy raw fallback grows the five new res_* keys.
   const userResolutions = (Array.isArray(ac?.heights) && ac.heights.length
     ? ac.heights.map((h) => `${Number(h)}p`)
-    : [['res_2160', '2160p'], ['res_1440', '1440p'], ['res_1080', '1080p'], ['res_720', '720p'], ['res_480', '480p'], ['res_360', '360p']]
+    : [['res_2160', '2160p'], ['res_1440', '1440p'], ['res_1080', '1080p'], ['res_720', '720p'], ['res_576', '576p'], ['res_480', '480p'], ['res_360', '360p'], ['res_240', '240p'], ['res_144', '144p']]
       .filter(([key]) => ac[key] === 'on' || ac[key] === true)
       .map(([, label]) => label));
+  if (ac?.unknownHeights === 'keep') userResolutions.push('unknown');
   // the configured-languages channel on real installs is the subtitle
   // language preference (Task 371); scenario lists win when present.
   const configuredLangs = Array.isArray(ac?.subPrimaryLangs) && ac.subPrimaryLangs.length

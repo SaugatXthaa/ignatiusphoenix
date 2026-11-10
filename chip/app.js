@@ -266,25 +266,52 @@ function styleSel(val, onChange, { inherit = false } = {}) {
 
 /* ---------- renderers ---------- */
 let msgT;
+/* Task 521 (owner: "show the after rest message to down footer not in random places for both
+   rest everything and rest badges"): the toast was anchored to the visible band ONCE at show
+   time — but both Resets immediately re-render the whole document, the content height changes,
+   the parent re-fits the box and the anchor lands wherever the band was BEFORE the reflow:
+   the message appeared "in random places". While the toast is visible it is now RE-ANCHORED
+   EVERY FRAME to the bottom edge of the band the parent can actually see (the DOWN-FOOTER
+   position), so parent scrolling, box re-fits and post-reset reflows cannot move it. The loop
+   stops the moment the toast hides; standalone keeps the stylesheet's viewport-fixed bottom. */
+let toastRaf = 0, toastTop = -1;
+function placeToast(t) {
+  const band = typeof window.chipBand === 'function' ? window.chipBand() : null;
+  if (!band) return;
+  const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
+  const h = t.offsetHeight || 40;
+  // Clamp into the overlap of the parent's visible band AND the document itself — on a
+  // SHORT tab (Start) the band bottom can sit below the document bottom, and an
+  // absolutely-positioned toast past the document edge is just as invisible.
+  const top = Math.max(8, Math.round(Math.min(band.top + band.height, bodyBottom) - h - 16));
+  if (top === toastTop) return; // band unmoved — no style write this frame
+  toastTop = top;
+  t.style.position = 'absolute'; t.style.bottom = 'auto';
+  t.style.top = top + 'px';
+}
+function toastFollow(t) {
+  if (toastRaf) cancelAnimationFrame(toastRaf);
+  const step = () => {
+    toastRaf = 0;
+    if (!t.classList.contains('show') || !t.isConnected) return; // hidden — stop the loop
+    placeToast(t);
+    toastRaf = requestAnimationFrame(step);
+  };
+  toastRaf = requestAnimationFrame(step);
+}
 function msg(text, err) {
   const t = $('#toast'); clearTimeout(msgT);
   t.textContent = text || ''; t.className = 'toast' + (err ? ' err' : '') + (text ? ' show' : '');
   // Task 514: in the EMBED the toast's position:fixed bottom edge is the BOTTOM OF THE WHOLE
   // content-sized iframe document (several thousand px down) — the Task-513 delete toast was
-  // invisible for exactly this reason ("its not showing conform delete"). Anchor the toast to
-  // the bottom of the band the parent can actually SEE (embed-bridge's chipBand), standalone
+  // invisible for exactly this reason ("its not showing conform delete"). Task 521: anchor the
+  // toast to the bottom of the band the parent can actually SEE (embed-bridge's chipBand) and
+  // KEEP it there every frame while visible (toastFollow) — the down-footer law; standalone
   // keeps the viewport-fixed default.
-  if (text && typeof window.chipBand === 'function') {
-    const band = window.chipBand();
-    if (band) {
-      // Clamp into the overlap of the parent's visible band AND the document itself — on a
-      // SHORT tab (Start) the band bottom can sit below the document bottom, and an
-      // absolutely-positioned toast past the document edge is just as invisible.
-      const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
-      t.style.position = 'absolute'; t.style.bottom = 'auto';
-      t.style.top = Math.max(8, Math.round(Math.min(band.top + band.height, bodyBottom) - 72)) + 'px';
-    }
-  }
+  if (text) {
+    placeToast(t);
+    toastFollow(t);
+  } else if (toastRaf) { cancelAnimationFrame(toastRaf); toastRaf = 0; }
   if (text && !text.endsWith('…')) msgT = setTimeout(() => t.classList.remove('show'), err ? 14000 : 5000);
 }
 
@@ -693,6 +720,17 @@ function closeDeleteDialog() {
 /* Task 515: the Task-514 delete dialog generalized (same DOM, same order, same focus law —
    the deletes keep their exact copy through confirmDelete below). The pack Reset uses it with
    its own wording. */
+/* Task 521 (owner: "fix for this reset conformation to show same like our account reset, in
+   the middle not on the left top corner … for both reset in stream badge sections start tabs
+   reset everything and badge sections reset badges options"): opts.center renders the dialog
+   CENTERED IN THE VISIBLE BAND — the same dead-center presentation the dashboard's account
+   reset modal (install-modal-backdrop grid place-items:center) gives on the parent document.
+   In the embed the box is absolutely positioned at the band's vertical midpoint (clamped into
+   the band ∩ document overlap) instead of the Task-514 anchor-to-the-tapped-button placement;
+   horizontally it stays centered (left:50% + translateX(-50%) from the .dlg rules). The
+   badge/catalogue DELETE dialogs keep the anchor-to-button placement (that Task-514 law is
+   untouched) — only the two Resets are centered. Standalone keeps the stylesheet's own
+   fixed viewport centering. */
 function confirmDialog(opts) {
   closeDeleteDialog();
   const box = el('section', { className: 'dlg', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-title' },
@@ -709,14 +747,23 @@ function confirmDialog(opts) {
   document.body.append(bd);
   // In the embed, anchor the dialog to the tapped button's document Y (iframe scrollY is 0 —
   // the content-sized document never scrolls internally), clamped into the visible band.
+  // opts.center: the RESET presentations — dead-center of the VISIBLE band instead (the
+  // account-reset presentation), not near the button.
   const band = typeof window.chipBand === 'function' ? window.chipBand() : null;
   if (band) {
     box.classList.add('abs');
-    const y = (opts.btn && opts.btn.getBoundingClientRect ? opts.btn.getBoundingClientRect().top : 0) + window.scrollY;
     const dh = box.offsetHeight;
     const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
-    const limit = Math.min(band.top + band.height, bodyBottom) - dh - 8;
-    const top = Math.max(band.top + 8, Math.min(y - dh / 2, limit));
+    const bandBottom = Math.min(band.top + band.height, bodyBottom);
+    let top;
+    if (opts.center) {
+      top = band.top + Math.max(8, (band.height - dh) / 2);
+      top = Math.min(top, bandBottom - dh - 8);
+    } else {
+      const y = (opts.btn && opts.btn.getBoundingClientRect ? opts.btn.getBoundingClientRect().top : 0) + window.scrollY;
+      top = Math.max(band.top + 8, Math.min(y - dh / 2, bandBottom - dh - 8));
+    }
+    top = Math.max(band.top + 8, top);
     box.style.top = Math.max(8, Math.round(top)) + 'px';
   }
   dlgKey = e => {
@@ -1406,9 +1453,23 @@ function wire() {
   $('#btn-unborrow').addEventListener('click', () => { S.badges.forEach(b => { if (b.borrowed) undoBorrow(b); }); delete S.borrow; renderAll(); save(); msg('Removed the borrowed images.'); });
   $('#btn-save').addEventListener('click', saveSetupFile);
   $('#setup-file').addEventListener('change', e => { const f = e.target.files[0]; e.target.value = ''; if (f) loadSetupFile(f); });
-  $('#btn-reset').addEventListener('click', () => {
-    if (!confirm('Reset all badges, colors and custom badges?')) return;
-    S = fresh(); artKey = JSON.stringify(S.design); artCache.clear(); dUriCache.clear(); reCache.clear(); $('#titles').value = S.titles; renderAll(); save(); msg('Reset.');
+  /* Task 521 (owner: "fix for this reset conformation to show same like our account reset, in
+     the middle not on the left top corner"): the Start tab's Reset everything used the BROWSER
+     NATIVE confirm() — small system sheet pinned to the top corner on phone webviews, a
+     completely different presentation from every other destructive action on this page. It now
+     uses the SAME centered formatter-style dialog the pack Reset uses (opts.center — the
+     account-reset presentation), with the honest full-scope copy. */
+  $('#btn-reset').addEventListener('click', (ev) => {
+    confirmDialog({
+      title: 'Reset everything?',
+      copy: 'Every badges, style, titles and export setting returns to the default pack. This cannot be undone.',
+      action: 'Reset',
+      center: true,
+      btn: ev.currentTarget,
+      fn: () => {
+        S = fresh(); artKey = JSON.stringify(S.design); artCache.clear(); dUriCache.clear(); reCache.clear(); $('#titles').value = S.titles; renderAll(); save(); msg('Everything reset to the default pack.');
+      },
+    });
   });
   /* Task 515 + Task 516 (owner: "for reset option in badges section is only to reset the
      badges sections options and settings only, not for other tabs, for other tab/everything
@@ -1426,6 +1487,7 @@ function wire() {
       title: 'Reset badges?',
       copy: 'The badges section returns to the default badges and catalogues. Your style, titles and export settings are not touched. This cannot be undone.',
       action: 'Reset',
+      center: true, // Task 521: same centered presentation as Reset everything (owner law)
       btn: ev.currentTarget,
       fn: () => {
         const p = PRESETS[S.preset] || PRESETS.ash;

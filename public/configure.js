@@ -1578,8 +1578,21 @@ const qualities = [
   { key: "res_1440", rank: 1440, label: "1440p", hint: "QHD" },
   { key: "res_1080", rank: 1080, label: "1080p", hint: "Full HD" },
   { key: "res_720", rank: 720, label: "720p", hint: "HD" },
+  // Task 521 (owner: "add more quality selection option 576p 240p, 144p and unknown"): the
+  // ladder grows five tiers. 576p sits between 720p and 480p (PAL SD); 240p/144p extend the
+  // low end (previously heights <360p had NO tier — they fell to rank 0 and were dropped
+  // whenever any whitelist was active, and uncappable); Unknown is the explicit tier for
+  // streams that carry NO resolution tag anywhere in the metadata (resolver: meta.height 0,
+  // or the display-fallback guess marked heightGuess) — the owner's "even if its 8k, 4k if
+  // the resolution tags is not present" law. The main grid, the per-source caps drawer,
+  // the save/restore loops and the reset "Clear" are generic over this array, so every
+  // new tier rides every surface with zero further UI wiring.
+  { key: "res_576", rank: 576, label: "576p", hint: "PAL SD" },
   { key: "res_480", rank: 480, label: "480p", hint: "SD" },
   { key: "res_360", rank: 360, label: "360p", hint: "Low data" },
+  { key: "res_240", rank: 240, label: "240p", hint: "Tiny data" },
+  { key: "res_144", rank: 144, label: "144p", hint: "Minimum" },
+  { key: "res_unknown", rank: "unknown", label: "Unknown", hint: "No resolution tag" },
 ];
 
 const timeoutOptions = [
@@ -2616,7 +2629,7 @@ const codesFromCsv = (v) => listFromCsv(v).filter((c) => /^[a-z][a-z-]{1,11}$/i.
 function buildScenarioSample(input, scenarioLabel) {
   const meta = input.metadata || {};
   const parsed = input.parsed || {};
-  const height = (String(input.filename || "").match(/(2160|1440|1080|720|480|360)p/i) || [])[1];
+  const height = (String(input.filename || "").match(/(2160|1440|1080|720|576|480|360|240|144)p/i) || [])[1];
   const isSeries = meta.type === "series";
   const seasonPart = meta.season === "" || meta.season == null ? "" : String(Number(meta.season));
   const episodePart = meta.episode === "" || meta.episode == null ? "" : String(Number(meta.episode));
@@ -4061,6 +4074,14 @@ function App() {
   // itself (self-contained look), so no theme channel rides the src.
   const [badgesMounted, setBadgesMounted] = useState(false);
   const badgesSrcRef = useRef(null);
+  // Task 521: the SECOND persistent chip tool page — the regex builder. Both pages mount
+  // hidden at the first tick (the Task-512 prewarm law) and the tool switch only flips
+  // visibility, so badge↔regex is instant on EVERY switch including the first (the old
+  // in-iframe navigation was a cold document load each way — the owner's "too slow and
+  // freezing" report).
+  const regexSrcRef = useRef(null);
+  const [badgeTool, setBadgeTool] = useState("badges");
+  const badgeToolRef = useRef("badges"); // Task 521: sync shadow for the message handler (no stale closure)
   const badgesTalkedRef = useRef(false); // Task 513: flips true on the embed's first phoenix-badge-height post
 
   // Local config versions (Account tab) — Task 198: SERVER-SIDE ONLY, same
@@ -4736,11 +4757,19 @@ function App() {
   useEffect(() => {
     if (!badgesMounted) return;
     badgesTalkedRef.current = false;
-    const boxOf = () => document.querySelector(".badges-embed-box");
+    // Task 521: TWO persistent tool iframes live in the host now (badges + regex) — every
+    // chip message is scoped to the iframe that SENT it (e.source), so each box keeps its
+    // own content-fitted height and each anchor scrolls inside the right tool.
+    const iframeOf = (source) => {
+      for (const fr of document.querySelectorAll(".badges-embed-host iframe")) {
+        try { if (fr.contentWindow === source) return fr; } catch { /* cross-frame guard */ }
+      }
+      return null;
+    };
+    const boxOf = (fr) => fr?.closest(".badges-embed-box") || null;
     const embedVisible = () => activeTab === "streambadges";
-    const apply = (h) => {
-      if (!embedVisible()) return; // Task 471 law: never size from hidden-phase reflows
-      const box = boxOf(); if (!box) return;
+    const apply = (h, box) => {
+      if (!embedVisible() || !box) return; // Task 471 law: never size from hidden-phase reflows
       const next = Math.max(480, Math.round(h) + 6); // +2 borders + sub-pixel slack
       if (Math.abs(box.offsetHeight - next) > 1) box.style.height = next + "px";
     };
@@ -4749,7 +4778,23 @@ function App() {
       if (!e.data) return;
       if (e.data.type === "phoenix-badge-height") {
         badgesTalkedRef.current = true;
-        apply(e.data.height);
+        apply(e.data.height, boxOf(iframeOf(e.source)));
+      } else if (e.data.type === "phoenix-badge-tool") {
+        // Task 521: the chip's Badges/Regex header switch, forwarded by embed-bridge in the
+        // embed (no iframe navigation anymore). Flip the visible tool box and scroll the
+        // host's top into view so the switched tool opens at its header — the old in-iframe
+        // navigation left the parent's scroll mid-document ("if it opens then i cant go back
+        // to badge section").
+        const tool = e.data.tool === "regex" ? "regex" : "badges";
+        if (badgeToolRef.current === tool) return;
+        badgeToolRef.current = tool;
+        const host = document.querySelector(".badges-embed-host");
+        if (host && embedVisible()) {
+          const fr = document.querySelector(".badges-embed-host iframe");
+          const abs = fr ? fr.getBoundingClientRect().top + window.scrollY : host.getBoundingClientRect().top + window.scrollY;
+          window.scrollTo({ top: Math.max(0, abs - 12), behavior: "smooth" });
+        }
+        setBadgeTool(tool);
       } else if (e.data.type === "phoenix-badge-state") {
         // Task 515: the embed's UNSAVED pack state — held in the parent's memory
         // only (window.__phoenixBadges.staged), committed by the Save flows
@@ -4759,7 +4804,7 @@ function App() {
           if (typeof e.data.state === "string" && window.__phoenixBadges) window.__phoenixBadges.staged = e.data.state;
         } catch { /* parent state host gone — ignore */ }
       } else if (e.data.type === "phoenix-badge-anchor" && embedVisible()) {
-        const fr = boxOf()?.querySelector("iframe");
+        const fr = iframeOf(e.source) || document.querySelector(".badges-embed-host iframe");
         if (!fr) return;
         const abs = fr.getBoundingClientRect().top + window.scrollY + (Number(e.data.top) || 0);
         window.scrollTo({ top: Math.max(0, abs - 12), behavior: "smooth" });
@@ -4768,8 +4813,8 @@ function App() {
     const nudge = () => {
       if (badgesTalkedRef.current || !embedVisible()) return;
       try {
-        const d = boxOf()?.querySelector("iframe")?.contentDocument;
-        if (d && d.body) apply(d.body.getBoundingClientRect().bottom + (d.defaultView?.scrollY || 0));
+        const d = boxOf(document.querySelector(".badges-embed-box iframe"))?.querySelector("iframe")?.contentDocument;
+        if (d && d.body) apply(d.body.getBoundingClientRect().bottom + (d.defaultView?.scrollY || 0), boxOf(document.querySelector(".badges-embed-box iframe")));
       } catch { /* not same-origin (never on this deployment) — ignore */ }
     };
     window.addEventListener("message", onMsg);
@@ -4799,8 +4844,10 @@ function App() {
   // (#111827, the nav-badge precedent — ≥5.6:1 on both tones' accents).
   useEffect(() => {
     if (!badgesMounted) return;
-    const applyChipTheme = () => {
-      const doc = document.querySelector(".badges-embed-host iframe")?.contentDocument;
+    // Task 521: the per-document theme body, extracted — BOTH persistent tool pages wear the
+    // theme (the badges editor AND the regex builder; a display:none iframe still needs the
+    // tokens applied so a tool flip never flashes the default look).
+    const applyChipThemeToDoc = (doc) => {
       if (!doc || !doc.documentElement) return;
       const cs = getComputedStyle(document.documentElement);
       const tok = (n) => cs.getPropertyValue(n).trim();
@@ -4830,6 +4877,11 @@ function App() {
       if (de.dataset.lookSurf) chipDe.dataset.lookSurf = de.dataset.lookSurf; else delete chipDe.dataset.lookSurf;
       if (de.dataset.lookAnim) chipDe.dataset.lookAnim = de.dataset.lookAnim; else delete chipDe.dataset.lookAnim;
       if (de.dataset.lookGlow) chipDe.dataset.lookGlow = de.dataset.lookGlow; else delete chipDe.dataset.lookGlow;
+    };
+    const applyChipTheme = () => {
+      for (const fr of document.querySelectorAll(".badges-embed-host iframe")) {
+        try { applyChipThemeToDoc(fr.contentDocument); } catch { /* cross-frame guard */ }
+      }
     };
     applyChipTheme();
     const t1 = window.setTimeout(applyChipTheme, 400);
@@ -4880,9 +4932,12 @@ function App() {
 
   // Task 516: when the session changes (login / sign-out) the already-booted chip learns the
   // new remembered-state with one push (the chip re-asks through the RPC above).
+  // Task 521: BOTH persistent tool pages get the push.
   useEffect(() => {
     if (!badgesMounted) return;
-    try { document.querySelector(".badges-embed-host iframe")?.contentWindow?.postMessage({ type: "phoenix-badge-token-status" }, window.location.origin); } catch { /* frame not ready */ }
+    for (const fr of document.querySelectorAll(".badges-embed-host iframe")) {
+      try { fr?.contentWindow?.postMessage({ type: "phoenix-badge-token-status" }, window.location.origin); } catch { /* frame not ready */ }
+    }
   }, [badgesMounted, account.password, accountAddonPassword]);
 
   // Task 471 prewarm: ~3s after the dashboard mounts (consent gate included —
@@ -5914,7 +5969,10 @@ function App() {
     }
     // Every quality tier is emitted explicitly (on AND off): the server
     // treats an ABSENT res_1440 key as "pre-1440p install — inherit the
-    // 1080p toggle", so deselecting 1440p must still send res_1440=off.
+    // 1080p toggle" and an ABSENT res_576 key as "pre-576p install — inherit
+    // the 480p toggle" (576p rode the 480p tier then), so deselecting those
+    // tiers must still send their key=off. res_unknown off is emitted for the
+    // same reason — absent means "legacy install, unknowns always kept".
     for (const quality of qualities) {
       config[quality.key] = selectedQualities[quality.key] ? "on" : "off";
     }
@@ -8876,7 +8934,21 @@ function App() {
     setSelectedSources(sources);
     const selectedQualitiesObj = {};
     for (const quality of qualities) {
-      selectedQualitiesObj[quality.key] = config[quality.key] === "on" || config[quality.key] === true;
+      // Task 521: mirror the SERVER's own absent-key laws (addonConfig.cjs) so a legacy
+      // config's checkboxes display its REAL resolver behavior — otherwise a pre-521
+      // config (no res_576/res_240/res_144/res_unknown keys) shows the new tiers OFF
+      // while the server keeps unknowns and 576p (inherit/fail-open laws), and one
+      // silent Save would flip the user's actual behavior.
+      //   res_576 absent  → inherit res_480 (576p rode the 480p tier before Task 521)
+      //   res_unknown absent → ON (absent = the legacy fail-open keep — unknowns kept)
+      //   res_240/res_144 absent → OFF (heights <360p had no tier — dropped whenever a
+      //     whitelist was active, which is every config saved through any UI)
+      let raw = config[quality.key];
+      if (raw == null) {
+        if (quality.key === "res_576") raw = config.res_480;
+        else if (quality.key === "res_unknown") raw = "on";
+      }
+      selectedQualitiesObj[quality.key] = raw === "on" || raw === true;
     }
     setSelectedQualities(selectedQualitiesObj);
     setSubtitlesDisabled(config.subtitles_disabled === "on" || config.subtitles_disabled === true);
@@ -11404,11 +11476,24 @@ function App() {
       // real content height on every device — that leftover strip was the
       // owner's black blank box. The iframe background matches the bridged
       // chip body (--bg, not --surface) so even the loading frame is invisible.
+      // Task 521: TWO persistent boxes — the badges editor AND the regex
+      // builder — mounted together at the first tick, hidden (Task-512 prewarm
+      // law), the tool switch only flips visibility (badgeTool): zero reload,
+      // zero boot, instant in BOTH directions (the chip header's Badges/Regex
+      // taps arrive as {type:"phoenix-badge-tool"}); each box keeps its own
+      // content-fitted height via the source-scoped height channel.
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
-        h("div", { className: "badges-embed-box" },
+        h("div", { className: "badges-embed-box", style: badgeTool !== "badges" ? { display: "none" } : null },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=520`),
+            src: (badgesSrcRef.current ||= `/chip/?v=521`),
             title: "Stream Badge editor",
+            style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
+          }),
+        ),
+        h("div", { className: "badges-embed-box", style: badgeTool !== "regex" ? { display: "none" } : null },
+          h("iframe", {
+            src: (regexSrcRef.current ||= `/chip/regex.html?v=521`),
+            title: "Stream Badge regex builder",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),
         ),
