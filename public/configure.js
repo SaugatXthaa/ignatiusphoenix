@@ -11407,7 +11407,7 @@ function App() {
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
         h("div", { className: "badges-embed-box" },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=516`),
+            src: (badgesSrcRef.current ||= `/chip/?v=517`),
             title: "Stream Badge editor",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),

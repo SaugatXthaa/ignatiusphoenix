@@ -46,15 +46,15 @@ h2 i{font-style:normal;color:var(--mut);margin-right:10px;font-weight:500}
 .top .sub button.on{background:var(--white);color:var(--ink)}
 .top .sub a.ext{margin-left:auto}
 /* Task 515 (owner: "for those 4 tabs make it 4 toolbars to fit properly upto end"): the four
-   section tabs become ONE full-width toolbar — four equal segments spanning the row edge to
+   section tabs are ONE full-width toolbar — four equal segments spanning the row edge to
    end at every width. No horizontal scroll, no cut labels, no dead space after Export.
-   Scoped to .tabs (the section tab bar) so the regex page's anchor sub-nav keeps its own
-   shape; the pack Reset rides the same row as a distinct non-segment control (the owner's
-   "reset on the top beside of badges"). */
+   Task 517 (owner: "remove the reset option from the tab option and move it to badge no 3
+   tab"): the pack Reset left this row (it rode it as a fifth, non-segment control since
+   Task 515) and now lives at the END of the 03 Badges tab (.end-reset below) — the bar is
+   the four equal segments again, exactly the Task-515 toolbar law. */
 .top .sub.tabs{width:100%;padding:0 8px;gap:4px;overflow-x:visible}
 .top .sub.tabs button[data-tab]{flex:1 1 0;min-width:0;text-align:center;padding:6px 4px}
-.top .sub.tabs button.pack-reset{flex:0 0 auto;margin-left:2px;padding:4px 10px;border:1px solid var(--line);border-radius:6px;color:var(--dim-a)}
-@media(max-width:420px){.top .sub.tabs{padding:0 6px;gap:3px}.top .sub.tabs button[data-tab]{font-size:11px;letter-spacing:.04em;padding:6px 2px}.top .sub.tabs button.pack-reset{padding:4px 7px;font-size:11px}}
+@media(max-width:420px){.top .sub.tabs{padding:0 6px;gap:3px}.top .sub.tabs button[data-tab]{font-size:11px;letter-spacing:.04em;padding:6px 2px}}
 @media(max-width:640px){.top .bar{padding:0 0 0 12px;gap:8px}.brand b{letter-spacing:.2em}.tools a{padding:0 10px}.tools a small{display:none}.tools a b{letter-spacing:.08em}}
 .wrap{display:grid;grid-template-columns:minmax(0,1fr);gap:0;max-width:1280px;margin:0 auto}
 @media(min-width:1000px){.wrap{grid-template-columns:minmax(0,1fr) 440px}}
@@ -345,3 +345,13 @@ html[data-look-anim="fade"] .main .sec:not([hidden]){animation:chipFade calc(.5s
 .grp-inner[style*="translateX"]{transition:none}
 .grp-del{position:absolute;top:0;right:0;bottom:0;width:86px;display:flex;align-items:center;justify-content:center;z-index:0}
 .grp-del .btn.danger{height:calc(100% - 12px);min-height:40px;max-height:64px;padding:0 14px}
+
+/* ════ Task 517: the pack Reset at the END of the 03 Badges tab ════
+   (owner: "remove the reset option from the tab option and move it to badge no 3 tab and
+   put vertically at the end side … only works for the badge tab only"). Full-width action
+   at the very end of the tab content, under its own rule so it reads as the tab's closing
+   action; the handler (app.js #btn-reset-pack) is byte-identical to the Task-516 scoped
+   reset — badges ONLY, style/titles/export survive. */
+.end-reset{margin-top:18px;border-top:1px solid var(--line);padding-top:14px}
+.end-reset .btn{width:100%;text-align:center}
+.end-reset .hint{margin-bottom:0}

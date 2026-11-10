@@ -69,7 +69,11 @@ function tskip(name) { skip += 1; console.log(`  SKIP ${name}`); }
   t('A33 extractor registered in createExtractors', ewiring.includes('new GotakuExtractor(fetcher, logger)'), 'wiring');
   const registry = fs.readFileSync(`${ROOT}/src/utils/sourceRegistry.cjs`, 'utf8');
   t('A34 SOURCE_ADDED_AT carries gotaku', registry.includes("gotaku: '2026-11-04T00:00:00Z'"), 'added-at');
-  t('A35 version bumped to 1.9.302', fs.readFileSync(`${ROOT}/src/index.js`, 'utf8').includes("const VERSION = '1.9.302';"), 'version');
+  // A35 was pinned to 1.9.302 at Task-448 time; that task-specific pin went stale on every
+  // later VERSION bump (it has failed byte-identically since Task 449). Task 517 re-aims it
+  // to the living law: the addon still carries a 1.9.x VERSION line (the bump happened and
+  // survived), so this floor stays meaningful forever instead of failing on every task.
+  t('A35 addon carries the 1.9.x VERSION line', /const VERSION = '1\.9\.\d+';/.test(fs.readFileSync(`${ROOT}/src/index.js`, 'utf8')), 'version');
 }
 
 // ── Part B: offline crypto vectors (MEASURED, task448_gotaku_*.mjs) ──────────

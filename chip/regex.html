@@ -1,15 +1,14 @@
 <!doctype html>
-<html lang="en" data-v="23">
+<html lang="en" data-v="24">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stream Badge · Auto-play regex builder for Nuvio</title>
-<meta name="description" content="Build and test the regex Nuvio uses to auto-select a stream. Tick what you want and what you never want, and see which stream Nuvio would play.">
+<meta name="description" content="Build the regex Nuvio uses to auto-select a stream. Pick a preset, tick what you want and what you never want, and copy the pattern.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<script src="embed-bridge.js?v=23"></script>
-<link rel="stylesheet" href="style.css?v=23">
-<link rel="stylesheet" href="formatter.css?v=18">
-<link rel="stylesheet" href="regex.css?v=17">
+<script src="embed-bridge.js?v=24"></script>
+<link rel="stylesheet" href="style.css?v=24">
+<link rel="stylesheet" href="regex.css?v=18">
 </head>
 <body>
 
@@ -24,15 +23,22 @@
        page uses (Task 514/515 law: real tab buttons, one section visible at a time, the
        full-width equal-segment toolbar styling rides the shared .sub.tabs rules). The old
        #rx-* anchors still work: a matching deep link opens its tab. -->
-  <nav class="sub tabs" role="tablist" aria-label="Regex sections"><button type="button" role="tab" data-tab="rx-start" aria-selected="true">Presets</button><button type="button" role="tab" data-tab="rx-build" aria-selected="false">Build</button><button type="button" role="tab" data-tab="rx-pattern" aria-selected="false">Pattern</button><button type="button" role="tab" data-tab="rx-how" aria-selected="false">Use it</button><button type="button" role="tab" data-tab="rx-credits" aria-selected="false">Limits</button></nav>
+  <!-- Task 517 (owner: "remove the tester from the preset, use it, limit from the regex
+       section"): the tab row is Presets / Build / Pattern — the "Use it" (rx-how) and
+       "Limits" (rx-credits) tabs and sections are GONE, and the Tester aside that rode
+       beside the Preset tab is gone with them. The old #rx-* deep links to removed tabs
+       fall back to the saved/default tab (regex.js RX_TABS law). -->
+  <nav class="sub tabs" role="tablist" aria-label="Regex sections"><button type="button" role="tab" data-tab="rx-start" aria-selected="true">Presets</button><button type="button" role="tab" data-tab="rx-build" aria-selected="false">Build</button><button type="button" role="tab" data-tab="rx-pattern" aria-selected="false">Pattern</button></nav>
 </header>
 
-<main class="wrap">
+<main class="wrap one">
+  <!-- Task 517: the Tester aside is gone, so the page is single-column like the Badges
+       page (the two-column grid + the .main border-right belonged to the aside). -->
   <div class="main">
 
     <section id="rx-start" class="sec">
       <h2><i>01</i>Start from a preset</h2>
-      <p class="lead">In Nuvio, <b>Auto-play regex match</b> keeps the streams whose text matches one pattern and plays the <b>first playable one in list order</b>. The pattern filters, it does not rank. This page builds that pattern and shows which stream Nuvio would pick.</p>
+      <p class="lead">In Nuvio, <b>Auto-play regex match</b> keeps the streams whose text matches one pattern and plays the <b>first playable one in list order</b>. The pattern filters, it does not rank. This page builds that pattern for you to paste into Nuvio.</p>
       <div id="rx-presets" class="pgrid"></div>
     </section>
 
@@ -75,56 +81,14 @@
       <p class="hint" id="rx-note" aria-live="polite"></p>
       <h3 class="sublbl">Checks</h3>
       <ul id="rx-checks" class="issues" aria-live="polite"></ul>
-    </section>
-
-    <section id="rx-how" class="sec">
-      <h2><i>04</i>Use it in Nuvio</h2>
-      <ol class="steps">
-        <li>Open Nuvio <b>Settings → Player</b> and find <b>Stream and Auto-Play</b>.</li>
-        <li>Set <b>Auto Stream Selection</b> to <b>Auto-play regex match</b>.</li>
-        <li>Paste the pattern into the regex field. Keep a short timeout in mind: Nuvio plays the best match found when it runs out.</li>
-      </ol>
-      <p class="hint">Menu names can differ between versions and between the phone and TV apps. The regex setting syncs with your profile, so it applies on every device.</p>
-    </section>
-
-    <section id="rx-credits" class="sec">
-      <h2><i>05</i>How it works, and limits</h2>
-      <p class="lead">Taken from reading the open source <a href="https://github.com/NuvioMedia/NuvioTV" target="_blank" rel="noopener noreferrer">NuvioTV</a> and <a href="https://github.com/NuvioMedia/NuvioMobile" target="_blank" rel="noopener noreferrer">NuvioMobile</a> selectors. Nothing is copied from them.</p>
-      <ul class="plain">
-        <li>The pattern is case-insensitive and only has to match somewhere in the text. The text is the addon name, stream name, label or title, description (with its line breaks) and any direct link, joined by spaces.</li>
-        <li>Nuvio also pulls words out of negative lookaheads like <code>(?!.*\b(cam|ts)\b)</code> and rejects streams containing them. Keep those words plain.</li>
-        <li><code>.</code> does not cross line breaks unless the pattern starts with <code>(?s)</code>. The builder adds it.</li>
-        <li>Nuvio uses Java-style regex, this page tests with JavaScript regex. They agree on everything the builder writes, but patterns you type by hand can differ. Possessive quantifiers, atomic groups and <code>\Q…\E</code> are flagged.</li>
-        <li>It matches text only. The test streams are invented, and your addon's real text decides what happens. Use <b>Custom text</b> to paste real stream text.</li>
-        <li>Which stream is first depends on your addon order and each addon's own sorting, so the order here is a guess you can rearrange.</li>
-      </ul>
-      <p class="hint">Not affiliated with Nuvio, Stremio or any addon.</p>
+      <!-- Task 517: the former "Use it in Nuvio" (rx-how) and "How it works, and limits"
+           (rx-credits) sections the owner ordered removed — the three remaining tabs carry
+           the whole builder (the Nuvio path is one line in the Presets lead above). -->
     </section>
 
   </div>
-
-  <aside class="side">
-    <section class="sec">
-      <h2><i>●</i>Tester</h2>
-      <div class="seg" id="rx-src" role="tablist" aria-label="Stream text">
-        <button type="button" data-m="fmt" class="on">Sample streams</button>
-        <button type="button" data-m="custom">Custom text</button>
-      </div>
-      <p class="hint" id="rx-srcnote"></p>
-      <div id="rx-custombox" hidden>
-        <textarea id="rx-custom" rows="10" spellcheck="false"></textarea>
-        <p class="hint">One stream per block, blocks split by a line with <code>---</code>. First line: <code>Addon | Name</code>. The lines after it are the description.</p>
-      </div>
-      <div id="rx-summary" class="rx-summary" aria-live="polite"></div>
-      <div id="rx-streams"></div>
-      <h3 class="sublbl">Profiles side by side</h3>
-      <div id="rx-compare" class="plain-list"></div>
-    </section>
-  </aside>
 </main>
 
-<script src="formatter-engine.js?v=18"></script>
-<script src="formatter-data.js?v=17"></script>
-<script src="regex.js?v=19"></script>
+<script src="regex.js?v=20"></script>
 </body>
 </html>

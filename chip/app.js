@@ -1139,8 +1139,11 @@ function renderRemembered(res) {
   if (res.remembered) {
     const gi = gistInfo();
     line.hidden = false;
-    line.textContent = 'Remembered on your account' + (res.fp ? ' (token ····' + res.fp + ')' : '') +
-      '. Only the salted hash is stored — paste the token again to publish in a new visit.' +
+    // Task 517 (owner: "want the remembered-token fingerprint wording tweaked"): leads with
+    // the token state, the fingerprint reads GitHub-style (····abcd) without the doubled
+    // word "token", and the sentence states plainly what a hash can and cannot do.
+    line.textContent = 'Token remembered on your account' + (res.fp ? '(····' + res.fp + ')' : '') +
+      '. Only the salted hash is stored — the token itself cannot be recovered from it. Paste the token again to publish in a new visit.' +
       (gi && gi.id ? ' Your pack lives in Gist ' + gi.id + '.' : '');
   } else line.hidden = true;
 }
