@@ -3,7 +3,7 @@
 // The new you just created is showing glitches while scrolling up and down. Make it stable
 // no background scrolling only show scroll for the pop up badge editor only.").
 // Real production /configure as a real user: throwaway account (POST /api/user), iPhone
-// viewport 430×932, consent → login → Stream Badge tab → chip iframe (?v=531) → ✎ opens
+// viewport 430×932, consent → login → Stream Badge tab → chip iframe (?v=532) → ✎ opens
 // the box → ① LOCK: while the box is open NOTHING behind it can scroll — the parent
 // dashboard page included — and the box is EXACTLY still across samples (no drift, no
 // glitch) → ② the POPUP is the only scroller (internal body scroll reachable) → ③ the
@@ -71,17 +71,17 @@ try {
   t('Stream Badge tab open, embed mounted', true);
   const frameEl = page.locator('iframe[title="Stream Badge editor"]');
   const src = await frameEl.getAttribute('src');
-  t('chip iframe rides the purge buster ?v=531', /v=531/.test(src || ''), src);
+  t('chip iframe rides the purge buster ?v=532', /v=532/.test(src || ''), src);
   const frame = await (await frameEl.elementHandle()).contentFrame();
   await frame.waitForSelector('.sub.tabs', { timeout: 30000 });
-  t('chip document booted inside the embed (v=31 family)', true);
+  t('chip document booted inside the embed (v=32 family)', true);
   await frame.evaluate(() => {
     window.__errs = [];
     window.addEventListener('error', (e) => window.__errs.push('frame error: ' + e.message));
     window.addEventListener('unhandledrejection', (e) => window.__errs.push('frame rejection: ' + ((e.reason && e.reason.message) || String(e.reason))));
   });
-  t('the new family rides: data-v=31 + CHIP_V 31', await frame.evaluate(() =>
-    document.documentElement.dataset.v === '31' && window.CHIP_V === '31'), null);
+  t('the new family rides: data-v=32 + CHIP_V 32', await frame.evaluate(() =>
+    document.documentElement.dataset.v === '32' && window.CHIP_V === '32'), null);
 
   // ── 3. ✎ opens the BOX — the site-exact frame ──
   await frame.click('.sub.tabs button[data-tab="badges"]');
