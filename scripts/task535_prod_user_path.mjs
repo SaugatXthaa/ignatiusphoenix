@@ -68,7 +68,7 @@ try {
   t('Stream Badge tab open, embed mounted', true);
   const frameEl = page.locator('iframe[title="Stream Badge editor"]');
   const src = await frameEl.getAttribute('src');
-  t('chip iframe rides the purge buster ?v=536', /v=535/.test(src || ''), src);
+  t('chip iframe rides the purge buster ?v=536', /v=536/.test(src || ''), src);
   const frame = await (await frameEl.elementHandle()).contentFrame();
   await frame.waitForSelector('.sub.tabs', { timeout: 30000 });
   t('chip document booted inside the embed (v=36 family)', true);
