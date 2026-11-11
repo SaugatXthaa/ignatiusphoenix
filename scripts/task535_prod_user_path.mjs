@@ -2,7 +2,7 @@
 // settings before the logo-loading row, LOOKS removed completely, Background/Border/Text all
 // working, category FILL adopting onto every badge in the category).
 // Real production /configure as a real user: throwaway account (POST /api/user), iPhone
-// viewport 430×932, consent → login → Stream Badge tab → chip iframe (?v=534) → ✎ opens the
+// viewport 430×932, consent → login → Stream Badge tab → chip iframe (?v=535) → ✎ opens the
 // box → ① the editor's new law set (no LOOKS, the Logo switch before Image URL, colour rows
 // live) → ② the category FILL adoption law measured on a badge that carries its OWN colour →
 // ③ GLUE: the parent page scrolls and the box stays inside the visible band → screenshot →
@@ -57,7 +57,7 @@ try {
   const loginErr = await page.locator('.install-modal-state p[style*="danger"]').count();
   t('login with the throwaway UUID succeeded', loginErr === 0, loginErr);
 
-  // ── 2. Stream Badge tab → the chip embed (the v=34 family) ──
+  // ── 2. Stream Badge tab → the chip embed (the v=35 family) ──
   const burger = page.locator('.topbar-hamburger');
   if (await burger.count() && await burger.first().isVisible().catch(() => false)) {
     await burger.first().click();
@@ -68,17 +68,17 @@ try {
   t('Stream Badge tab open, embed mounted', true);
   const frameEl = page.locator('iframe[title="Stream Badge editor"]');
   const src = await frameEl.getAttribute('src');
-  t('chip iframe rides the purge buster ?v=534', /v=534/.test(src || ''), src);
+  t('chip iframe rides the purge buster ?v=535', /v=535/.test(src || ''), src);
   const frame = await (await frameEl.elementHandle()).contentFrame();
   await frame.waitForSelector('.sub.tabs', { timeout: 30000 });
-  t('chip document booted inside the embed (v=34 family)', true);
+  t('chip document booted inside the embed (v=35 family)', true);
   await frame.evaluate(() => {
     window.__errs = [];
     window.addEventListener('error', (e) => window.__errs.push('frame error: ' + e.message));
     window.addEventListener('unhandledrejection', (e) => window.__errs.push('frame rejection: ' + ((e.reason && e.reason.message) || String(e.reason))));
   });
-  t('the family rides: data-v=34 + CHIP_V 34', await frame.evaluate(() =>
-    document.documentElement.dataset.v === '34' && window.CHIP_V === '34'), null);
+  t('the family rides: data-v=35 + CHIP_V 35', await frame.evaluate(() =>
+    document.documentElement.dataset.v === '35' && window.CHIP_V === '35'), null);
 
   // ── 3. ✎ opens the BOX — the Task 535 editor laws, as a user ──
   await frame.click('.sub.tabs button[data-tab="badges"]');
