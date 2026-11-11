@@ -419,7 +419,8 @@ html[data-look-anim] .main .sec.anim-done{animation:none!important}
 .xed-head{position:relative;flex:none;display:flex;flex-direction:column;gap:6px;min-width:0;
   padding:0 40px 0 0;background:color-mix(in oklab,#1D1D26 95%,transparent)}
 .xed-head h2{margin:0;font-family:"Space Grotesk",var(--sans);font-size:16px;line-height:1.25;
-  font-weight:600;letter-spacing:-.025em;color:#EBEBEE;min-width:0}
+  font-weight:600;letter-spacing:-.025em;color:#EBEBEE;min-width:0;
+  text-transform:none} /* the chip page's own h2 law (12px .16em UPPERCASE section labels) must not reach the dialog title */
 .xed-sub{margin:0;color:#919298;font-size:14px}
 .xed-x{position:absolute;top:8px;right:8px;width:44px;height:44px;display:grid;place-items:center;
   background:transparent;border:0;color:#919298;cursor:pointer;border-radius:8px!important;padding:0}
@@ -549,6 +550,17 @@ select.xed-in{appearance:none;-webkit-appearance:none;background-image:linear-gr
   border-radius:8px!important;font:inherit;font-size:14px;font-weight:500;cursor:pointer}
 .xed-done:hover{background:rgba(255,255,255,.07)}
 .xed-done:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(116,111,255,.5)}
+/* Task 533 THEME QUARANTINE — the box is the SITE's dialog, byte-faithful on every theme
+   (the Task-529 law: it deliberately does not read the theme variables). The Themes rules
+   above are page-level and beat the bare-class editor rules on their specificity (the
+   production user-path caught both leaks): html[data-look] h2 (0,1,2) replaced the title's
+   Space Grotesk with the theme head font, and html[data-look] input/select (0,1,2
+   !important) re-rounded the editor inputs to the theme radius. These mirrors outrank them. */
+html[data-look] .xed-head h2{font-family:"Space Grotesk",var(--sans);text-transform:none}
+html[data-look] .xed input,html[data-look] .xed select,html[data-look] .xed textarea{border-radius:10px!important}
+html[data-look] .xed .xed-color-main input[type=color]{border-radius:8px!important}
+html[data-look] .xed .xed-x,html[data-look] .xed .xed-btn,html[data-look] .xed .xed-done,
+html[data-look] .xed .xed-looks-btn{border-radius:8px!important}
 /* the badge chip the box renders (the site's rounded-[6px] pill — radius must beat the
    global square-corner law AND the Nuvio-round preview switch) */
 .xbadge{display:inline-flex;align-items:center;justify-content:center;max-width:100%;overflow:hidden;
