@@ -3772,6 +3772,33 @@ export class StreamResolver {
       // AIOStreams' {stream.indexer} (its only structured string channel fed
       // by an external addon) shows the server (FSL/Pixeldrain/Mega/…).
       const wireServer = cardHelpers.deriveServerIdentity(urlResult.meta, finalUrl.href);
+      // Task 525 — the wire FILENAME channel. Nuvio's badge engine
+      // (NuvioMobile features/streams/StreamBadgeRules.kt
+      // badgeMatchCandidates) lists stream.behaviorHints.filename as a
+      // FIRST-CLASS regex candidate — the one template-independent
+      // release-text field an addon can stamp — and AIOStreams (the
+      // formatter engine's own reference, transformers/stremio.ts) stamps
+      // behaviorHints.filename on every wire stream for exactly this
+      // reason. We never did: production census 0/77 cards carried it, so
+      // badge regexes only saw the template-rendered name/title text —
+      // the small-caps ★ battery (ʜʏʙʀɪᴅ) and the middle-dot separators
+      // (TrueHD · 7.1) defeated every plain-ASCII release-grammar pattern
+      // (hybrid / remastered / uncensored / TrueHD…7.1 / REMUX …), which
+      // is why badges lit for other addons on the SAME sources (their
+      // filename channel) but not ours. The stamp reuses the adapter's
+      // {stream.filename} derivation byte-for-byte (meta.filename →
+      // meta.releaseName, STR semantics, 300 cap) — no drift between what
+      // a template renders and what badges match; cards whose release
+      // channel is the honest void (hash/technical URLs — the Task 524
+      // guards) keep no filename and nothing is invented. Zero added
+      // latency: one sync field read at card assembly.
+      const str300 = (v) => {
+        if (v === undefined || v === null) return '';
+        const s = String(v);
+        return s.length ? s.slice(0, 300) : '';
+      };
+      const wireFilename =
+        str300(urlResult.meta?.filename) || str300(urlResult.meta?.releaseName);
       const stream = {
         ...(urlResult.isExternal ? { externalUrl: finalUrl.href } : { url: finalUrl.href }),
         name: builtName,
@@ -3802,6 +3829,11 @@ export class StreamResolver {
           // extra key; AIOStreams' keyword matching may see it, which is the
           // same class as its native indexer labels.
           ...(wireServer && { indexer: wireServer }),
+          // Task 525 — the template-independent badge channel (see the
+          // derivation above): Nuvio's badge engine matches release
+          // grammar straight off the real filename, no format template
+          // involved. Stremio ignores the extra behaviorHints key.
+          ...(wireFilename && { filename: wireFilename }),
         },
         // Subtitles pass-through — Task 49: EVERY card from EVERY source gets
         // the same subtitle providers. Source-provided tracks (NikaStream,
