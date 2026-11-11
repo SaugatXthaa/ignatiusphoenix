@@ -24,6 +24,13 @@ import seekGate from './seekGate.cjs';
 // the byte-identical native lines from the same source. Delegation keeps the
 // prototype methods (and every real-card call site) unchanged.
 import { buildNativeName, buildNativeTitle } from './nativeCardBuilders.js';
+// Task 524: the enrichMeta release-text fallback shares the scraper layer's
+// ONE release-channel guard (releaseChannelFilename — extractor + junk rules
+// + decode + cap in a single law) instead of re-implementing it — mirrors can
+// never drift again. Cycle-safe: nuvioHelpers imports leaf utils only (verified
+// — no utils file imports from ../source/, and utils/index.js does not
+// re-export this module).
+import { releaseChannelFilename } from '../source/nuvioHelpers.js';
 // Task 54: playback-priority — background (post-budget) source starts yield
 // to /proxy + /range-proxy traffic so players never queue behind scraping.
 import playbackGate from './playbackGate.cjs';
@@ -630,13 +637,39 @@ function addTitleLangCodes(titleLower, codes) {
 
 export function enrichMeta(urlResult) {
   const meta = { ...urlResult.meta };
+  const url = urlResult.url?.href || '';
+  // Task 524 — THE UNIVERSAL RELEASE-TEXT FALLBACK (owner: "make sure no more
+  // this issue again for all kinds of enriched metadata formats tags for every
+  // sources and their streams and metadata fetcher"). The tag battery (§8c),
+  // the badge engine (§8e), the §12 PTT gap-fill and the formatter's
+  // {stream.filename~…} regex battery ALL parse the release text
+  // (meta.releaseName ?? meta.title) — but 15 of the 21 card-delivering
+  // sources measured on production 1.9.324 (Moana census) attach NEITHER
+  // releaseName NOR filename, so any release grammar their stream URL's own
+  // filename carries (hubcloud/driveseed/gdrive direct files: "…Moana.2026.
+  // 2160p.REMASTERED.HYBRID….mkv") was silently dropped at the resolver
+  // boundary. This runs for EVERY card of EVERY source regardless of which
+  // builder produced it — the choke-point law, not a per-source patch:
+  // when the source stamped neither channel, the URL's own filename becomes
+  // the parse-only release text (same field Task 505 attached, same 300 cap,
+  // nothing invented — hash/technical/playlist names stay the honest void
+  // via the same guards the display filename uses).
+  if (!meta.releaseName && !meta.filename && url) {
+    try {
+      const u = urlResult.url instanceof URL ? urlResult.url : new URL(url);
+      // releaseChannelFilename — the ONE shared guard (nuvioHelpers): hash/
+      // technical/playlist and bare-id names stay the honest void, decode
+      // + 300 cap + nothing invented.
+      const fn = releaseChannelFilename(u);
+      if (fn) meta.releaseName = fn;
+    } catch { /* not a URL — the honest void stands */ }
+  }
   // Task 118: parse BOTH the curated title and the raw release name —
   // extractors no longer fold the release filename into meta.title, so the
   // codec/HDR/bit-depth/size info it carries arrives via meta.releaseName.
   const releaseExtra = (meta.releaseName && meta.releaseName !== meta.title && typeof meta.releaseName === 'string')
     ? ` ${meta.releaseName}` : '';
   const title = (meta.title || '') + releaseExtra;
-  const url = urlResult.url?.href || '';
   const titleLower = title.toLowerCase();
   const urlLower = url.toLowerCase();
 
@@ -904,7 +937,10 @@ export function enrichMeta(urlResult) {
     if (/\bREPACK(?:[23])?\b/i.test(title)) tags.push('REPACK');
     if (/\bUNCUT\b/i.test(title)) tags.push('UNCUT');
     if (/\bUNCENSORED\b/i.test(title)) tags.push('UNCENSORED');
-    if (/\bREMASTERED\b/i.test(title)) tags.push('REMASTERED');
+    // Task 524: the un-suffixed "REMASTER" spelling ("…4K.REMASTER.HEVC…")
+    // — \bREMASTERED\b never matched it, so the tag the owner's battery
+    // regexes test for was void on remaster-class releases.
+    if (/\bREMASTER(?:ED)?\b/i.test(title)) tags.push('REMASTERED');
     if (/\bHYBRID\b/i.test(title)) tags.push('HYBRID');
     // Task 461: separator-class fix — release filenames are dot/underscore
     // separated ('Moana.2026...Directors.Cut.IMAX-GRP'); `\s*` alone never
@@ -947,6 +983,11 @@ export function enrichMeta(urlResult) {
     if (/\bCENSORED\b/i.test(title)) tags.push('CENSORED');
     if (/\bREMIX(?:ED)?\b/i.test(title)) tags.push('REMIXED');
     if (/\bUPSCALE[D]?\b/i.test(title)) tags.push('UPSCALED');
+    // Task 524: REGRADED — the adapter maps meta.regraded into
+    // parsedFile.regraded ({stream.regraded}) but NOTHING ever stamped it
+    // (not §8c, not the §12 PTT pass), so the registered token could never
+    // render true. Same battery class as PROPER/REPACK.
+    if (/\bREGRADED?\b/i.test(title)) tags.push('REGRADED');
     // Task 461: UNRATED joins the §8c channel (the bool gap-fill below
     // already keyed on the title token; the tag itself now renders too —
     // the owner's "many more others" class).
@@ -967,6 +1008,13 @@ export function enrichMeta(urlResult) {
     if (meta.proper == null && tagList.includes('PROPER')) meta.proper = true;
     if (meta.repack == null && tagList.includes('REPACK')) meta.repack = true;
     if (meta.uncensored == null && tagList.includes('UNCENSORED')) meta.uncensored = true;
+    // Task 524: remastered/regraded join the bool gap-fill — {stream.
+    // remastered} was HARDCODED null in the engine's parse value (base.js)
+    // and {stream.regraded} had no stamper at all, while the adapter already
+    // maps meta.regraded and the preview shared mapper already reads
+    // metaIn.remastered — the server chain was the only broken link.
+    if (meta.remastered == null && tagList.includes('REMASTERED')) meta.remastered = true;
+    if (meta.regraded == null && tagList.includes('REGRADED')) meta.regraded = true;
     if (meta.unrated == null && /\bUNRATED\b/i.test(title)) meta.unrated = true;
     if (meta.upscaled == null && tagList.includes('UPSCALED')) meta.upscaled = true;
     if (meta.editions == null) {
@@ -975,6 +1023,7 @@ export function enrichMeta(urlResult) {
         'THEATRICAL': 'Theatrical', 'REMASTERED': 'Remastered', 'UNCUT': 'Uncut',
         'UNCENSORED': 'Uncensored', 'IMAX': 'IMAX', 'IMAX Enhanced': 'IMAX Enhanced',
         'HYBRID': 'Hybrid', 'Open Matte': 'Open Matte',
+        'REGRADED': 'Regraded',
       };
       const editions = tagList.map(t => EDITION_LABELS[t]).filter(Boolean);
       if (editions.length) meta.editions = editions.slice(0, 8);

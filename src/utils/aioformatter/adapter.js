@@ -225,6 +225,11 @@ export function toParsedStream(meta, extras = {}) {
     ...(BOOL(meta?.repack) != null ? { repack: BOOL(meta.repack) } : {}),
     ...(BOOL(meta?.proper) != null ? { proper: BOOL(meta.proper) } : {}),
     ...(BOOL(meta?.uncensored) != null ? { uncensored: BOOL(meta.uncensored) } : {}),
+    // Task 524: {stream.remastered} was a REGISTERED token (fields.js) that
+    // could never render true — the adapter never mapped meta.remastered and
+    // base.js hardcoded the parse value to null. §8c now stamps the bool;
+    // this mapping feeds parsedFile.remastered; base.js reads it.
+    ...(BOOL(meta?.remastered) != null ? { remastered: BOOL(meta.remastered) } : {}),
     ...(BOOL(meta?.unrated) != null ? { unrated: BOOL(meta.unrated) } : {}),
     ...(BOOL(meta?.upscaled) != null ? { upscaled: BOOL(meta.upscaled) } : {}),
     ...(BOOL(meta?.hasChapters) != null ? { hasChapters: BOOL(meta.hasChapters) } : {}),

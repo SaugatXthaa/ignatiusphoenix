@@ -164,7 +164,7 @@ const ICON = "/public/logo.png";
 // no 400ms debounce + mobile round-trip (the "Rendering preview…" lag and
 // the stale scenario card). The /api/formatter-preview endpoint stays as
 // the fallback for a blocked or failed bundle load.
-const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=9";
+const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=10";
 let formatterEnginePromise = null;
 function loadFormatterEngine() {
   if (window.PhoenixFormatterEngine) return Promise.resolve(window.PhoenixFormatterEngine);
@@ -9567,7 +9567,7 @@ function App() {
         activeTab === "overview" ? h("div", null,
           h("div", { className: "kpi-grid" },
             h("div", { className: "kpi-card" }, h("span", { className: "kpi-label" }, "Sources"), h("span", { className: "kpi-value" }, String(selectedProviderCount)), h("span", { className: "kpi-hint" }, `${providers().length} available`)),
-            h("div", { className: "kpi-card" }, h("span", { className: "kpi-label" }, "Qualities"), h("span", { className: "kpi-value" }, String(selectedQualityCount)), h("span", { className: "kpi-hint" }, "4K → 360p")),
+            h("div", { className: "kpi-card" }, h("span", { className: "kpi-label" }, "Resolutions"), h("span", { className: "kpi-value" }, String(selectedQualityCount)), h("span", { className: "kpi-hint" }, "4K → UNKNOWN")),
             h("div", { className: "kpi-card" },
               h("span", { className: "kpi-label" }, "Sync"),
               h("span", { className: "kpi-value", style: { fontSize: "1rem", display: "flex", alignItems: "center", gap: "7px" } },
@@ -9707,7 +9707,7 @@ function App() {
 
         activeTab === "sources" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Sources"), h("p", { style: { whiteSpace: "nowrap" } }, "Select providers and resolutions. The dot on each card is its live status.")),
+            h("div", null, h("h2", null, "Sources"), h("p", null, "Select providers and resolutions. The dot on each card is its live status.")),
             h("div", { className: "tab-actions" }, h("button", { className: "clear-button", onClick: clearAll }, "Clear all")),
           ),
           // Task 268 (user): the extra Subtitles on/off switch that sat here
@@ -9797,7 +9797,7 @@ function App() {
 
         activeTab === "filtering" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Filtering"), h("p", { style: { whiteSpace: "nowrap" } }, "Drop streams you never want to see.")),
+            h("div", null, h("h2", null, "Filtering"), h("p", null, "Drop streams you never want to see.")),
           ),
           h("div", { className: "overview-grid" },
             h("div", { className: "stack" },
@@ -9847,7 +9847,7 @@ function App() {
         // migrated out of Playback unchanged in capability. ──
         activeTab === "formatter" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Formatter"), h("p", { style: { whiteSpace: "nowrap" } }, "Pick a preset, tune its templates, save your own, and preview the result.")),
+            h("div", null, h("h2", null, "Formatter"), h("p", null, "Pick a preset, tune its templates, save your own, and preview the result.")),
           ),
           // Task 106: full-width like the other sections — the single-stack
         // grid kept the formatter squeezed into the 1.2fr column with an
@@ -10195,7 +10195,7 @@ function App() {
 
         activeTab === "playback" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Playback"), h("p", { style: { whiteSpace: "nowrap" } }, "Grouping and timeout settings for playback.")),
+            h("div", null, h("h2", null, "Playback"), h("p", null, "Grouping and timeout settings for playback.")),
           ),
           h("div", { className: "overview-grid" },
             h("div", { className: "stack" },
@@ -10964,14 +10964,14 @@ function App() {
         // other tab.
         activeTab === "status" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Status"), h("p", { style: { whiteSpace: "nowrap" } }, "Live provider health and uptime.")),
+            h("div", null, h("h2", null, "Status"), h("p", null, "Live provider health and uptime.")),
             h("div", { className: "tab-actions" }, h("a", { className: "button ghost", href: "/status", target: "_blank", rel: "noopener noreferrer" }, "Open full page")),
           ),
         ) : null,
 
         activeTab === "account" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Account"), h("p", { style: { whiteSpace: "nowrap" } }, accountRef.current?.uuid ? `Signed in as ${String(accountRef.current.uuid).slice(0, 8)}… — the saved configuration lives on the server.` : "New configurations start from the defaults — save to get a UUID.")),
+            h("div", null, h("h2", null, "Account"), h("p", null, accountRef.current?.uuid ? `Signed in as ${String(accountRef.current.uuid).slice(0, 8)}… — the saved configuration lives on the server.` : "New configurations start from the defaults — save to get a UUID.")),
           ),
           h("div", { className: "overview-grid" },
             h("section", { className: "section" },

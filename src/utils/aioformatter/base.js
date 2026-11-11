@@ -578,7 +578,11 @@ export class BaseFormatter {
         edition: stream.parsedFile?.editions?.[0] || null,
         editions: stream.parsedFile?.editions || null,
         regraded: stream.parsedFile?.regraded ?? false,
-        remastered: null,
+        // Task 524: was HARDCODED `null` while the token sits registered in
+        // fields.js — {stream.remastered} could never render true even on a
+        // "…REMASTERED…" release. §8c stamps meta.remastered, the adapter
+        // maps it into parsedFile, this reads it (same shape as regraded).
+        remastered: stream.parsedFile?.remastered ?? false,
         repack: stream.parsedFile?.repack ?? false,
         proper: stream.parsedFile?.proper ?? false,
         uncensored: stream.parsedFile?.uncensored ?? false,

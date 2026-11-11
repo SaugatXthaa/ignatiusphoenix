@@ -256,6 +256,34 @@ export function cleanFilenameForDisplay(filename) {
 }
 
 /**
+ * Task 524 — the RELEASE-CHANNEL filename: the one guard both release-text
+ * attach sites share (buildStreamResults below and enrichMeta's universal
+ * fallback in StreamResolver — one law, no mirrors to drift). Returns the
+ * decoded URL filename ONLY when it can honestly serve as release text:
+ * a real name (passes the display junk guards), carrying a dot (release
+ * grammar and file extensions are dot-separated — bare embed ids like
+ * "tt123456" or "xa7m8uyjikuj" carry nothing parseable and stay the void),
+ * and not a technical playlist/manifest name ("index_287.m3u8",
+ * "chunklist.m3u8", "manifest.mpd" — the family the display cleaner's
+ * exact-match list cannot cover). Never displayed raw by the pipeline;
+ * templates expose it via {stream.filename}.
+ */
+export function releaseChannelFilename(url) {
+  let fn = '';
+  try { fn = extractFilename(url) || ''; } catch { return ''; }
+  if (!fn) return '';
+  try { fn = decodeURIComponent(fn); } catch { /* keep raw */ }
+  if (!fn.includes('.') || !cleanFilenameForDisplay(fn)) return '';
+  // Technical playlist/manifest shapes — index_287.m3u8, index-s2160p-v1-a1.m3u8,
+  // chunklist_b.m3u8, manifest.mpd… (underscore is a WORD char, so a \b after
+  // the token would never match "index_…" — the explicit [a-z0-9_.-]* run and
+  // the m3u8/mpd/ts suffix carry the shape instead; real movie files (.mkv/.mp4)
+  // never match this family, so "Dash.2026.1080p.mkv" keeps its channel).
+  if (/^(?:index|chunklist|master|playlist|variant|hls|segments?|rail|stream|dash|manifest)[a-z0-9_.-]*\.(?:m3u8|mpd|ts)$/i.test(fn)) return '';
+  return String(fn).slice(0, 300);
+}
+
+/**
  * Convert Nuvio provider streams to PhoeniX Source result format.
  *
  * Returns ORIGINAL stream URLs (not /proxy URLs) with meta flags that the
@@ -351,6 +379,10 @@ export function buildStreamResults({ streams, title, sourceId, sourceLabel, coun
       : [...new Set([...(countryCodes || []), ...findCountryCodes(streamTitle + ' ' + s.name + ' ' + filename)])];
     const height = parseHeight(s.quality) || parseHeight(s.title) || parseHeight(filename);
     const fileSize = parseSize(s.size);
+    // Task 524: the release-channel filename — computed ONCE per card (the
+    // meta spread below must not call the guard twice); '' when the scraper
+    // already provided releaseName or the URL filename is junk.
+    const releaseChannel = !s.releaseName ? releaseChannelFilename(url) : '';
 
     // Build meta with Nuvio flags for NuvioExtractor
     //
@@ -412,6 +444,23 @@ export function buildStreamResults({ streams, title, sourceId, sourceLabel, coun
       // the parse-only channel enrichMeta reads for codec/sourceType/audio/
       // group grammar (same field hub_extractor sets). Never displayed raw.
       ...(typeof s.releaseName === 'string' && s.releaseName && { releaseName: s.releaseName }),
+      // Task 524 — THE URL-FILENAME RELEASE CHANNEL (the scraper-provided
+      // releaseName above always wins). metaFilename was computed below-line
+      // since Task 118 with the comment "for metadata parsing, use the raw
+      // filename" and then DROPPED — the dead variable meant the release
+      // grammar the stream URL's own file carries (hubcloud/driveseed/gdrive
+      // direct files: "…Moana.2026.2160p.REMASTERED.HYBRID….mkv") never
+      // reached enrichMeta's §8c battery, §8e badges, §12 PTT or the
+      // formatter's {stream.filename~…} regex channel for any of the 44
+      // buildStreamResults callers whose scrapers didn't attach releaseName
+      // (measured on production 1.9.324: 15 of 21 card-delivering sources
+      // carried neither channel). releaseChannelFilename is the ONE guard
+      // shared with enrichMeta's universal fallback — hash/technical/playlist
+      // and bare-id names stay the honest void, nothing invented, same 300
+      // cap, same parse-only contract Task 505 established.
+      ...(!s.releaseName && releaseChannel
+        ? { releaseName: releaseChannel }
+        : {}),
       // Pass through subtitles from raw stream objects. Many nuvio scrapers
       // (cineby, castle, 1embed, anikototv, animesalt, animesuge, animeworld,
       // anineko, etc.) return subtitle URLs in their stream objects but this

@@ -24,7 +24,7 @@ const textOf = async (p) => (await get(p)).text();
 
 // 1. manifest
 const man = j(await textOf('/manifest.json'));
-assert(man.version === '1.9.324', `manifest.version = ${man.version} (expect 1.9.324)`);
+assert(man.version === '1.9.325', `manifest.version = ${man.version} (expect 1.9.325)`);
 
 // 2. /chip/ policy
 const chipRes = await get('/chip/');
@@ -248,6 +248,8 @@ const markers = [
   'Clear per-source caps search',
   // Task 523: the instant-echo drawer search (uncontrolled input + debounced applied query)
   'scheduleSearch', 'applySearch', 'searchTimer',
+  // Task 524: the Overview rename + the rebuilt formatter-engine bundle tag
+  '"Resolutions"', '"4K → UNKNOWN"', 'formatter-engine.js?v=10',
   'setBadgesMounted(true)', 'key: `pane-',
 ];
 const missingMarkers = markers.filter((k) => !js.includes(k));
@@ -257,6 +259,12 @@ assert(!/href: "\/chip\/", target: "_blank"/.test(js), 'no Open-full-page extern
 assert(!/h2", null, "Stream Badges"/.test(js), 'no "Stream Badges" pane header remains (renamed)');
 assert(!/h\("p", \{ style: \{ whiteSpace: "nowrap" \} \}, "Design a Nuvio Fusion badge pack/.test(js), 'pane hero (h2 + Design-a-Nuvio-Fusion line) fully removed (Task 513)');
 assert(/activeTab === "streambadges" \? \{ flex: "0 0 auto", padding: 0 \}/.test(js), 'streambadges pane carries zero padding (no dead strip above the embed, Task 513)');
+// Task 524: the six legacy inline whiteSpace:nowrap tab-head descriptions are GONE —
+// the Task-417b CSS wrap law (wrap + 60ch cap) now governs them (owner: the details
+// text words are going outside the right side on sources/formatter/account).
+assert(!/h\("p", \{ style: \{ whiteSpace: "nowrap" \} \}, "(?:Select providers|Drop streams|Pick a preset|Grouping and timeout|Live provider|Signed in as|New configurations)/.test(js), 'the six tab-head description nowraps are gone (Task 524 — descriptions wrap inside the card)');
+assert(!js.includes('formatter-engine.js?v=9'), 'old formatter-engine v=9 pin gone (Task 524 rebuilt bundle rides base.js remastered chain)');
+assert(/"4K → 360p"/.test(js) === false, 'old Overview hint 4K → 360p gone (Task 524: the ladder bottoms at UNKNOWN)');
 
 // 8. vendor pin gate untouched + manifest headers inert
 const manRes = await get('/manifest.json');
