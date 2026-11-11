@@ -24,7 +24,7 @@ const textOf = async (p) => (await get(p)).text();
 
 // 1. manifest
 const man = j(await textOf('/manifest.json'));
-assert(man.version === '1.9.330', `manifest.version = ${man.version} (expect 1.9.330)`);
+assert(man.version === '1.9.331', `manifest.version = ${man.version} (expect 1.9.331)`);
 
 // 2. /chip/ policy
 const chipRes = await get('/chip/');
@@ -239,9 +239,9 @@ assert(jsRes.status === 200, `/public/configure.js?v=${m?.[1]} → ${jsRes.statu
 assert((jsRes.headers.get('cache-control') || '').includes('immutable'), `configure.js cache-control immutable with v= (${jsRes.headers.get('cache-control')})`);
 const markers = [
   'id: "streambadges"', 'label: "Stream Badge"', 'Stream Badge', 'BadgeIcon', 'badges-embed-host', 'badges-embed-box',
-  'badgesMounted', 'badgesSrcRef', '/chip/?v=521', 'phoenix-badge-height', 'phoenix-badge-anchor', 'phoenix-badge-state', 'window.__phoenixBadges', 'commitBadgePack',
+  'badgesMounted', 'badgesSrcRef', '/chip/?v=529', 'phoenix-badge-height', 'phoenix-badge-anchor', 'phoenix-badge-state', 'window.__phoenixBadges', 'commitBadgePack',
   // Task 521: two persistent tool pages + the tool-flip channel + the resolution tiers
-  'regexSrcRef', '/chip/regex.html?v=521', 'phoenix-badge-tool', 'badgeTool', 'res_unknown', 'res_576', 'res_240', 'res_144', 'rank: "unknown"',
+  'regexSrcRef', '/chip/regex.html?v=529', 'phoenix-badge-tool', 'badgeTool', 'res_unknown', 'res_576', 'res_240', 'res_144', 'rank: "unknown"',
   // Task 516: the hashed token remember + the topbar flush + the theme bridge
   'phoenix-badge-token', '/api/account/gist-token', 'topbar-flush', '"--boxR", tok("--lk-radius")', 'dataset.lookSurf',
   'activeTab === "streambadges"', 'title: "Stream Badge editor"',
