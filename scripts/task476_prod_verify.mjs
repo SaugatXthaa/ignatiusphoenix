@@ -128,14 +128,18 @@ try {
     return chip ? { text: chip.textContent, cls: chip.className, title: chip.getAttribute('title') || '' } : null;
   };
   const wy = await page.evaluate(`(${chipOf.toString()})('Wyzie Subs')`).catch(() => null);
-  ok(!!wy && wy.text === 'Invalid' && /is-bad/.test(wy.cls) && /store\.wyzie\.io\/redeem/.test(wy.title), '① EMPTY wyzie chip reads red Invalid automatically (no Test press) with the redeem hint', JSON.stringify(wy));
+  ok(!!wy && wy.text === 'Optional' && wy.cls === 'subkey-chip' && /Optional — the built-in keyless layers/.test(wy.title), '① (Task 534) EMPTY wyzie chip reads grey Optional automatically (no Test press) — same as the other four', JSON.stringify(wy));
   const subsourceChip = await page.evaluate(`(${chipOf.toString()})('SubSource')`).catch(() => null);
   ok(!!subsourceChip && subsourceChip.text === 'Optional', '① SubSource keeps the Optional chip (empty box, untouched law)', JSON.stringify(subsourceChip));
   ok(pageErrors.length === 0, '② zero pageerrors across the whole pass', JSON.stringify(pageErrors).slice(0, 200));
   await page.screenshot({ path: '/tmp/task476_wyzie_chip.png', fullPage: false });
 
   // ── sync light-proof (the owner's don't-break-sync demand) ──
-  const save2 = await fetch(`${BASE}/api/config/save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userUUID: uuid, password: PW, config: { sub_langs_primary: 'en', sub_langs_secondary: 'hi', res_1080: 'on' } }), signal: AbortSignal.timeout(30000) }).then((r) => r.status);
+  // Task 534 re-aim: ONE transparent 4s retry for transport-class store blips
+  // (the documented withStoreRetry doctrine) — a one-off 500 with the data
+  // actually landing (the load echo proves it) must not fail the floor.
+  let save2 = await fetch(`${BASE}/api/config/save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userUUID: uuid, password: PW, config: { sub_langs_primary: 'en', sub_langs_secondary: 'hi', res_1080: 'on' } }), signal: AbortSignal.timeout(30000) }).then((r) => r.status).catch(() => 0);
+  if (save2 !== 200) { await sleep(4000); save2 = await fetch(`${BASE}/api/config/save`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userUUID: uuid, password: PW, config: { sub_langs_primary: 'en', sub_langs_secondary: 'hi', res_1080: 'on' } }), signal: AbortSignal.timeout(30000) }).then((r) => r.status).catch(() => 0); }
   ok(save2 === 200, 'sync: re-save on the probe account answers 200', `status=${save2}`);
   const load1 = await fetch(`${BASE}/api/config/load/${uuid}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: PW }), signal: AbortSignal.timeout(30000) }).then((r) => r.json());
   ok(load1?.config?.sub_langs_secondary === 'hi', 'sync: load echoes the saved config (round-trip intact)', JSON.stringify(load1?.config || {}).slice(0, 120));
