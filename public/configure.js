@@ -631,6 +631,20 @@ function changeSnapshot(s) {
     hi: s.hi || "include",
     platform: s.platform || "app",
     febbox: String(s.febbox || "").trim(),
+    /* Task 537: the AI-translation section joins the snapshot — toggling it, swapping the
+       provider or its keys, the multi picks, the targets, the custom endpoint or a model
+       used to be invisible in the feed (the snapshot claimed "every loggable setting"). */
+    tr: {
+      on: !!s.trOn,
+      provider: s.trProvider || "",
+      keys: Object.fromEntries(Object.entries(s.trKeys || {}).map(([k, v]) => [k, String(v || "").trim()])),
+      multi: !!s.trMulti,
+      providers: [...(s.trProviders || [])].sort(),
+      targets: [...(s.trTargets || [])].sort(),
+      customUrl: String(s.trCustomUrl || "").trim(),
+      customModel: String(s.trCustomModel || "").trim(),
+      models: Object.fromEntries(Object.entries(s.trModels || {}).map(([k, v]) => [k, String(v || "").trim()])),
+    },
     look: s.look ? JSON.parse(JSON.stringify(s.look)) : null,
   };
 }
@@ -716,6 +730,34 @@ function describeChangeDiff(a, b) {
   // Task 396 (P3 hunt): the FebBox ui cookie now feeds the snapshot like every
   // neighboring Sources-tab setting — an add/change/remove gets its row.
   if (a.febbox !== b.febbox) msgs.push(b.febbox ? (a.febbox ? "FebBox cookie updated" : "FebBox cookie added") : "FebBox cookie removed");
+  // Task 537: the AI-translation section diffs like every other (reference wording style).
+  const trEq = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  if (a.tr && b.tr && !trEq(a.tr, b.tr)) {
+    const ta = a.tr, tb = b.tr;
+    if (!!ta.on !== !!tb.on) msgs.push(tb.on ? "AI translation on" : "AI translation off");
+    if (ta.provider !== tb.provider) msgs.push("AI provider: " + ((TR_PROVIDERS_UI.find((p) => p.id === tb.provider) || {}).label || tb.provider || "none"));
+    for (const tp of TR_PROVIDERS_UI) {
+      if (!tp.configKey) continue;
+      const wa = String((ta.keys || {})[tp.id] || "");
+      const wb = String((tb.keys || {})[tp.id] || "");
+      if (wa === wb) continue;
+      if (!wa && wb) msgs.push(`Added ${tp.label} key`);
+      else if (wa && !wb) msgs.push(`Removed ${tp.label} key`);
+      else msgs.push(`${tp.label} key updated`);
+    }
+    if (!!ta.multi !== !!tb.multi) msgs.push(tb.multi ? "AI multi-provider on" : "AI multi-provider off");
+    if (trEq(ta.providers, tb.providers) === false) {
+      const names = (tb.providers || []).map((id) => (TR_PROVIDERS_UI.find((p) => p.id === id) || {}).label || id);
+      msgs.push(names.length ? "AI providers: " + names.join(", ") : "AI providers cleared");
+    }
+    if (trEq(ta.targets, tb.targets) === false) msgs.push((tb.targets || []).length ? "AI target languages updated" : "AI target languages cleared");
+    if (ta.customUrl !== tb.customUrl || ta.customModel !== tb.customModel) msgs.push("AI custom endpoint updated");
+    const mk = new Set([...Object.keys(ta.models || {}), ...Object.keys(tb.models || {})]);
+    for (const id of mk) {
+      const ma = (ta.models || {})[id] || "", mbv = (tb.models || {})[id] || "";
+      if (ma !== mbv) msgs.push(`AI model (${(TR_PROVIDERS_UI.find((p) => p.id === id) || {}).label || id}): ${mbv || "provider default"}`);
+    }
+  }
   // Themes (look) — the reference logs "Theme: <name>" on theme select; the
   // other look fields get one message per settled change (the 700ms debounce
   // collapses slider drags into a single entry). Guarded: a missing look on
@@ -1056,7 +1098,7 @@ function applyLookToDom(look, baseTheme) {
   // The dashboard's own theme engine still drives data-theme (native inputs,
   // color-scheme, the status embed). A look preset implies its tone — and a
   // bg override implies the canvas tone (r35).
-  if (R.dataset.theme !== effTone) R.dataset.theme = effTone;
+  if (R.dataset.theme !== effTone) { R.dataset.theme = effTone; document.querySelector('meta[name="theme-color"]')?.setAttribute("content", effTone === "light" ? "#f4f6fa" : "#101114"); } // Task 537: the browser chrome follows a look-driven tone (the [theme] effect only covered the base theme)
   let pal = lookPaletteFor({ ...look, theme: themeKey }, baseTheme, effTone);
   // body-level background (theme default / preset gradient / custom).
   let bgImg = pal.bg, bgc = pal.bg;
@@ -2804,44 +2846,7 @@ function copyTextSync(text) {
   return { legacyOk, asyncOk };
 }
 
-function legacyCopy(text) {
-  const input = document.createElement("textarea");
-  input.value = text;
-  input.style.position = "fixed";
-  input.style.opacity = "0";
-  document.body.appendChild(input);
-  input.select();
-  const ok = document.execCommand("copy");
-  input.remove();
-  if (!ok) throw new Error("Copy command failed");
-}
-
-async function copyUrlWhenReady(urlPromise) {
-  if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
-    try {
-      await navigator.clipboard.write([
-        new ClipboardItem({
-          "text/plain": urlPromise.then((url) => new Blob([url], { type: "text/plain" })),
-        }),
-      ]);
-      return;
-    } catch {
-      // fall through
-    }
-  }
-  const url = await urlPromise;
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(url);
-      return;
-    } catch {
-      // fall through to legacy
-    }
-  }
-  legacyCopy(url);
-}
-
-// ── config → URL segment (identical scheme to the reference page) ──
+// ── config → URL segment // Task 537: legacyCopy + copyUrlWhenReady removed — zero callers (superseded by the Task-124 copyTextSync chain) (identical scheme to the reference page) ──
 async function compactConfigSegment(json) {
   if (typeof CompressionStream !== "function") return null;
   try {
@@ -3749,7 +3754,10 @@ function App() {
   const [subTesting, setSubTesting] = useState(false);
   // Task 268: per-provider key auto-test — the Valid/Invalid chip beside
   // each Get key updates as the user types (debounced) and on load.
-  const [subTestingId, setSubTestingId] = useState(null);
+  /* Task 537: a Set — the old single slot meant pasting into TWO key boxes inside one
+     900ms window flipped the first provider's chip off "Testing…" while its request was
+     still in flight (the verdict still landed; the indicator lied). Same shape as trTesting. */
+  const [subTestingId, setSubTestingId] = useState(() => new Set());
   const [subPrimaryLangs, setSubPrimaryLangs] = useState(["en"]);
   const [subSecondaryLangs, setSubSecondaryLangs] = useState([]);
   const [subDual, setSubDual] = useState(false);
@@ -4038,6 +4046,7 @@ function App() {
   const [deleteConfirm, setDeleteConfirm] = useState(null);
 
   const [copyState, setCopyState] = useState("Copy Addon URL");
+  const copyStateTimerRef = useRef(null); // Task 537: the feedback reset clears its predecessor
   const [qualityDrawerOpen, setQualityDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("overview");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false); // r30: memory-only (was LS.sidebar)
@@ -4379,6 +4388,7 @@ function App() {
   const [savingCfg, setSavingCfg] = useState(false);
   const [loadingCfg, setLoadingCfg] = useState(false);
   const [copiedField, setCopiedField] = useState(null);
+  const copiedFieldTimerRef = useRef(null); // Task 537: same predecessor-clear law
   // ── Task 285 r14: ACCOUNT SETTINGS — Security Email field (user order:
   // "add a small Security Email field to the account settings area") ──
   // Current value as last seen from the server (login response echo), the
@@ -4609,7 +4619,7 @@ function App() {
   // so a Themes-tab-only edit or a FebBox-cookie-only edit IS a version diff
   // and MUST light "Save this change" in the same commit (the memos used to
   // return the cached false and the edit indicator silently lied).
-  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]);
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]); // Task 537: trModels joins — buildConfig emits tr_model_<id>, so a model pick must light the version's dirty verdict (the Task-396 class)
   // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
   // "reload + re-login must reset to the last-saved settings for the main
   // overview AND all config versions, with no save prompt for discarded
@@ -4636,7 +4646,7 @@ function App() {
   // Task 387 (P3 hunt): activeTemplateId joins the deps — buildConfig emits
   // formatter_active_id from it, so an apply/clear that changes the build
   // MUST recompute the dirty verdict in the same commit.
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]);
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]); // Task 537: trModels joins (configDirty — same Task-396 class)
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -4734,7 +4744,7 @@ function App() {
       setSavedBaseline(stableConfigJson(buildConfig()));
     } catch { /* keep the interim baseline */ }
   // Task 387: activeTemplateId joins the deps (buildConfig emits the marker).
-  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]); // Task 537: trModels joins the post-settle baseline rebuild (a model pick is a real diff)
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -5738,8 +5748,17 @@ function App() {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    /* Task 537: the older-iOS FileReader fallback the formatter importer already uses —
+       pre-14 Safari has no Blob.text() and the import silently died. */
+    const readText = (f) => new Promise((resolve, reject) => {
+      if (typeof f.text === "function") { f.text().then(resolve, reject); return; }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("read failed"));
+      reader.readAsText(f);
+    });
     try {
-      const parsed = JSON.parse(await file.text());
+      const parsed = JSON.parse(await readText(file));
       const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.templates) ? parsed.templates : [parsed];
       const seen = new Set(savedTemplates.map((t) => `${t.name}\u0000${t.description}`));
       const added = [];
@@ -6075,7 +6094,7 @@ function App() {
   const fileSizeLabel = hasMinSize && hasMaxSize
     ? `${parsedMinSizeGb}–${parsedMaxSizeGb} GB`
     : hasMinSize ? `≥ ${parsedMinSizeGb} GB` : hasMaxSize ? `≤ ${parsedMaxSizeGb} GB` : "Any";
-  const activeFilterCount = (hasMinSize ? 1 : 0) + (hasMaxSize ? 1 : 0);
+  const activeFilterCount = (hasMinSize ? 1 : 0) + (hasMaxSize ? 1 : 0) + (disableDirect ? 1 : 0); // Task 537: the non-seekable toggle is an active filter too (the pane card already counts it)
 
   function buildConfig() {
     const config = {};
@@ -6115,7 +6134,11 @@ function App() {
     // emitted only when non-empty; language lists keep the user's order (it
     // decides dual pairing); dual only when on.
     for (const p of SUB_PROVIDERS_UI) {
-      if (subKeys?.[p.id]) config[p.configKey] = subKeys[p.id];
+      /* Task 537: the emit TRIMS — the verdict, the save-gate signature and the server-echo
+         compare all trim, so a mobile paste with a trailing space used to save bytes the
+         provider sees differently from the ones the chip validated. */
+      const kv = String(subKeys?.[p.id] || "").trim();
+      if (kv) config[p.configKey] = kv;
     }
     if (Array.isArray(subPrimaryLangs) && subPrimaryLangs.length) config.sub_langs_primary = subPrimaryLangs.join(",");
     if (Array.isArray(subSecondaryLangs) && subSecondaryLangs.length) config.sub_langs_secondary = subSecondaryLangs.join(",");
@@ -6152,7 +6175,8 @@ function App() {
     if (trEnabled && trLearnEnabled) config.tr_learn_enabled = "on";
     if (trEnabled && trLearnEnabled && Array.isArray(trLearnLangs) && trLearnLangs.length) config.tr_learn_langs = trLearnLangs.join(",");
     for (const p of TR_PROVIDERS_UI) {
-      if (p.configKey && trKeys?.[p.id]) config[p.configKey] = trKeys[p.id];
+      const kv = p.configKey ? String(trKeys?.[p.id] || "").trim() : ""; // Task 537: same trim law as the sub keys
+      if (kv) config[p.configKey] = kv;
     }
     if (String(trCustomUrl || "").trim()) config.tr_custom_url = String(trCustomUrl).trim();
     if (String(trCustomModel || "").trim()) config.tr_custom_model = String(trCustomModel).trim();
@@ -6285,7 +6309,10 @@ function App() {
     // the click gesture first (copies + reports on every press), the async
     // API is only a backup, and a watchdog turns a hung backup into feedback
     // instead of a dead button.
-    const done = () => { setCopiedField(field); window.setTimeout(() => setCopiedField((f) => (f === field ? null : f)), 1400); };
+    /* Task 537: the reset timer clears its predecessor — a fast second press used to have
+       the FIRST timer wipe the second press's feedback early. */
+    if (copiedFieldTimerRef.current) window.clearTimeout(copiedFieldTimerRef.current);
+    const done = () => { setCopiedField(field); copiedFieldTimerRef.current = window.setTimeout(() => { copiedFieldTimerRef.current = null; setCopiedField((f) => (f === field ? null : f)); }, 1400); };
     let res = null;
     try { res = copyTextSync(text); } catch {}
     if (res && res.legacyOk) { done(); return; }
@@ -6343,7 +6370,7 @@ function App() {
   async function autoTestSubKey(id, value, attempt = 0) {
     const seq = (subAutoSeqRef.current[id] || 0) + 1;
     subAutoSeqRef.current[id] = seq;
-    setSubTestingId(id);
+    setSubTestingId((cur) => { const nx = new Set(cur); nx.add(id); return nx; }); // Task 537: per-provider slot (Set)
     // Task 474 (owner: "fix this valid/invalid ... to show real time valid/
     // invalid ... without any mistakes"): a test that never COMPLETED is not
     // a verdict. A transport failure (HTTP non-200 — the shared 429 burst
@@ -6380,7 +6407,7 @@ function App() {
       }
       setSubTest((prev) => ({ ...(prev || {}), [id]: { provider: id, valid: false, verdictClass: "retry", message: "Couldn't complete the live test (network or server busy) — press Test API key to try again", latencyMs: 0 } }));
     }
-    if (subAutoSeqRef.current[id] === seq) setSubTestingId((cur) => (cur === id ? null : cur));
+    if (subAutoSeqRef.current[id] === seq) setSubTestingId((cur) => { if (!cur.has(id)) return cur; const nx = new Set(cur); nx.delete(id); return nx; }); // Task 537: per-provider slot (Set)
   }
   // Task 268: key edits (paste/type/clear/restore) drive the chip in real
   // time — 900ms after the last keystroke the key is tested against its
@@ -6788,7 +6815,7 @@ function App() {
     setSubLangQueryS("");
     setSubLangQueryL("");
     setSaveGateMsg(null);
-    setSubDdOpen({ p: false, s: false, l: false });
+    setSubDdOpen({ p: false, s: false, l: false, t: false }); // Task 537: the t slot resets too (the initial state carries it)
   }
   // Task 285 r5: PENDING-SAVE RECOVERY. A Save whose PUT died to a cold-start
   // 5xx or a dead network AFTER the payload was built is stashed here and
@@ -7479,6 +7506,13 @@ function App() {
     setSelectedQualities(initialSelectedQualities);
     setSubtitlesDisabled(true); // Task 285 r14: default configuration = subtitles off (new-configuration parity)
     resetSubtitleDraftSettings(); // Task 267: keys/languages/dual/trio die with the session
+    /* Task 537: the saved-subtitle summaries belonged to that account — serverSubStateRef
+       (the main config's server copy) and the per-version snapshots survived sign-out, so the
+       Subtitles banner quoted the OLD account's keys and the wipe-gate gated a signed-out
+       save against a row that no longer exists. Every other account-scoped ref is cleared
+       here; these two were missed. */
+    serverSubStateRef.current = null;
+    versionSubBaselineRef.current = {};
     // Task 396 (P2 hunt): the FebBox ui cookie is ACCOUNT-SCOPED config data
     // (restored per-account at sign-in, persisted at save) — it dies with the
     // session too, or the next Save would silently publish the signed-out
@@ -7559,6 +7593,7 @@ function App() {
       pLangs: subPrimaryLangs, sLangs: subSecondaryLangs,
       dual: subDual, types: subTypes, hi: subHi, platform: subPlatform,
       febbox: febboxToken,
+      trOn: trEnabled, trProvider, trKeys, trMulti, trProviders, trTargets, trCustomUrl, trCustomModel, trModels, // Task 537: the AI section rides the feed
       look,
     });
     if (changeSuppRef.current) {
@@ -7723,7 +7758,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme]);
+  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme, activeTemplateId, trModels]); // Task 537: activeTemplateId (formatter_active_id) + trModels (tr_model_*) join — the anonymous install URL was frozen until an unrelated dep moved
   // Task 226 (img 5086/5087): the copied overview URL and the Install
   // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
   // before the effect re-ran (or on a restored tab) handed out the giant
@@ -7866,8 +7901,9 @@ function App() {
   function copyAddonUrl() {
     if (!canGenerate) return;
     const finish = (state, ms = 1600) => {
+      if (copyStateTimerRef.current) window.clearTimeout(copyStateTimerRef.current); // Task 537: same predecessor-clear law
       setCopyState(state);
-      window.setTimeout(() => setCopyState("Copy Addon URL"), ms);
+      copyStateTimerRef.current = window.setTimeout(() => { copyStateTimerRef.current = null; setCopyState("Copy Addon URL"); }, ms);
     };
     // r32 (img 5210, user: "press the copy addon url its not copying and
     // showing this error"): the old order tried clipboard.write() FIRST, so
@@ -8383,8 +8419,16 @@ function App() {
     event.target.value = ""; // reset BEFORE any await — a same-file re-pick always re-fires
     if (!file) return;
     setImpexImporting(true);
+    /* Task 537: same older-iOS FileReader fallback here. */
+    const readText = (f) => new Promise((resolve, reject) => {
+      if (typeof f.text === "function") { f.text().then(resolve, reject); return; }
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("read failed"));
+      reader.readAsText(f);
+    });
     try {
-      const parsed = JSON.parse(await file.text());
+      const parsed = JSON.parse(await readText(file));
       importConfigurationData(parsed, `the file "${file.name}"`);
     } catch (e) {
       setImpexMsg({ ok: false, text: e?.message === "Not a PhoeniX configuration file" || e?.message === "Invalid configuration file format" ? e.message : `Could not import "${file.name}": not valid JSON.` });
@@ -8393,7 +8437,19 @@ function App() {
     }
   }
   async function readJsonTarget(target) {
-    const response = await fetch(target, { cache: "no-store" });
+    /* Task 537: bounded lane — a hung host left the import stuck on "…" forever. 20s abort,
+       honest timeout copy (every other lane here is bounded). */
+    const ac = new AbortController();
+    const timer = window.setTimeout(() => ac.abort(), 20000);
+    let response;
+    try {
+      response = await fetch(target, { cache: "no-store", signal: ac.signal });
+    } catch (e) {
+      if (ac.signal.aborted) throw new Error("The link took too long to answer (20s)");
+      throw e;
+    } finally {
+      window.clearTimeout(timer);
+    }
     const body = await response.text();
     if (!response.ok) {
       let message = `The link returned ${response.status}`;
@@ -8521,6 +8577,10 @@ function App() {
     setSelectedQualities(initialSelectedQualities);
     setSubtitlesDisabled(true); // Task 285 r14: the DEFAULT is now subtitles off (new-configuration parity)
     resetSubtitleDraftSettings(); // Task 267: a defaults reset includes the whole Subtitles draft
+    /* Task 537: the FebBox ui cookie is account-scoped CREDENTIAL data — the card copy
+       promises "every setting", and sign-out already clears it for the exact
+       cross-contamination reason; Reset-to-defaults must not leave it loaded either. */
+    setFebboxToken("");
     setDisableDirect(false);
     setQualityLimits({});
     setGroupBy("none");
@@ -8781,23 +8841,8 @@ function App() {
   // payload into the store under SEVERAL sync ids. Reserved for explicit
   // per-version publish gestures (version-row copy/install links) — never
   // used by the live configuration anymore: nothing syncs outside an
-  // explicit Save Configuration press.
-  function pushConfigToSyncIds(config, ids) {
-    const seen = new Set();
-    for (const raw of ids) {
-      const sid = String(raw || "").trim();
-      if (!sid || !/^[a-zA-Z0-9_-]{4,48}$/.test(sid) || seen.has(sid)) continue;
-      seen.add(sid);
-      try {
-        fetch(`/api/config/${sid}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...(config || {}), sync_id: sid }),
-          keepalive: true,
-        }).catch(() => {});
-      } catch {}
-    }
-  }
+  // explicit Save Configuration press. (Task 537: pushConfigToSyncIds removed —
+  // zero callers; the reserved publish gesture never shipped.)
   // Task 242: version-store writes made by the SIGNED-IN dashboard carry the
   // account credentials — the server proves the password and marks the entry
   // VERIFIED (the user's own durable write). Verified entries win over the
@@ -8911,18 +8956,24 @@ function App() {
         ]);
         const kc = keyRescue && typeof keyRescue.config === "object" ? keyRescue.config : null;
         if (kc) {
+          /* Task 537: Subs.ro rides the rescue too — the Task-426 fifth provider was never
+             added here, so after a version activation its box came up blank (the server
+             redacts subsro_api_key like every other key) and the next "Save this change"
+             silently stripped the credential from the version snapshot. */
           const rescued = {
             subsource: typeof kc.subsource_api_key === "string" ? kc.subsource_api_key : "",
             subdl: typeof kc.subdl_api_key === "string" ? kc.subdl_api_key : "",
             wyzie: typeof kc.wyzie_api_key === "string" ? kc.wyzie_api_key : "",
             jimaku: typeof kc.jimaku_api_key === "string" ? kc.jimaku_api_key : "",
+            subsro: typeof kc.subsro_api_key === "string" ? kc.subsro_api_key : "",
           };
-          if (rescued.subsource || rescued.subdl || rescued.wyzie || rescued.jimaku) {
+          if (rescued.subsource || rescued.subdl || rescued.wyzie || rescued.jimaku || rescued.subsro) {
             setSubKeys((prev) => ({
               subsource: prev.subsource || rescued.subsource,
               subdl: prev.subdl || rescued.subdl,
               wyzie: prev.wyzie || rescued.wyzie,
               jimaku: prev.jimaku || rescued.jimaku,
+              subsro: prev.subsro || rescued.subsro,
             }));
             suppressChangeLog(); // r25: the rescue belongs to the activation entry
           }
@@ -9192,7 +9243,7 @@ function App() {
         ? config.provider_order.split(",").map((id) => id.trim()).filter(Boolean)
         : []
     );
-    setMaxTimeout(config.max_timeout || 15);
+    setMaxTimeout(Number(config.max_timeout) || 15); // Task 537: a stored "30" must hydrate as the number the segmented row compares
     setMinSizeGb(config.min_size_gb != null && config.min_size_gb !== "" ? String(config.min_size_gb) : "");
     setMaxSizeGb(config.max_size_gb != null && config.max_size_gb !== "" ? String(config.max_size_gb) : "");
     // Task 169: a version activation IS an apply path for the formatter pair —
@@ -9407,6 +9458,7 @@ function App() {
     : tabId === "playback" ? "Grouping & timeouts"
     : tabId === "themes" ? "Looks, colors & motion"
     : tabId === "streambadges" ? "Badge pack editor" // Task 513: this tab had no branch — it fell through to the account fallback
+    : tabId === "subtitles" ? "Subtitle sources, keys & AI translation" // Task 537: the Subtitles tab fell through to the Account fallback ("Versions & session")
     : tabId === "status" ? "Provider health"
     : "Versions & session";
 
@@ -9967,7 +10019,7 @@ function App() {
                 // autosave + install URL). ──
                 formatterUiTab === "saved" ? h("div", null,
                   h("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "8px", flexWrap: "wrap", marginTop: "12px" } },
-                    h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5, flex: "1 1 240px", minWidth: 0 } }, "Save as many formats as you like — there is no limit. Select one to apply it to your addon; each row can be renamed, exported to a file, or deleted."),
+                    h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5, flex: "1 1 240px", minWidth: 0 } }, /* Task 537: honest copy — the silent 100-slot count cap is real */ "Save as many formats as you like — the library keeps your most recent 100. Select one to apply it to your addon; each row can be renamed, exported to a file, or deleted."),
                     h("button", { type: "button", className: "clear-button", onClick: () => importFileRef.current?.click() }, "Import"),
                     h("input", { ref: importFileRef, type: "file", accept: "application/json,.json", style: { display: "none" }, "aria-hidden": "true", onChange: importTemplatesFile }),
                   ),
@@ -9976,7 +10028,7 @@ function App() {
                         savedTemplates.map((t, i) => {
                           const isActive = activeTemplateId === t.id;
                           const rowBtn = { padding: "4px 10px", fontSize: "0.82rem" };
-                          return h("div", { key: t.id, role: "option", "aria-selected": isActive, "aria-label": `${t.label}${isActive ? " (applied)" : ""}`, style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", padding: "8px 12px", border: isActive ? "1px solid var(--accent)" : "1px solid var(--line)", borderRadius: "8px", background: isActive ? "var(--surface-3)" : "var(--surface-2)" } },
+                          /* Task 537: the listbox's aria-activedescendant needs the option id */ return h("div", { key: t.id, id: t.id, role: "option", "aria-selected": isActive, "aria-label": `${t.label}${isActive ? " (applied)" : ""}`, style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", padding: "8px 12px", border: isActive ? "1px solid var(--accent)" : "1px solid var(--line)", borderRadius: "8px", background: isActive ? "var(--surface-3)" : "var(--surface-2)" } },
                             h("button", { type: "button", title: isActive ? "Applied — this format is active" : "Apply this format", onClick: () => loadTemplate(t.id), style: { flex: "1 1 auto", minWidth: 0, textAlign: "left", background: "none", border: "none", padding: 0, color: "var(--text)", fontSize: "0.9rem", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: isActive ? 700 : 500 } }, `${i + 1}. ${isActive ? "✓ " : ""}${t.label}`),
                             h("span", { style: { display: "flex", gap: "4px", flexShrink: 0 } },
                               h("button", { type: "button", className: "clear-button", style: { ...rowBtn, opacity: i === 0 ? 0.4 : 1 }, disabled: i === 0, "aria-label": `Move ${t.label} up`, title: "Move up", onClick: () => moveTemplate(t.id, -1) }, "↑"),
@@ -10367,7 +10419,8 @@ function App() {
                             // used to hang below the Test API key button are
                             // gone ("Don't show below of api key") — the long
                             // reason survives as the chip's hover title.
-                            (subTesting || subTestingId === p.id)
+                            /* Task 537: Set membership */
+                            (subTesting || subTestingId.has(p.id))
                               ? h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" } }, "Testing…")
                               : subTest?.[p.id]?.valid
                                 ? h("span", { className: "subkey-chip is-ok", title: `${subTest[p.id].message}${subTest[p.id].latencyMs ? ` · ${subTest[p.id].latencyMs}ms` : ""}` }, "Valid")
@@ -10476,7 +10529,9 @@ function App() {
                           // Task 474: honest "Retry" chips — a failed probe never
                           // reads as a red Invalid/Error lie about the keys.
                           setSubTest(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, { provider: id, valid: false, verdictClass: "retry", message: "Couldn't complete the live test (network or server busy) — try again", latencyMs: 0 }])));
-                          setSubTestSig(subKeysSignature());
+                          // Task 537: the signature stays UNMARKED on a transport failure — the
+                          // save-time background live test (the "every pasted key was rejected"
+                          // safety net) must still fire after a batch whose probe never landed.
                         } finally {
                           setSubTesting(false);
                         }
@@ -10827,10 +10882,12 @@ function App() {
                               // Task 444 r3 guard (owner: an emptied/absent key
                               // drops the verdict and fires no test — the chip
                               // reads Optional): the unified button honors the
-                              // SAME rule. Keyless googletranslate always tests;
+                              // SAME rule. Keyless googletranslate + subtitlecat always
+                              // test (Task 537: subtitlecat rode the skip and the unified
+                              // button silently did nothing when it led);
                               // custom needs URL + model before it can ride.
                               const keyVal = String(trKeys?.[id] || "").trim();
-                              if (id !== "googletranslate" && (!keyVal && !(id === "custom" && String(trCustomUrl || "").trim() && String(trCustomModel || "").trim()))) continue;
+                              if (id !== "googletranslate" && id !== "subtitlecat" && (!keyVal && !(id === "custom" && String(trCustomUrl || "").trim() && String(trCustomModel || "").trim()))) continue;
                               clearTimeout(trAutoTimersRef.current[id]); // a pending auto-test would duplicate this
                               trTestedSigsRef.current[id] = trSigOf(id);
                               // Task 453: NO await — every selected provider
@@ -11629,14 +11686,14 @@ function App() {
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
         h("div", { className: "badges-embed-box", style: badgeTool !== "badges" ? { display: "none" } : null },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=535`),
+            src: (badgesSrcRef.current ||= `/chip/?v=536`),
             title: "Stream Badge editor",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),
         ),
         h("div", { className: "badges-embed-box", style: badgeTool !== "regex" ? { display: "none" } : null },
           h("iframe", {
-            src: (regexSrcRef.current ||= `/chip/regex.html?v=535`),
+            src: (regexSrcRef.current ||= `/chip/regex.html?v=536`),
             title: "Stream Badge regex builder",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),

@@ -485,12 +485,17 @@ function renderGlobal() { // the "Apply to every category" row — shows the fir
      while a category is styled 'bordered' flips that category to 'filled and bordered'
      (the site's own transparent→bordered flip, mirrored) so the fill actually shows. */
   const adoptAll = (key) => { for (const b of S.badges) if (!b.borrowed) delete b[key]; };
-  const commitFill = () => { adoptAll('fill'); for (const x of S.groups) if (x.style === 'bordered') x.style = 'filled and bordered'; adoptAll('style'); renderCatalog(); };
   const commit = (key) => () => { adoptAll(key); renderCatalog(); };
+  /* Task 537: the rows hook the ADOPTION law through onAdopt (not onCommit alone) — the ∅/↺
+     discrete clicks call only onAdopt, so before this fix a global ∅ set every category's
+     fill to 'none' while every badge override survived (the exact blocking the Task-535 law
+     kills), and the global commitFill flipped a 'bordered' category on a TRANSPARENT commit
+     (the flip is the opaque pick's law only — the category rows always value-guarded it). */
+  const commitFill = (v) => { adoptAll('fill'); if (v && v !== 'none') { for (const x of S.groups) if (x.style === 'bordered') x.style = 'filled and bordered'; adoptAll('style'); } renderCatalog(); };
   g.append(
-    colorCtl('Fill', first.fill, set('fill'), { onCommit: commitFill }),
-    colorCtl('Border', first.border, set('border'), { onCommit: commit('border') }),
-    colorCtl('Text', first.text, set('text'), { onCommit: commit('text') }),
+    colorCtl('Fill', first.fill, set('fill'), { onAdopt: commitFill }),
+    colorCtl('Border', first.border, set('border'), { onAdopt: commit('border') }),
+    colorCtl('Text', first.text, set('text'), { onAdopt: commit('text') }),
     styleSel(first.style, v => { set('style')(v); adoptAll('style'); renderCatalog(); }));
 }
 
@@ -843,6 +848,7 @@ function xedColorRow(label, key, opts = {}) {
     // inherited (↺) colours show the CATEGORY value as the placeholder — the field reads
     // alive like the site's, while the value itself stays honestly empty until typed.
     const g = G(xedBadge.g);
+    hex.classList.remove('bad'); // Task 537: a blur that restores the last valid value also clears the stale red border
     hex.placeholder = xedHex6(g[key]) ? g[key].toUpperCase() : 'follows category';
     hex.value = xedBadge[key] === 'none' ? 'transparent' : (xedHex6(xedBadge[key]) ? xedBadge[key].toUpperCase() : '');
   };
@@ -853,7 +859,8 @@ function xedColorRow(label, key, opts = {}) {
     else xedBadge[key] = v;
     inp.value = xedInputColorVal(xedBadge, key);
     if (key === 'fill') {
-      if (xedIsTransparent(xedBadge[key])) { if (xedBadge.style !== 'bordered') xedBadge.style = 'bordered'; } // the site's law: a transparent background flips the badge to bordered
+      if (xedBadge[key] === 'none') { if (xedBadge.style !== 'bordered') xedBadge.style = 'bordered'; } // the site's law: an explicitly transparent background flips the badge to bordered
+      else if (xedBadge[key] === undefined && xedBadge.style === 'bordered' && G(xedBadge.g).style !== 'bordered') delete xedBadge.style; // Task 537: the ↺ (follow the category colour) must not PIN bordered — the transparent flip is the only thing that should have written it, so on a non-bordered category the pin dissolves and the badge follows the category look again (an explicit bordered pick on a non-bordered category is indistinguishable from the flip's pin — follow-category wins)
       else if (xedHex6(xedBadge[key]) && (xedBadge.style ?? G(xedBadge.g).style) === 'bordered') xedBadge.style = 'filled and bordered'; // Task 536 (owner: "editor for new badges background color is not working properly"): the Task-535 category flip law, mirrored per badge — a NEW badge follows its category, and a 'bordered' category paints NO background, so the pick changed nothing visible; the opaque fill now flips the style so it SHOWS
     }
     row.classList.toggle('none', xedBadge[key] === 'none');
@@ -882,7 +889,10 @@ function xedColorRow(label, key, opts = {}) {
   dots.append(el('button', { className: 'xed-dot inh', type: 'button', textContent: '↺', title: 'Follow the category colour', 'aria-label': label + ': follow category', onclick: () => setVal(undefined) }));
   for (const sw of XED_SWATCHES) {
     const v = xedSwatchVal(sw);
-    const dot = el('button', { className: 'xed-dot' + (v === 'none' ? ' checker' : ''), type: 'button', title: sw === '#00000000' ? 'Transparent' : sw, 'aria-label': label + ': ' + (v === 'none' ? 'transparent' : sw), style: v === 'none' ? {} : { background: v }, onclick: () => setVal(v) });
+    /* Task 537: the tooltip/label showed the RAW 8-digit swatch hex (#FF858283) while the
+       value actually applied everywhere is the 6-digit one (xedSwatchVal strips the alpha) —
+       they now read the same. */
+    const dot = el('button', { className: 'xed-dot' + (v === 'none' ? ' checker' : ''), type: 'button', title: v === 'none' ? 'Transparent' : v.toUpperCase(), 'aria-label': label + ': ' + (v === 'none' ? 'transparent' : v.toUpperCase()), style: v === 'none' ? {} : { background: v }, onclick: () => setVal(v) });
     dots.append(dot);
   }
   const custom = el('label', { className: 'xed-dot rainbow', title: 'Custom colour', 'aria-label': label + ': custom colour' });
@@ -938,7 +948,7 @@ function openBadgeEditor(b, opener) {
   const logoRow = el('label', { className: 'xed-chk', title: b.borrowed ? 'Off = hide the borrowed image (the badge falls back to its own look)' : 'Off = text badge even when an image URL is set' }, logoChk, el('span', null, 'Show logo image'));
   const patIn = el('input', { type: 'text', className: 'xed-in mono', value: b.p, spellcheck: false, 'aria-label': 'Match pattern (regex)' });
   patIn.addEventListener('input', () => { b.p = patIn.value; xedRepaintStats(); liveUpdate(); });
-  const stat = el('p', { className: 'xed-stat' });
+  const stat = el('p', { className: 'xed-stat', role: 'status', 'aria-live': 'polite' }); // Task 537: the validity line is announced (Valid. Matches N of M… / Invalid pattern)
   const grp = el('select', { className: 'xed-in', 'aria-label': 'Category' }, S.groups.map(g => el('option', { value: g.id, textContent: g.name, selected: g.id === b.g })));
   grp.addEventListener('change', () => { b.g = grp.value; G(b.g).open = true; renderCatalog(); xedRepaint(); liveUpdate(); });
   const styleSel = el('select', { className: 'xed-in', 'aria-label': 'Tag style', 'data-xed-style': '1' },
@@ -1046,7 +1056,7 @@ function closeBadgeEditor() {
   // Task 519 focus law: hand focus BACK to the control that opened the box. The catalog
   // re-renders BEFORE the box opens (the ✎ handler), so the captured opener can be a
   // detached node — fall through to the live row's own ✎ (or the + ADD button).
-  if (xedOpener && xedOpener.isConnected) { try { xedOpener.focus(); } catch (e) { /* detached */ } }
+  if (xedOpener && xedOpener.isConnected && xedOpener !== document.body) { try { xedOpener.focus(); } catch (e) { /* detached */ } }
   else if (S.sel) { try { const row = document.querySelector(`.brow[data-id="${CSS.escape(S.sel)}"] .sq[title="Edit"]`); if (row) row.focus(); } catch (e) { /* detached */ } }
   xedOpener = null;
 }
@@ -1140,7 +1150,7 @@ function attachSwipe(slider) {
     if (locked === null) {
       if (Math.abs(mx) < 8 && Math.abs(my) < 8) return;
       locked = Math.abs(mx) > Math.abs(my) ? 'h' : 'v';
-      if (locked === 'h') { try { slider.setPointerCapture(pid); } catch (err) { /* detached */ } }
+      if (locked === 'h') { try { slider.setPointerCapture(pid); } catch (err) { /* detached */ } slider.classList.add('dragging'); } // Task 537: the transition rides a class — the old `[style*="translateX"]` selector still matched at RELEASE (the transform is inline), so the latch snap never animated
     }
     if (locked !== 'h') return;
     dragged = Math.abs(mx) > 8;
@@ -1150,6 +1160,7 @@ function attachSwipe(slider) {
   const end = e => {
     if (pid === null || e.pointerId !== pid) return;
     if (locked === 'h') {
+      slider.classList.remove('dragging'); // Task 537: removed BEFORE the final transform so the .18s ease actually plays
       open = dx <= -LATCH;
       setX(open ? -DEL_W : 0);
       if (dragged) { // a horizontal drag must never also toggle the category open/closed
@@ -1162,6 +1173,7 @@ function attachSwipe(slider) {
   slider.addEventListener('pointerup', end, { passive: true });
   slider.addEventListener('pointercancel', e => {
     if (pid === null || e.pointerId !== pid) return;
+    slider.classList.remove('dragging');
     open = false; setX(0); pid = null; locked = null; dx = 0;
   }, { passive: true });
   card.addEventListener('click', e => {
@@ -1192,13 +1204,14 @@ function xSvg(paths, size) {
    Cancel last, backdrop/✕/Escape cancel. The dialog is anchored to the TAPPED BUTTON's
    document position (the user just tapped there, so it is on screen by construction; the
    visible-band clamp via chipBand() refines it), so no parent round-trip is needed. */
-let dlgNode = null, dlgKey = null, dlgOpener = null;
+let dlgNode = null, dlgKey = null, dlgOpener = null, dlgUnlock = null;
 function closeDeleteDialog() {
   if (dlgKey) { removeEventListener('keydown', dlgKey); dlgKey = null; }
   if (dlgNode) { dlgNode.remove(); dlgNode = null; }
-  // Task 519: hand the focus BACK to the control that opened the dialog — closing via
-  // backdrop/✕/Escape used to drop it on <body>, throwing keyboard and screen-reader users
-  // back to the top of the document.
+  /* Task 537: the dialog's own scroll lock (when it opened WITHOUT the editor box, whose
+     lock is already holding both documents) restores byte-exactly — the same law the
+     Task-533 editor lock follows. */
+  if (dlgUnlock) { while (dlgUnlock.length) { try { dlgUnlock.pop()(); } catch (e) { /* detached */ } } dlgUnlock = null; }
   if (dlgOpener) { try { dlgOpener.focus(); } catch (e) { /* detached */ } dlgOpener = null; }
 }
 /* Task 515: the Task-514 delete dialog generalized (same DOM, same order, same focus law —
@@ -1227,6 +1240,11 @@ function confirmDialog(opts) {
       el('button', { className: 'btn', type: 'button', textContent: 'Cancel', onclick: closeDeleteDialog })));
   const bd = el('div', { className: 'dlg-backdrop', onclick: e => { if (e.target === bd) closeDeleteDialog(); } }, box);
   dlgNode = bd;
+  /* Task 537: the confirm dialog locks background scroll exactly like the Task-533 editor
+     box does — in the embed, wheeling the dimmed backdrop scrolled the PARENT page and could
+     carry the absolutely-anchored dialog out of view. Only when the editor box is NOT open
+     (its own lock already holds both documents; the dialog then opens on top of it). */
+  if (!xedNode) dlgUnlock = xedLockScroll();
   dlgOpener = (opts.btn && opts.btn.nodeType) ? opts.btn : (document.activeElement || null); // Task 519: focus return target
   document.body.append(bd);
   // In the embed, anchor the dialog to the tapped button's document Y (iframe scrollY is 0 —
@@ -1270,7 +1288,11 @@ function confirmDelete(label, btn, fn) {
 }
 function resetBadge(b) {
   const d = C.badges.find(x => x.id === b.id); if (!d) return;
-  Object.assign(b, { n: d.n, p: d.p, g: d.g }); delete b.fill; delete b.border; delete b.text; delete b.style; delete b.img; delete b.imgOff;
+  /* Task 537: `borrowed` died with the reset too — Reset restores the badge's OWN catalog
+     look, so a borrowed badge reset to a text badge kept `borrowed: true`: the Style tab kept
+     counting it ("N badges use borrowed images"), the borrow credit stayed, and the preset /
+     colour mass-clears kept skipping it forever. Same flag set undoBorrow clears. */
+  Object.assign(b, { n: d.n, p: d.p, g: d.g }); delete b.fill; delete b.border; delete b.text; delete b.style; delete b.img; delete b.imgOff; delete b.borrowed;
   renderAll(); save();
 }
 
@@ -1360,6 +1382,11 @@ function renderCredits() {
   for (const c of C.credits) ul.append(el('li', null,
     el('span', null, el('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer' }, c.name), ' · ', el('span', { className: 'by' }, c.by)),
     el('span', { className: 'note' }, c.note)));
+  /* Task 537: the footer rode a permanent `hidden` attribute nothing ever removed — the pack
+     credits AND the borrow-box's own "its author gets credit below" promise (the borrow
+     credit un-hides #borrow-credit inside it) could never become visible. The footer now
+     opens as soon as the catalog carries credits. */
+  $('#credits').hidden = !C.credits.length;
 }
 
 /* ---------- design lab: a small parametric SVG badge engine ---------- */
@@ -1488,10 +1515,16 @@ async function ensurePngs() {
     const u = `badges/${artDir(b)}/${b.id}.png`, k = toneKey() + '|' + u;
     if (!toneCache.has(k)) jobs.push(toneImage(u).then(d => toneCache.set(k, d)));
   }
-  if (!jobs.length) return;
+  if (!jobs.length) return true;
   msg('Drawing the badge images…');
-  await Promise.all(jobs);
+  /* Task 537: one failing image (a blocked request, a dead host) rejected the whole
+     Promise.all OUT of the awaiting button handlers — an unhandled rejection + the '…'
+     toast (which never auto-hides) stuck on screen forever. The failure is now an honest
+     error toast and a `false` return the Copy/Download handlers honour (they stop, so the
+     error toast stays — it used to be replaced a beat later by the success toast). */
+  try { await Promise.all(jobs); } catch (e) { msg('Some badge images could not be drawn — check your connection and the image URLs, then try again.', true); return false; }
   renderExport(); msg('');
+  return true;
 }
 const b64bytes = u => { const s = atob(u.split(',')[1]), a = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i); return a; };
 function artSvg(b) {
@@ -1659,6 +1692,7 @@ function importPack(data) {
     b.style = STYLES.includes(f.tagStyle) ? f.tagStyle : undefined;
     b.img = typeof f.imageURL === 'string' && f.imageURL ? f.imageURL : undefined;
     if (b.img) delete b.imgOff; // Task 535: an imported pack's imageURL IS the logo state
+    delete b.borrowed; // Task 537: the imported pack IS the badge state — a badge it redefines can no longer be riding a borrowed image (the flag blocked recolours and kept the borrow counter lying)
     for (const k of ['fill', 'border', 'text', 'style', 'img']) if (b[k] === undefined) delete b[k];
     order.push(b);
   });
@@ -1745,7 +1779,7 @@ function renderRemembered(res) {
     // Task 517 (owner: "want the remembered-token fingerprint wording tweaked"): leads with
     // the token state, the fingerprint reads GitHub-style (····abcd) without the doubled
     // word "token", and the sentence states plainly what a hash can and cannot do.
-    line.textContent = 'Token remembered on your account' + (res.fp ? '(····' + res.fp + ')' : '') +
+    line.textContent = 'Token remembered on your account' + (res.fp ? ' (····' + res.fp + ')' : '') +
       '. Only the salted hash is stored — the token itself cannot be recovered from it. Paste the token again to publish in a new visit.' +
       (gi && gi.id ? ' Your pack lives in Gist ' + gi.id + '.' : '');
   } else line.hidden = true;
@@ -1898,7 +1932,7 @@ function renderBorrow() {
   const st = $('#borrow-status'), un = $('#btn-unborrow'), cr = $('#borrow-credit');
   const n = S.badges.filter(b => b.borrowed).length;
   un.hidden = !n;
-  st.textContent = n ? `${n} badges use borrowed images.` + (S.borrow && S.borrow.user ? ` Source: ${S.borrow.user}/${S.borrow.repo}.` : '') : '';
+  st.textContent = n ? `${n} badge${n === 1 ? '' : 's'} use${n === 1 ? 's' : ''} borrowed images.` + (S.borrow && S.borrow.user ? ` Source: ${S.borrow.user}/${S.borrow.repo}.` : '') : '';
   cr.replaceChildren();
   if (n && S.borrow) {
     cr.hidden = false;
@@ -1956,12 +1990,12 @@ function wire() {
   $('#btn-reset').addEventListener('click', (ev) => {
     confirmDialog({
       title: 'Reset everything?',
-      copy: 'Every badges, style, titles and export setting returns to the default pack. This cannot be undone.',
+      copy: 'Every badge, style, title and export setting returns to the default pack. This cannot be undone.',
       action: 'Reset',
       center: true,
       btn: ev.currentTarget,
       fn: () => {
-        S = fresh(); artKey = JSON.stringify(S.design); artCache.clear(); dUriCache.clear(); reCache.clear(); $('#titles').value = S.titles; renderAll(); save(); msg('Everything reset to the default pack.');
+        S = fresh(); artKey = JSON.stringify(S.design); artCache.clear(); dUriCache.clear(); reCache.clear(); renameId = null; $('#titles').value = S.titles; renderAll(); save(); msg('Everything reset to the default pack.');
       },
     });
   });
@@ -1988,7 +2022,7 @@ function wire() {
         S.groups = C.groups.map((g, i) => ({ id: g.id, name: g.name, ...presetFor(p, g.id), open: i === 0 }));
         S.badges = C.badges.map(b => ({ ...b, base: true }));
         S.deletedIds = []; S.deletedGroups = []; delete S.borrow;
-        S.sel = null; S.q = '';
+        S.sel = null; S.q = ''; renameId = null; // Task 537: a rename in progress does not survive the reset
         $('#search').value = '';
         reCache.clear();
         renderAll(); save(); msg('Badges reset to defaults. Styles and other tabs kept.');
@@ -2002,8 +2036,11 @@ function wire() {
   });
   $('#btn-import-url').addEventListener('click', async () => {
     const u = $('#import-url').value.trim(); if (!u) return msg('Enter a URL first.', true);
-    try { const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status); tryImport(await r.text()); }
-    catch (e) { msg('Could not load that URL (' + e.message + '). Some hosts block browser requests. Paste the JSON instead.', true); }
+    /* Task 537: the borrow path's bounded lane (10s tfetch + a visible busy toast) — a slow
+       or hanging host can no longer leave the press silently pending forever. */
+    msg('Loading the pack…');
+    try { const r = await tfetch(u); if (!r.ok) throw new Error('HTTP ' + r.status); tryImport(await r.text()); }
+    catch (e) { msg('Could not load that URL (' + (e && e.message ? e.message : 'timed out or blocked') + '). Some hosts block browser requests. Paste the JSON instead.', true); }
   });
   document.querySelectorAll('#mode button').forEach(b => b.addEventListener('click', () => { S.mode = b.dataset.mode; renderStyle(); renderCatalog(); renderPreview(); renderExport(); save(); }));
   const nr = () => { $('#nround').checked = !!S.nround; $('#cards').classList.toggle('nround', !!S.nround); };
@@ -2019,10 +2056,10 @@ function wire() {
   // formatter section's editor/saved/preview tabs.
   document.querySelectorAll('.sub.tabs button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
   $('#titles').addEventListener('input', e => { S.titles = e.target.value; renderPreview(); renderExport(); xedRepaintStats(); save(); });
-  $('#btn-copy').addEventListener('click', async () => { flushLive(); await ensurePngs(); msg(await copyText($('#out').value) ? 'Copied the pack JSON.' : 'Copy failed. Select the text and copy it manually.', false); });
+  $('#btn-copy').addEventListener('click', async () => { flushLive(); if (!(await ensurePngs())) return; const ok = await copyText($('#out').value); msg(ok ? 'Copied the pack JSON.' : 'Copy failed. Select the text and copy it manually.', !ok); });
   $('#btn-download').addEventListener('click', async () => {
     flushLive(); // Task 519: same rendered-export law as Copy/publish
-    await ensurePngs();
+    if (!(await ensurePngs())) return;
     const a = el('a', { href: URL.createObjectURL(new Blob([$('#out').value], { type: 'application/json' })), download: 'stream-badge.json' });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
@@ -2044,8 +2081,11 @@ function wire() {
   $('#btn-raw-copy').addEventListener('click', async () => { const i = $('#raw-out'); if (!i.value) return msg('Get the link first.', true); i.select(); let ok = false; try { await navigator.clipboard.writeText(i.value); ok = true; } catch (e) { try { ok = document.execCommand('copy'); } catch (e2) { /* ignore */ } } msg(ok ? 'Copied the import link.' : 'Copy failed. Select the link and copy it manually.', !ok); });
   $('#btn-raw').addEventListener('click', () => {
     const r = toRaw($('#raw-in').value), o = $('#raw-out');
-    o.value = r || ''; if (!r) { o.placeholder = 'Not a Gist address. Paste the page address of your gist.'; msg('That does not look like a gist address (gist.github.com/you/…).', true); }
-    if (r) { o.focus(); o.select(); }
+    /* Task 537: a bad paste used to CLEAR a good link that was already showing and
+       permanently replace the field's placeholder — the good link now survives a bad
+       paste, and the placeholder is restored on every success. */
+    if (r) { o.value = r; o.placeholder = 'Your Nuvio import link appears here'; o.focus(); o.select(); }
+    else msg('That does not look like a gist address (gist.github.com/you/…).', true);
   });
   /* Task 516: standalone /chip/ visits have no configuration account to bind a remembered
      token to — the remember option hides there (the input still works for one publish;

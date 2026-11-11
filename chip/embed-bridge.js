@@ -140,7 +140,7 @@
       const href = a.getAttribute('href') || '';
       const tool = /regex\.html(?:$|[?#])/.test(href) ? 'regex' : 'badges';
       const here = /\/regex(?:\.html)?(?:$|[?#])/.test(location.pathname) ? 'regex' : 'badges';
-      if (tool === here) return; // already on it — keep the no-op navigation
+      if (tool === here) { e.preventDefault(); return; } // Task 537: the CURRENT tool's link is a true no-op — the old early-return skipped the intercept, so tapping "Badges" while on Badges still navigated the iframe (the full reboot Task 521 killed)
       e.preventDefault();
       try { window.parent.postMessage({ type: 'phoenix-badge-tool', tool }, '*'); }
       catch (err) { /* parent gone — let the plain navigation happen */ location.href = href; }

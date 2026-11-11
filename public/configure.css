@@ -983,10 +983,6 @@
         font-weight: 600;
       }
 
-      .option-row.compact {
-        padding: 8px 10px;
-      }
-
       .option-label {
         display: inline-flex;
         align-items: center;
@@ -1456,8 +1452,10 @@
         width: 15px;
         height: 15px;
         border-radius: 50%;
-        background: rgba(255,255,255,0.15);
-        color: rgba(255,255,255,0.6);
+        /* Task 537: the glyph rode fixed white rgba tones — invisible in the light tone
+           (Glacier/Snow paint near-white option rows); the mixes flip with --text. */
+        background: color-mix(in srgb, var(--text) 12%, transparent);
+        color: color-mix(in srgb, var(--text) 62%, transparent);
         font-size: 10px;
         font-weight: 700;
         cursor: help;
@@ -1641,7 +1639,7 @@
       }
       .provider-status-dot.is-up { background: var(--success); opacity: 1; }
       .provider-status-dot.is-down { background: var(--danger); opacity: 1; }
-      .provider-status-dot.is-unknown { background: var(--warning); opacity: 0.75; }      /* Task 98: generic inline error box (used by config-version errors) */
+      .provider-status-dot.is-unknown { background: var(--warn); opacity: 0.75; } /* Task 537: the token is --warn — --warning never existed, so the "Not checked yet" dot computed to transparent on every fresh load */      /* Task 98: generic inline error box (used by config-version errors) */
       .auth-error {
         border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
         background: color-mix(in srgb, var(--danger) 8%, transparent);
@@ -1854,6 +1852,7 @@
         font-size: 0.84rem;
         outline: none;
       }
+      .sub-dd-filter:focus-visible { border-bottom-color: var(--accent); } /* Task 537: the language filter was the only outline:none input with no focus swap — keyboard users saw nothing */
       .sub-dd-row {
         display: flex;
         align-items: center;
@@ -2515,9 +2514,9 @@
         border-bottom: 1px solid var(--line);
         height: calc(100dvh - 170px); /* first-paint fallback; the fit effect owns the final height */
       }
-      @media (max-width: 900px) {
+      @media (max-width: 980px) {
         .status-embed-box { margin-left: -16px; margin-right: -16px; }
-      }
+      } /* Task 537: the pull-out now tracks the host's own 16px padding breakpoint — between 901 and 980px the old -24px sat 8px outside the viewport, clipping both borders */
       /* Task 510+512: the Stream Badge box — same full-bleed negative margins.
          Task 513 (owner: "not fully fitted — showing this black blank box"):
          CONTENT-SIZING, the Task-297 Status law — chip/embed-bridge.js measures
@@ -2537,9 +2536,9 @@
         height: calc(100dvh - 80px); /* first-paint fallback; the fit effect owns the final height (box top measured 80px, Task 513) */
         overflow: hidden;
       }
-      @media (max-width: 900px) {
+      @media (max-width: 980px) {
         .badges-embed-box { margin-left: -16px; margin-right: -16px; height: calc(100dvh - 80px); }
-      }
+      } /* Task 537: same 980px tracking as the status box */
 
       /* ── Task 392 (reworked Task 393): LEGAL DISCLAIMER (every-load consent
          gate) + Privacy Policy footer + modal ── The gate is an OPAQUE

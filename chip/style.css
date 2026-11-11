@@ -107,10 +107,6 @@ input[type=color]::-webkit-color-swatch{border:0}
 .seg button.on{background:var(--white);color:var(--ink)}
 .seg button:not(.on):hover{color:var(--white)}
 
-.preset{display:flex;align-items:center;gap:10px;background:transparent;color:var(--text);border:1px solid var(--line2);padding:7px 12px 7px 8px;
-  font-size:12px;letter-spacing:.06em;text-transform:uppercase}
-.preset:hover,.preset.on{background:var(--white);color:var(--ink);border-color:var(--white)}
-
 .msg{min-height:20px;margin:12px 0 0;font-size:12px;color:var(--mut)}
 .msg.err{color:var(--white);border-left:2px solid var(--white);padding-left:8px}
 
@@ -160,14 +156,6 @@ img.badge-img{height:22px;width:auto;display:block}
 .card .b{display:flex;flex-wrap:wrap;gap:5px;min-height:22px}
 .card .none{color:var(--dim-b);font-size:11px}
 
-/* editor */
-.fld{margin:0 0 12px}
-.fld .lbl{margin-top:0}
-.stat{font-size:12px;margin:6px 0 0;color:var(--mut)}
-.stat.bad{color:var(--white);border-left:2px solid var(--white);padding-left:8px}
-.ed-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px;padding-top:16px;border-top:1px solid var(--line)}
-.ed-colors{display:flex;flex-wrap:wrap;gap:10px 16px}
-
 /* export */
 .health{list-style:none;margin:0;padding:0;border:1px solid var(--line)}
 .health li{padding:7px 12px;border-bottom:1px solid var(--line);font-size:12px;display:flex;gap:10px}
@@ -188,7 +176,7 @@ img.badge-img{height:22px;width:auto;display:block}
 .credits .note{color:var(--mut);font-size:12px}
 
 /* compact selects inside control rows */
-.row>select,.grp-style select,.ed-colors select{width:auto;min-width:170px;padding:5px 8px;font-size:12px}
+.row>select,.grp-style select{width:auto;min-width:170px;padding:5px 8px;font-size:12px}
 @media(max-width:560px){.brand span{display:none}.sec{padding:20px 16px}}
 
 /* style presets */
@@ -364,7 +352,7 @@ html[data-look-anim] .main .sec.anim-done{animation:none!important}
 /* ════ Task 516: the category slide-to-delete two-layer card ════ */
 .grp{position:relative;overflow:hidden}
 .grp-inner{position:relative;z-index:1;background:var(--panel);transition:transform .18s ease;touch-action:pan-y}
-.grp-inner[style*="translateX"]{transition:none}
+.grp-inner.dragging{transition:none} /* Task 537: the drag claims the transition via a class — the old [style*="translateX"] selector still matched at RELEASE (the transform is inline) and snapped the latch instead of easing */
 .grp-del{position:absolute;top:0;right:0;bottom:0;width:86px;display:flex;align-items:center;justify-content:center;z-index:0}
 .grp-del .btn.danger{height:calc(100% - 12px);min-height:40px;max-height:64px;padding:0 14px}
 

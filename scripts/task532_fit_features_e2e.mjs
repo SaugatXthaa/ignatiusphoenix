@@ -147,12 +147,17 @@ const watch = (page, tag) => {
   if (chip) {
     await page.mouse.wheel(0, 300);
     await wait(200);
-    const preScrollY = await page.evaluate(() => window.scrollY);
+    /* Task 537 re-aim: the chip TAB SWITCH anchors the outer page to the tool's top — the
+       Task-514 law ('Land on the top of the freshly shown tab'), and with the Task-537
+       height posts landing early (the credits footer now sizes the doc at boot) the anchor
+       actually moves the page where the old clamped-scroll page could not. The LOCK is what
+       this section verifies, so the baseline is read AFTER the box is open and anchored. */
     await chip.click('.sub.tabs button[data-tab="badges"]');
-    await chip.waitForTimeout(250);
+    await chip.waitForTimeout(600); // the Task-514 anchor scroll settles
     await chip.locator('#catalog .brow .sq[title="Edit"]').first().click();
     await chip.waitForSelector('.xed');
-    await wait(400);
+    await wait(600);
+    const preScrollY = await page.evaluate(() => window.scrollY); // the post-anchor, post-open baseline
     const lock = await page.evaluate(() => ({
       htmlOv: document.documentElement.style.overflow, bodyOv: document.body.style.overflow,
       htmlOvComputed: getComputedStyle(document.documentElement).overflow,
@@ -189,7 +194,7 @@ const watch = (page, tag) => {
     await page.mouse.wheel(0, 320);
     await wait(250);
     const postY = await page.evaluate(() => window.scrollY);
-    assert(postY - preScrollY > 100, `C: the page scrolls again after close (${preScrollY} → ${postY})`);
+    assert(postY - preScrollY > 100, `C: the page scrolls again after close (${preScrollY} → ${postY})`); // postY rides the restored pre-lock point + the wheel
   }
   await ctx.close();
 }

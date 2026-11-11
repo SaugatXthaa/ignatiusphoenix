@@ -75,7 +75,7 @@ ok(has(ui, 'if (subtitlesDisabled) return null;'), 'subtitles-OFF save short-cir
 // ── 3. Per-key verdict chips beside Get key, nothing below the field ───
 ok(has(ui, '"subkey-chip"'), 'verdict chip class present (beside Get key)');
 ok((ui.match(/keys? (set|valid)[^<]*</g) || []).length >= 0 && !has(ui, 'of set keys valid'), 'no verdict summary below Test API key');
-ok(has(ui, 'subTestingId === p.id'), 'per-provider Testing… chip wired');
+ok(has(ui, 'subTestingId.has(p.id)'), 'per-provider Testing… chip wired (Task 537: the slot is a Set)');
 
 // ── 4. Subtitles section order (Task 268): Primary → Secondary → Dual →
 //      AI Translation (Task 427: moved DIRECTLY below the dual block,
@@ -130,7 +130,7 @@ chain('subtitles_disabled', {
   consume: ['keysDisabled: Boolean(ac?.subtitlesDisabled)', 'keysDisabled: Boolean(ac.subtitlesDisabled)'],
 });
 chain('subsource_api_key', {
-  emit: ['subsource: ""', 'config[p.configKey] = subKeys[p.id]'],
+  emit: ['subsource: ""', 'const kv = String(subKeys?.[p.id] || "").trim()', 'if (kv) config[p.configKey] = kv;'],
   manifest: "key: 'subsource_api_key'",
   parse: ["'subsource_api_key'", 'cfg.subKeys = subKeys'],
   consume: ['const keys = ac?.subKeys || {}', 'keys: ac.subKeys || {}'],
@@ -259,7 +259,7 @@ chain('tr_providers', {
   consume: ['effectiveProviderChain'],
 });
 chain('tr_gemini_api_key', {
-  emit: ['config[p.configKey] = trKeys[p.id];'],
+  emit: ['if (kv) config[p.configKey] = kv;'],
   manifest: "key: 'tr_gemini_api_key'",
   parse: ["'tr_gemini_api_key'", 'cfg.subTranslation'],
   consume: ['effectiveProviderChain'],
@@ -445,7 +445,7 @@ ok(has(ui, 'apiKeysExcluded: impexExcludeApiKeys'), 'export stamps metadata.apiK
 // Every provider key the config can emit MUST match isApiKeyField's strips
 // (the /_api_?key$/ arm). Emission rides the SUB_PROVIDERS_UI loop
 // (config[p.configKey] = subKeys[p.id]), so assert the loop + the table.
-ok(has(ui, 'config[p.configKey] = subKeys[p.id]'), 'provider keys emitted via the SUB_PROVIDERS_UI loop');
+ok(has(ui, 'if (kv) config[p.configKey] = kv;'), 'provider keys emitted via the SUB_PROVIDERS_UI loop (Task 537: the emit trims)');
 const uiProviderTable = ui.slice(ui.indexOf('const SUB_PROVIDERS_UI'), ui.indexOf('const SUB_CONFIG_KEYS'));
 const tableKeys = [...uiProviderTable.matchAll(/configKey: "([a-z_]+_api_key)"/g)].map((m) => m[1]);
 // Task 426 re-pin (owner order: integrate ALL sources from the

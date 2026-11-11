@@ -101,7 +101,10 @@
     var parts = rows(p).map(function (r) { return '(?=.*(' + r.frag + '))'; });
     avRows(p).forEach(function (r) { parts.push('(?!.*(' + r.frag + '))'); });
     var av = avoidWords(p);
-    if (av.length) parts.push('(?!.*\\b(' + av.join('|') + ')\\b)');
+    /* Task 537: the free-text avoid words are LITERAL words — dots in 'corp.' built a wildcard
+       ('corp.' matched 'corpXanything' and a lone '.' rejected every stream) while the
+       diagnosis path escaped the same word. Both now share esc(). */
+    if (av.length) parts.push('(?!.*\\b(' + av.map(esc).join('|') + ')\\b)');
     return parts.length ? '(?is)^' + parts.join('') : '';
   }
   function patternOf(p) { return p.raw !== null ? p.raw : generate(p); }
@@ -122,8 +125,13 @@
   }
   function configured(pattern) { var t = pattern.trim(); return !!t && /[A-Za-z0-9]/.test(t) && !toJs(t).err; }
   function exclusion(pattern) {
-    var re = /\(\?![^)]*?\(([^)]+)\)/g, m, w = [];
-    while ((m = re.exec(pattern))) m[1].split('|').forEach(function (x) { x = x.trim(); if (x) w.push(x); });
+    /* Task 537: the inner group may be the idiomatic non-capturing kind — (?!.*\b(?:cam|ts)\b) —
+       and the old capture grabbed the leaked '?': as the first "word" ('?:cam'), which then fired
+       a bogus "skip word has special characters" check and under-reported the skip diagnosis.
+       Captured words are also unescaped so a generated literal ('corp\.') reads as the word the
+       user typed. */
+    var re = /\(\?![^)]*?\((?:\?:)?([^)]+)\)/g, m, w = [];
+    while ((m = re.exec(pattern))) m[1].split('|').forEach(function (x) { x = x.trim().replace(/\\(.)/g, '$1'); if (x) w.push(x); });
     return w;
   }
   function searchable(s) { return s.addon + ' ' + s.name + ' ' + '' + ' ' + s.desc + ' ' + ''; }
@@ -313,7 +321,7 @@
     var note = $('#rx-note');
     function done(ok) { note.textContent = ok ? label + ' copied.' : 'Copy was blocked by the browser. Select the text and copy it by hand.'; }
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
-    else { var t = el('textarea', { value: text }); document.body.append(t); t.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); done(ok); }
+    else { /* Task 537: the fallback textarea rode unstyled at the document end (a visible flash) — fixed offscreen, and iOS Safari needs setSelectionRange before execCommand. */ var t = el('textarea', { value: text, style: 'position:fixed;left:-9999px;top:0;opacity:0' }); document.body.append(t); t.select(); try { t.setSelectionRange(0, text.length); } catch (e2) {} var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); done(ok); }
   }
   /* Task 516: the regex page uses the SAME tab law as the Badges page — real tab buttons,
      ONE section visible at a time, the active tab persisted in the chip:rx store. Old #rx-*

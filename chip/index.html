@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="35">
+<html lang="en" data-v="36">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -39,8 +39,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=35"></script>
-<link rel="stylesheet" href="style.css?v=35">
+<script src="embed-bridge.js?v=36"></script>
+<link rel="stylesheet" href="style.css?v=36">
 </head>
 <body>
 
@@ -59,7 +59,7 @@
 <main class="wrap one">
   <div class="main">
 
-    <section id="start" class="sec">
+    <section id="start" class="sec" role="tabpanel">
       <h2><i>01</i> Start</h2>
       <p class="lead">Pick a look, choose the badges you want, copy the JSON. Everything runs in your browser and nothing is uploaded.</p>
       <div class="lbl">Starter packs <span class="tagline">one click sets which badges are on</span></div>
@@ -97,7 +97,7 @@
       </div>
     </section>
 
-    <section id="style" class="sec" hidden>
+    <section id="style" class="sec" role="tabpanel" hidden>
       <h2><i>02</i> Style</h2>
       <div class="lbl">Tone <span class="tagline">keep a shape, change its colors</span></div>
       <div class="seg" id="tone" role="group" aria-label="Tone"></div>
@@ -175,7 +175,7 @@
       <div class="row" id="global"></div>
     </section>
 
-    <section id="badges" class="sec" hidden>
+    <section id="badges" class="sec" role="tabpanel" hidden>
       <!-- Task 518 (owner: "move the reset button above of the all off in the badge section,
            on this circled area"): the ↺ Reset sits in the heading row, right of the "03
            Badges" title — directly ABOVE the All on/All off row, where the circle was.
@@ -209,7 +209,7 @@
          Border / Text with the site's swatch-picker rows, Duplicate + Delete, and the
          full-width "Done" footer. Nothing else on this page moved. -->
 
-    <section id="preview" class="sec" hidden>
+    <section id="preview" class="sec" role="tabpanel" hidden>
       <h2>Preview</h2>
       <label class="lbl" for="titles">Stream titles, one per line <span class="tagline">paste real ones from your addon</span></label>
       <textarea id="titles" rows="5" spellcheck="false"></textarea>
@@ -219,7 +219,7 @@
       <div id="cards"></div>
     </section>
 
-    <section id="export" class="sec" hidden>
+    <section id="export" class="sec" role="tabpanel" hidden>
       <h2><i>04</i> Export</h2>
       <div class="lbl" style="margin-top:0">Import URL for Nuvio</div>
       <div class="seg" id="urlmode" role="group" aria-label="How to create the link">
@@ -310,7 +310,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=35"></script>
-<script src="app.js?v=35"></script>
+<script src="catalog.js?v=36"></script>
+<script src="app.js?v=36"></script>
 </body>
 </html>
