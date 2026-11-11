@@ -821,19 +821,35 @@ function openBadgeEditor(b, opener) {
   const band = typeof window.chipBand === 'function' ? window.chipBand() : null;
   if (band) {
     box.classList.add('abs');
-    const maxH = Math.max(240, band.height - 16);
+    // Task 531 (owner video follow-up: "make it same to same" — production user-path
+    // screenshots showed the sheet's "Editing: {name}" header clipped under the parent
+    // topbar on phones). Two embed laws corrected:
+    // ① The usable band is band ∩ DOCUMENT — band.top extends ABOVE doc 0 whenever the
+    //   iframe's top sits below the parent viewport's top (topbar + tab header), and
+    //   content at negative doc Y can never render: centring in the raw band pushed the
+    //   sheet's header into that phantom strip. Usable space = [max(0, band.top), band ∩ body bottom].
+    // ② The sheet honours the site's own dialog cap (42rem = 672px — the sm:max-h-168 the
+    //   stylesheet already carries as min(672px, …)): the old JS override (band.height − 16)
+    //   defeated it and filled ~98% of the phone, so the dimmed page never showed around
+    //   the sheet the way the site's dialog does.
+    const b0 = band;
+    const bodyBottom0 = document.body.getBoundingClientRect().bottom + window.scrollY;
+    const availTop0 = Math.max(0, b0.top);
+    const availBottom0 = Math.max(availTop0 + 256, Math.min(b0.top + b0.height, bodyBottom0));
+    const maxH = Math.max(240, Math.min(672, availBottom0 - availTop0 - 16));
     box.style.maxHeight = Math.round(maxH) + 'px';
-    // Centre in the VISIBLE band, clamped into band ∩ document — re-placed whenever the
-    // box itself resizes (fonts/images settle after the first paint) or the band moves:
-    // the first measurement alone went stale and the sheet's bottom overflowed the band.
+    // Centre in the DOCUMENT-VISIBLE band, clamped — re-placed whenever the box itself
+    // resizes (fonts/images settle after the first paint) or the band moves: the first
+    // measurement alone went stale and the sheet's bottom overflowed the band.
     const place = () => {
       const b2 = (typeof window.chipBand === 'function' ? window.chipBand() : null) || band;
       const dh = box.offsetHeight || 320;
       const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
-      const bandBottom = Math.min(b2.top + b2.height, bodyBottom);
-      let top = b2.top + Math.max(8, (b2.height - dh) / 2);
-      top = Math.min(top, bandBottom - dh - 8);
-      top = Math.max(b2.top + 8, top);
+      const availTop = Math.max(0, b2.top);
+      const availBottom = Math.max(availTop + 248, Math.min(b2.top + b2.height, bodyBottom));
+      let top = availTop + Math.max(8, (availBottom - availTop - dh) / 2);
+      top = Math.min(top, availBottom - dh - 8);
+      top = Math.max(availTop + 8, top);
       box.style.top = Math.round(top) + 'px';
     };
     place();
