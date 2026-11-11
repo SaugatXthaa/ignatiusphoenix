@@ -1,19 +1,20 @@
-// Task 532 — real-browser E2E (default :7788).
-// Owner: "Fix this make it fit perfectly for the pop up editor. Without scrolling up and
-// down. Also check and make it work for matching badges option all kinds of." + the
-// upstream chip upgrade (Tone, Color by importance, Expressive designs, wider layout).
-//   A (standalone 430×932) — FIT: the editor box holds EVERYTHING with zero internal
-//     scrolling (body scrollHeight ≤ clientHeight), ≤672px cap, every key control inside
-//     the box's visible rect; the phone Looks strip is horizontal (no vertical overflow).
-//   B (standalone 1280×900) — desktop keeps the site's two-column dialog, also zero-scroll.
-//   C (REAL embed 430×932) — GLUE: while the box is open the parent page scrolls and the
-//     box STAYS in the visible band (the rAF glue law — position:fixed-like behaviour).
+// Task 532 E2E, re-aimed by Task 533 (the owner retired the Task-532 compaction: "make it
+// same to same with same settings and options … no background scrolling only show scroll
+// for the pop up badge editor only"). The site's own modal law rules now:
+//   A (standalone 430×932) — the site's phone presentation: ONLY the popup body scrolls,
+//     every control reachable THROUGH the popup's own scroll, the preview panel and the
+//     pinned footer Done always visible, looks area caps at max-h-72.
+//   B (standalone 1280×900) — desktop keeps the site's two-column dialog, right-aligned
+//     outline Done, the site's gap-5.
+//   C (REAL embed 430×932) — LOCK: while the box is open NOTHING behind it can scroll
+//     (parent page included — the site's reka modal law), the box cannot drift, the popup
+//     body is the only scroller; on close the page restores and scrolls again.
 //   D — MATCHING ALL KINDS: pattern editing drives the live stat + export JSON + preview
 //     for base badges, +ADD custom badges in new catalogues, and image-URL badges.
-//   E — the upstream features: Tone (Color/Mono/B&W + mono picker + embed-disabled law),
-//     Color by Importance (hero/info/warn tiers, group restore), the 8 Expressive designs
-//     (real artwork loads, image mode, -tier artwork URLs), wider 1760px layout, catalog
-//     tiers data. Zero console errors everywhere.
+//   E — the upstream features: Tone (Color/Mono/B&W + mono picker), Color by Importance
+//     (hero/info/warn tiers, group restore), the 8 Expressive designs (real artwork loads,
+//     image mode, -tier artwork URLs), wider 1760px layout, catalog tiers data.
+// Zero console errors everywhere.
 import { chromium } from 'playwright';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:7788';
@@ -31,7 +32,8 @@ const watch = (page, tag) => {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(tag + ' console: ' + m.text()); });
 };
 
-// ---------- A. FIT at phone size (standalone 430×932) ----------
+// ---------- A. the site's own phone presentation (430×932): ONLY the popup scrolls —
+// every control is reachable THROUGH the popup's own scroll, preview + footer always visible ----------
 {
   const ctx = await browser.newContext({ viewport: { width: 430, height: 932 } });
   const page = await ctx.newPage();
@@ -46,51 +48,61 @@ const watch = (page, tag) => {
     const box = document.querySelector('.xed');
     const body = box.querySelector('.xed-body');
     const r = box.getBoundingClientRect();
-    const br = body.getBoundingClientRect();
-    const inside = (sel) => {
-      const n = body.parentElement.querySelector(sel) || box.querySelector(sel);
+    /* the owner's law (Task 533): controls below the fold are reached by scrolling THE
+       POPUP — so each key control is scrollIntoView'd INSIDE the body and must then sit
+       within the box's visible rect. Never the page. */
+    const reachable = (sel) => {
+      const n = box.querySelector(sel);
       if (!n) return null;
+      n.scrollIntoView({ block: 'center', behavior: 'instant' });
       const q = n.getBoundingClientRect();
       return q.top >= r.top - 1 && q.bottom <= r.bottom + 1 && q.left >= r.left - 1 && q.right <= r.right + 1;
     };
-    const grid = body.querySelector('.xed-looks-grid');
-    const gr = grid.getBoundingClientRect();
+    const scrollWrap = box.querySelector('.xed-looks-scroll');
     return {
-      boxH: Math.round(r.height), boxTop: Math.round(r.top), boxBottom: Math.round(r.bottom),
-      vh: window.innerHeight,
-      bodyOverflowY: body.scrollHeight - body.clientHeight,
+      boxH: Math.round(r.height), vh: window.innerHeight,
+      boxTop: Math.round(r.top), boxBot: Math.round(r.bottom),
       bodyScrollable: getComputedStyle(body).overflowY,
-      trio: !!box.querySelector('.xed-trio'),
-      trioControls: box.querySelectorAll('.xed-trio select, .xed-trio input').length,
-      looksHOverflow: grid.scrollWidth - grid.clientWidth,
-      looksVOverflow: grid.scrollHeight - grid.clientHeight,
-      previewHiddenOnPhone: getComputedStyle(box.querySelector('.xed-preview')).display === 'none',
-      footHiddenOnPhone: getComputedStyle(box.querySelector('.xed-foot')).display === 'none',
-      inlineDone: getComputedStyle(box.querySelector('.xed-done-inline')).display !== 'none',
-      name: inside('.xed [aria-label="Name"]'),
-      img: inside('.xed [aria-label="Image URL"]'),
-      pat: inside('.xed [aria-label="Match pattern (regex)"]'),
-      fill: inside('[data-xed-color="fill"]'),
-      text: inside('[data-xed-color="text"]'),
-      trioIn: inside('.xed-trio'),
-      actions: inside('.xed-actions'),
-      done: inside('.xed-done-inline'),
+      bodyOverflows: body.scrollHeight - body.clientHeight,
+      looksWrapScrollable: getComputedStyle(scrollWrap).overflowY,
+      looksWrapH: Math.round(scrollWrap.getBoundingClientRect().height),
+      looksMaxH: getComputedStyle(scrollWrap).maxHeight,
+      previewVisible: getComputedStyle(box.querySelector('.xed-preview')).display !== 'none',
+      footVisible: getComputedStyle(box.querySelector('.xed-foot')).display !== 'none',
+      inlineDoneGone: box.querySelectorAll('.xed-done-inline').length === 0,
+      chipRows: box.querySelectorAll('.xed-right select, .xed-right input[type="checkbox"]').length,
+      name: reachable('[aria-label="Name"]'),
+      img: reachable('[aria-label="Image URL"]'),
+      pat: reachable('[aria-label="Match pattern (regex)"]'),
+      fill: reachable('[data-xed-color="fill"]'),
+      text: reachable('[data-xed-color="text"]'),
+      cat: reachable('.xed-right select[aria-label="Category"]'),
+      inc: reachable('.xed-chk'),
+      actions: reachable('.xed-actions'),
     };
   });
-  assert(m.bodyOverflowY <= 2, `A: ZERO internal scroll — body overflow ${m.bodyOverflowY}px (scrollable=${m.bodyScrollable})`);
-  assert(m.boxH <= 680, `A: the box honours the cap (${m.boxH}px ≤ 680, viewport ${m.vh})`);
-  assert(m.trio && m.trioControls >= 3, 'A: the trio row carries Category + Style + Include (3+ controls)');
-  assert(m.looksVOverflow <= 2, `A: the phone Looks strip does not grow tall (vertical overflow ${m.looksVOverflow}px)`);
-  assert(m.previewHiddenOnPhone, 'A: the big preview panel yields to the Original look card on the phone');
-  assert(m.footHiddenOnPhone && m.inlineDone, 'A: the inline Done replaces the footer row on the phone');
-  for (const [k, label] of [['name', 'Name'], ['img', 'Image URL'], ['pat', 'Match pattern'], ['fill', 'Background row'], ['text', 'Text row'], ['trioIn', 'trio row'], ['actions', 'actions row']]) {
-    assert(m[k] === true, `A: the ${label} sits inside the visible box`);
+  assert(m.bodyScrollable === 'auto', `A: the popup body is its own scroller (${m.bodyScrollable} — the site's DialogScrollBody law)`);
+  assert(m.bodyOverflows > 0, `A: the body really overflows its cap at this size (${m.bodyOverflows}px — the popup has something to scroll)`);
+  assert(m.boxH <= m.vh - 32 && m.boxTop >= 0 && m.boxBot <= m.vh, `A: the box honours the site's cap (min(672, 100dvh-2rem) → ${m.boxH}px at this viewport) and sits fully on screen (${m.boxTop}..${m.boxBot} in 0..${m.vh})`);
+  assert(m.previewVisible, 'A: the big preview panel is ALWAYS visible (the site law — no phone compaction)');
+  assert(m.footVisible && m.inlineDoneGone, 'A: the footer Done shows on the phone (col-reverse stretch), no inline twin');
+  assert(m.looksWrapScrollable === 'auto', `A: the looks area is its own scroll wrapper (${m.looksWrapScrollable})`);
+  assert(m.looksWrapH <= 292, `A: the looks area keeps the site's max-h-72 cap (${m.looksWrapH}px)`);
+  assert(m.looksMaxH === '288px', `A: the looks scroll cap is the site's max-h-72 (${m.looksMaxH})`);
+  assert(m.chipRows >= 3, `A: Category + Style + Include stay wired (${m.chipRows} controls)`);
+  for (const [k, label] of [['name', 'Name'], ['img', 'Image URL'], ['pat', 'Match pattern'], ['fill', 'Background row'], ['text', 'Text row'], ['cat', 'Category row'], ['inc', 'Include row'], ['actions', 'actions row']]) {
+    assert(m[k] === true, `A: the ${label} is reachable through the POPUP's own scroll`);
   }
+  const doneVis = await page.evaluate(() => {
+    const q = document.querySelector('.xed-done').getBoundingClientRect();
+    return q.top >= 0 && q.bottom <= innerHeight;
+  });
+  assert(doneVis, 'A: the footer Done sits on screen without any scroll (the pinned footer law)');
   await page.keyboard.press('Escape');
   await ctx.close();
 }
 
-// ---------- B. desktop keeps the site's two-column dialog, also zero-scroll ----------
+// ---------- B. desktop keeps the site's two-column dialog (1.05fr/1fr on .xed-content) ----------
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
@@ -102,18 +114,28 @@ const watch = (page, tag) => {
   await page.waitForSelector('.xed');
   await wait(350);
   const m = await page.evaluate(() => {
-    const box = document.querySelector('.xed'), body = box.querySelector('.xed-body');
-    const cols = getComputedStyle(body).gridTemplateColumns.split(' ').length;
-    return { cols, overflow: body.scrollHeight - body.clientHeight, boxH: Math.round(box.getBoundingClientRect().height) };
+    const box = document.querySelector('.xed');
+    const content = box.querySelector('.xed-content');
+    const cols = getComputedStyle(content).gridTemplateColumns.split(' ').length;
+    const foot = getComputedStyle(box.querySelector('.xed-foot'));
+    return {
+      cols, boxH: Math.round(box.getBoundingClientRect().height),
+      footJustify: foot.justifyContent, doneH: Math.round(box.querySelector('.xed-done').getBoundingClientRect().height),
+      gap: getComputedStyle(content).columnGap,
+    };
   });
-  assert(m.cols === 2, `B: desktop keeps the two-column dialog (${m.cols} columns)`);
-  assert(m.overflow <= 2, `B: desktop body has zero internal scroll (${m.overflow}px)`);
+  assert(m.cols === 2, `B: desktop keeps the two-column dialog (${m.cols} columns on the site's 1.05fr/1fr grid)`);
   assert(m.boxH <= 680, `B: desktop box within the cap (${m.boxH}px)`);
+  assert(m.footJustify === 'flex-end', `B: the footer Done is right-aligned on desktop (${m.footJustify})`);
+  assert(m.doneH === 40, `B: Done is the site's outline h-10 button (${m.doneH}px)`);
+  assert(m.gap === '20px', `B: the body grid carries the site's gap-5 (${m.gap})`);
   await page.keyboard.press('Escape');
   await ctx.close();
 }
 
-// ---------- C. GLUE in the real embed (430×932): the box stays in the visible band ----------
+// ---------- C. LOCK in the real embed (430×932): while the box is open NOTHING behind
+// it can scroll — the parent dashboard page included (the site's modal law) — so the box
+// can never drift or glitch; on close the page restores and scrolls again ----------
 {
   const ctx = await browser.newContext({ viewport: { width: 430, height: 932 } });
   const page = await ctx.newPage();
@@ -125,11 +147,22 @@ const watch = (page, tag) => {
   const chip = page.frames().find((f) => f.url().includes('/chip/'));
   assert(!!chip, 'C: the Stream Badge embed iframe is present');
   if (chip) {
+    await page.mouse.wheel(0, 300);
+    await wait(200);
+    const preScrollY = await page.evaluate(() => window.scrollY);
     await chip.click('.sub.tabs button[data-tab="badges"]');
     await chip.waitForTimeout(250);
     await chip.locator('#catalog .brow .sq[title="Edit"]').first().click();
     await chip.waitForSelector('.xed');
     await wait(400);
+    const lock = await page.evaluate(() => ({
+      htmlOv: document.documentElement.style.overflow, bodyOv: document.body.style.overflow,
+      htmlOvComputed: getComputedStyle(document.documentElement).overflow,
+    }));
+    assert(lock.htmlOv === 'hidden' && lock.bodyOv === 'hidden', 'C: the PARENT page is scroll-locked while the box is open (inline overflow hidden)');
+    assert(lock.htmlOvComputed === 'hidden', 'C: the parent lock is live (computed overflow hidden)');
+    const chipLock = await chip.evaluate(() => ({ htmlOv: document.documentElement.style.overflow, bodyOv: document.body.style.overflow }));
+    assert(chipLock.htmlOv === 'hidden' && chipLock.bodyOv === 'hidden', 'C: the chip document is scroll-locked too');
     const bandOf = () => chip.evaluate(() => {
       const box = document.querySelector('.xed');
       const r = box.getBoundingClientRect();
@@ -138,27 +171,27 @@ const watch = (page, tag) => {
       return { top: Math.round(r.top), bottom: Math.round(r.bottom), bandTop: Math.round(bandTop), bandBottom: Math.round(bandBottom), headerVisible: document.querySelector('.xed-head').getBoundingClientRect().bottom > fe.top };
     });
     const b0 = await bandOf();
-    assert(b0.absish !== false && b0.top >= b0.bandTop - 2 && b0.bottom <= b0.bandBottom + 2, `C: open centred in the visible band (${b0.top}..${b0.bottom} in ${b0.bandTop}..${b0.bandBottom})`);
-    // scroll the OUTER page — the box must stay glued (the Task-532 rAF law)
-    await page.evaluate(() => window.scrollBy(0, 320));
+    assert(b0.top >= b0.bandTop - 2 && b0.bottom <= b0.bandBottom + 2, `C: open centred in the visible band (${b0.top}..${b0.bottom} in ${b0.bandTop}..${b0.bandBottom})`);
+    assert(b0.headerVisible, 'C: the Editing header is on screen');
+    // a real WHEEL over the page — nothing may move (user scrolling is impossible while locked)
+    await page.mouse.wheel(0, 320);
     await wait(250);
+    const afterY = await page.evaluate(() => window.scrollY);
+    assert(Math.abs(afterY - preScrollY) <= 1, `C: the parent page CANNOT scroll while the box is open (wheel ${preScrollY} → ${afterY})`);
     const b1 = await bandOf();
-    assert(b1.top >= b1.bandTop - 2 && b1.bottom <= b1.bandBottom + 2, `C: after +320px scroll the box is STILL in the band (${b1.top}..${b1.bottom} in ${b1.bandTop}..${b1.bandBottom})`);
-    assert(b1.headerVisible, 'C: the Editing header stays on screen through the scroll');
-    await page.evaluate(() => window.scrollBy(0, -640));
-    await wait(250);
-    const b2 = await bandOf();
-    assert(b2.top >= b2.bandTop - 2 && b2.bottom <= b2.bandBottom + 2, `C: after −640px scroll the box is STILL in the band (${b2.top}..${b2.bottom} in ${b2.bandTop}..${b2.bandBottom})`);
-    // the fit law holds in the embed too
-    const fit = await chip.evaluate(() => {
-      const body = document.querySelector('.xed-body');
-      return { overflow: body.scrollHeight - body.clientHeight, boxH: Math.round(document.querySelector('.xed').getBoundingClientRect().height) };
-    });
-    assert(fit.overflow <= 2, `C: the embed box has zero internal scroll (${fit.overflow}px)`);
-    assert(fit.boxH <= 680, `C: the embed box honours the cap (${fit.boxH}px)`);
+    assert(b1.top >= b1.bandTop - 2 && b1.bottom <= b1.bandBottom + 2, `C: the box is EXACTLY where it opened (${b1.top}..${b1.bottom})`);
+    // the popup body itself scrolls (the only scroller in the universe while open)
+    const bodyScroll = await chip.evaluate(() => { const b = document.querySelector('.xed-body'); return b.scrollHeight > b.clientHeight || (b.scrollTop = 80, b.scrollTop > 0); });
+    assert(bodyScroll, 'C: the popup body is the scroller (internal scroll works)');
     await page.keyboard.press('Escape');
-    await chip.waitForTimeout(100);
+    await chip.waitForTimeout(150);
     assert(await chip.locator('.xed').count() === 0, 'C: Escape closes the box');
+    const restored = await page.evaluate(() => ({ htmlOv: document.documentElement.style.overflow, bodyOv: document.body.style.overflow }));
+    assert(restored.htmlOv !== 'hidden' && restored.bodyOv !== 'hidden', 'C: the parent lock RESTORES on close');
+    await page.mouse.wheel(0, 320);
+    await wait(250);
+    const postY = await page.evaluate(() => window.scrollY);
+    assert(postY - preScrollY > 100, `C: the page scrolls again after close (${preScrollY} → ${postY})`);
   }
   await ctx.close();
 }

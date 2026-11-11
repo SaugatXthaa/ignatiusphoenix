@@ -381,156 +381,174 @@ html[data-look-anim] .main .sec.anim-done{animation:none!important}
 
 /* ════ Task 529: THE XPERIENCE BADGE EDITOR BOX ════
    A same-to-same recreation of xperience-app.com's badge editor dialog (owner: "make it
-   open as a box same like in this xperience website … same to same without changing and
-   modifying anything from this website only for badge editor"). Built from the site's own
-   compiled values — entry.CV5VNVki.css dark tokens: card oklch(19% .015 285)=#13131A,
-   popover #1D1D26, foreground #EBEBEE, muted-foreground #919298, border white/8%,
-   input white/14%, primary oklch(62.5% .21 280)=#746FFF, destructive #FF6367, radius
-   .625rem(+4px for the sheet), shadow 0 12px 32px -8px #00000080, surface #06080C,
-   Inter (already loaded). The box deliberately does NOT read the theme variables: it is
-   the site's dialog, byte-faithful, dark on every theme — exactly like the screenshots.
-   Radius !important outranks the global square-corner law above, same trick the
-   html[data-look] rules use. */
-/* ---------- the Xperience badge editor box (Task 529) ----------
-   Task 532 (owner: "Fix this make it fit perfectly for the pop up editor. Without scrolling
-   up and down"): the box is COMPACTED so the whole editor — header, live preview, Looks,
-   every form row, actions and Done — fits inside its own cap (min(672px, viewport)) on the
-   owner's phone with ZERO internal scrolling. Global metrics tightened (labels 11px,
-   inputs 30px, swatch dots 14px), the three chip-specific rows share one trio row, and on
-   phones the preview + Looks strip turns horizontal (one row, sideways scroll for the look
-   cards only) exactly like the site's own mobile cap (their BadgeLookSwap is height-capped
-   at max-h-72 with internal scroll). The body keeps overflow-y:auto purely as a last-resort
-   guarantee for tiny viewports. */
-.xed-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:40;animation:xedFade .18s ease}
-.xed{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(768px,calc(100vw - 24px));
-  max-height:min(672px,calc(100vh - 24px));display:flex;flex-direction:column;text-align:left;
-  background:#13131A;color:#EBEBEE;border:1px solid rgba(255,255,255,.08);
-  box-shadow:0 12px 32px -8px rgba(0,0,0,.5);z-index:41;font:14px/1.45 var(--sans);
-  border-radius:calc(.625rem + 4px)!important;overflow:hidden;animation:xedPop .18s cubic-bezier(.22,.9,.28,1)}
-.xed.abs{position:absolute;transform:translateX(-50%)}
+   same to same with same settings and options for badge editor only … same working without
+   any changes and modifications"). Task 533 re-measures EVERY value from the LIVE site's
+   compiled chunks (re-downloaded byte-identical 2026-11-12: entry B_Zs_Xj4.js, dialog
+   CZFfwgtP.js, dialog primitives DrbiHMha.js, entry.CV5VNVki.css + the live en messages):
+   the site's law is a MODAL dialog — background scroll is LOCKED (reka-ui modal), the shell
+   is fixed centred, grid-rows-[auto_minmax(0,1fr)_auto] gap-4 p-4 overflow-hidden
+   rounded-xl bg-popover ring-1 ring-foreground/10, base max-w-[calc(100%-2rem)] +
+   max-h-[calc(100dvh-2rem)], sm:max-w-3xl(768px) + sm:max-h-168(672px) at ≥640px — and ONLY
+   the middle DialogScrollBody (-mx-4 min-h-0, content px-4 py-4 grid gap-5
+   sm:grid-cols-[1.05fr_1fr]) scrolls; header (glass, gap-1.5, pr-10, NO border) and footer
+   (glass, -mx-4 -mb-4 border-t rounded-b-xl p-4, col-reverse → sm:justify-end) stay pinned.
+   Dark tokens (oklch → hex): popover oklch(23.5% .018 285)=#1D1D26, foreground
+   oklch(94% .005 285)=#EBEBEE, muted-foreground oklch(66% .01 280)=#919298, muted=popover,
+   primary oklch(62.5% .21 280)=#746FFF (=ring), primary-foreground
+   oklch(13.5% .013 285)=#0B0B10, destructive oklch(70% .19 22)=#FF6367, border white/8%,
+   input white/14%, nuvio-surface #06080C, radius 10px (md 8, xl 14), spacing 4px scale,
+   font-heading "Space Grotesk" (already loaded since Task 520), body Inter. */
+.xed-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:40;
+  animation:xedFade .1s ease;overscroll-behavior:contain}
+@supports (backdrop-filter:blur(4px)) or (-webkit-backdrop-filter:blur(4px)){
+  .xed-backdrop{background:rgba(0,0,0,.4);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}}
+.xed{--xed-ty:-50%;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:100%;max-width:calc(100% - 2rem);max-height:calc(100dvh - 2rem);
+  display:grid;grid-template-rows:auto minmax(0,1fr) auto;gap:16px;padding:16px;
+  text-align:left;background:#1D1D26;color:#EBEBEE;overflow:hidden;z-index:41;
+  font:14px/1.45 var(--sans);border-radius:14px!important;
+  box-shadow:0 0 0 1px rgba(235,235,238,.1);animation:xedPop .1s ease}
+@media(min-width:640px){.xed{max-width:768px;max-height:min(672px,calc(100dvh - 2rem))}}
+.xed.abs{--xed-ty:0%;position:absolute;transform:translateX(-50%)}
 @keyframes xedFade{from{opacity:0}to{opacity:1}}
-@keyframes xedPop{from{opacity:0;transform:translateX(-50%) translateY(10px) scale(.97)}to{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}
+@keyframes xedPop{from{opacity:0;transform:translateX(-50%) translateY(var(--xed-ty)) scale(.95)}to{opacity:1;transform:translateX(-50%) translateY(var(--xed-ty)) scale(1)}}
 @media(prefers-reduced-motion:reduce){.xed-backdrop,.xed{animation:none}}
-.xed-head{position:relative;flex:none;padding:12px 44px 10px 20px;border-bottom:1px solid rgba(255,255,255,.08)}
-.xed-head h2{margin:0;font-size:15px;font-weight:600;letter-spacing:normal;text-transform:none;color:#EBEBEE;font-family:var(--sans);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.xed-sub{margin:3px 0 0;color:#919298;font-size:12px}
-.xed-x{position:absolute;top:8px;right:8px;width:32px;height:32px;display:grid;place-items:center;
-  background:transparent;border:0;color:#919298;font-size:16px;cursor:pointer;border-radius:8px!important}
+/* header — the site's DialogHeader (glass, flex min-w-0 flex-col gap-1.5 pr-10, NO border):
+   DialogTitle = font-heading text-base leading-tight font-semibold tracking-tight;
+   DialogDescription = text-sm text-muted-foreground; ✕ = ghost icon-lg (44px) top-2 right-2 */
+.xed-head{position:relative;flex:none;display:flex;flex-direction:column;gap:6px;min-width:0;
+  padding:0 40px 0 0;background:color-mix(in oklab,#1D1D26 95%,transparent)}
+.xed-head h2{margin:0;font-family:"Space Grotesk",var(--sans);font-size:16px;line-height:1.25;
+  font-weight:600;letter-spacing:-.025em;color:#EBEBEE;min-width:0}
+.xed-sub{margin:0;color:#919298;font-size:14px}
+.xed-x{position:absolute;top:8px;right:8px;width:44px;height:44px;display:grid;place-items:center;
+  background:transparent;border:0;color:#919298;cursor:pointer;border-radius:8px!important;padding:0}
 .xed-x:hover{background:rgba(255,255,255,.06);color:#EBEBEE}
-.xed-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:12px 20px;display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
-@media(min-width:640px){.xed-body{grid-template-columns:1.05fr minmax(0,1fr);padding:14px 20px}}
-.xed-left{display:flex;flex-direction:column;gap:10px;min-width:0}
-.xed-right{display:flex;flex-direction:column;gap:8px;min-width:0}
-/* the live preview — the site's bg-nuvio-surface panel */
+.xed-x:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(116,111,255,.5)}
+/* body — the site's DialogScrollBody: -mx-4 min-h-0 scroll area; ONLY the popup scrolls.
+   Scrollbar = the site's own ScrollArea law: 10px track, rounded-full bg-border thumb
+   (white/8%) that warms to muted-foreground/40 on hover. */
+.xed-body{margin:0 -16px;min-height:0;overflow-y:auto;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.08) transparent}
+.xed-body::-webkit-scrollbar{width:10px}
+.xed-body::-webkit-scrollbar-track{background:transparent}
+.xed-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:999px!important}
+.xed-body::-webkit-scrollbar-thumb:hover{background:rgba(145,146,152,.4)}
+.xed-content{padding:16px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:640px){.xed-content{grid-template-columns:1.05fr minmax(0,1fr)}}
+.xed-left{display:flex;flex-direction:column;gap:16px;min-width:0;min-height:0}
+.xed-right{display:flex;flex-direction:column;gap:12px;min-width:0}
+/* the live preview — bg-nuvio-surface rounded-lg px-4 py-5 (visible at EVERY breakpoint,
+   exactly like the site — no phone compaction) */
 .xed-preview{flex:none;display:flex;align-items:center;justify-content:center;background:#06080C;
-  border-radius:10px!important;padding:8px 12px;min-height:44px;overflow:hidden}
-/* the LOOKS section — label + "Matched looks" dropdown + look cards */
-.xed-looks{display:flex;flex-direction:column;min-width:0}
-.xed-looks-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:5px}
+  border-radius:10px!important;padding:20px 16px;overflow:hidden}
+/* the LOOKS section — head mb-2; dropdown (outline h-8 px-3, label max-w-36 truncate,
+   chevron-down 16px/60%); menu = the site's dropdown content: rounded-lg bg-popover
+   shadow-md ring-1 ring-foreground/10 p-1, label px-1.5 py-1 text-xs font-bold, items
+   px-2.5 py-2 text-sm rounded-md focus:bg-foreground/10, separators -mx-1 my-1 h-px */
+.xed-looks{display:flex;flex-direction:column;min-width:0;min-height:0}
+@media(min-width:640px){.xed-looks{flex:1 1 0%}}
+.xed-looks-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex:none}
 .xed-looks-title{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#919298}
 .xed-looks-pick{position:relative}
-.xed-looks-btn{display:inline-flex;align-items:center;gap:8px;height:28px;padding:0 10px;background:transparent;
-  color:#EBEBEE;border:1px solid rgba(255,255,255,.14);border-radius:8px!important;font:inherit;font-size:13px;cursor:pointer;max-width:180px}
-.xed-looks-btn:hover{background:rgba(255,255,255,.06)}
-.xed-looks-btn>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.xed-chev{width:12px;height:12px;position:relative;flex:none;opacity:.6}
-.xed-chev::after{content:"";position:absolute;left:2px;top:2.5px;width:7px;height:7px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg)}
+.xed-looks-btn{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;background:rgba(255,255,255,.042);
+  color:#EBEBEE;border:1px solid rgba(255,255,255,.14);border-radius:8px!important;font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.xed-looks-btn:hover,.xed-looks-btn[aria-expanded=true]{background:rgba(255,255,255,.07)}
+.xed-looks-btn>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:144px}
+.xed-chev{width:16px;height:16px;flex:none;opacity:.6;display:grid;place-items:center}
 .xed-looks-menu{position:absolute;right:0;top:calc(100% + 6px);width:240px;max-height:288px;overflow-y:auto;z-index:5;
-  background:#1D1D26;border:1px solid rgba(255,255,255,.1);border-radius:10px!important;padding:4px;
-  box-shadow:0 10px 30px rgba(0,0,0,.5)}
-.xed-menu-title{padding:8px 8px 4px;font-size:12px;font-weight:500;color:#919298}
-.xed-menu-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:7px 8px;background:transparent;
-  border:0;border-radius:6px!important;color:#EBEBEE;font:inherit;font-size:14px;cursor:pointer;text-align:left}
-.xed-menu-item:hover,.xed-menu-item.on{background:rgba(255,255,255,.06)}
+  background:#1D1D26;border-radius:10px!important;padding:4px;overscroll-behavior:contain;
+  box-shadow:0 0 0 1px rgba(235,235,238,.1),0 4px 6px -1px rgba(0,0,0,.4),0 2px 4px -2px rgba(0,0,0,.4)}
+.xed-menu-title{padding:4px 6px;font-size:12px;font-weight:700;color:#919298}
+.xed-menu-sep{height:1px;background:rgba(255,255,255,.08);margin:4px -4px;border:0}
+.xed-menu-item{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:8px 10px;background:transparent;
+  border:0;border-radius:8px!important;color:#919298;font:inherit;font-size:14px;cursor:pointer;text-align:left}
+.xed-menu-item:hover{background:rgba(235,235,238,.1);color:#EBEBEE}
+.xed-menu-item.on{background:rgba(235,235,238,.05);color:#EBEBEE}
 .xed-menu-item>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .xed-count{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;
   border-radius:999px!important;background:rgba(255,255,255,.08);color:#919298;font-size:11px;font-weight:500}
-.xed-looks-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-content:start}
-.xed-look{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 5px 6px;min-width:0;
-  background:#0A0C10;border:1px solid rgba(255,255,255,.08);border-radius:10px!important;cursor:pointer;font:inherit}
-.xed-look:hover{border-color:rgba(255,255,255,.28)}
+/* the look-card area — the site's relative sm:min-h-48 sm:flex-1 wrapper with the
+   sm:absolute sm:inset-0 scroll area inside: phones get max-h-72 (288px) internal scroll,
+   desktop fills the left column (sm:h-full) — grid grid-cols-3 content-start gap-2 pr-3 */
+.xed-looks-area{position:relative}
+@media(min-width:640px){.xed-looks-area{min-height:192px;flex:1 1 0%}}
+.xed-looks-inner{display:flex;flex-direction:column;min-height:0}
+@media(min-width:640px){.xed-looks-inner{position:absolute;inset:0}}
+.xed-looks-scroll{overflow-y:auto;max-height:288px;overscroll-behavior:contain;
+  scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.08) transparent}
+@media(min-width:640px){.xed-looks-scroll{max-height:none;height:100%}}
+.xed-looks-scroll::-webkit-scrollbar{width:10px}
+.xed-looks-scroll::-webkit-scrollbar-track{background:transparent}
+.xed-looks-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:999px!important}
+.xed-looks-scroll::-webkit-scrollbar-thumb:hover{background:rgba(145,146,152,.4)}
+.xed-looks-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-content:start;padding-right:12px}
+.xed-look{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px 8px;min-width:0;
+  background:#06080C;border:1px solid rgba(255,255,255,.08);border-radius:10px!important;cursor:pointer;font:inherit}
+.xed-look:hover{border-color:rgba(145,146,152,.5)}
 .xed-look.on{border-color:#746FFF}
-.xed-look-chip{display:flex;align-items:center;justify-content:center;height:22px;max-width:100%;overflow:hidden}
-.xed-look-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:rgba(255,255,255,.45)}
-.xed-look-check{position:absolute;top:4px;right:4px;width:14px;height:14px;border-radius:999px!important;
-  background:#746FFF;display:grid;place-items:center}
-.xed-look-check-svg{width:8px;height:5px;border-left:1.6px solid #0B0B12;border-bottom:1.6px solid #0B0B12;transform:rotate(-45deg) translateY(-1px)}
-/* form rows — the site's label + input law, compacted for the fit law */
+.xed-look:focus-visible{outline:none;box-shadow:0 0 0 2px #746FFF}
+.xed-look-chip{display:flex;align-items:center;justify-content:center;height:32px;max-width:100%;overflow:hidden}
+.xed-look-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px;font-size:11px;color:rgba(255,255,255,.45)}
+.xed-look-check{position:absolute;top:6px;right:6px;width:16px;height:16px;border-radius:999px!important;
+  background:#746FFF;display:grid;place-items:center;color:#0B0B10}
+/* form rows — the site's law: label text-xs mb-1 text-muted-foreground; Input h-8
+   rounded-lg border-input dark:bg-input/30 px-3, text-base → md:text-sm (768px, the
+   site's own no-zoom-on-focus law), focus-visible ring-3 ring-ring/50 */
 .xed-row{display:flex;flex-direction:column;min-width:0}
-.xed-lbl{margin-bottom:3px;font-size:11px;color:#919298}
-.xed-in{width:100%;height:30px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.14);
-  border-radius:10px!important;padding:0 10px;color:#EBEBEE;font:inherit;font-size:13px;outline:none}
-.xed-in.mono{font-family:var(--mono);font-size:11.5px}
-.xed-in:focus{border-color:#746FFF;box-shadow:0 0 0 3px rgba(116,111,255,.25)}
+.xed-lbl{margin-bottom:4px;font-size:12px;color:#919298}
+input.xed-in,select.xed-in{width:100%;height:32px;background:rgba(255,255,255,.042);border:1px solid rgba(255,255,255,.14);
+  border-radius:10px!important;padding:0 12px;color:#EBEBEE;font:inherit;font-size:16px;outline:none}
+@media(min-width:768px){input.xed-in,select.xed-in{font-size:14px}}
+input.xed-in.mono{font-family:var(--mono);font-size:12px}
+input.xed-in:focus,select.xed-in:focus{border-color:#746FFF;box-shadow:0 0 0 3px rgba(116,111,255,.5)}
 .xed-hex.bad{border-color:#FF6367}
 select.xed-in{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#919298 50%),linear-gradient(135deg,#919298 50%,transparent 50%);
-  background-position:calc(100% - 14px) 13px,calc(100% - 9px) 13px;background-size:5px 5px;background-repeat:no-repeat;padding-right:26px}
-.xed-stat{margin:3px 0 0;font-size:11px;color:#919298}
+  background-position:calc(100% - 14px) 13px,calc(100% - 9px) 13px;background-size:5px 5px;background-repeat:no-repeat;padding-right:28px}
+.xed-stat{margin:4px 0 0;font-size:12px;color:#919298}
 .xed-stat.bad{color:#FF6367}
-/* colour rows — the site's BadgeColorControl: swatch button + mono hex input + preset dots */
-.xed-color-main{display:flex;align-items:center;gap:6px}
-.xed-color-main input[type=color]{width:34px;height:30px;flex:none;padding:2px;background:transparent;cursor:pointer;border:1px solid rgba(255,255,255,.14);border-radius:8px!important}
+/* colour rows — the site's BadgeColorControl: native swatch h-8 w-9 rounded-md p-0.5
+   border-BORDER + mono hex h-8 text-xs + the mt-1.5 flex-wrap gap-1 dot row (size-4 dots,
+   border-input, the checkerboard transparent, the conic rainbow custom) */
+.xed-color-main{display:flex;align-items:center;gap:8px}
+.xed-color-main input[type=color]{width:36px;height:32px;flex:none;padding:2px;background:transparent;cursor:pointer;border:1px solid rgba(255,255,255,.08);border-radius:8px!important}
 .xed-hex{flex:1;min-width:0}
-.xed-dots{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:4px}
-.xed-dot{width:15px;height:15px;flex:none;padding:0;border:1px solid rgba(255,255,255,.14);background:transparent;cursor:pointer;
+.xed-dots{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:6px}
+.xed-dot{width:16px;height:16px;flex:none;padding:0;border:1px solid rgba(255,255,255,.14);background:transparent;cursor:pointer;
   border-radius:999px!important;display:grid;place-items:center;font-size:10px;line-height:1;color:#919298}
 .xed-dot:hover{box-shadow:0 0 0 2px rgba(255,255,255,.25)}
 .xed-dot.checker{background:repeating-conic-gradient(#888 0% 25%, #444 0% 50%) 50% / 8px 8px}
 .xed-dot.rainbow{position:relative;overflow:hidden;background:radial-gradient(circle at 50% 50%, #ffffff 0%, rgba(255,255,255,0) 60%),
   conic-gradient(from 0deg, #ff0000, #ff8000, #ffff00, #80ff00, #00ff00, #00ff80, #00ffff, #0080ff, #0000ff, #8000ff, #ff00ff, #ff0080, #ff0000)}
 .xed-dot.rainbow input[type=color]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0}
+.xed-dot.rainbow:focus-within{box-shadow:0 0 0 2px #746FFF}
 .xed-color.inh input[type=color],.xed-color.inh .xed-hex{opacity:.45}
 .xed-color.none .xed-hex{opacity:.85}
-/* Task 532: the chip-specific trio — Category / Style / Include share ONE row */
-.xed-trio{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto;gap:8px;align-items:end}
-.xed-chk{display:flex;align-items:center;gap:6px;height:30px;padding:0 2px;font-size:12px;color:#EBEBEE;cursor:pointer;white-space:nowrap}
-.xed-chk input{accent-color:#746FFF;width:15px;height:15px;margin:0;flex:none}
-/* the phone-only inline Done (the footer Done hides on <640px — one of the pair shows per breakpoint) */
-.xed-done-inline{display:none;margin-left:auto;font-weight:600}
-/* actions — the site's xs outline + destructive buttons */
-.xed-actions{display:flex;flex-wrap:wrap;gap:6px;padding-top:2px}
-.xed-btn{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;background:transparent;color:#EBEBEE;
+/* the Include checkbox (chip law, dressed in the site's visual language) */
+.xed-chk{display:flex;align-items:center;gap:8px;height:32px;font-size:12px;color:#EBEBEE;cursor:pointer;white-space:nowrap}
+.xed-chk input{accent-color:#746FFF;width:16px;height:16px;margin:0;flex:none}
+/* actions — the site's xs buttons: h-6 px-2 text-xs rounded-md gap-1 svg-3 (24px);
+   outline = dark:bg-input/30 dark:border-input dark:hover:bg-input/50;
+   destructive = bg-destructive/10 hover:bg-destructive/20 text-destructive */
+.xed-actions{display:flex;gap:6px;padding-top:4px}
+.xed-btn{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;background:rgba(255,255,255,.042);color:#EBEBEE;
   border:1px solid rgba(255,255,255,.14);border-radius:8px!important;font:inherit;font-size:12px;font-weight:500;cursor:pointer}
-.xed-btn:hover{background:rgba(255,255,255,.06)}
+.xed-btn:hover{background:rgba(255,255,255,.07)}
 .xed-btn.destructive{color:#FF6367;background:rgba(255,99,103,.1);border-color:transparent}
 .xed-btn.destructive:hover{background:rgba(255,99,103,.2)}
 .xed-btn svg{flex:none}
-/* footer — the full-width Done */
-.xed-foot{flex:none;padding:10px 20px 12px;border-top:1px solid rgba(255,255,255,.08)}
-.xed-done{width:100%;height:40px;background:transparent;color:#EBEBEE;border:1px solid rgba(255,255,255,.14);
-  border-radius:10px!important;font:inherit;font-size:14px;font-weight:500;cursor:pointer}
-.xed-done:hover{background:rgba(255,255,255,.06)}
-/* phone law (<640px): everything on ONE screen — the standalone preview panel hides (the
-   Original look card at the head of the strip IS the live preview — the site's own phone
-   presentation shows no big preview either), the full-width footer Done yields to the
-   inline Done, inputs tighten, look cards scroll SIDEWAYS only */
-@media(max-width:639px){
-  .xed-head{padding:10px 40px 8px 16px}
-  .xed-body{padding:8px 12px;gap:6px}
-  .xed-left{flex-direction:row;align-items:stretch;gap:8px}
-  .xed-preview{display:none}
-  .xed-looks{flex:1;min-width:0}
-  .xed-looks-head{margin-bottom:3px}
-  .xed-looks-grid{grid-auto-flow:column;grid-template-rows:repeat(1,minmax(0,1fr));grid-template-columns:none;
-    grid-auto-columns:minmax(86px,1fr);overflow-x:auto;overscroll-behavior-x:contain;max-height:50px;padding-bottom:2px}
-  .xed-look{padding:4px 4px 3px;gap:2px}
-  .xed-look-chip{height:16px}
-  .xed-look-label{font-size:9.5px}
-  .xed-look-check{top:3px;right:3px;width:12px;height:12px}
-  .xed-right{gap:6px}
-  .xed-lbl{margin-bottom:2px}
-  .xed-in{height:28px}
-  .xed-color-main input[type=color]{width:32px;height:28px}
-  .xed-dots{margin-top:3px}
-  .xed-dot{width:14px;height:14px}
-  .xed-stat{margin:2px 0 0;font-size:10.5px}
-  .xed-trio{gap:6px}
-  .xed-chk{height:28px}
-  .xed-actions{padding-top:0}
-  .xed-btn{height:28px}
-  .xed-done-inline{display:inline-flex}
-  .xed-foot{display:none}
-}
+/* footer — the site's DialogFooter: xp-glass -mx-4 -mb-4 flex flex-col-reverse gap-2
+   rounded-b-xl border-t p-4 sm:flex-row sm:justify-end; Done = the site's outline
+   DEFAULT button (h-10 px-3 text-sm font-medium) — right-aligned on ≥640px, stretched
+   on phones by the column-reverse law. */
+.xed-foot{flex:none;margin:0 -16px -16px;padding:16px;border-top:1px solid rgba(255,255,255,.08);
+  background:color-mix(in oklab,#1D1D26 95%,transparent);border-radius:0 0 14px 14px;
+  display:flex;flex-direction:column-reverse;gap:8px}
+@media(min-width:640px){.xed-foot{flex-direction:row;justify-content:flex-end}}
+.xed-done{height:40px;padding:0 12px;background:rgba(255,255,255,.042);color:#EBEBEE;border:1px solid rgba(255,255,255,.14);
+  border-radius:8px!important;font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.xed-done:hover{background:rgba(255,255,255,.07)}
+.xed-done:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(116,111,255,.5)}
 /* the badge chip the box renders (the site's rounded-[6px] pill — radius must beat the
    global square-corner law AND the Nuvio-round preview switch) */
 .xbadge{display:inline-flex;align-items:center;justify-content:center;max-width:100%;overflow:hidden;

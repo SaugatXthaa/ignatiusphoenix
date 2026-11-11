@@ -652,7 +652,66 @@ function commitRename(g, v) {
    box is positioned dead-centre of the VISIBLE BAND (the confirm-dialog
    band law, Task 521) since position:fixed inside the content-sized iframe is
    pinned to the whole document. */
-let xedNode = null, xedKey = null, xedOpener = null, xedBadge = null, xedOrig = null, xedLookSel = 'matched', xedRO = null, xedRaf = 0;
+let xedNode = null, xedKey = null, xedOpener = null, xedBadge = null, xedOrig = null, xedLookSel = 'matched', xedUnlock = [], xedResize = [];
+/* Task 533 (owner: "The new you just created is showing glitches while scrolling up and
+   down. Make it stable no background scrolling only show scroll for the pop up badge
+   editor only.") — the site's own modal law, measured from its live compiled dialog
+   (reka-ui DialogContent modal): while the editor is open NOTHING behind it may scroll.
+   Both documents (this iframe and the parent dashboard page — same-origin) get
+   overflow:hidden + scrollbar-gutter compensation, restored byte-exactly on close. With
+   the background physically unable to scroll, the one-shot placement is exact for the
+   box's whole lifetime and the Task-532 every-frame glue loop (the glitch source) is
+   GONE — re-placing happens only on real viewport events (resize / rotation / keyboard). */
+function xedLockScroll() {
+  const locks = [];
+  const lock = (doc, win) => {
+    try {
+      if (!doc || !doc.documentElement || !doc.body) return;
+      const de = doc.documentElement, bd = doc.body;
+      const sbw = Math.max(0, win.innerWidth - de.clientWidth); // classic scrollbar width (0 on overlay-scroll engines)
+      const prevDe = de.getAttribute('style') || '', prevB = bd.getAttribute('style') || '';
+      const sx = win.scrollX, sy = win.scrollY;
+      de.style.overflow = 'hidden'; bd.style.overflow = 'hidden';
+      de.style.scrollBehavior = 'auto'; bd.style.scrollBehavior = 'auto'; // the pin must never smooth-animate
+      if (sbw > 0) de.style.paddingRight = sbw + 'px'; // the site's scroll-lock gutter compensation
+      win.scrollTo(sx, sy); // some engines reset the scroll point when the root overflows
+      /* the PIN — overflow:hidden stops USER scrolling, but a focus() reveal (the browser
+         auto-scrolling the freshly-focused Name input into view) can still program-scroll
+         an overflow:hidden ancestor — the exact drift the owner filmed. The site never
+         meets this (its dialog is position:fixed, nothing to reveal), so while the box is
+         open every scroll EVENT on this window is answered with an instant re-pin to the
+         captured point. Event-driven — no per-frame loop. */
+      const pin = () => { if (win.scrollX !== sx || win.scrollY !== sy) win.scrollTo(sx, sy); };
+      win.addEventListener('scroll', pin, { passive: true });
+      locks.push(() => {
+        win.removeEventListener('scroll', pin);
+        de.setAttribute('style', prevDe); bd.setAttribute('style', prevB); // the snapshot also restores scroll-behavior
+        win.scrollTo(sx, sy);
+      });
+    } catch (e) { /* cross-origin or detached — the other document is still locked */ }
+  };
+  lock(document, window);
+  try { if (window.parent && window.parent !== window && window.parent.document) lock(window.parent.document, window.parent); } catch (e) { /* cross-origin parent */ }
+  return locks;
+}
+/* the Task-531 band∩document placement, now a one-shot + event-driven function */
+function placeXed() {
+  if (!xedNode) return;
+  const box = xedNode.firstElementChild;
+  const band = typeof window.chipBand === 'function' ? window.chipBand() : null;
+  if (!band) { box.classList.remove('abs'); box.style.top = ''; box.style.maxHeight = ''; return; } // standalone: the stylesheet's own centring + caps rule
+  box.classList.add('abs');
+  const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
+  const availTop = Math.max(0, band.top);
+  const availBottom = Math.max(availTop + 248, Math.min(band.top + band.height, bodyBottom));
+  const maxH = Math.max(240, Math.min(672, availBottom - availTop - 16)); // the site's own 42rem dialog cap, bounded by the visible band
+  box.style.maxHeight = Math.round(maxH) + 'px';
+  const dh = box.offsetHeight || 320;
+  let top = availTop + Math.max(8, (availBottom - availTop - dh) / 2);
+  top = Math.min(top, availBottom - dh - 8);
+  top = Math.max(availTop + 8, top);
+  box.style.top = Math.round(top) + 'px';
+}
 /* The site's exact swatch row (BadgeColorControl: 10 presets, checkerboard
    transparent, conic rainbow custom). 8-digit hexes are converted to the chip's
    own colour vocabulary (opaque FF-alpha strips to 6 digits, 00-alpha = 'none'). */
@@ -750,7 +809,7 @@ function xedRepaintLooks() {
     const btn = el('button', { className: 'xed-look' + (on ? ' on' : ''), type: 'button', title: card.restore ? 'Restore the look this badge opened with' : `Use the ${card.label} look`, onclick: () => { xedApplyLook(card); } },
       el('span', { className: 'xed-look-chip' }, xedLookChipEl(xedBadge, colors, 'sm')),
       el('span', { className: 'xed-look-label' }, card.label));
-    if (on) btn.append(el('span', { className: 'xed-look-check' }, el('span', { className: 'xed-look-check-svg', 'aria-hidden': 'true' })));
+    if (on) btn.append(el('span', { className: 'xed-look-check' }, xSvg(XED_CHECK, 10)));
     return btn;
   }));
 }
@@ -819,10 +878,16 @@ function openBadgeEditor(b, opener) {
   const box = el('section', { className: 'xed', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'xed-title' });
   const title = el('h2', { id: 'xed-title', textContent: 'Editing: ' + b.n });
   const head = el('header', { className: 'xed-head' },
-    el('div', { className: 'xed-head-txt' }, title, el('p', { className: 'xed-sub', textContent: "Adjust this badge's colors, logo, and match pattern." })),
-    el('button', { className: 'xed-x', type: 'button', 'aria-label': 'Close', onclick: () => closeBadgeEditor() }, '✕'));
-  const body = el('div', { className: 'xed-body' });
-  // LEFT — the live preview on the site's near-black surface + the LOOKS section
+    title,
+    el('p', { className: 'xed-sub', textContent: "Adjust this badge's colors, logo, and match pattern." }),
+    el('button', { className: 'xed-x', type: 'button', 'aria-label': 'Close', onclick: () => closeBadgeEditor() }, xSvg(XED_X, 16)));
+  // the site's DialogScrollBody: the scroller is .xed-body (-mx-4 min-h-0) and the padded
+  // two-column grid lives in .xed-content (px-4 py-4 grid gap-5 sm:grid-cols-[1.05fr_1fr])
+  const body = el('div', { className: 'xed-body' }, el('div', { className: 'xed-content' }));
+  // LEFT — the live preview on the site's near-black surface (visible at EVERY breakpoint,
+  // the site's own law) + the LOOKS section: area (relative sm:min-h-48 sm:flex-1) →
+  // inner (sm:absolute sm:inset-0) → scroll (max-h-72 / sm:h-full) → grid (cols-3)
+  const grid = el('div', { className: 'xed-looks-grid' });
   const left = el('div', { className: 'xed-left' },
     el('div', { className: 'xed-preview' }, xedChipEl(b, 'md')),
     el('div', { className: 'xed-looks' },
@@ -832,11 +897,13 @@ function openBadgeEditor(b, opener) {
           const pals = Object.entries(PRESETS).filter(([k, p]) => !p.art && k !== 'custom' && k !== 'outline');
           const label = () => xedLookSel === 'matched' ? 'Matched looks' : (PRESETS[xedLookSel] ? PRESETS[xedLookSel].label : 'Matched looks');
           const btn = el('button', { className: 'xed-looks-btn', type: 'button', 'aria-expanded': 'false' },
-            el('span', { textContent: label() }), el('span', { className: 'xed-chev', 'aria-hidden': 'true' }));
+            el('span', { textContent: label() }), el('span', { className: 'xed-chev', 'aria-hidden': 'true' }, xSvg(XED_CHEV, 16)));
           const menu = el('div', { className: 'xed-looks-menu', hidden: true },
             el('div', { className: 'xed-menu-title', textContent: 'Looks' }),
+            el('div', { className: 'xed-menu-sep' }),
             el('button', { className: 'xed-menu-item', type: 'button', onclick: () => { xedLookSel = 'matched'; btn.firstChild.textContent = label(); menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); xedRepaintLooks(); } },
               el('span', { textContent: 'Matched looks' }), el('span', { className: 'xed-count', textContent: String(pals.length) })),
+            el('div', { className: 'xed-menu-sep' }),
             pals.map(([k, p]) => {
               const looks = new Set(S.groups.map(g => JSON.stringify(xedLookFor(p, g.id)))).size;
               return el('button', { className: 'xed-menu-item' + (xedLookSel === k ? ' on' : ''), type: 'button', onclick: () => { xedLookSel = k; btn.firstChild.textContent = label(); menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); xedRepaintLooks(); } },
@@ -847,7 +914,9 @@ function openBadgeEditor(b, opener) {
           box.addEventListener('click', closeMenu);
           return el('div', { className: 'xed-looks-pick' }, btn, menu);
         })()),
-      el('div', { className: 'xed-looks-grid' })));
+      el('div', { className: 'xed-looks-area' },
+        el('div', { className: 'xed-looks-inner' },
+          el('div', { className: 'xed-looks-scroll' }, grid)))));
   // RIGHT — the form (the site's exact row order, then the chip-specific rows)
   const right = el('div', { className: 'xed-right' });
   const nameIn = el('input', { type: 'text', className: 'xed-in', value: b.n, spellcheck: false, 'aria-label': 'Name', maxlength: '120' });
@@ -872,14 +941,13 @@ function openBadgeEditor(b, opener) {
     xedColorRow('Background', 'fill', { flipsBg: true }),
     xedColorRow('Border', 'border'),
     xedColorRow('Text', 'text'),
-    /* Task 532 (owner: "make it fit perfectly for the pop up editor. Without scrolling up and
-       down"): the three chip-specific rows collapse into ONE compact trio row — every control
-       keeps its own label, handler and wiring (Category re-files, Style overrides, Include
-       toggles) — the editor no longer spends three stacked rows on them. */
-    el('div', { className: 'xed-trio' },
-      el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Category' }), grp),
-      el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Style' }), styleSel),
-      el('label', { className: 'xed-chk' }, inc, el('span', null, 'Include'))));
+    /* chip law (Task 529 owner order: EVERY chip setting the old editor carried stays
+       wired, connected and working) — Category / Style / Include render as the site's own
+       rows right after the site's fields; the body scrolls internally when needed, so they
+       cost nothing visually (the Task-532 trio compaction is retired with its fit law). */
+    el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Category' }), grp),
+    el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Style' }), styleSel),
+    el('label', { className: 'xed-chk' }, inc, el('span', null, 'Include in pack')));
   const actions = el('div', { className: 'xed-actions' },
     el('button', { className: 'xed-btn', type: 'button', onclick: () => { dupBadge(b); closeBadgeEditor(); } }, xSvg(XED_COPY, 14), 'Duplicate'),
     b.base ? null : el('button', { className: 'xed-btn destructive', type: 'button', onclick: ev => {
@@ -889,68 +957,36 @@ function openBadgeEditor(b, opener) {
         action: 'Delete', btn: ev.currentTarget, fn: () => { closeBadgeEditor(); delBadge(b); },
       });
     } }, xSvg(XED_TRASH, 14), 'Delete'),
-    b.base ? el('button', { className: 'xed-btn', type: 'button', onclick: () => { resetBadge(b); xedOrig = xedSnapshot(b); xedRepaint(); } }, 'Reset') : null,
-    /* Task 532 phone law: on <640px the full-width footer Done would spend a whole extra
-       row — the phone shows this inline Done instead (CSS hides one of the pair per
-       breakpoint; both carry the same close law). */
-    el('button', { className: 'xed-btn xed-done-inline', type: 'button', textContent: 'Done', onclick: () => closeBadgeEditor() }));
+    b.base ? el('button', { className: 'xed-btn', type: 'button', onclick: () => { resetBadge(b); xedOrig = xedSnapshot(b); xedRepaint(); } }, 'Reset') : null);
   right.append(actions);
-  body.append(left, right);
+  body.firstElementChild.append(left, right);
   const foot = el('footer', { className: 'xed-foot' },
     el('button', { className: 'xed-done', type: 'button', textContent: 'Done', onclick: () => closeBadgeEditor() }));
   box.append(head, body, foot);
   const bd = el('div', { className: 'xed-backdrop', onclick: e => { if (e.target === bd) closeBadgeEditor(); } }, box);
   xedNode = bd;
   document.body.append(bd);
-  // The band law (embed): dead-centre of the VISIBLE band, clamped — same
-  // presentation as the Reset dialogs (Task 521), because position:fixed inside
-  // the content-sized iframe is pinned to the whole document.
-  const band = typeof window.chipBand === 'function' ? window.chipBand() : null;
-  if (band) {
-    box.classList.add('abs');
-    // Task 531 (owner video follow-up: "make it same to same" — production user-path
-    // screenshots showed the sheet's "Editing: {name}" header clipped under the parent
-    // topbar on phones). Two embed laws corrected:
-    // ① The usable band is band ∩ DOCUMENT — band.top extends ABOVE doc 0 whenever the
-    //   iframe's top sits below the parent viewport's top (topbar + tab header), and
-    //   content at negative doc Y can never render: centring in the raw band pushed the
-    //   sheet's header into that phantom strip. Usable space = [max(0, band.top), band ∩ body bottom].
-    // ② The sheet honours the site's own dialog cap (42rem = 672px — the sm:max-h-168 the
-    //   stylesheet already carries as min(672px, …)): the old JS override (band.height − 16)
-    //   defeated it and filled ~98% of the phone, so the dimmed page never showed around
-    //   the sheet the way the site's dialog does.
-    const b0 = band;
-    const bodyBottom0 = document.body.getBoundingClientRect().bottom + window.scrollY;
-    const availTop0 = Math.max(0, b0.top);
-    const availBottom0 = Math.max(availTop0 + 256, Math.min(b0.top + b0.height, bodyBottom0));
-    const maxH = Math.max(240, Math.min(672, availBottom0 - availTop0 - 16));
-    box.style.maxHeight = Math.round(maxH) + 'px';
-    /* Task 532 (owner: "make it fit perfectly for the pop up editor. Without scrolling up and
-       down" — the phone recording showed the box DRIFTING with the outer page's scroll, so
-       reaching the lower half meant scrolling the page up and down). The one-shot place() +
-       re-checks only sampled the band at open time: any parent scroll AFTER open moved the
-       absolutely-positioned box with the document. The box is now GLUED to the visible band
-       for its whole lifetime: a requestAnimationFrame loop re-reads chipBand() (one cheap
-       getBoundingClientRect on the frame element) and re-centres the box EVERY frame, so the
-       editor behaves exactly like the site's position:fixed dialog — pinned on screen over
-       the dimmed page while the document scrolls underneath. The loop self-terminates when
-       closeBadgeEditor() nulls xedNode. Keyboard/resize/font-settle are all covered by the
-       same continuous law — no timeouts, no observers. */
-    const glue = () => {
-      if (!xedNode) return; // box closed — stop the loop
-      const b2 = (typeof window.chipBand === 'function' ? window.chipBand() : null) || band;
-      const dh = box.offsetHeight || 320;
-      const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
-      const availTop = Math.max(0, b2.top);
-      const availBottom = Math.max(availTop + 248, Math.min(b2.top + b2.height, bodyBottom));
-      let top = availTop + Math.max(8, (availBottom - availTop - dh) / 2);
-      top = Math.min(top, availBottom - dh - 8);
-      top = Math.max(availTop + 8, top);
-      box.style.top = Math.round(top) + 'px';
-      xedRaf = requestAnimationFrame(glue);
-    };
-    xedRaf = requestAnimationFrame(glue);
-  }
+  // THE SITE'S MODAL LAW (Task 533, owner: "Make it stable no background scrolling only
+  // show scroll for the pop up badge editor only"): the background — this document AND the
+  // parent dashboard page — is LOCKED the whole time the box is open, exactly like the
+  // site's reka-ui modal dialog. Nothing behind the box can scroll, so the box can never
+  // drift or glitch while scrolling; only the popup's own body scrolls (the Task-531
+  // band∩document placement, one-shot + re-placed on real viewport events only).
+  const stopScroll = e => { if (e.target === bd) e.preventDefault(); }; // wheel/touch that START on the dimmed area can never scroll anything
+  bd.addEventListener('wheel', stopScroll, { passive: false });
+  bd.addEventListener('touchmove', stopScroll, { passive: false });
+  xedUnlock = xedLockScroll();
+  placeXed();
+  const repl = () => { if (xedNode) placeXed(); };
+  const rtargets = [[window, 'resize'], [window, 'orientationchange']];
+  try { if (window.visualViewport) rtargets.push([window.visualViewport, 'resize']); } catch (e) { /* old engine */ }
+  try {
+    if (window.parent && window.parent !== window) {
+      rtargets.push([window.parent, 'resize'], [window.parent, 'orientationchange']);
+      if (window.parent.visualViewport) rtargets.push([window.parent.visualViewport, 'resize']);
+    }
+  } catch (e) { /* cross-origin parent — the band law still held at open */ }
+  for (const [t, ev] of rtargets) { try { t.addEventListener(ev, repl); xedResize.push([t, ev, repl]); } catch (e) { /* detached */ } }
   xedRepaint();
   xedKey = e => {
     // A confirm dialog (Delete) sits ON TOP of this box — while it is open its own
@@ -961,17 +997,17 @@ function openBadgeEditor(b, opener) {
     const f = [...xedNode.querySelectorAll('button,input,select,textarea')].filter(n => !n.disabled);
     if (!f.length) return;
     const first = f[0], last = f[f.length - 1];
-    if (!xedNode.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
-    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    if (!xedNode.contains(document.activeElement)) { e.preventDefault(); first.focus({ preventScroll: true }); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus({ preventScroll: true }); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus({ preventScroll: true }); }
   };
   addEventListener('keydown', xedKey);
-  setTimeout(() => { try { nameIn.focus(); nameIn.select(); } catch (e) { /* detached */ } }, 0);
+  setTimeout(() => { try { nameIn.focus({ preventScroll: true }); nameIn.select(); } catch (e) { /* detached */ } }, 0);
 }
 function closeBadgeEditor() {
   if (xedKey) { removeEventListener('keydown', xedKey); xedKey = null; }
-  if (xedRaf) { cancelAnimationFrame(xedRaf); xedRaf = 0; } // Task 532: the glue loop dies with the box
-  if (xedRO) { try { xedRO.disconnect(); } catch (e) { /* detached */ } xedRO = null; }
+  for (const [t, ev, fn] of xedResize.splice(0)) { try { t.removeEventListener(ev, fn); } catch (e) { /* detached */ } } // Task 533: the event-driven re-placers die with the box
+  while (xedUnlock.length) { try { xedUnlock.pop()(); } catch (e) { /* detached */ } } // Task 533: background scroll restores exactly as it was
   if (xedNode) { xedNode.remove(); xedNode = null; }
   xedBadge = null; xedOrig = null;
   // Task 519 focus law: hand focus BACK to the control that opened the box. The catalog
@@ -1102,6 +1138,9 @@ function attachSwipe(slider) {
 /* Task 529: inline SVG builders for the editor box's action icons — the site draws the
    lucide copy + trash glyphs on its Duplicate/Delete buttons; unicode emoji would render
    coloured and out of place. Two rounded rects (copy) and the trash-2 paths. */
+const XED_X = ['M18 6 6 18', 'm6 6 12 12']; // lucide x — the site's DialogContent close glyph
+const XED_CHEV = ['m6 9 6 6 6-6']; // lucide chevron-down — the looks dropdown trigger glyph
+const XED_CHECK = ['M20 6 9 17l-5-5']; // lucide check — the active-look badge glyph (size-2.5 on the site)
 const XED_COPY = ['M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1', 'M9 9h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z'];
 const XED_TRASH = ['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2', 'M10 11v6', 'M14 11v6'];
 function xSvg(paths, size) {
