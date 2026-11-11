@@ -377,3 +377,120 @@ html[data-look-anim] .main .sec.anim-done{animation:none!important}
 .badges-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .badges-head h2{margin:0}
 .badges-head .btn{flex:0 0 auto;white-space:nowrap}
+
+/* ════ Task 529: THE XPERIENCE BADGE EDITOR BOX ════
+   A same-to-same recreation of xperience-app.com's badge editor dialog (owner: "make it
+   open as a box same like in this xperience website … same to same without changing and
+   modifying anything from this website only for badge editor"). Built from the site's own
+   compiled values — entry.CV5VNVki.css dark tokens: card oklch(19% .015 285)=#13131A,
+   popover #1D1D26, foreground #EBEBEE, muted-foreground #919298, border white/8%,
+   input white/14%, primary oklch(62.5% .21 280)=#746FFF, destructive #FF6367, radius
+   .625rem(+4px for the sheet), shadow 0 12px 32px -8px #00000080, surface #06080C,
+   Inter (already loaded). The box deliberately does NOT read the theme variables: it is
+   the site's dialog, byte-faithful, dark on every theme — exactly like the screenshots.
+   Radius !important outranks the global square-corner law above, same trick the
+   html[data-look] rules use. */
+.xed-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:40;animation:xedFade .18s ease}
+.xed{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(768px,calc(100vw - 24px));
+  max-height:min(672px,calc(100vh - 24px));display:flex;flex-direction:column;text-align:left;
+  background:#13131A;color:#EBEBEE;border:1px solid rgba(255,255,255,.08);
+  box-shadow:0 12px 32px -8px rgba(0,0,0,.5);z-index:41;font:14px/1.45 var(--sans);
+  border-radius:calc(.625rem + 4px)!important;overflow:hidden;animation:xedPop .18s cubic-bezier(.22,.9,.28,1)}
+.xed.abs{position:absolute;transform:translateX(-50%)}
+@keyframes xedFade{from{opacity:0}to{opacity:1}}
+@keyframes xedPop{from{opacity:0;transform:translateX(-50%) translateY(10px) scale(.97)}to{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}
+@media(prefers-reduced-motion:reduce){.xed-backdrop,.xed{animation:none}}
+.xed-head{position:relative;flex:none;padding:18px 48px 14px 24px;border-bottom:1px solid rgba(255,255,255,.08)}
+.xed-head h2{margin:0;font-size:18px;font-weight:600;letter-spacing:normal;text-transform:none;color:#EBEBEE;font-family:var(--sans)}
+.xed-sub{margin:4px 0 0;color:#919298;font-size:14px}
+.xed-x{position:absolute;top:12px;right:12px;width:32px;height:32px;display:grid;place-items:center;
+  background:transparent;border:0;color:#919298;font-size:16px;cursor:pointer;border-radius:8px!important}
+.xed-x:hover{background:rgba(255,255,255,.06);color:#EBEBEE}
+.xed-body{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:16px 24px;display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:640px){.xed-body{grid-template-columns:1.05fr minmax(0,1fr);padding:20px 24px}}
+.xed-left{display:flex;flex-direction:column;gap:16px;min-width:0}
+.xed-right{display:flex;flex-direction:column;gap:12px;min-width:0}
+/* the live preview — the site's bg-nuvio-surface panel */
+.xed-preview{flex:none;display:flex;align-items:center;justify-content:center;background:#06080C;
+  border-radius:10px!important;padding:20px 16px;min-height:74px;overflow:hidden}
+/* the LOOKS section — label + "Matched looks" dropdown + look cards */
+.xed-looks{display:flex;flex-direction:column;min-width:0}
+.xed-looks-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.xed-looks-title{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#919298}
+.xed-looks-pick{position:relative}
+.xed-looks-btn{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 10px;background:transparent;
+  color:#EBEBEE;border:1px solid rgba(255,255,255,.14);border-radius:8px!important;font:inherit;font-size:14px;cursor:pointer;max-width:180px}
+.xed-looks-btn:hover{background:rgba(255,255,255,.06)}
+.xed-looks-btn>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xed-chev{width:12px;height:12px;position:relative;flex:none;opacity:.6}
+.xed-chev::after{content:"";position:absolute;left:2px;top:2.5px;width:7px;height:7px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg)}
+.xed-looks-menu{position:absolute;right:0;top:calc(100% + 6px);width:240px;max-height:288px;overflow-y:auto;z-index:5;
+  background:#1D1D26;border:1px solid rgba(255,255,255,.1);border-radius:10px!important;padding:4px;
+  box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.xed-menu-title{padding:8px 8px 4px;font-size:12px;font-weight:500;color:#919298}
+.xed-menu-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:7px 8px;background:transparent;
+  border:0;border-radius:6px!important;color:#EBEBEE;font:inherit;font-size:14px;cursor:pointer;text-align:left}
+.xed-menu-item:hover,.xed-menu-item.on{background:rgba(255,255,255,.06)}
+.xed-menu-item>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xed-count{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;
+  border-radius:999px!important;background:rgba(255,255,255,.08);color:#919298;font-size:11px;font-weight:500}
+.xed-looks-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-content:start}
+.xed-look{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px 8px;min-width:0;
+  background:#0A0C10;border:1px solid rgba(255,255,255,.08);border-radius:10px!important;cursor:pointer;font:inherit}
+.xed-look:hover{border-color:rgba(255,255,255,.28)}
+.xed-look.on{border-color:#746FFF}
+.xed-look-chip{display:flex;align-items:center;justify-content:center;height:26px;max-width:100%;overflow:hidden}
+.xed-look-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:rgba(255,255,255,.45)}
+.xed-look-check{position:absolute;top:6px;right:6px;width:16px;height:16px;border-radius:999px!important;
+  background:#746FFF;display:grid;place-items:center}
+.xed-look-check-svg{width:8px;height:5px;border-left:1.6px solid #0B0B12;border-bottom:1.6px solid #0B0B12;transform:rotate(-45deg) translateY(-1px)}
+/* form rows — the site's label + h-8 input law */
+.xed-row{display:flex;flex-direction:column;min-width:0}
+.xed-lbl{margin-bottom:6px;font-size:12px;color:#919298}
+.xed-in{width:100%;height:32px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.14);
+  border-radius:10px!important;padding:0 12px;color:#EBEBEE;font:inherit;font-size:14px;outline:none}
+.xed-in.mono{font-family:var(--mono);font-size:12px}
+.xed-in:focus{border-color:#746FFF;box-shadow:0 0 0 3px rgba(116,111,255,.25)}
+.xed-hex.bad{border-color:#FF6367}
+select.xed-in{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#919298 50%),linear-gradient(135deg,#919298 50%,transparent 50%);
+  background-position:calc(100% - 16px) 14px,calc(100% - 11px) 14px;background-size:5px 5px;background-repeat:no-repeat;padding-right:30px}
+.xed-stat{margin:6px 0 0;font-size:12px;color:#919298}
+.xed-stat.bad{color:#FF6367}
+/* colour rows — the site's BadgeColorControl: swatch button + mono hex input + preset dots */
+.xed-color-main{display:flex;align-items:center;gap:8px}
+.xed-color-main input[type=color]{width:36px;height:32px;flex:none;padding:2px;background:transparent;cursor:pointer;border:1px solid rgba(255,255,255,.14);border-radius:8px!important}
+.xed-hex{flex:1;min-width:0}
+.xed-dots{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-top:7px}
+.xed-dot{width:16px;height:16px;flex:none;padding:0;border:1px solid rgba(255,255,255,.14);background:transparent;cursor:pointer;
+  border-radius:999px!important;display:grid;place-items:center;font-size:11px;line-height:1;color:#919298}
+.xed-dot:hover{box-shadow:0 0 0 2px rgba(255,255,255,.25)}
+.xed-dot.checker{background:repeating-conic-gradient(#888 0% 25%, #444 0% 50%) 50% / 8px 8px}
+.xed-dot.rainbow{position:relative;overflow:hidden;background:radial-gradient(circle at 50% 50%, #ffffff 0%, rgba(255,255,255,0) 60%),
+  conic-gradient(from 0deg, #ff0000, #ff8000, #ffff00, #80ff00, #00ff00, #00ff80, #00ffff, #0080ff, #0000ff, #8000ff, #ff00ff, #ff0080, #ff0000)}
+.xed-dot.rainbow input[type=color]{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;border:0;padding:0}
+.xed-color.inh input[type=color],.xed-color.inh .xed-hex{opacity:.45}
+.xed-color.none .xed-hex{opacity:.85}
+/* chip-specific rows in the same visual language (Category / Style / Include in pack) */
+.xed-chk{display:flex;align-items:center;gap:8px;margin-top:2px;font-size:13px;color:#EBEBEE;cursor:pointer}
+.xed-chk input{accent-color:#746FFF;width:15px;height:15px;margin:0;flex:none}
+/* actions — the site's xs outline + destructive buttons */
+.xed-actions{display:flex;flex-wrap:wrap;gap:6px;padding-top:4px}
+.xed-btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;background:transparent;color:#EBEBEE;
+  border:1px solid rgba(255,255,255,.14);border-radius:8px!important;font:inherit;font-size:12px;font-weight:500;cursor:pointer}
+.xed-btn:hover{background:rgba(255,255,255,.06)}
+.xed-btn.destructive{color:#FF6367;background:rgba(255,99,103,.1);border-color:transparent}
+.xed-btn.destructive:hover{background:rgba(255,99,103,.2)}
+.xed-btn svg{flex:none}
+/* footer — the full-width Done */
+.xed-foot{flex:none;padding:14px 24px 18px;border-top:1px solid rgba(255,255,255,.08)}
+.xed-done{width:100%;height:44px;background:transparent;color:#EBEBEE;border:1px solid rgba(255,255,255,.14);
+  border-radius:10px!important;font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.xed-done:hover{background:rgba(255,255,255,.06)}
+/* the badge chip the box renders (the site's rounded-[6px] pill — radius must beat the
+   global square-corner law AND the Nuvio-round preview switch) */
+.xbadge{display:inline-flex;align-items:center;justify-content:center;max-width:100%;overflow:hidden;
+  border:1px solid transparent;border-radius:6px!important;font-weight:700;white-space:nowrap;line-height:1;box-sizing:border-box}
+.xbadge img{display:block}
+/* the delete confirm must ride ABOVE the editor box when opened from it */
+.dlg-backdrop{z-index:60}
+.dlg{z-index:61}

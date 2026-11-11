@@ -1402,4 +1402,4 @@ window.CATALOG = {
   }
  ]
 };
-window.CHIP_V = "27";
+window.CHIP_V = "28";

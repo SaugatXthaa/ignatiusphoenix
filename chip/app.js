@@ -10,7 +10,9 @@ const STYLES = ['filled', 'bordered', 'filled and bordered'];
    Badges tab owns THREE sections: the catalog, the badge editor, and the Preview at its END
    ("with preview at the end of the badge tab not on export or other"). */
 const TABS = ['start', 'style', 'badges', 'export'];
-const TAB_SECTIONS = { start: ['start'], style: ['style'], badges: ['badges', 'editor', 'preview'], export: ['export'] };
+/* Task 529: the Badges tab keeps TWO in-flow sections (catalog + preview) — the editor
+   became the Xperience-style modal box that opens from ✎ and + ADD (see openBadgeEditor). */
+const TAB_SECTIONS = { start: ['start'], style: ['style'], badges: ['badges', 'preview'], export: ['export'] };
 const PRESETS = Object.fromEntries(C.presets.map(p => [p.key, { ...p, theme: p.key }]));
 PRESETS.yours = { key: 'yours', label: 'Yours', style: 'filled and bordered', fill: '#1a2233', border: '#8fb4ff', text: '#c4d6ff', theme: 'ash' };
 PRESETS.custom = { key: 'custom', label: 'Yours', art: true, style: 'bordered', fill: 'none', border: 'none', text: '#ffffff', theme: 'custom' };
@@ -367,7 +369,7 @@ function renderFillStyle() {
         const y = scrollY, p = PRESETS[S.preset];
         for (const g of S.groups) Object.assign(g, presetFor(p, g.id));
         for (const b of S.badges) if (!b.borrowed) { delete b.fill; delete b.border; delete b.text; delete b.style; }
-        renderPalette(); renderFillStyle(); renderGlobal(); renderCatalog(); renderEditor(); renderPreview(); renderExport();
+        renderPalette(); renderFillStyle(); renderGlobal(); renderCatalog(); renderPreview(); renderExport();
         if (scrollY !== y) scrollTo(0, y);
       } else { renderFillStyle(); save(); }
       save();
@@ -397,7 +399,7 @@ function renderGlobal() { // the "Apply to every category" row — shows the fir
   const g = $('#global'); g.replaceChildren();
   const first = S.groups[0] || {};
   const set = (key) => v => { for (const x of S.groups) x[key] = v; liveUpdate(); };
-  const commit = () => { renderCatalog(); renderEditor(); };
+  const commit = () => { renderCatalog(); };
   g.append(
     colorCtl('Fill', first.fill, set('fill'), { onCommit: commit }),
     colorCtl('Border', first.border, set('border'), { onCommit: commit }),
@@ -443,7 +445,7 @@ function renderCatalog() {
     sec.append(delPanel, inner);
     attachSwipe(inner); // AFTER the append — the swipe needs the .grp ancestor to exist
     if (open) {
-      const commit = () => renderEditor();
+      const commit = () => {};
       const gs = el('div', { className: 'grp-style' },
         colorCtl('Fill', g.fill, v => { g.fill = v; liveUpdate(); }, { onCommit: commit }),
         colorCtl('Border', g.border, v => { g.border = v; liveUpdate(); }, { onCommit: commit }),
@@ -462,7 +464,9 @@ function renderCatalog() {
           el('span', { className: 'pv' }, badgeEl(b), el('span', { className: 'nm' }, b.base ? b.id : 'custom')),
           el('button', { className: 'sq', type: 'button', title: 'Move up', textContent: '↑', disabled: idx === 0 || !!q, onclick: () => { swapIn(all, idx, idx - 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
           el('button', { className: 'sq', type: 'button', title: 'Move down', textContent: '↓', disabled: idx === all.length - 1 || !!q, onclick: () => { swapIn(all, idx, idx + 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
-          el('button', { className: 'sq' + (S.sel === b.id ? ' on' : ''), type: 'button', title: 'Edit', textContent: '✎', onclick: () => { S.sel = b.id; renderCatalog(); renderEditor(); save(); jumpToEditor(); } }),
+          // Task 529: ✎ opens the Xperience badge editor BOX (openBadgeEditor) — no inline
+          // section below the list anymore, so the old jump-to-editor scroll is gone with it.
+          el('button', { className: 'sq' + (S.sel === b.id ? ' on' : ''), type: 'button', title: 'Edit', textContent: '✎', onclick: e => { S.sel = b.id; renderCatalog(); save(); openBadgeEditor(b, e.currentTarget); } }),
           el('button', { className: 'sq sq-del', type: 'button', title: 'Delete badge', 'aria-label': 'Delete ' + b.n, textContent: '✕', onclick: e => confirmDelete(b.n, e.currentTarget, () => delBadge(b)) })));
       }
       inner.append(el('div', { className: 'grp-body' }, gs, rows));
@@ -482,7 +486,8 @@ function repaintBadges() {
   document.querySelectorAll('.brow[data-id]').forEach(r => {
     const b = B(r.dataset.id), pv = r.querySelector('.pv'); if (b && pv) pv.replaceChild(badgeEl(b), pv.firstChild);
   });
-  const p = $('#ed-prev'); if (p && S.sel && B(S.sel)) p.replaceChildren(badgeEl(B(S.sel)));
+  // Task 529: the editor's live preview now lives in the modal box — repaint it too.
+  if (xedNode && xedBadge) xedRepaint();
 }
 /* Task 519 (owner: "tune, polish, optimize our stream badge section all settings and option"):
    liveUpdate is the PER-PIXEL path — a color-picker drag fires one input event per pixel and
@@ -540,59 +545,341 @@ function commitRename(g, v) {
   renameId = null;
   // The name flows into the export JSON (build) and the editor's category select, so both
   // surfaces re-render with it.
-  renderCatalog(); renderEditor(); renderExport(); save();
+  renderCatalog(); renderExport(); save();
 }
 
-function renderEditor() {
-  const root = $('#editor-body'); root.replaceChildren();
-  const b = S.sel && B(S.sel);
-  if (!b) {
-    root.append(el('p', { className: 'hint' }, 'Pick a badge with ✎ to change its name, pattern or colors, or press + ADD on a category above to start a new one.'));
-    return;
-  }
-  const upd = () => liveUpdate();
-  const name = el('input', { type: 'text', value: b.n, spellcheck: false, id: 'ed-n', oninput: e => { b.n = e.target.value; upd(); } });
-  const grp = el('select', { id: 'ed-g', onchange: e => { b.g = e.target.value; G(b.g).open = true; renderCatalog(); renderEditor(); liveUpdate(); } },
-    S.groups.map(g => el('option', { value: g.id, textContent: g.name, selected: g.id === b.g })));
-  const stat = el('p', { className: 'stat' });
-  const pat = el('textarea', { rows: 3, id: 'ed-p', spellcheck: false, value: b.p, oninput: e => { b.p = e.target.value; test(); upd(); } });
-  function test() {
-    const c = compile(b.p);
-    if (c.err) { stat.className = 'stat bad'; stat.textContent = 'Invalid pattern: ' + c.err; return; }
-    const lines = S.titles.split('\n').map(x => x.trim()).filter(Boolean);
-    const n = lines.filter(t => matches(b, t)).length;
-    stat.className = 'stat'; stat.textContent = `Valid. Matches ${n} of ${lines.length} preview titles.`;
-  }
-  test();
-  const img = el('input', { type: 'url', id: 'ed-i', value: b.img || '', spellcheck: false, placeholder: 'https://… (leave empty for text badge)', oninput: e => { b.img = e.target.value.trim() || undefined; upd(); } });
-  const setC = k => v => { if (v === undefined) delete b[k]; else b[k] = v; upd(); };
-  const fields = [
-    el('div', { className: 'fld' }, el('label', { className: 'lbl', for: 'ed-n' }, 'Name (shown on text badges)'), name),
-    el('div', { className: 'fld' }, el('label', { className: 'lbl', for: 'ed-g' }, 'Category'), grp),
-    el('div', { className: 'fld' }, el('label', { className: 'lbl', for: 'ed-p' }, 'Match pattern (regex, add (?i) at the start to ignore case)'), pat, stat),
-    el('div', { className: 'fld' }, el('div', { className: 'lbl' }, 'Colors (↺ = follow category)'),
-      el('div', { className: 'ed-colors' },
-        colorCtl('Fill', b.fill, setC('fill'), { inherit: true }), colorCtl('Border', b.border, setC('border'), { inherit: true }),
-        colorCtl('Text', b.text, setC('text'), { inherit: true }), styleSel(b.style, v => { if (v) b.style = v; else delete b.style; upd(); }, { inherit: true }))),
-    el('div', { className: 'fld' }, el('label', { className: 'lbl', for: 'ed-i' }, 'Image URL override'), img),
-    el('div', { className: 'fld' }, el('div', { className: 'lbl' }, 'Preview'), el('div', { id: 'ed-prev' }, badgeEl(b))),
-    el('div', { className: 'ed-actions' },
-      el('label', { className: 'row', style: { gap: '8px' } }, el('input', { type: 'checkbox', checked: b.on, onchange: e => { b.on = e.target.checked; renderCatalog(); liveUpdate(); } }), 'Include in pack'),
-      b.base ? el('button', { className: 'btn', type: 'button', onclick: () => resetBadge(b) }, 'Reset') : null,
-      el('button', { className: 'btn', type: 'button', onclick: () => dupBadge(b) }, 'Duplicate'),
-      b.base ? null : el('button', { className: 'btn', type: 'button', onclick: e => confirmDelete(b.n, e.currentTarget, () => delBadge(b)) }, 'Delete'),
-      el('button', { className: 'btn ghost', type: 'button', onclick: () => { S.sel = null; renderCatalog(); renderEditor(); save(); } }, 'Close')),
-  ];
-  root.append(...fields);
+/* ---------- Task 529: the XPERIENCE badge editor box ----------
+   The old inline "Badge editor" section (the full-page form at the end of the
+   Badges tab) is REPLACED by a modal box that is the same to same recreation of
+   xperience-app.com's badge editor dialog (the owner: "when user try to edit
+   existing or new badges, make it open as a box same like in this xperience
+   website … make it same to same without changing and modifying anything from
+   this website only for badge editor"). Measured from the live app itself —
+   its compiled BadgeEditDialog/BadgeColorControl/BadgeLookSwap/BadgeChip
+   components, its i18n strings and its design tokens (entry.CV5VNVki.css):
+   title "Editing: {name}" + ✕, hint "Adjust this badge's colors, logo, and
+   match pattern.", a live badge preview on the near-black surface, the LOOKS
+   section ("Matched looks" dropdown + look cards, click applies the look,
+   check badge on the active one), then Name / Image URL ("Leave blank for a
+   text badge") / Match pattern (regex) / Background / Border / Text, each
+   colour with a swatch-picker dot row (the site's exact 10 presets +
+   checkerboard transparent + rainbow custom), Duplicate + Delete(-red) and a
+   full-width "Done" footer button. Everything edits LIVE (no save step — the
+   site's updateFilter-on-every-keystroke law) and "Done"/✕/backdrop/Escape
+   only close. The chip-specific settings the old editor carried stay wired in
+   the same visual language: Category, Style (filled/bordered/filled and
+   bordered + follow-category), "Include in pack", the ↺ follow-category colour
+   state and the base-badge Reset — every option the owner listed must keep
+   working. Delete keeps the Task-513/514 confirmation law. In the EMBED the
+   box is positioned dead-centre of the VISIBLE BAND (the confirm-dialog
+   band law, Task 521) since position:fixed inside the content-sized iframe is
+   pinned to the whole document. */
+let xedNode = null, xedKey = null, xedOpener = null, xedBadge = null, xedOrig = null, xedLookSel = 'matched', xedRO = null;
+/* The site's exact swatch row (BadgeColorControl: 10 presets, checkerboard
+   transparent, conic rainbow custom). 8-digit hexes are converted to the chip's
+   own colour vocabulary (opaque FF-alpha strips to 6 digits, 00-alpha = 'none'). */
+const XED_SWATCHES = ['#0B0B0B', '#1A1A1A', '#FFFFFF', '#FF858283', '#7C5CFF', '#00A8E1', '#84BD00', '#E50914', '#F7941D', '#00000000'];
+const xedSwatchVal = h => h === '#00000000' ? 'none' : (/^#[0-9a-fA-F]{8}$/.test(h) && h.slice(1, 3).toUpperCase() === 'FF' ? '#' + h.slice(3).toLowerCase() : h.toLowerCase());
+function xedIsTransparent(c) { return c === undefined || c === 'none'; } // undefined = follows category (renders through the palette the same way)
+const xedHex6 = c => /^#[0-9a-fA-F]{6}$/.test(c || '');
+function xedInputColorVal(b, k) { // the native <input type=color> wants a 6-digit hex
+  const v = b[k];
+  if (xedHex6(v)) return v;
+  const g = G(b.g);
+  return xedHex6(g[k]) ? g[k] : '#000000';
 }
+function xedSnapshot(b) { const s = {}; for (const k of ['fill', 'border', 'text', 'style', 'img']) if (b[k] !== undefined) s[k] = b[k]; return s; }
+function xedRestoreSnapshot(b, s) { for (const k of ['fill', 'border', 'text', 'style', 'img']) { if (s[k] === undefined) delete b[k]; else b[k] = s[k]; } }
+function xedLookFor(palette, gid) { return presetFor(palette, gid, 'default'); } // the badge under a pack palette, as designed
+
+/* the BadgeChip replica — the site renders every badge as a 34px (sm 26px)
+   rounded-[6px] pill: fill only in `filled` style, border only in `bordered`
+   style, text bold 13px (sm 12px), or the image logo with 2px 3px padding. */
+function xedChipEl(b, size) {
+  const r = resolve(b), u = previewImg(b), h = size === 'sm' ? 26 : 34;
+  const wrap = el('span', { className: 'xbadge' + (u ? ' has-img' : ''), title: b.n, style: {
+    height: h + 'px',
+    background: r.style.includes('filled') && r.fill !== 'none' ? r.fill : 'transparent',
+    borderColor: r.style.includes('bordered') && r.border !== 'none' ? r.border : 'transparent',
+    color: r.text,
+    padding: u ? '2px 3px' : '0 8px',
+  } });
+  if (u) wrap.append(el('img', { src: u, alt: b.n, style: { height: '100%', width: 'auto', maxWidth: '100%', objectFit: 'contain', display: 'block' }, loading: 'lazy', decoding: 'async' }));
+  else wrap.append(el('span', { style: { fontSize: size === 'sm' ? '12px' : '13px' } }, b.n));
+  return wrap;
+}
+/* the look cards always render the TEXT badge — a palette look is about the colours, and an
+   image-mode badge would otherwise show the same artwork under every look (nothing to pick). */
+function xedLookChipEl(b, colors, size) {
+  const h = size === 'sm' ? 26 : 34;
+  const filled = colors.style.includes('filled') && colors.fill !== 'none';
+  const bordered = colors.style.includes('bordered') && colors.border !== 'none';
+  return el('span', { className: 'xbadge', title: b.n, style: {
+    height: h + 'px', background: filled ? colors.fill : 'transparent',
+    borderColor: bordered ? colors.border : 'transparent', color: colors.text,
+    padding: '0 8px', maxWidth: '100%',
+  } }, el('span', { style: { fontSize: size === 'sm' ? '12px' : '13px' } }, b.n));
+}
+function xedLookCards() { // what the LOOKS grid shows for the current dropdown pick
+  const pals = Object.entries(PRESETS).filter(([k, p]) => !p.art && k !== 'custom' && k !== 'outline')
+    .map(([k, p]) => ({ key: k, label: p.label, colors: xedLookFor(p, xedBadge.g) }));
+  const original = { key: 'original', label: 'Original', restore: true };
+  if (xedLookSel === 'matched') return [original, ...pals];
+  return [original, ...pals.filter(p => p.key === xedLookSel)];
+}
+function xedVisuals(b) { const r = resolve(b); return { fill: r.fill, border: r.border, text: r.text, style: r.style }; }
+function xedSame(v1, v2) { return v1.fill === v2.fill && v1.border === v2.border && v1.text === v2.text && v1.style === v2.style; }
+function xedApplyLook(card) {
+  if (card.restore) xedRestoreSnapshot(xedBadge, xedOrig);
+  else { xedBadge.fill = card.colors.fill; xedBadge.border = card.colors.border; xedBadge.text = card.colors.text; xedBadge.style = card.colors.style; }
+  liveUpdate(); xedRepaint();
+}
+function xedRepaint() { // refresh the LIVE surfaces inside the open box (never rewrites a value the user is typing)
+  if (!xedNode || !xedBadge) return;
+  const chip = xedNode.querySelector('.xed-preview'); if (chip) chip.replaceChildren(xedChipEl(xedBadge, 'md'));
+  xedRepaintLooks();
+  xedRepaintStats();
+  for (const k of ['fill', 'border', 'text']) {
+    const row = xedNode.querySelector(`[data-xed-color="${k}"]`); if (!row) continue;
+    row.classList.toggle('inh', xedBadge[k] === undefined);
+    row.classList.toggle('none', xedBadge[k] === 'none');
+    const eff = row.querySelector('.xed-hex');
+    if (eff && document.activeElement !== eff) {
+      const g = G(xedBadge.g);
+      eff.placeholder = xedHex6(g[k]) ? g[k].toUpperCase() : 'follows category';
+      eff.value = xedBadge[k] === 'none' ? 'transparent' : (xedHex6(xedBadge[k]) ? xedBadge[k].toUpperCase() : '');
+    }
+  }
+  const st = xedNode.querySelector('[data-xed-style]');
+  if (st && document.activeElement !== st) st.value = xedBadge.style || '';
+}
+function xedRepaintStats() {
+  const stat = xedNode && xedNode.querySelector('.xed-stat'); if (!stat || !xedBadge) return;
+  const name = xedBadge.n.trim(), pat = xedBadge.p.trim();
+  if (!name || !pat) { stat.className = 'xed-stat'; stat.textContent = "Nuvio won't show this badge - it needs a name and a match pattern."; return; } // the site's own hint
+  const c = compile(pat);
+  if (c.err) { stat.className = 'xed-stat bad'; stat.textContent = 'Invalid pattern: ' + c.err; return; }
+  const lines = S.titles.split('\n').map(x => x.trim()).filter(Boolean);
+  const n = lines.filter(t => matches(xedBadge, t)).length;
+  stat.className = 'xed-stat'; stat.textContent = `Valid. Matches ${n} of ${lines.length} preview titles.`;
+}
+function xedRepaintLooks() {
+  const grid = xedNode && xedNode.querySelector('.xed-looks-grid'); if (!grid || !xedBadge) return;
+  const cur = xedVisuals(xedBadge);
+  grid.replaceChildren(...xedLookCards().map(card => {
+    const colors = card.restore ? xedVisuals({ ...xedBadge, ...xedOrig }) : card.colors;
+    const on = card.restore ? xedSame(cur, xedVisuals({ ...xedBadge, ...xedOrig })) : xedSame(cur, colors);
+    const btn = el('button', { className: 'xed-look' + (on ? ' on' : ''), type: 'button', title: card.restore ? 'Restore the look this badge opened with' : `Use the ${card.label} look`, onclick: () => { xedApplyLook(card); } },
+      el('span', { className: 'xed-look-chip' }, xedLookChipEl(xedBadge, colors, 'sm')),
+      el('span', { className: 'xed-look-label' }, card.label));
+    if (on) btn.append(el('span', { className: 'xed-look-check' }, el('span', { className: 'xed-look-check-svg', 'aria-hidden': 'true' })));
+    return btn;
+  }));
+}
+function xedColorRow(label, key, opts = {}) {
+  const row = el('div', { className: 'xed-row xed-color', 'data-xed-color': key });
+  row.append(el('label', { className: 'xed-lbl', textContent: label }));
+  const main = el('div', { className: 'xed-color-main' });
+  const inp = el('input', { type: 'color', value: xedInputColorVal(xedBadge, key), title: label, 'aria-label': label });
+  const hex = el('input', { type: 'text', className: 'xed-hex xed-in mono', spellcheck: false, 'aria-label': label + ' hex value' });
+  const syncHex = () => {
+    // inherited (↺) colours show the CATEGORY value as the placeholder — the field reads
+    // alive like the site's, while the value itself stays honestly empty until typed.
+    const g = G(xedBadge.g);
+    hex.placeholder = xedHex6(g[key]) ? g[key].toUpperCase() : 'follows category';
+    hex.value = xedBadge[key] === 'none' ? 'transparent' : (xedHex6(xedBadge[key]) ? xedBadge[key].toUpperCase() : '');
+  };
+  syncHex();
+  const setVal = v => {
+    if (v === 'none') xedBadge[key] = 'none';
+    else if (v === undefined) delete xedBadge[key];
+    else xedBadge[key] = v;
+    inp.value = xedInputColorVal(xedBadge, key);
+    if (key === 'fill' && xedIsTransparent(xedBadge[key]) && xedBadge.style !== 'bordered') xedBadge.style = 'bordered'; // the site's law: a transparent background flips the badge to bordered
+    row.classList.toggle('none', xedBadge[key] === 'none');
+    row.classList.toggle('inh', xedBadge[key] === undefined);
+    syncHex();
+    if (opts.flipsBg) { const st = xedNode && xedNode.querySelector('[data-xed-style]'); if (st && document.activeElement !== st) st.value = xedBadge.style || ''; }
+    xedRepaint(); liveUpdate();
+  };
+  inp.addEventListener('input', () => setVal(inp.value.toLowerCase()));
+  hex.addEventListener('input', () => {
+    const t = hex.value.trim().toLowerCase();
+    if (!t) return; // empty while typing — keep the last valid value
+    if (t === 'none' || t === 'transparent') return setVal('none');
+    const m = t.match(/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/);
+    if (!m) { hex.classList.add('bad'); return; }
+    hex.classList.remove('bad');
+    let h = m[1];
+    if (h.length === 3) h = h.split('').map(x => x + x).join('');
+    if (h.length === 8) { if (h.slice(0, 2) === '00') return setVal('none'); h = h.slice(2); } // AARRGGBB — chip's own import law
+    setVal('#' + h);
+  });
+  hex.addEventListener('blur', syncHex);
+  main.append(inp, hex);
+  row.append(main);
+  const dots = el('div', { className: 'xed-dots' });
+  dots.append(el('button', { className: 'xed-dot inh', type: 'button', textContent: '↺', title: 'Follow the category colour', 'aria-label': label + ': follow category', onclick: () => setVal(undefined) }));
+  for (const sw of XED_SWATCHES) {
+    const v = xedSwatchVal(sw);
+    const dot = el('button', { className: 'xed-dot' + (v === 'none' ? ' checker' : ''), type: 'button', title: sw === '#00000000' ? 'Transparent' : sw, 'aria-label': label + ': ' + (v === 'none' ? 'transparent' : sw), style: v === 'none' ? {} : { background: v }, onclick: () => setVal(v) });
+    dots.append(dot);
+  }
+  const custom = el('label', { className: 'xed-dot rainbow', title: 'Custom colour', 'aria-label': label + ': custom colour' });
+  const customInp = el('input', { type: 'color', value: xedInputColorVal(xedBadge, key), 'aria-label': label + ': custom colour' });
+  customInp.addEventListener('input', e => setVal(e.target.value.toLowerCase()));
+  custom.append(customInp);
+  dots.append(custom);
+  row.append(dots);
+  row.classList.toggle('none', xedBadge[key] === 'none');
+  row.classList.toggle('inh', xedBadge[key] === undefined);
+  return row;
+}
+function openBadgeEditor(b, opener) {
+  closeBadgeEditor();
+  xedBadge = b; xedOrig = xedSnapshot(b); xedLookSel = 'matched'; xedOpener = opener || (document.activeElement && document.activeElement.nodeType ? document.activeElement : null);
+  const box = el('section', { className: 'xed', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'xed-title' });
+  const title = el('h2', { id: 'xed-title', textContent: 'Editing: ' + b.n });
+  const head = el('header', { className: 'xed-head' },
+    el('div', { className: 'xed-head-txt' }, title, el('p', { className: 'xed-sub', textContent: "Adjust this badge's colors, logo, and match pattern." })),
+    el('button', { className: 'xed-x', type: 'button', 'aria-label': 'Close', onclick: () => closeBadgeEditor() }, '✕'));
+  const body = el('div', { className: 'xed-body' });
+  // LEFT — the live preview on the site's near-black surface + the LOOKS section
+  const left = el('div', { className: 'xed-left' },
+    el('div', { className: 'xed-preview' }, xedChipEl(b, 'md')),
+    el('div', { className: 'xed-looks' },
+      el('div', { className: 'xed-looks-head' },
+        el('span', { className: 'xed-looks-title', textContent: 'Looks' }),
+        (() => {
+          const pals = Object.entries(PRESETS).filter(([k, p]) => !p.art && k !== 'custom' && k !== 'outline');
+          const label = () => xedLookSel === 'matched' ? 'Matched looks' : (PRESETS[xedLookSel] ? PRESETS[xedLookSel].label : 'Matched looks');
+          const btn = el('button', { className: 'xed-looks-btn', type: 'button', 'aria-expanded': 'false' },
+            el('span', { textContent: label() }), el('span', { className: 'xed-chev', 'aria-hidden': 'true' }));
+          const menu = el('div', { className: 'xed-looks-menu', hidden: true },
+            el('div', { className: 'xed-menu-title', textContent: 'Looks' }),
+            el('button', { className: 'xed-menu-item', type: 'button', onclick: () => { xedLookSel = 'matched'; btn.firstChild.textContent = label(); menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); xedRepaintLooks(); } },
+              el('span', { textContent: 'Matched looks' }), el('span', { className: 'xed-count', textContent: String(pals.length) })),
+            pals.map(([k, p]) => {
+              const looks = new Set(S.groups.map(g => JSON.stringify(xedLookFor(p, g.id)))).size;
+              return el('button', { className: 'xed-menu-item' + (xedLookSel === k ? ' on' : ''), type: 'button', onclick: () => { xedLookSel = k; btn.firstChild.textContent = label(); menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); xedRepaintLooks(); } },
+                el('span', { textContent: p.label }), el('span', { className: 'xed-count', textContent: String(looks) }));
+            }));
+          const closeMenu = e => { if (!menu.hidden && !menu.contains(e.target) && !btn.contains(e.target)) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } };
+          btn.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; btn.setAttribute('aria-expanded', String(!menu.hidden)); });
+          box.addEventListener('click', closeMenu);
+          return el('div', { className: 'xed-looks-pick' }, btn, menu);
+        })()),
+      el('div', { className: 'xed-looks-grid' })));
+  // RIGHT — the form (the site's exact row order, then the chip-specific rows)
+  const right = el('div', { className: 'xed-right' });
+  const nameIn = el('input', { type: 'text', className: 'xed-in', value: b.n, spellcheck: false, 'aria-label': 'Name', maxlength: '120' });
+  nameIn.addEventListener('input', () => { b.n = nameIn.value; title.textContent = 'Editing: ' + b.n; liveUpdate(); xedRepaintStats(); });
+  const imgIn = el('input', { type: 'url', className: 'xed-in mono', value: b.img || '', spellcheck: false, placeholder: 'Leave blank for a text badge', 'aria-label': 'Image URL' });
+  imgIn.addEventListener('input', () => { b.img = imgIn.value.trim() || undefined; liveUpdate(); });
+  const patIn = el('input', { type: 'text', className: 'xed-in mono', value: b.p, spellcheck: false, 'aria-label': 'Match pattern (regex)' });
+  patIn.addEventListener('input', () => { b.p = patIn.value; xedRepaintStats(); liveUpdate(); });
+  const stat = el('p', { className: 'xed-stat' });
+  const grp = el('select', { className: 'xed-in', 'aria-label': 'Category' }, S.groups.map(g => el('option', { value: g.id, textContent: g.name, selected: g.id === b.g })));
+  grp.addEventListener('change', () => { b.g = grp.value; G(b.g).open = true; renderCatalog(); xedRepaint(); liveUpdate(); });
+  const styleSel = el('select', { className: 'xed-in', 'aria-label': 'Tag style', 'data-xed-style': '1' },
+    el('option', { value: '', textContent: 'Follow category' }),
+    STYLES.map(st => el('option', { value: st, textContent: st, selected: b.style === st })));
+  styleSel.addEventListener('change', () => { if (styleSel.value) b.style = styleSel.value; else delete b.style; xedRepaint(); liveUpdate(); });
+  right.append(
+    el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Name' }), nameIn),
+    el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Image URL' }), imgIn),
+    el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Match pattern (regex)' }), patIn, stat),
+    xedColorRow('Background', 'fill', { flipsBg: true }),
+    xedColorRow('Border', 'border'),
+    xedColorRow('Text', 'text'),
+    el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Category' }), grp),
+    el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Style' }), styleSel));
+  const inc = el('input', { type: 'checkbox', checked: b.on, 'aria-label': 'Include in pack' });
+  inc.addEventListener('change', () => { b.on = inc.checked; renderCatalog(); liveUpdate(); });
+  right.append(el('label', { className: 'xed-chk' }, inc, el('span', null, 'Include in pack')));
+  const actions = el('div', { className: 'xed-actions' },
+    el('button', { className: 'xed-btn', type: 'button', onclick: () => { dupBadge(b); closeBadgeEditor(); } }, xSvg(XED_COPY, 14), 'Duplicate'),
+    b.base ? null : el('button', { className: 'xed-btn destructive', type: 'button', onclick: ev => {
+      confirmDialog({
+        title: 'Delete badge?',
+        copy: `"${b.n}" will be removed from your badge pack. This cannot be undone.`,
+        action: 'Delete', btn: ev.currentTarget, fn: () => { closeBadgeEditor(); delBadge(b); },
+      });
+    } }, xSvg(XED_TRASH, 14), 'Delete'),
+    b.base ? el('button', { className: 'xed-btn', type: 'button', onclick: () => { resetBadge(b); xedOrig = xedSnapshot(b); xedRepaint(); } }, 'Reset') : null);
+  right.append(actions);
+  body.append(left, right);
+  const foot = el('footer', { className: 'xed-foot' },
+    el('button', { className: 'xed-done', type: 'button', textContent: 'Done', onclick: () => closeBadgeEditor() }));
+  box.append(head, body, foot);
+  const bd = el('div', { className: 'xed-backdrop', onclick: e => { if (e.target === bd) closeBadgeEditor(); } }, box);
+  xedNode = bd;
+  document.body.append(bd);
+  // The band law (embed): dead-centre of the VISIBLE band, clamped — same
+  // presentation as the Reset dialogs (Task 521), because position:fixed inside
+  // the content-sized iframe is pinned to the whole document.
+  const band = typeof window.chipBand === 'function' ? window.chipBand() : null;
+  if (band) {
+    box.classList.add('abs');
+    const maxH = Math.max(240, band.height - 16);
+    box.style.maxHeight = Math.round(maxH) + 'px';
+    // Centre in the VISIBLE band, clamped into band ∩ document — re-placed whenever the
+    // box itself resizes (fonts/images settle after the first paint) or the band moves:
+    // the first measurement alone went stale and the sheet's bottom overflowed the band.
+    const place = () => {
+      const b2 = (typeof window.chipBand === 'function' ? window.chipBand() : null) || band;
+      const dh = box.offsetHeight || 320;
+      const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
+      const bandBottom = Math.min(b2.top + b2.height, bodyBottom);
+      let top = b2.top + Math.max(8, (b2.height - dh) / 2);
+      top = Math.min(top, bandBottom - dh - 8);
+      top = Math.max(b2.top + 8, top);
+      box.style.top = Math.round(top) + 'px';
+    };
+    place();
+    if (typeof ResizeObserver === 'function') { try { xedRO = new ResizeObserver(place); xedRO.observe(box); } catch (e) { xedRO = null; } }
+    setTimeout(place, 80);
+    setTimeout(place, 400);
+  }
+  xedRepaint();
+  xedKey = e => {
+    // A confirm dialog (Delete) sits ON TOP of this box — while it is open its own
+    // window-level key handler owns Escape and Tab; this box must not react.
+    if (dlgNode) return;
+    if (e.key === 'Escape') { closeBadgeEditor(); return; }
+    if (e.key !== 'Tab' || !xedNode) return;
+    const f = [...xedNode.querySelectorAll('button,input,select,textarea')].filter(n => !n.disabled);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (!xedNode.contains(document.activeElement)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  addEventListener('keydown', xedKey);
+  setTimeout(() => { try { nameIn.focus(); nameIn.select(); } catch (e) { /* detached */ } }, 0);
+}
+function closeBadgeEditor() {
+  if (xedKey) { removeEventListener('keydown', xedKey); xedKey = null; }
+  if (xedRO) { try { xedRO.disconnect(); } catch (e) { /* detached */ } xedRO = null; }
+  if (xedNode) { xedNode.remove(); xedNode = null; }
+  xedBadge = null; xedOrig = null;
+  // Task 519 focus law: hand focus BACK to the control that opened the box. The catalog
+  // re-renders BEFORE the box opens (the ✎ handler), so the captured opener can be a
+  // detached node — fall through to the live row's own ✎ (or the + ADD button).
+  if (xedOpener && xedOpener.isConnected) { try { xedOpener.focus(); } catch (e) { /* detached */ } }
+  else if (S.sel) { try { const row = document.querySelector(`.brow[data-id="${CSS.escape(S.sel)}"] .sq[title="Edit"]`); if (row) row.focus(); } catch (e) { /* detached */ } }
+  xedOpener = null;
+}
+
 
 function uid() { return 'c-' + Math.random().toString(36).slice(2, 8); }
 function newBadgeIn(g) {
   // Task 514: the per-catalogue + ADD path — the badge is born in THIS category (the group is
-  // opened if needed) and the editor below opens straight onto it.
+  // opened if needed). Task 529: it opens straight into the Xperience editor BOX.
   const b = { id: uid(), g: g.id, n: 'NEW', p: '(?i)\\bnew\\b', on: true, base: false };
   S.badges.push(b); S.sel = b.id; g.open = true;
-  renderAll(); save(); jumpToEditor();
+  renderAll(); save();
+  openBadgeEditor(B(b.id), null);
 }
 function newCatalogue() {
   // Task 514 (owner: "change the add custom badge to add new catalogue and create a new
@@ -610,7 +897,9 @@ function newCatalogue() {
   else if (node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 function dupBadge(b) {
-  const c = { ...b, id: uid(), base: false, n: b.n + ' 2' };
+  // Task 529: the copy naming follows the site's duplicateFilter law ("{name} copy"),
+  // inserted after the original and selected — the editor box then closes onto the list.
+  const c = { ...b, id: uid(), base: false, n: b.n + ' copy' };
   S.badges.splice(S.badges.indexOf(b) + 1, 0, c); S.sel = c.id; G(c.g).open = true;
   renderAll(); save();
 }
@@ -699,6 +988,20 @@ function attachSwipe(slider) {
     if (card.dataset.swipeSup) { e.stopPropagation(); e.preventDefault(); }
   }, true);
 }
+/* Task 529: inline SVG builders for the editor box's action icons — the site draws the
+   lucide copy + trash glyphs on its Duplicate/Delete buttons; unicode emoji would render
+   coloured and out of place. Two rounded rects (copy) and the trash-2 paths. */
+const XED_COPY = ['M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1', 'M9 9h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z'];
+const XED_TRASH = ['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2', 'M10 11v6', 'M14 11v6'];
+function xSvg(paths, size) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const s = document.createElementNS(ns, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('width', size || 14); s.setAttribute('height', size || 14);
+  s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '2');
+  s.setAttribute('stroke-linecap', 'round'); s.setAttribute('stroke-linejoin', 'round'); s.setAttribute('aria-hidden', 'true');
+  for (const d of paths) { const p = document.createElementNS(ns, 'path'); p.setAttribute('d', d); s.append(p); }
+  return s;
+}
 /* Task 514 (owner: "Use the same remove option that you have used in formatter saved sections
    for saved formats with confirmation as well — its not showing confirm delete"): the two-tap
    arm + toast from Task 513 was INVISIBLE in the embed — the toast is position:fixed at the
@@ -783,16 +1086,6 @@ function confirmDialog(opts) {
 }
 function confirmDelete(label, btn, fn) {
   confirmDialog({ title: 'Delete badge?', copy: `"${label}" will be removed from your badge pack. This cannot be undone.`, action: 'Delete', btn, fn });
-}
-function jumpToEditor() {
-  // Task 513/514: the embed is CONTENT-SIZED (the outer configuration page scrolls, there is no
-  // internal scroll left to jump inside), so a framed editor jump is forwarded to the parent
-  // (phoenix-badge-anchor). Standalone visits scrollIntoView at every width now — with the
-  // editor and preview inside the Badges tab (single column) there is no sticky side panel to
-  // lean on anymore.
-  const ed = $('#editor'); if (!ed) return;
-  if (window.parent !== window) { try { const z = (typeof window.chipZoom === 'function') ? window.chipZoom() : 1; window.parent.postMessage({ type: 'phoenix-badge-anchor', id: 'editor', top: (ed.getBoundingClientRect().top + window.scrollY) * z }, '*'); } catch (e) { /* parent gone */ } }
-  else ed.scrollIntoView();
 }
 function resetBadge(b) {
   const d = C.badges.find(x => x.id === b.id); if (!d) return;
@@ -1136,7 +1429,7 @@ async function downloadArt() {
   msg(`Downloaded ${files.length} PNG files. Unzip into your repo's badges/ folder so they sit at badges/custom/.`);
 }
 
-function renderAll() { renderPacks(); renderBorrow(); renderStyle(); renderCatalog(); renderEditor(); renderPreview(); renderExport(); }
+function renderAll() { renderPacks(); renderBorrow(); renderStyle(); renderCatalog(); renderPreview(); renderExport(); }
 
 /* ---------- import ---------- */
 function importPack(data) {
@@ -1511,11 +1804,11 @@ function wire() {
     try { const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status); tryImport(await r.text()); }
     catch (e) { msg('Could not load that URL (' + e.message + '). Some hosts block browser requests. Paste the JSON instead.', true); }
   });
-  document.querySelectorAll('#mode button').forEach(b => b.addEventListener('click', () => { S.mode = b.dataset.mode; renderStyle(); renderCatalog(); renderEditor(); renderPreview(); renderExport(); save(); }));
+  document.querySelectorAll('#mode button').forEach(b => b.addEventListener('click', () => { S.mode = b.dataset.mode; renderStyle(); renderCatalog(); renderPreview(); renderExport(); save(); }));
   const nr = () => { $('#nround').checked = !!S.nround; $('#cards').classList.toggle('nround', !!S.nround); };
   nr(); $('#nround').addEventListener('change', e => { S.nround = e.target.checked; nr(); save(); });
-  document.querySelectorAll('#corners button').forEach(b => b.addEventListener('click', () => { S.corners = b.dataset.c; renderStyle(); renderPresets(); renderCatalog(); renderEditor(); renderPreview(); renderExport(); save(); }));
-  $('#theme').addEventListener('change', e => { S.theme = e.target.value; renderPreview(); renderCatalog(); renderEditor(); renderExport(); save(); });
+  document.querySelectorAll('#corners button').forEach(b => b.addEventListener('click', () => { S.corners = b.dataset.c; renderStyle(); renderPresets(); renderCatalog(); renderPreview(); renderExport(); save(); }));
+  $('#theme').addEventListener('change', e => { S.theme = e.target.value; renderPreview(); renderCatalog(); renderExport(); save(); });
   $('#base').addEventListener('input', e => { S.base = e.target.value.trim(); renderExport(); save(); });
   $('#search').addEventListener('input', e => { S.q = e.target.value; scheduleCatalog(); }); // Task 519: keystroke-coalesced rebuild
   $('#btn-all').addEventListener('click', () => { S.badges.forEach(b => b.on = true); afterToggle(); });
@@ -1524,7 +1817,7 @@ function wire() {
   // Task 514: the section tabs (Start / Style / Badges / Export) — same pattern as the
   // formatter section's editor/saved/preview tabs.
   document.querySelectorAll('.sub.tabs button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
-  $('#titles').addEventListener('input', e => { S.titles = e.target.value; renderPreview(); renderExport(); renderEditor(); save(); });
+  $('#titles').addEventListener('input', e => { S.titles = e.target.value; renderPreview(); renderExport(); xedRepaintStats(); save(); });
   $('#btn-copy').addEventListener('click', async () => { flushLive(); await ensurePngs(); msg(await copyText($('#out').value) ? 'Copied the pack JSON.' : 'Copy failed. Select the text and copy it manually.', false); });
   $('#btn-download').addEventListener('click', async () => {
     flushLive(); // Task 519: same rendered-export law as Copy/publish

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="27">
+<html lang="en" data-v="28">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -39,8 +39,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=27"></script>
-<link rel="stylesheet" href="style.css?v=27">
+<script src="embed-bridge.js?v=28"></script>
+<link rel="stylesheet" href="style.css?v=28">
 </head>
 <body>
 
@@ -182,19 +182,23 @@
         <button class="btn" id="btn-all">All on</button>
         <button class="btn" id="btn-none">All off</button>
       </div>
-      <p class="hint"><span id="count"></span> Use ✎ to edit a badge in the editor below, ✕ to delete it (it asks first), and + ADD on a category to add your own badge. Swipe a category left to delete it. Order here is the order badges appear in.</p>
+      <p class="hint"><span id="count"></span> Use ✎ to edit a badge in the editor box that opens, ✕ to delete it (it asks first), and + ADD on a category to add your own badge. Swipe a category left to delete it. Order here is the order badges appear in.</p>
       <div id="catalog"></div>
       <button class="btn" id="btn-new">+ New catalogue</button>
       <!-- Task 518: the Task-517 end-of-tab Reset block is GONE — the Reset moved to the
            heading row at the top of this tab (see .badges-head above). -->
     </section>
 
-    <!-- Task 514 (owner: its own tabs like the formatter section — the badges editor lives
-         INSIDE the Badges tab, with the Preview at the END of the Badges tab, not on Export). -->
-    <section id="editor" class="sec" hidden>
-      <h2>Badge editor</h2>
-      <div id="editor-body"></div>
-    </section>
+    <!-- Task 529 (owner: "when user try to edit existing or new badges, make it open as a box
+         same like in this xperience website … make it same to same without changing and
+         modifying anything from this website only for badge editor"): the inline "Badge
+         editor" section that used to live here is GONE — ✎ and + ADD now open the
+         xperience-app.com badge editor as a MODAL BOX (chip/app.js openBadgeEditor), a
+         same-to-same recreation of the site's own editor dialog: "Editing: {name}" header,
+         live preview on the near-black surface, the LOOKS section with the "Matched looks"
+         dropdown and look cards, Name / Image URL / Match pattern (regex) / Background /
+         Border / Text with the site's swatch-picker rows, Duplicate + Delete, and the
+         full-width "Done" footer. Nothing else on this page moved. -->
 
     <section id="preview" class="sec" hidden>
       <h2>Preview</h2>
@@ -297,7 +301,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=27"></script>
-<script src="app.js?v=27"></script>
+<script src="catalog.js?v=28"></script>
+<script src="app.js?v=28"></script>
 </body>
 </html>

@@ -101,8 +101,11 @@ const WandIcon = (p) => _ic(["m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 
 const FilterIcon = (p) => _ic(["M22 3H2l8 9.46V19l4 2v-8.54L22 3z"], p);
 const Settings2 = (p) => _ic(["M20 7H4", "M20 12H4", "M20 17H4"], p);
 const CaptionsIcon = (p) => _ic(["M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M7 15h4m4 0h2M7 11h2m4 0h4"], p);
-// Task 510: the Stream Badges tab (lucide "badge" — the scalloped badge shape).
-const BadgeIcon = (p) => _ic(["M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"], p);
+// Task 529 (owner: "Also use same badge logo for our stream badge section"): the Stream
+// Badges tab now wears the SAME badge glyph xperience-app.com uses for its Badges section —
+// lucide "tags" (the two overlapping tags + dot), replacing the old scalloped lucide
+// "badge" shape. Paths are the site's own (Xperience sidebar + bottom-nav Badges item).
+const BadgeIcon = (p) => _ic(["M13.172 2a2 2 0 0 1 1.414.586l6.71 6.71a2.4 2.4 0 0 1 0 3.408l-4.592 4.592a2.4 2.4 0 0 1-3.408 0l-6.71-6.71A2 2 0 0 1 6 9.172V3a1 1 0 0 1 1-1z", "M2 7v6.172a2 2 0 0 0 .586 1.414l6.71 6.71a2.4 2.4 0 0 0 3.191.193", "M10 6.5a.5.5 0 1 0 1 0 .5.5 0 1 0 -1 0"], p);
 // Task 318: Source credentials section icon (lucide "key-round").
 const KeyRound = (p) => _ic(["M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z", "M16.5 7.5a.5.5 0 0 1 0 1"], p);
 // Task 267: subsource-reference control icons (Hearing Impairment / Platform).
