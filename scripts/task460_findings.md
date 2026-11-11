@@ -17,7 +17,7 @@
 
 ## Source dir reality
 - Files present: MoviesDriveV2.js, MoviesHuntV2.js, Peckle.js, VegaMovies.js, VegaMoviesNew.js (83 files in src/source/, manifest = 80 sources).
-- Screenshot evidence: PenguPlay shows Moana2026 via 2Peckle (4K WEB-DL 27.9Mbps 22.45GB) + 4KHDHub R2 (REMUX 52.9Mbps 42.49GB, WEB-DL 31.0Mbps 24.9GB) → 2peckle + 4khdhub DO have the title upstream with 4K.
+- Screenshot evidence: the reference addon shows Moana2026 via 2Peckle (4K WEB-DL 27.9Mbps 22.45GB) + 4KHDHub R2 (REMUX 52.9Mbps 42.49GB, WEB-DL 31.0Mbps 24.9GB) → 2peckle + 4khdhub DO have the title upstream with 4K.
 - Our PhoeniX screenshot shows 4K cards from 4khdhub-class servers (CineWave R2 / 4KHDHub FSL / KatDrama FSL) — matches fourkhdhubone/hdhub4uv2 classes.
 
 ## Remaining task list (user's message)
@@ -48,4 +48,4 @@ K: badge gist compatibility + speed: https://gist.githubusercontent.com/SaugatXt
 
 ## 2PECKLE STATUS (Tasks G/H)
 - Production peckle: 9 cards Moana 2026 incl. 2160p DV (7.2GB) + Original (22.45GB) — 4K IS returned.
-- Meta gap: codec/sourceType parse from fileName exists but Moana filenames lack markers → empty. Honest additions possible: bitrate estimate from bytes+runtime (PenguPlay shows ~27.9Mbps = bytes×8/duration).
+- Meta gap: codec/sourceType parse from fileName exists but Moana filenames lack markers → empty. Honest additions possible: bitrate estimate from bytes+runtime (the reference addon shows ~27.9Mbps = bytes×8/duration).

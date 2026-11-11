@@ -23,7 +23,7 @@ t('no cursor picker previews', (await page.locator('.cur-pick').count()) === 0);
 
 // served JS carries the r32 markers + NOT the r31 engine markers
 const js = await (await fetch(`${base}/public/configure.js?v=243`)).text();
-t('served js: r32 removal markers', js.includes('PENGU-PARITY REVERSED') && js.includes('r32: snow*/cur* keys are DROPPED'));
+t('served js: r32 removal markers', js.includes('PARITY REVERSED') && js.includes('r32: snow*/cur* keys are DROPPED'));
 t('served js: cursor engine gone', !js.includes('CURSOR_SVGS') && !js.includes("getElementById(\"look-cur\")"));
 t('served js: snow engine gone', !js.includes('look-snow') && !js.includes('SNOW ENGINE'));
 t('served js: gesture-first copy path', js.includes('GESTURE-FIRST') && js.includes('long-press the selected URL'));

@@ -22,7 +22,7 @@
 //      525 wire shape) lights the badges FROM THE FILENAME CANDIDATE ALONE —
 //      name/title/description removed — i.e. with NO format template at all.
 //   C. REAL production release filenames (the 2Peckle cards the owner
-//      compared against PenguPlay) light their badges through the same path.
+//      compared against the reference AIOStreams-class addon) light their badges through the same path.
 //   D. HONEST VOID: hash/technical filenames stamp nothing and can light no
 //      badge (nothing invented).
 //   E. `--fixture <file>` mode: badge-battery over a fetched /stream JSON
@@ -134,7 +134,7 @@ ok('B2: full candidate set lights the 7.1 channel badge off the real filename gr
 });
 
 // ── C. the REAL production 2Peckle filenames the owner compared ──
-console.log('C. real production release filenames (the 2Peckle vs PenguPlay comparison)');
+console.log('C. real production release filenames (the 2Peckle vs reference-addon comparison)');
 const peckleReal = {
   name: '🐦‍🔥 2Peckle · 4K · PhoeniX',
   title: 'Moana (2026)',

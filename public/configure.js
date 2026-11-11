@@ -550,7 +550,7 @@ const LOOK_DEFAULTS = {
   hue: 219, sat: 100, lit: 83, shift: 40, font: "phoenix", fs: 100,
   surf: "solid", rad: 10, dens: "cozy",
   aur: 0, anim: "none", animSpd: 100, glow: false,
-  // r31 PENGU-PARITY REVERSED (r32): the r24 build note "No snow, no cursor"
+  // r31 PARITY REVERSED (r32): the r24 build note "No snow, no cursor"
   // was the user's OWN standing exclusion — Task 292's parity batch added the
   // two cards anyway, the user corrected it ("if i said earlier don't add
   // some of the specific sections then don't add"), and r32 removes them
@@ -7902,7 +7902,7 @@ function App() {
         window.setTimeout(() => { if (!settled.v) manualFallback(); }, 2000);
       }).catch(() => finish("Tap the button again to copy", 2200));
     };
-    // Pengu.uk pattern for the ANONYMOUS path only: on mobile Safari/Chrome
+    // Reference-site pattern for the ANONYMOUS path only: on mobile Safari/Chrome
     // any await between the click and clipboard.writeText drops the user
     // activation. Passing a PROMISE into ClipboardItem is the documented
     // workaround — write() itself runs synchronously in the click handler

@@ -3836,6 +3836,34 @@ export class StreamResolver {
         str300(urlResult.meta?.filename) ||
         str300(urlResult.meta?.releaseName) ||
         str300(derivedTitleFilename);
+      // Task 527 — the wire DESCRIPTION channel (owner: "not only 7.1, all
+      // other 6.1, 5.1, 2 and other also not working … check for all kinds of
+      // badges top to bottom end to end"). Fresh-production census after the
+      // Task 526 fix: the filename candidate lights 7.1/5.1/HYBRID/REMUX in
+      // the badge engine, BUT the wire still shipped description: 0/138 cards
+      // — while AIOStreams-class addons (the reference wire the owner
+      // compares against) ship a grammar-bearing
+      // description on EVERY stream (their default description template is
+      // the release text; their own getFilename reads
+      // "stream.description || stream.title" FIRST). Two gaps close at once:
+      // (a) app builds whose badge candidate set predates the
+      // behaviorHints.filename channel still read description — the classic
+      // Stremio info field every client parses — so the release grammar now
+      // reaches them; (b) apps that RENDER the description line show the
+      // card's real release text (the metadata parity the owner asked for).
+      // The stamp is the SAME honest value the filename channel carries —
+      // meta.filename → meta.releaseName → the card's own parse text, site
+      // separators preserved ('TrueHD Atmos 7.1' / 'DDP5.1' match the
+      // codec-adjacent channel patterns), 300 cap, honest-void guarded
+      // (wireFilename empty → nothing stamped, nothing invented). Client
+      // safety measured: Nuvio's indexer derivation reads
+      // behaviorHints.indexer first and falls back to a LEADING-EMOJI scan
+      // of description — the stamped text carries no leading emoji (the
+      // derivation above trims them), so the fallback verdict is unchanged;
+      // Stremio renders description as the stream info line (additive, was
+      // empty); Nuvio dedupes identical candidates, so for builds that DO
+      // read the filename channel the wire is byte-neutral.
+      const wireDescription = wireFilename;
       // Task 526 — the SIZE channel must be an INTEGER. NuvioMobile
       // StreamParser.kt decodes behaviorHints.videoSize as a Kotlin Long
       // (`longOrNull ?: contentOrNull.toLongOrNull()`); a fractional JSON
@@ -3853,6 +3881,13 @@ export class StreamResolver {
         ...(urlResult.isExternal ? { externalUrl: finalUrl.href } : { url: finalUrl.href }),
         name: builtName,
         title: builtTitle,
+        // Task 527 — the wire description channel: the card's own
+        // grammar-bearing release text (the SAME honest value the
+        // behaviorHints.filename channel carries — see the derivation
+        // above). Parsed by every Stremio-compatible client as the classic
+        // stream info field and a first-class badge candidate in the app's
+        // badge engine; honest-void guarded (empty → key absent).
+        ...(wireDescription && { description: wireDescription }),
         // Task 147: exact per-source attribution for end-to-end audits — the
         // display name/title lines are provider-formatted and often omit the
         // source label entirely, which made every per-source census
