@@ -82,12 +82,23 @@ function getCookieCandidates(ctx) {
 }
 
 // Parse size string to bytes
+// Task 526: Math.round — the GB→bytes multiplication of a decimal listing
+// size (22.45 GB → 24105503948.8) produced a FRACTIONAL byte count that
+// Nuvio's wire decode cannot read: StreamParser.kt reads behaviorHints
+// .videoSize as a Kotlin Long (`longOrNull ?: contentOrNull.toLongOrNull()`
+// — "24105503948.8".toLongOrNull() is null), so every float-size card lost
+// the app's native SIZE badge while integer-size cards rendered it (the
+// owner's IMG_5530: 2Peckle 22.45GB card badgeless, UHDMovies 20.73GB card
+// badge intact — same app, same wire path). Bytes are integers by definition.
 function parseSize(s) {
   if (!s) return undefined;
   const m = String(s).match(/([\d.]+)\s*(GB|MB)/i);
   if (!m) return undefined;
   const val = parseFloat(m[1]);
-  return m[2].toUpperCase() === 'GB' ? val * 1024 * 1024 * 1024 : val * 1024 * 1024;
+  if (isNaN(val)) return undefined;
+  return m[2].toUpperCase() === 'GB'
+    ? Math.round(val * 1024 * 1024 * 1024)
+    : Math.round(val * 1024 * 1024);
 }
 
 // Parse quality string to height

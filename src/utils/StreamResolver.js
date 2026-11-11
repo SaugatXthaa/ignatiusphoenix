@@ -821,6 +821,12 @@ export function enrichMeta(urlResult) {
   }
 
   // 7. Parse file size from title if not in meta
+  // Task 526: Math.round — the GB→bytes multiplication of a decimal size
+  // ("6.7 GB" → 7199144341.9…) produced a FRACTIONAL byte count; Nuvio's
+  // StreamParser reads behaviorHints.videoSize as a Kotlin Long and a float
+  // JSON number decodes to null (`"…8".toLongOrNull()` fails), killing the
+  // app's native SIZE badge on every decimal-listing card. Bytes are
+  // integers by definition — same law as the Task 526 Peckle parseSize fix.
   if (!meta.bytes) {
     // Match patterns like "6.7 GB", "900 MB", "1.2GB", "[410 MB]", "31.4GB",
     // plus the KiB-style spellings release tools emit ("1.4 GiB", "800MiB").
@@ -829,8 +835,8 @@ export function enrichMeta(urlResult) {
       const val = parseFloat(sizeMatch[1]);
       const unit = sizeMatch[2].toUpperCase();
       meta.bytes = unit.startsWith('G')
-        ? val * 1024 * 1024 * 1024
-        : val * 1024 * 1024;
+        ? Math.round(val * 1024 * 1024 * 1024)
+        : Math.round(val * 1024 * 1024);
     }
   }
 
@@ -3790,15 +3796,59 @@ export class StreamResolver {
       // meta.releaseName, STR semantics, 300 cap) — no drift between what
       // a template renders and what badges match; cards whose release
       // channel is the honest void (hash/technical URLs — the Task 524
-      // guards) keep no filename and nothing is invented. Zero added
-      // latency: one sync field read at card assembly.
+      // guards) invent NOTHING. Zero added latency: one sync field read
+      // at card assembly. (Task 526 refines the honest-void arm below:
+      // the card's OWN release text — never invented — completes the
+      // chain, AIOStreams getFilename semantics.)
       const str300 = (v) => {
         if (v === undefined || v === null) return '';
         const s = String(v);
         return s.length ? s.slice(0, 300) : '';
       };
+      // Task 526 — the reference's full filename chain. AIOStreams
+      // getFilename (parser/streams.ts) does NOT stop at the addon-provided
+      // filename: when the stream carries none, it DERIVES one from the
+      // card's own text ("stream.description || stream.title", best
+      // grammar-bearing line, leading emoji trimmed) and stamps THAT — so
+      // every reference stream ships a grammar-bearing filename channel even
+      // when the URL is a signed/grammar-void direct file. We stopped at
+      // meta.releaseName (the Task 524 URL-filename guard), so the
+      // uhdmovies-class cards (googleusercontent signed URLs — the honest
+      // void) shipped NO filename and their only badge candidates were the
+      // middle-dot rendered title — where the gist's codec-adjacent patterns
+      // (ch-71: `(codec)[\s._-]*[7-8][. ][01]`, the owner's measured 7.1
+      // filter) can never match (`TrueHD · 7.1` breaks adjacency at the
+      // U+00B7). The card's RAW meta.title — the scraper's own release text
+      // the parse consumed — preserves the site's own separators ("TrueHD
+      // Atmos 7.1" matches ch-71) and every other real token; matching on it
+      // lights exactly the badges the release text honestly carries, the
+      // same set AIOStreams lights on the SAME sources. Nothing invented:
+      // the text is the card's own parse-and-display source, and the
+      // leading-emoji trim is AIOStreams' own derivation rule. Display is
+      // untouched (behaviorHints.filename is match-only in Nuvio —
+      // StreamBadgeRules candidates + FilenameEpisodeMatcher — never
+      // rendered) and Stremio ignores the key.
+      const derivedTitleFilename =
+        typeof urlResult.meta?.title === 'string'
+          ? urlResult.meta.title.replace(/^\p{Emoji_Presentation}+/gu, '').trim()
+          : '';
       const wireFilename =
-        str300(urlResult.meta?.filename) || str300(urlResult.meta?.releaseName);
+        str300(urlResult.meta?.filename) ||
+        str300(urlResult.meta?.releaseName) ||
+        str300(derivedTitleFilename);
+      // Task 526 — the SIZE channel must be an INTEGER. NuvioMobile
+      // StreamParser.kt decodes behaviorHints.videoSize as a Kotlin Long
+      // (`longOrNull ?: contentOrNull.toLongOrNull()`); a fractional JSON
+      // number (the 2Peckle 22.45 GB → 24105503948.8 class) decodes to null
+      // and StreamBadgeChip's size badge (`videoSize ?: return`) silently
+      // disappears while every integer-size card renders it (owner's
+      // IMG_5530: same app, same wire path, 2Peckle badgeless / UHDMovies
+      // intact). The parse-side sources are rounded at their writers (Task
+      // 526: Peckle parseSize, enrichMeta §7); this round at the ONE wire
+      // writer covers any remaining float producer. NaN-safe: only finite
+      // numbers stamp.
+      const wireBytes = urlResult.meta?.bytes;
+      const wireVideoSize = Number.isFinite(wireBytes) ? Math.round(wireBytes) : null;
       const stream = {
         ...(urlResult.isExternal ? { externalUrl: finalUrl.href } : { url: finalUrl.href }),
         name: builtName,
@@ -3815,7 +3865,7 @@ export class StreamResolver {
             notWebReady: true,
             proxyHeaders: { request: urlResult.requestHeaders },
           }),
-          ...(urlResult.meta?.bytes && { videoSize: urlResult.meta.bytes }),
+          ...(wireVideoSize && { videoSize: wireVideoSize }),
           // Task 370: the derived server identity rides behaviorHints.indexer
           // — the ONE structured string channel AIOStreams reads from an
           // external addon (parser/streams.ts getIndexer:
@@ -3828,7 +3878,19 @@ export class StreamResolver {
           // (formatter.deriveServerIdentity) — no drift. Stremio ignores the
           // extra key; AIOStreams' keyword matching may see it, which is the
           // same class as its native indexer labels.
-          ...(wireServer && { indexer: wireServer }),
+          // Task 526 — suppress the indexer stamp when the derived server
+          // identity IS the source's own label: the owner's IMG_5530 2Peckle
+          // card rendered Nuvio's "Source {addonName} {indexer}" line as the
+          // doubled "Source 2Peckle 2Peckle" (indexer "2Peckle" + addon name
+          // "2Peckle"), while KatDrama's real server (FSL ≠ KatDrama) rendered
+          // correctly as "Source KatDrama FSL". The stamp exists to surface a
+          // DIFFERENT server identity (FSL / Pixeldrain / Mega / HubCloud);
+          // when the funnel's own label won, the addon name already displays
+          // the same string — the duplicate carries zero information on any
+          // client. Real server identities are untouched.
+          ...(wireServer
+            && String(wireServer).toLowerCase() !== String(urlResult.meta?.sourceLabel || '').toLowerCase()
+            && { indexer: wireServer }),
           // Task 525 — the template-independent badge channel (see the
           // derivation above): Nuvio's badge engine matches release
           // grammar straight off the real filename, no format template
