@@ -311,6 +311,37 @@ const openEditor = async (page) => {
   await ctx.close();
 }
 
+// ---------- E. THEME QUARANTINE (the production user-path catch): with a parent theme
+// active (html[data-look] + --chipHead), the theme's h2/radius laws must NOT reach the
+// editor box — the title stays Space Grotesk and the radii stay the site's ----------
+{
+  const ctx = await browser.newContext({ viewport: { width: 900, height: 700 } });
+  const page = await ctx.newPage();
+  watch(page, 'E');
+  await page.goto(BASE + '/chip/', { waitUntil: 'networkidle' });
+  await page.evaluate(() => {
+    document.documentElement.dataset.look = 'on';
+    document.documentElement.style.setProperty('--chipHead', '"Comic Sans MS", cursive');
+    document.documentElement.style.setProperty('--boxR', '22px');
+  });
+  await openEditor(page);
+  const q = await page.evaluate(() => ({
+    title: getComputedStyle(document.querySelector('.xed-head h2')).fontFamily,
+    titleTt: getComputedStyle(document.querySelector('.xed-head h2')).textTransform,
+    inRad: getComputedStyle(document.querySelector('.xed [aria-label="Name"]')).borderRadius,
+    doneRad: getComputedStyle(document.querySelector('.xed-done')).borderRadius,
+    xRad: getComputedStyle(document.querySelector('.xed-x')).borderRadius,
+  }));
+  assert(q.title.includes('Space Grotesk') && !q.title.includes('Comic Sans'), `E: the theme head font cannot reach the dialog title (${q.title.split(',')[0]})`);
+  assert(q.titleTt === 'none', `E: the chip page's UPPERCASE h2 law cannot reach the title (${q.titleTt})`);
+  assert(q.inRad === '10px', `E: the theme radius cannot re-round the editor inputs (${q.inRad})`);
+  assert(q.doneRad === '8px' && q.xRad === '8px', `E: the theme radius cannot re-round the buttons/✕ (${q.doneRad}/${q.xRad})`);
+  await page.keyboard.press('Escape');
+  const errsE = errors.filter(e => e.startsWith('E '));
+  assert(errsE.length === 0, 'E: zero console/page errors' + (errsE.length ? ' — ' + errsE.join(' | ') : ''));
+  await ctx.close();
+}
+
 const favicon = errors.filter(e => e.includes('Failed to load resource') && e.includes('favicon'));
 const all = errors.filter(e => !favicon.includes(e));
 assert(all.length === 0, 'zero console/page errors overall' + (all.length ? ' — ' + all.join(' | ') : ''));
