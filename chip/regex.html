@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="32">
+<html lang="en" data-v="33">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,9 +12,13 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Sora:wght@400;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800&family=Figtree:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
 <script src="embed-bridge.js?v=27"></script>
-<link rel="stylesheet" href="style.css?v=32">
+<link rel="stylesheet" href="style.css?v=33">
 <link rel="stylesheet" href="formatter.css?v=18">
 <link rel="stylesheet" href="regex.css?v=19">
+<!-- Task 534 (owner): the tab row is FOUR tabs — Presets / Build / Pattern / Limits.
+     The old "Use it" tab is GONE as a tab: its steps merged INTO the Pattern tab,
+     right below the Checks block. The Tester stays ONLY on Presets and Build
+     (regex.js hides it on Pattern and Limits). -->
 </head>
 <body>
 
@@ -29,7 +33,7 @@
        page uses (Task 514/515 law: real tab buttons, one section visible at a time, the
        full-width equal-segment toolbar styling rides the shared .sub.tabs rules). The old
        #rx-* anchors still work: a matching deep link opens its tab. -->
-  <nav class="sub tabs" role="tablist" aria-label="Regex sections"><button type="button" role="tab" data-tab="rx-start" aria-selected="true">Presets</button><button type="button" role="tab" data-tab="rx-build" aria-selected="false">Build</button><button type="button" role="tab" data-tab="rx-pattern" aria-selected="false">Pattern</button><button type="button" role="tab" data-tab="rx-how" aria-selected="false">Use it</button><button type="button" role="tab" data-tab="rx-credits" aria-selected="false">Limits</button></nav>
+  <nav class="sub tabs" role="tablist" aria-label="Regex sections"><button type="button" role="tab" data-tab="rx-start" aria-selected="true">Presets</button><button type="button" role="tab" data-tab="rx-build" aria-selected="false">Build</button><button type="button" role="tab" data-tab="rx-pattern" aria-selected="false">Pattern</button><button type="button" role="tab" data-tab="rx-credits" aria-selected="false">Limits</button></nav>
 </header>
 
 <main class="wrap">
@@ -97,10 +101,10 @@
       <p class="hint" id="rx-note" aria-live="polite"></p>
       <h3 class="sublbl">Checks</h3>
       <ul id="rx-checks" class="issues" aria-live="polite"></ul>
-    </section>
-
-    <section id="rx-how" class="sec">
-      <h2><i>04</i>Use it in Nuvio</h2>
+      <!-- Task 534 (owner: "merge and move the USE IT tabs below of the PATTERN tabs
+           after below of CHECK option"): the old 04 Use-it tab's content lives HERE,
+           inside the Pattern tab, directly below the Checks list. -->
+      <h3 class="sublbl" style="margin-top:14px">Use it in Nuvio</h3>
       <ol class="steps">
         <li>Open Nuvio <b>Settings → Player</b> and find <b>Stream and Auto-Play</b>.</li>
         <li>Set <b>Auto Stream Selection</b> to <b>Auto-play regex match</b>.</li>
@@ -110,7 +114,7 @@
     </section>
 
     <section id="rx-credits" class="sec">
-      <h2><i>05</i>How it works, and limits</h2>
+      <h2><i>04</i>How it works, and limits</h2>
       <p class="lead">Taken from reading the open source <a href="https://github.com/NuvioMedia/NuvioTV" target="_blank" rel="noopener noreferrer">NuvioTV</a> and <a href="https://github.com/NuvioMedia/NuvioMobile" target="_blank" rel="noopener noreferrer">NuvioMobile</a> selectors. Nothing is copied from them.</p>
       <ul class="plain">
         <li>The pattern is case-insensitive and only has to match somewhere in the text. The text is the addon name, stream name, label or title, description (with its line breaks) and any direct link, joined by spaces.</li>
@@ -147,6 +151,6 @@
 
 <script src="formatter-engine.js?v=18"></script>
 <script src="formatter-data.js?v=17"></script>
-<script src="regex.js?v=22"></script>
+<script src="regex.js?v=23"></script>
 </body>
 </html>

@@ -6393,12 +6393,13 @@ function App() {
       const sig = `${id}:${value}`;
       if (subTestedSigsRef.current[id] === sig) return;
       clearTimeout(subAutoTimersRef.current[id]);
-      if (!value && id !== "wyzie") {
-        // Task 476: wyzie graduates from the Optional chip — its API now
-        // REQUIRES a key (measured 401), so an EMPTY wyzie box still gets the
-        // real auto-test (the server probes the service keyless → honest
-        // Invalid/auth verdict). Every other provider keeps the drop-verdict
-        // + Optional law untouched.
+      if (!value) {
+        // Task 534 (owner: "fix wyzie subs showing invalid not even configured
+        // … Make it only show valid or invalid after user adds the api key,
+        // until then show optional like other 4 providers"): the Task-476
+        // wyzie empty-box auto-test is RETIRED — an EMPTY box drops any old
+        // verdict and reads the grey Optional chip for ALL five providers,
+        // exactly alike. Only a PASTED key schedules the 900ms live test.
         subTestedSigsRef.current[id] = sig;
         setSubTest((prev) => {
           if (!prev || !(id in prev)) return prev;
@@ -10377,7 +10378,13 @@ function App() {
                                 // hiccup); real verdicts now carry the
                                 // server's own class (Invalid/Quota/Busy/
                                 // Restricted/Error).
-                                : ((subKeys?.[p.id] || "").trim() || p.id === "wyzie")
+                                // Task 534 (owner: "make it only show valid or
+                                // invalid after user adds the api key, until
+                                // then show optional like other 4 providers"):
+                                // the Task-476 `|| p.id === "wyzie"` escape is
+                                // RETIRED — an EMPTY box reads grey Optional
+                                // for ALL five providers, alike.
+                                : ((subKeys?.[p.id] || "").trim())
                                 ? (subTest?.[p.id]
                                   ? h("span", { className: `subkey-chip ${TR_CHIP_CLASS[trVerdictClass(subTest[p.id])] || "is-bad"}`, title: `${subTest[p.id].message || ""}${subTest[p.id].latencyMs ? ` · ${subTest[p.id].latencyMs}ms` : ""}` }, TR_CHIP_TEXT[trVerdictClass(subTest[p.id])] || "Invalid")
                                   : h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" }, title: "Real-time test runs automatically (or press Test API key)" }, "Untested"))
@@ -11622,14 +11629,14 @@ function App() {
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
         h("div", { className: "badges-embed-box", style: badgeTool !== "badges" ? { display: "none" } : null },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=532`),
+            src: (badgesSrcRef.current ||= `/chip/?v=533`),
             title: "Stream Badge editor",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),
         ),
         h("div", { className: "badges-embed-box", style: badgeTool !== "regex" ? { display: "none" } : null },
           h("iframe", {
-            src: (regexSrcRef.current ||= `/chip/regex.html?v=532`),
+            src: (regexSrcRef.current ||= `/chip/regex.html?v=533`),
             title: "Stream Badge regex builder",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),

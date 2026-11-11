@@ -315,13 +315,21 @@
     if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
     else { var t = el('textarea', { value: text }); document.body.append(t); t.select(); var ok = false; try { ok = document.execCommand('copy'); } catch (e) {} t.remove(); done(ok); }
   }
-  /* Task 516: the regex page uses the SAME tab law as the Badges page — real tab buttons
-     (Presets / Build / Pattern / Use it / Limits), ONE section visible at a time, the active
-     tab persisted in the chip:rx store. Old #rx-* deep links still land on their tab; in the
-     embed the switch is forwarded through the same phoenix-badge-anchor channel the Badges
-     page uses (the outer page scrolls, the content-sized iframe never does). */
-  var RX_TABS = ['rx-start', 'rx-build', 'rx-pattern', 'rx-how', 'rx-credits'];
+  /* Task 516: the regex page uses the SAME tab law as the Badges page — real tab buttons,
+     ONE section visible at a time, the active tab persisted in the chip:rx store. Old #rx-*
+     deep links still land on their tab; in the embed the switch is forwarded through the
+     same phoenix-badge-anchor channel the Badges page uses (the outer page scrolls, the
+     content-sized iframe never does). */
+  /* Task 534 (owner): the row is FOUR tabs — Presets / Build / Pattern / Limits. The old
+     'Use it' tab is retired: its steps merged into the Pattern tab below Checks, and the
+     Tester aside now rides ONLY Presets and Build (hidden on Pattern and Limits, where the
+     layout collapses to the single-column .wrap.one law). A stale stored tab or an old
+     #rx-how deep link still lands where that content lives — Pattern. */
+  var RX_TABS = ['rx-start', 'rx-build', 'rx-pattern', 'rx-credits'];
+  var RX_TAB_ALIAS = { 'rx-how': 'rx-pattern' };
+  function rxTabOf(t) { return RX_TAB_ALIAS[t] || t; }
   function applyRxTab() {
+    state.tab = rxTabOf(state.tab);
     if (RX_TABS.indexOf(state.tab) < 0) state.tab = 'rx-start';
     Array.prototype.forEach.call(document.querySelectorAll('.sub.tabs button'), function (b) {
       var on = b.dataset.tab === state.tab;
@@ -329,6 +337,11 @@
       b.setAttribute('aria-selected', String(on));
     });
     RX_TABS.forEach(function (id) { var n = document.getElementById(id); if (n) n.hidden = id !== state.tab; });
+    var aside = document.querySelector('aside.side');
+    var hideTester = state.tab === 'rx-pattern' || state.tab === 'rx-credits';
+    if (aside) aside.hidden = hideTester;
+    var wrap = document.querySelector('main.wrap');
+    if (wrap) wrap.classList.toggle('one', !!(aside && hideTester));
   }
   function setRxTab(t) {
     if (RX_TABS.indexOf(t) < 0) return;
@@ -352,7 +365,8 @@
     // Task 516: an old #rx-* anchor deep link still opens its tab (the anchor scroll itself
     // is gone — tabs replace anchors, the embed forwards the jump instead).
     var hashTab = (location.hash.match(/^#(rx-[a-z]+)$/) || [])[1];
-    if (hashTab && RX_TABS.indexOf(hashTab) >= 0) state.tab = hashTab;
+    // Task 534: a legacy #rx-how deep link maps onto Pattern (the merged home of that content).
+    if (hashTab && RX_TABS.indexOf(rxTabOf(hashTab)) >= 0) state.tab = rxTabOf(hashTab);
     $('#rx-words').addEventListener('input', function () { var p = P(); p.words = this.value; p.raw = null; update(); });
     $('#rx-wordmode').addEventListener('change', function () { var p = P(); p.mode = this.value; p.raw = null; update(); });
     $('#rx-avwords').addEventListener('input', function () { var p = P(); p.avwords = this.value; p.raw = null; update(); });

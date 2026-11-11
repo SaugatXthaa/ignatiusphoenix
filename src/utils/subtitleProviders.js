@@ -3383,36 +3383,13 @@ export async function testSubKey(fetcher, ctx, providerId, key) {
     return { provider: providerId, valid: Boolean(valid), message: msg, verdictClass: classHint || classifyTrVerdict(valid, msg), latencyMs: Date.now() - t0 };
   };
   if (!key || typeof key !== 'string' || !key.trim()) {
-    // Task 476 (owner: "make sure it shows valid/invalid to verify if the api
-    // key is valid or not for wyzie subtitle provider also"): wyzie's API now
-    // REQUIRES a key — measured live 2026-11-06: no key → 401 {"code":401,
-    // "message":"API key required","details":"Include a valid API key as the
-    // `key` query parameter. Claim a free key at https://store.wyzie.io/
-    // redeem"}; a BOGUS key → 403 {"code":403,"message":"Invalid API key"}.
-    // The old generic bail ('No key provided') plus the UI's grey Optional
-    // chip hid that state from the user entirely. Wyzie now earns a REAL
-    // verdict like every other provider: the empty-key case probes the
-    // service WITHOUT a key — 401/403 ⇒ honest auth-class "needs a free
-    // key" (red Invalid); 200 ⇒ the service went keyless again (green Valid);
-    // 429 ⇒ quota. This branch is the TEST LANE ONLY — it never touches the
-    // search lane's auth cooldown (no authFail/authClear side effects) and
-    // burns at most one lightweight upstream call per explicit/automatic
-    // test, exactly like a keyed provider's test.
-    if (providerId === 'wyzie') {
-      try {
-        const r = await fget(fetcher, ctx, 'https://sub.wyzie.io/search?id=tt0111161', { headers: { 'User-Agent': UA_PHOENIX, Accept: 'application/json' }, timeoutMs: 8000 });
-        if (r.status === 200) return finish(true, 'Wyzie service is up (no key configured)');
-        if (r.status === 401 || r.status === 403) return finish(false, 'Wyzie needs a key — claim a free one at store.wyzie.io/redeem and paste it in the box above', 'auth');
-        return finish(false, `Wyzie responded HTTP ${r.status}`, r.status === 429 ? 'quota' : (r.status >= 500 ? 'capacity' : undefined));
-      } catch (e) {
-        if (e instanceof TooManyRequestsError) return finish(false, 'Wyzie rate-limited the test (HTTP 429) — the service is up; try again later', 'quota');
-        const status = e?.status ?? e?.statusCode;
-        if (status === 401 || status === 403) return finish(false, 'Wyzie needs a key — claim a free one at store.wyzie.io/redeem and paste it in the box above', 'auth');
-        if (status === 429) return finish(false, 'Wyzie rate-limited the test (HTTP 429) — try again later', 'quota');
-        if (status >= 500) return finish(false, `Wyzie upstream error (HTTP ${status}) — try again shortly`, 'capacity');
-        return finish(false, `Network error: ${e?.message || e?.code || (status ? `HTTP ${status}` : String(e?.name || e))}`);
-      }
-    }
+    // Task 534 (owner: "fix wyzie subs showing invalid not even configured …
+    // until then show optional like other 4 providers"): the Task-476 wyzie
+    // empty-box probe is RETIRED — an empty box is the same honest
+    // 'No key provided' verdict for ALL five providers (the UI renders it as
+    // the grey Optional chip). A key must be PRESENT before any provider is
+    // probed: Valid/Invalid appear only after the user adds one, exactly like
+    // SubSource / SubDL / Jimaku / Subs.ro.
     return finish(false, 'No key provided');
   }
   const k = key.trim();

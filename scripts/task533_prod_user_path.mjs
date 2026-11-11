@@ -71,17 +71,17 @@ try {
   t('Stream Badge tab open, embed mounted', true);
   const frameEl = page.locator('iframe[title="Stream Badge editor"]');
   const src = await frameEl.getAttribute('src');
-  t('chip iframe rides the purge buster ?v=532', /v=532/.test(src || ''), src);
+  t('chip iframe rides the purge buster ?v=533', /v=533/.test(src || ''), src);
   const frame = await (await frameEl.elementHandle()).contentFrame();
   await frame.waitForSelector('.sub.tabs', { timeout: 30000 });
-  t('chip document booted inside the embed (v=32 family)', true);
+  t('chip document booted inside the embed (v=33 family)', true);
   await frame.evaluate(() => {
     window.__errs = [];
     window.addEventListener('error', (e) => window.__errs.push('frame error: ' + e.message));
     window.addEventListener('unhandledrejection', (e) => window.__errs.push('frame rejection: ' + ((e.reason && e.reason.message) || String(e.reason))));
   });
-  t('the new family rides: data-v=32 + CHIP_V 32', await frame.evaluate(() =>
-    document.documentElement.dataset.v === '32' && window.CHIP_V === '32'), null);
+  t('the new family rides: data-v=33 + CHIP_V 33', await frame.evaluate(() =>
+    document.documentElement.dataset.v === '33' && window.CHIP_V === '33'), null);
 
   // ── 3. ✎ opens the BOX — the site-exact frame ──
   await frame.click('.sub.tabs button[data-tab="badges"]');

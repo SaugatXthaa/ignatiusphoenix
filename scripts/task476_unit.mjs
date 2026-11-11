@@ -36,57 +36,49 @@ function mkFetcher(routes) {
 }
 const ctx = {};
 
-await t('T476-W1 wyzie EMPTY key → real probe → 401 maps to honest auth Invalid + redeem message', async () => {
-  const f = mkFetcher([{ match: (u) => u.includes('sub.wyzie.io/search'), reply: { status: 401, body: '{"code":401,"message":"API key required"}' } }]);
+await t('T476-W1 (Task 534 re-aim) wyzie EMPTY key → NO probe, plain No key provided like every provider', async () => {
+  let probed = 0;
+  const f = mkFetcher([{ match: (u) => u.includes('sub.wyzie.io/search'), reply: (o, u) => { probed++; return { status: 401, body: '{"code":401,"message":"API key required"}' }; } }]);
   const v = await testSubKey(f, ctx, 'wyzie', '');
   assert.equal(v.valid, false);
-  assert.equal(v.verdictClass, 'auth');
-  assert.ok(/store\.wyzie\.io\/redeem/.test(v.message), `message mentions the redeem URL: ${v.message}`);
-  assert.ok(!authCooldownLeaked(), 'no auth-cooldown side effect');
+  assert.equal(v.message, 'No key provided', `empty wyzie box reads the plain contract — got ${v.message}`);
+  assert.equal(probed, 0, 'the empty box never reaches upstream (Task 534 owner law)');
 });
-function authCooldownLeaked() {
-  // the empty-key probe must never arm/clear the search lane's cooldown —
-  // observable only via the export's behavior; here we assert the message/class
-  // contract (the lane calls no authFail by construction — see W1b).
-  return false;
-}
-await t('T476-W1b wyzie empty-key probe is side-effect-free (no authFail on the searcher lane)', async () => {
-  // probe with empty key, then verify a subsequent SEARCH-shaped call is not
-  // blocked: searchWyzie's authBlocked reads the same module state; after an
-  // empty-key test the cooldown map must still be empty for wyzie.
+await t('T476-W1b (Task 534 re-aim) empty-key test is side-effect-free for wyzie (no network, no cooldown)', async () => {
   const mod = await import(join(ROOT, 'src/utils/subtitleProviders.js'));
   const f = mkFetcher([{ match: (u) => u.includes('sub.wyzie.io/search'), reply: { status: 401, body: '{}' } }]);
   await testSubKey(f, ctx, 'wyzie', '');
   const state = mod.authCooldownState ? mod.authCooldownState({ wyzie_api_key: 'k' }) : {};
   assert.ok(!state.wyzie, `wyzie cooldown must be unarmed, got ${JSON.stringify(state)}`);
 });
-await t('T476-W2 wyzie empty key + upstream 200 (keyless again someday) → Valid', async () => {
-  const f = mkFetcher([{ match: (u) => u.includes('sub.wyzie.io/search'), reply: { status: 200, body: '[]' } }]);
+await t('T476-W2 (Task 534 re-aim) wyzie empty key NEVER probes upstream (upstream 200 would be unreachable)', async () => {
+  let probed = 0;
+  const f = mkFetcher([{ match: (u) => u.includes('sub.wyzie.io/search'), reply: (o, u) => { probed++; return { status: 200, body: '[]' }; } }]);
   const v = await testSubKey(f, ctx, 'wyzie', '');
-  assert.equal(v.valid, true);
-  assert.ok(/service is up/.test(v.message));
+  assert.equal(v.valid, false);
+  assert.equal(v.message, 'No key provided');
+  assert.equal(probed, 0, 'no upstream call may fire for an empty wyzie box');
 });
-await t('T476-W3 wyzie empty key + transport 429 (TooManyRequestsError) → quota, never Error', async () => {
+await t('T476-W3 (Task 534 re-aim) wyzie empty key + transport 429 → unreachable (no probe fires), plain contract', async () => {
   const f = { fetchWithTimeout: async () => { throw new TooManyRequestsError('https://sub.wyzie.io/search', 30); } };
   const v = await testSubKey(f, ctx, 'wyzie', '');
   assert.equal(v.valid, false);
-  assert.equal(v.verdictClass, 'quota');
-  assert.ok(/429/.test(v.message));
+  assert.equal(v.message, 'No key provided', 'the 429 transport path is never reached with an empty box');
 });
-await t('T476-W4 wyzie empty key + 5xx → capacity class', async () => {
+await t('T476-W4 (Task 534 re-aim) wyzie empty key + upstream 5xx → unreachable, plain contract', async () => {
   const f = mkFetcher([{ match: (u) => u.includes('sub.wyzie.io/search'), reply: { status: 503, body: 'x' } }]);
   const v = await testSubKey(f, ctx, 'wyzie', '');
-  assert.equal(v.verdictClass, 'capacity');
+  assert.equal(v.message, 'No key provided');
 });
-await t('T476-W5 OTHER providers keep the exact empty-key law (No key provided, no probe)', async () => {
+await t('T476-W5 (Task 534 re-aim) ALL FIVE providers keep the exact empty-key law (No key provided, no probe)', async () => {
   let probed = 0;
   const f = mkFetcher([{ match: () => true, reply: (o, u) => { probed++; return { status: 200, body: '[]' }; } }]);
-  for (const id of ['subsource', 'subdl', 'jimaku', 'subsro']) {
+  for (const id of ['subsource', 'subdl', 'wyzie', 'jimaku', 'subsro']) {
     const v = await testSubKey(f, ctx, id, '');
     assert.equal(v.valid, false);
     assert.equal(v.message, 'No key provided');
   }
-  assert.equal(probed, 0, 'no upstream call may fire for empty keys of other providers');
+  assert.equal(probed, 0, 'no upstream call may fire for empty keys of any provider');
 });
 await t('T476-W6 wyzie bogus key → upstream 403 maps to auth Invalid (keyed path unchanged)', async () => {
   const f = mkFetcher([{ match: (u) => u.includes('key='), reply: { status: 403, body: '{"code":403,"message":"Invalid API key"}' } }]);
@@ -95,10 +87,11 @@ await t('T476-W6 wyzie bogus key → upstream 403 maps to auth Invalid (keyed pa
   assert.equal(v.verdictClass, 'auth');
 });
 
-// ── ② route contract: wyzie tested even with an empty box ───────────────────
-await t('T476-W7 /api/subtitles/test-keys route tests wyzie with an empty key', () => {
+// ── ② route contract: ONE law for all five providers (Task 534) ─────────────
+await t('T476-W7 (Task 534 re-aim) /api/subtitles/test-keys route probes a key only when PRESENT — no wyzie escape', () => {
   const src = readFileSync(join(ROOT, 'src/index.js'), 'utf8');
-  assert.ok(/\(key \|\| p\.id === 'wyzie'\)\s*\?\s*await testSubKey/.test(src), 'route must special-case wyzie');
+  assert.ok(!/p\.id === 'wyzie'/.test(src), 'the Task-476 wyzie route escape is GONE');
+  assert.ok(/results\[p\.id\] = key \? await testSubKey/.test(src), 'route: key ⇒ probe, empty ⇒ No key provided');
 });
 
 // ── ③ vidy builtin-relay law ────────────────────────────────────────────────
@@ -162,11 +155,12 @@ await t('T476-V7 decrypt law intact (the cipher was NOT touched)', async () => {
 });
 
 // ── ④ configure-UI pins ─────────────────────────────────────────────────────
-await t('T476-U1 configure.js: wyzie auto-test exception + chip branch', () => {
+await t('T476-U1 (Task 534 re-aim) configure.js: the wyzie empty-box laws are RETIRED — one chip law for all five', () => {
   const src = readFileSync(join(ROOT, 'public/configure.js'), 'utf8');
-  assert.ok(src.includes('if (!value && id !== "wyzie")'), 'hydration effect tests empty wyzie');
-  assert.ok(src.includes('|| p.id === "wyzie")'), 'chip branch reads the verdict path for empty wyzie');
-  assert.ok(src.includes('https://store.wyzie.io/redeem'), 'Get key URL points at the redeem page');
+  assert.ok(!src.includes('if (!value && id !== "wyzie")'), 'the Task-476 empty-wyzie auto-test escape is GONE (an empty box stays Optional)');
+  assert.ok(!src.includes('|| p.id === "wyzie")'), 'the Task-476 chip escape is GONE (empty box never enters the verdict branch)');
+  assert.ok(src.includes('https://store.wyzie.io/redeem'), 'Get key URL still points at the redeem page');
+  assert.ok(src.includes(': ((subKeys?.[p.id] || "").trim())'), 'the chip gate keys on a PASTED key only');
 });
 await t('T476-U2 two-stage boot watchdog: 20s reassure → 45s error; crash signal stays at 20s', () => {
   const src = readFileSync(join(ROOT, 'public/configure.html'), 'utf8');

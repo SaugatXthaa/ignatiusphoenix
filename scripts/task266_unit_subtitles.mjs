@@ -436,23 +436,16 @@ t('materializeTrack rejects non-allowlisted hosts (SSRF guard)', async () => {
   assert.equal(vtt, null);
 });
 
-t('testSubKey: empty key → honest invalid without network (Task 476 re-aim: other providers keep the law; wyzie probes for real)', async () => {
-  // Task 476: the OTHER four providers still answer 'No key provided' with a
-  // fetcher that would fail loudly on any network call.
+t('testSubKey: empty key → honest invalid without network (Task 534 re-aim: ONE law — all five providers, no probe)', async () => {
+  // Task 534: the wyzie empty-box probe is retired. ALL five providers answer
+  // 'No key provided' with a fetcher that would fail loudly on any network
+  // call — a key must be present before any provider is probed.
   const guard = { fetchWithTimeout: async () => { throw new Error('network call must not happen for empty keys'); } };
-  for (const id of ['subsource', 'subdl', 'jimaku', 'subsro']) {
+  for (const id of ['subsource', 'subdl', 'wyzie', 'jimaku', 'subsro']) {
     const r = await SP.testSubKey(guard, {}, id, '');
     assert.equal(r.valid, false);
     assert.equal(r.message, 'No key provided');
   }
-  // wyzie now earns a REAL verdict on the empty box — its API requires a key
-  // (measured 401 'API key required'). The unit mock answers 401 like the live
-  // upstream; the verdict is honest auth-class Invalid with the redeem hint.
-  const mock = { fetchWithTimeout: async () => ({ status: 401, headers: {}, data: '{"code":401,"message":"API key required"}' }) };
-  const w = await SP.testSubKey(mock, {}, 'wyzie', '');
-  assert.equal(w.valid, false);
-  assert.equal(w.verdictClass, 'auth');
-  assert.match(w.message, /store\.wyzie\.io\/redeem/);
 });
 
 // ─── Task 267: SCC / SBV / TTML format parsers + subsource preferences ──

@@ -1,8 +1,9 @@
 // Task 518 — real-browser E2E on the LOCAL server (:7788).
-// Covers the owner batch: (1) regex section REVERTED to the full Task-516 contract — five
-// tabs Presets/Build/Pattern/Use it/Limits, the Tester aside back and ALIVE (summary
-// verdict + per-stream rows + profiles compare), two-column layout, formatter deps, and
-// the #rx-credits deep link opens the Limits tab again; (2) the ↺ Reset badges button
+// Covers the owner batch: (1) regex section — Task 534 RE-AIM: FOUR tabs Presets/Build/Pattern/Limits,
+// the Use-it steps merged INTO the Pattern tab below the Checks block, the Tester aside riding
+// ONLY Presets and Build (hidden on Pattern/Limits with the single-column .wrap.one law),
+// legacy #rx-how deep links land on Pattern, formatter deps, and the #rx-credits deep link
+// opens the Limits tab; (2) the ↺ Reset badges button
 // moved to the TOP of the 03 Badges tab — the .badges-head heading row, right of the
 // "03 Badges" title, directly ABOVE the All on/All off row (the owner's circled area),
 // same Task-516 scoped handler + confirm dialog; (3) remembered-token wording stays the
@@ -123,12 +124,13 @@ const errors = [];
   await page.goto(BASE + '/chip/regex.html', { waitUntil: 'networkidle' });
 
   const tabs = await page.$$eval('.sub.tabs button', (bs) => bs.map((b) => b.textContent.trim()));
-  assert(JSON.stringify(tabs) === JSON.stringify(['Presets', 'Build', 'Pattern', 'Use it', 'Limits']), 'regex tab row is exactly Presets/Build/Pattern/Use it/Limits — got ' + JSON.stringify(tabs));
-  assert(await page.evaluate(() => !!document.querySelector('aside.side')), 'the Tester aside is BACK on the regex page');
-  assert(await page.evaluate(() => !!document.getElementById('rx-how') && !!document.getElementById('rx-credits')), 'Use it / Limits sections are BACK');
-  assert(await page.evaluate(() => document.body.textContent.includes('Use it in Nuvio')), 'the "Use it in Nuvio" copy is back');
+  assert(JSON.stringify(tabs) === JSON.stringify(['Presets', 'Build', 'Pattern', 'Limits']), 'regex tab row is exactly Presets/Build/Pattern/Limits (Task 534) — got ' + JSON.stringify(tabs));
+  assert(await page.evaluate(() => !!document.querySelector('aside.side')), 'the Tester aside is present on the regex page (Presets tab default)');
+  assert(await page.evaluate(() => !document.querySelector('aside.side').hidden), 'the Tester is VISIBLE on the Presets tab (Task 534: tester rides Presets + Build only)');
+  assert(await page.evaluate(() => !document.getElementById('rx-how')), 'the old Use-it section is GONE (Task 534 merge)');
+  assert(await page.evaluate(() => document.body.textContent.includes('Use it in Nuvio')), 'the "Use it in Nuvio" copy lives inside the Pattern tab now');
   const twoCol = await page.$eval('main', (m) => m.className);
-  assert(!twoCol.includes('one'), 'regex page is two-column again (wrap, no single-column modifier)');
+  assert(!twoCol.includes('one'), 'regex page is two-column on the Presets tab (tester side)');
 
   // the Tester is ALIVE: honest empty state first (no pattern yet), then a preset drives
   // the full simulation — summary verdict + per-stream rows + winner + profiles compare
@@ -147,12 +149,14 @@ const errors = [];
   const cmpRows = await page.$$eval('#rx-compare > *', (r) => r.length);
   assert(cmpRows >= 1, 'Profiles side by side renders — got ' + cmpRows + ' profile line(s)');
 
-  // Build tab works: toggle a chip, profile buttons alive
+  // Build tab works: toggle a chip, profile buttons alive; the Tester stays VISIBLE there
   await page.click('.sub.tabs button[data-tab="rx-build"]');
   const chipCount = await page.$$eval('#rx-cats .tog', (c) => c.length);
   assert(chipCount > 10, 'Build tab renders the category chips — got ' + chipCount);
+  assert(await page.evaluate(() => !document.querySelector('aside.side').hidden), 'the Tester stays VISIBLE on the Build tab');
 
-  // Pattern tab: checks list reacts
+  // Pattern tab: checks list reacts; the Use-it steps sit BELOW the Checks block;
+  // the Tester is HIDDEN and the layout collapses to the single-column law (Task 534)
   await page.click('.sub.tabs button[data-tab="rx-pattern"]');
   await page.fill('#rx-out', '');
   await page.waitForTimeout(120);
@@ -166,6 +170,29 @@ const errors = [];
   await page.waitForTimeout(120);
   const okCheck = await page.textContent('#rx-checks');
   assert(okCheck.includes('No problems found'), 'clean pattern → "No problems found."');
+  const geo = await page.evaluate(() => {
+    const sec = document.getElementById('rx-pattern');
+    const checks = document.getElementById('rx-checks');
+    const howH = Array.from(sec.querySelectorAll('h3.sublbl')).find((h) => h.textContent.includes('Use it in Nuvio'));
+    return {
+      asideHidden: document.querySelector('aside.side').hidden,
+      oneCol: document.querySelector('main.wrap').classList.contains('one'),
+      useItInside: !!howH && sec.contains(howH),
+      belowChecks: howH && checks ? howH.getBoundingClientRect().top > checks.getBoundingClientRect().bottom - 2 : false,
+      steps: howH ? howH.parentElement.querySelectorAll('ol.steps li').length : 0,
+    };
+  });
+  assert(geo.asideHidden, 'the Tester is HIDDEN on the Pattern tab (Task 534)');
+  assert(geo.oneCol, 'the layout is single-column on the Pattern tab (.wrap.one law)');
+  assert(geo.useItInside, 'the Use-it block lives INSIDE the Pattern section');
+  assert(geo.belowChecks, 'the Use-it block sits BELOW the Checks option (owner order)');
+  assert(geo.steps === 3, 'the merged Use-it steps render — got ' + geo.steps);
+
+  // Limits tab: tester hidden too, single column
+  await page.click('.sub.tabs button[data-tab="rx-credits"]');
+  await page.waitForTimeout(120);
+  assert(await page.evaluate(() => document.querySelector('aside.side').hidden), 'the Tester is HIDDEN on the Limits tab');
+  assert(await page.evaluate(() => document.querySelector('main.wrap').classList.contains('one')), 'single-column on the Limits tab');
 
   // the #rx-credits deep link opens its own tab again (Task 518 revert of the 517 fallback).
   // A hash-only goto is a SAME-DOCUMENT navigation (init never re-runs), so force a real
@@ -174,6 +201,12 @@ const errors = [];
   await page.goto(BASE + '/chip/regex.html#rx-credits', { waitUntil: 'networkidle' });
   const active = await page.$eval('.sub.tabs button.on', (b) => b.textContent.trim());
   assert(active === 'Limits', '#rx-credits deep link opens the Limits tab on a real boot — got ' + active);
+
+  // Task 534: the LEGACY #rx-how deep link lands on Pattern (where the merged content lives)
+  await page.goto('about:blank');
+  await page.goto(BASE + '/chip/regex.html#rx-how', { waitUntil: 'networkidle' });
+  const active2 = await page.$eval('.sub.tabs button.on', (b) => b.textContent.trim());
+  assert(active2 === 'Pattern', '#rx-how legacy deep link opens the Pattern tab (merged home) — got ' + active2);
 
   const errsB = errors.filter((e) => e.startsWith('rx '));
   assert(errsB.length === 0, 'zero console/page errors on the regex page' + (errsB.length ? ' — ' + errsB.join(' | ') : ''));

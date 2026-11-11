@@ -1,6 +1,7 @@
 // Task 476 PRODUCTION verification — live Render, real upstreams, real
-// browser, no mocks. Owner orders under test:
-//   ① wyzie shows real valid/invalid in the config UI (even with an empty box)
+// browser, no mocks. Owner orders under test (Task 534 RE-AIM where noted):
+//   ① wyzie keys verify like every provider — Task 534: the empty box stays
+//     'No key provided'/Optional; Valid/Invalid appear only AFTER a key is pasted
 //   ② the config UI no longer lies "failed — Reload" during slow boots; the
 //     manifest logo no longer re-downloads after every deploy
 //   ③ movy.sx (= the vidy/wecollege backend) returns REAL playable cards from
@@ -11,7 +12,7 @@ let chromium;
 try { ({ chromium } = require('playwright')); } catch { ({ chromium } = require('/home/z/.npm-global/lib/node_modules/playwright')); }
 
 const BASE = 'https://ignatiusphoenix-7u20.onrender.com';
-const EXPECTED = '1.9.268';
+const EXPECTED = '1.9.336';
 const WYZIE_KEY = 'wyzie-tp27lyf2kbnr2u16bpyl1pmpdo3zf4jf';
 const PW = 'task476-prod-' + Math.random().toString(36).slice(2, 10);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -38,7 +39,7 @@ try {
   ok(html.includes('Still loading') && /}, 25000\);/.test(html), '② two-stage boot watchdog served (20s reassure → 45s error)');
   ok(html.includes('emptyRoot && !splashVisible'), '② r19 crash signal preserved in the watchdog');
   const js = await (await fetch(`${BASE}/public/configure.js?v=${Date.now()}`)).text();
-  ok(js.includes('if (!value && id !== "wyzie")') && js.includes('|| p.id === "wyzie")'), '① served UI carries the wyzie empty-box auto-test + chip law');
+  ok(!js.includes('if (!value && id !== "wyzie")') && !js.includes('|| p.id === "wyzie")'), '① (Task 534) served UI retired the wyzie empty-box auto-test + chip escapes');
   ok(js.includes('https://store.wyzie.io/redeem'), '① Get key URL = store.wyzie.io/redeem');
 
   // ── ① wyzie LIVE verdicts from Render egress (same-origin lane) ──
@@ -47,8 +48,8 @@ try {
   }).then((r) => r.json());
   const emptyBoard = await postKeys({ subsource: '', subdl: '', wyzie: '', jimaku: '', subsro: '' });
   const wEmpty = emptyBoard?.results?.wyzie || {};
-  ok(wEmpty.valid === false && wEmpty.verdictClass === 'auth' && /store\.wyzie\.io\/redeem/.test(wEmpty.message || ''), '① empty wyzie box → honest auth Invalid naming the redeem page (REAL upstream answer from Render egress)', JSON.stringify(wEmpty).slice(0, 200));
-  ok(emptyBoard?.results?.subsource?.message === 'No key provided', '① other providers keep the exact empty-key law', emptyBoard?.results?.subsource?.message);
+  ok(wEmpty.valid === false && wEmpty.message === 'No key provided', '① (Task 534) empty wyzie box → the plain No-key contract, ONE law for all five providers (no upstream probe, no red Invalid)', JSON.stringify(wEmpty).slice(0, 200));
+  ok(emptyBoard?.results?.subsource?.message === 'No key provided', '① all providers share the exact empty-key law', emptyBoard?.results?.subsource?.message);
   const keyed = await postKeys({ wyzie: WYZIE_KEY });
   const wKey = keyed?.results?.wyzie || {};
   ok((wKey.valid === true || wKey.verdictClass === 'quota') && wKey.verdictClass !== 'error', '① keyed wyzie → honest Valid-or-amber-Quota (never a red Error blaming the key)', JSON.stringify(wKey).slice(0, 160));

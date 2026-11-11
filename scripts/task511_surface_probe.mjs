@@ -24,7 +24,7 @@ const textOf = async (p) => (await get(p)).text();
 
 // 1. manifest
 const man = j(await textOf('/manifest.json'));
-assert(man.version === '1.9.335', `manifest.version = ${man.version} (expect 1.9.335)`);
+assert(man.version === '1.9.336', `manifest.version = ${man.version} (expect 1.9.336)`);
 
 // 2. /chip/ policy
 const chipRes = await get('/chip/');
@@ -55,12 +55,12 @@ assert(!/href="#credits"/.test(nav), 'sub-nav has no Credits link');
 assert(/<b>STREAM BADGE<\/b>/.test(chipHtml), 'brand renamed to STREAM BADGE (Task 512)');
 assert(!/formatter\.html/.test(chipHtml), 'chip tool switcher has NO Formatter link (Task 512)');
 assert(!/href="[^"]*github\.com\/aljaz-h\/chip"/.test(chipHtml), 'no upstream GitHub links in chip chrome (og:image metadata stays upstream)');
-assert(/style\.css\?v=32/.test(chipHtml) && /catalog\.js\?v=32/.test(chipHtml), 'chip asset tags: style.css v=32 (Task 532 family v=32), catalog.js v=32 (the page family moves together)');
-assert(/app\.js\?v=32/.test(chipHtml), 'app.js tag v=32 (Task 532 the Xperience editor box)');
-assert(/embed-bridge\.js\?v=32/.test(chipHtml), 'embed-bridge.js v=32 (Task 521 tool-switch forward)');
+assert(/style\.css\?v=33/.test(chipHtml) && /catalog\.js\?v=33/.test(chipHtml), 'chip asset tags: style.css v=33 (Task 534 family v=33), catalog.js v=33 (the page family moves together)');
+assert(/app\.js\?v=33/.test(chipHtml), 'app.js tag v=33 (Task 533 the Xperience editor box)');
+assert(/embed-bridge\.js\?v=33/.test(chipHtml), 'embed-bridge.js v=32 (Task 521 tool-switch forward)');
 assert(/fonts\.googleapis\.com\/css2/.test(chipHtml), 'chip/index.html loads the dashboard\'s Google-Fonts stylesheet (Task 520 UI parity)');
-assert(/data-v="32"/.test(chipHtml), 'chip data-v=32 (Task 533 coherence guard)');
-assert(/embed-bridge\.js\?v=32/.test(chipHtml), 'chip embed-bridge.js v=32 wired in index.html (Task 513 height/theme/anchor channel + Task 514 chipBand + Task 516 theme forwards + Task 520 motion latch/head-font + Task 521 tool forward)');
+assert(/data-v="33"/.test(chipHtml), 'chip data-v=33 (Task 534 coherence guard)');
+assert(/embed-bridge\.js\?v=33/.test(chipHtml), 'chip embed-bridge.js v=32 wired in index.html (Task 513 height/theme/anchor channel + Task 514 chipBand + Task 516 theme forwards + Task 520 motion latch/head-font + Task 521 tool forward)');
 
 // 3b. Task 514: real section tabs, no .here label, editor+preview inside the Badges tab
 {
@@ -106,12 +106,13 @@ assert(/embed-bridge\.js\?v=32/.test(chipHtml), 'chip embed-bridge.js v=32 wired
   const rxB = rx.replace(/<!--[\s\S]*?-->/g, '');
   assert(/<nav class="sub tabs" role="tablist" aria-label="Regex sections">/.test(rx), 'the regex page uses the SAME .sub.tabs tab system (Task 516)');
   assert(!/<span class="here"/.test(rx), "the 'Regex' text before the Preset tab is gone (Task 516)");
-  assert(rx.includes('data-tab="rx-start"') && rx.includes('data-tab="rx-build"') && rx.includes('data-tab="rx-pattern"'), 'regex tabs: Presets/Build/Pattern (Task 518 revert)');
-  assert(rx.includes('data-tab="rx-how"') && rx.includes('data-tab="rx-credits"') && rx.includes('id="rx-how"') && rx.includes('id="rx-credits"'), "the 'Use it' and 'Limits' tabs + sections are BACK (Task 518 owner revert)");
-  assert(rxB.includes('<aside class="side"') && rxB.includes('rx-summary') && rxB.includes('rx-streams'), 'the Tester aside is BACK on the regex page (Task 518 owner revert)');
+  assert(rx.includes('data-tab="rx-start"') && rx.includes('data-tab="rx-build"') && rx.includes('data-tab="rx-pattern"') && rx.includes('data-tab="rx-credits"'), 'regex tabs: Presets/Build/Pattern/Limits (Task 534 four-tab law)');
+  assert(!rx.includes('data-tab="rx-how"') && !rx.includes('id="rx-how"') && rx.includes('id="rx-credits"'), "the 'Use it' TAB is retired (merged into Pattern below Checks); Limits section stays (Task 534)");
+  assert(rxB.includes('Use it in Nuvio') && /id="rx-pattern"[\s\S]*Use it in Nuvio[\s\S]*<\/section>/.test(rxB), 'the Use-it steps live INSIDE the Pattern section (Task 534 merge)');
+  assert(rxB.includes('<aside class="side"') && rxB.includes('rx-summary') && rxB.includes('rx-streams'), 'the Tester aside is present on the regex page (Task 534: JS shows it only on Presets/Build)');
   assert(rx.includes('formatter-engine') && rx.includes('formatter-data') && rx.includes('formatter.css'), 'the regex page carries its formatter deps again (Task 518 owner revert)');
-  assert(rx.includes('regex.js?v=22') && rx.includes('regex.css?v=19'), 'regex page tags jumped FORWARD (regex.js v=22 — Task 521 toolbox wiring, regex.css stays v=19)');
-  assert(rx.includes('data-v="32"'), 'regex.html rides the same page family data-v=32 (Task 529 coherence guard)');
+  assert(rx.includes('regex.js?v=23') && rx.includes('regex.css?v=19'), 'regex page tags jumped FORWARD (regex.js v=23 — Task 534 tabs law, regex.css stays v=19)');
+  assert(rx.includes('data-v="33"'), 'regex.html rides the same page family data-v=33 (Task 534 coherence guard)');
   assert(!rx.includes('rx-share'), "the regex page's 'Copy share link' option is gone too (Task 516)");
 }
 
@@ -127,10 +128,10 @@ assert(/embed-bridge\.js\?v=32/.test(chipHtml), 'chip embed-bridge.js v=32 wired
   assert(startSec.includes('Import a pack') && startSec.includes('Save setup') && startSec.includes('Load setup') && startSec.includes('Reset everything'), 'all four tools present in the box (Task 521)');
   const rxStart = /<section id="rx-start"[\s\S]*?<\/section>/.exec(rxHtml2)?.[0] || '';
   assert(rxStart.includes('box tools-box') && rxStart.includes('rx-tool-copy') && rxStart.includes('rx-tool-clear') && rxStart.includes('rx-tool-addprof') && rxStart.includes('rx-tool-delprof'), 'the regex Presets tab carries the matching Tools box (Task 521)');
-  const bridge = await (await get('/chip/embed-bridge.js?v=32')).text();
+  const bridge = await (await get('/chip/embed-bridge.js?v=33')).text();
   assert(bridge.includes('phoenix-badge-tool'), 'embed-bridge forwards the tool switch to the parent (Task 521 instant badge↔regex)');
-  const appText529 = await (await get('/chip/app.js?v=32')).text();
-  assert(appText529.includes('openBadgeEditor') && appText529.includes('Editing: ') && appText529.includes('Matched looks'), 'app.js v=32 carries the Xperience editor box (Task 529: openBadgeEditor + Editing title + Matched looks)');
+  const appText529 = await (await get('/chip/app.js?v=33')).text();
+  assert(appText529.includes('openBadgeEditor') && appText529.includes('Editing: ') && appText529.includes('Matched looks'), 'app.js v=33 carries the Xperience editor box (Task 529: openBadgeEditor + Editing title + Matched looks)');
   assert(appText529.includes('dlgOpener') && appText529.includes('opts.center'), 'the confirm dialog carries the centered presentation law (Task 521)');
 }
 
@@ -239,9 +240,9 @@ assert(jsRes.status === 200, `/public/configure.js?v=${m?.[1]} → ${jsRes.statu
 assert((jsRes.headers.get('cache-control') || '').includes('immutable'), `configure.js cache-control immutable with v= (${jsRes.headers.get('cache-control')})`);
 const markers = [
   'id: "streambadges"', 'label: "Stream Badge"', 'Stream Badge', 'BadgeIcon', 'badges-embed-host', 'badges-embed-box',
-  'badgesMounted', 'badgesSrcRef', '/chip/?v=532', 'phoenix-badge-height', 'phoenix-badge-anchor', 'phoenix-badge-state', 'window.__phoenixBadges', 'commitBadgePack',
+  'badgesMounted', 'badgesSrcRef', '/chip/?v=533', 'phoenix-badge-height', 'phoenix-badge-anchor', 'phoenix-badge-state', 'window.__phoenixBadges', 'commitBadgePack',
   // Task 521: two persistent tool pages + the tool-flip channel + the resolution tiers
-  'regexSrcRef', '/chip/regex.html?v=532', 'phoenix-badge-tool', 'badgeTool', 'res_unknown', 'res_576', 'res_240', 'res_144', 'rank: "unknown"',
+  'regexSrcRef', '/chip/regex.html?v=533', 'phoenix-badge-tool', 'badgeTool', 'res_unknown', 'res_576', 'res_240', 'res_144', 'rank: "unknown"',
   // Task 516: the hashed token remember + the topbar flush + the theme bridge
   'phoenix-badge-token', '/api/account/gist-token', 'topbar-flush', '"--boxR", tok("--lk-radius")', 'dataset.lookSurf',
   'activeTab === "streambadges"', 'title: "Stream Badge editor"',

@@ -204,20 +204,15 @@ await t('testSubKey: TooManyRequestsError (the transport 429 shape: url+retryAft
   assert.equal(r.verdictClass, 'quota');
   assert.match(r.message, /HTTP 429/);
 });
-await t('testSubKey: empty key → honest verdict, no network for keyed providers (Task 476 re-aim: wyzie probes for real — 401 mock → auth)', async () => {
-  // Task 476: the four keyed providers keep the old no-network law...
-  for (const id of ['subsource', 'subdl', 'jimaku', 'subsro']) {
-    const r = await SP.testSubKey({}, {}, id, '');
+await t('testSubKey: empty key → honest No-key verdict, no network for ALL FIVE providers (Task 534 re-aim: the wyzie empty-box probe is retired — one law for everyone)', async () => {
+  let probed = 0;
+  const mock = { fetchWithTimeout: async (ctx, u) => { probed++; return { status: 401, headers: {}, data: '{"code":401,"message":"API key required"}' }; } };
+  for (const id of ['subsource', 'subdl', 'wyzie', 'jimaku', 'subsro']) {
+    const r = await SP.testSubKey(mock, {}, id, '');
     assert.equal(r.valid, false);
-    assert.equal(r.verdictClass, 'error');
+    assert.equal(r.message, 'No key provided');
   }
-  // ...while wyzie's empty box earns the REAL verdict (its API requires a key,
-  // measured 401 'API key required' 2026-11-06): the mock mirrors the live
-  // upstream and the verdict is auth-class with the redeem hint.
-  const mock = { fetchWithTimeout: async () => ({ status: 401, headers: {}, data: '{"code":401,"message":"API key required"}' }) };
-  const w = await SP.testSubKey(mock, {}, 'wyzie', '');
-  assert.equal(w.valid, false);
-  assert.equal(w.verdictClass, 'auth');
+  assert.equal(probed, 0, 'an empty box never reaches upstream — Valid/Invalid appear only after a key is pasted');
 });
 
 // ── ⑥ listProviderModels ─────────────────────────────────────────────────
