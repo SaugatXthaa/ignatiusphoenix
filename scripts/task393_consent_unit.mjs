@@ -156,11 +156,11 @@ console.log('§1 static source pins (configure page)');
 // ⑤ Asset pins bumped (stale-cache class).
 {
   // Task 523 re-aim, carried forward: the pins ride the CURRENT tags (css v=269 Task 522,
-  // js v=286 since Task 535 bumped the tag because configure.js's iframe busters moved to
-  // ?v=534) — the forward-only re-tag chain; the suite's intent is 'the html pins the
+  // js v=287 since Task 536 bumped the tag because configure.js's iframe busters moved to
+  // ?v=535) — the forward-only re-tag chain; the suite's intent is 'the html pins the
   // FRESH tag' so caches bust; historical needles (v=268/282/284/285) go stale per re-tag.
   t('configure.html pins css v=269 (Task 522, forward-only)', html.includes('/public/configure.css?v=269'));
-  t('configure.html pins js v=286 (forward-only re-tag chain)', html.includes('/public/configure.js?v=286'));
+  t('configure.html pins js v=287 (forward-only re-tag chain)', html.includes('/public/configure.js?v=287'));
   t('no stale v=263/v=273/v=275 pins remain', !html.includes('configure.css?v=263') && !html.includes('configure.js?v=273') && !html.includes('configure.js?v=275'));
 }
 

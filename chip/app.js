@@ -686,7 +686,7 @@ function commitRename(g, v) {
    (additive b.imgOff state; the URL is never lost) — working everywhere: live
    preview, catalog rows, the export JSON (no imageURL while off), reopening.
    ③ Background/Border/Text colour rows re-proven working end to end. */
-let xedNode = null, xedKey = null, xedOpener = null, xedBadge = null, xedUnlock = [], xedResize = [];
+let xedNode = null, xedKey = null, xedOpener = null, xedBadge = null, xedUnlock = [], xedResize = [], xedRo = null;
 /* Task 533 (owner: "The new you just created is showing glitches while scrolling up and
    down. Make it stable no background scrolling only show scroll for the pop up badge
    editor only.") — the site's own modal law, measured from its live compiled dialog
@@ -728,7 +728,15 @@ function xedLockScroll() {
   try { if (window.parent && window.parent !== window && window.parent.document) lock(window.parent.document, window.parent); } catch (e) { /* cross-origin parent */ }
   return locks;
 }
-/* the Task-531 band∩document placement, now a one-shot + event-driven function */
+/* the Task-531 band∩document placement, now a one-shot + event-driven function.
+   Task 536 (owner: "when typing url or name of the badge in badge editor its start to
+   glitch and it doesnot show the editor pop up box"): the placement is now clamped to
+   what the user can actually SEE — the band law intersected with THIS document's visual
+   viewport AND the parent's (both same-origin). iOS opens the keyboard and input-zooms
+   without ever resizing the layout: the visual viewport shrinks and pans while the
+   layout numbers stand still, which is exactly how the box ended up cut off above the
+   screen with only its footer showing. With an identity visual viewport every number is
+   byte-identical to the old law — nothing moves on desktop. */
 function placeXed() {
   if (!xedNode) return;
   const box = xedNode.firstElementChild;
@@ -736,8 +744,30 @@ function placeXed() {
   if (!band) { box.classList.remove('abs'); box.style.top = ''; box.style.maxHeight = ''; return; } // standalone: the stylesheet's own centring + caps rule
   box.classList.add('abs');
   const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
-  const availTop = Math.max(0, band.top);
-  const availBottom = Math.max(availTop + 248, Math.min(band.top + band.height, bodyBottom));
+  let availTop = Math.max(0, band.top);
+  let availBottom = Math.max(availTop + 248, Math.min(band.top + band.height, bodyBottom));
+  const vis = win => { // a window's visual viewport in THIS document's coordinates
+    try {
+      const vv = win.visualViewport;
+      if (!vv || !vv.height) return null;
+      return { top: win.scrollY + (vv.offsetTop || 0), bottom: win.scrollY + (vv.offsetTop || 0) + vv.height };
+    } catch (e) { return null; }
+  };
+  const t = vis(window);
+  if (t && t.bottom > t.top) { availTop = Math.max(availTop, t.top); availBottom = Math.min(availBottom, t.bottom); }
+  try { // the parent's visual viewport, mapped into iframe-doc coordinates: band.top already IS -feTop/z, so the visual pan just adds offsetTop/z on top of it
+    const p = window.parent;
+    if (p && p !== window && p.visualViewport && window.frameElement) {
+      const z = (typeof window.chipZoom === 'function') ? window.chipZoom() : 1;
+      const pTop = band.top + (p.visualViewport.offsetTop || 0) / z;
+      const pBottom = pTop + p.visualViewport.height / z;
+      if (pBottom > pTop) { availTop = Math.max(availTop, pTop); availBottom = Math.min(availBottom, pBottom); }
+    }
+  } catch (e) { /* cross-origin parent — the band law alone still rules */ }
+  if (availBottom - availTop < 248) { // degenerate (mid-zoom frame) — fall back to the band law alone
+    availTop = Math.max(0, band.top);
+    availBottom = Math.max(availTop + 248, Math.min(band.top + band.height, bodyBottom));
+  }
   const maxH = Math.max(240, Math.min(672, availBottom - availTop - 16)); // the site's own 42rem dialog cap, bounded by the visible band
   box.style.maxHeight = Math.round(maxH) + 'px';
   const dh = box.offsetHeight || 320;
@@ -822,7 +852,10 @@ function xedColorRow(label, key, opts = {}) {
     else if (v === undefined) delete xedBadge[key];
     else xedBadge[key] = v;
     inp.value = xedInputColorVal(xedBadge, key);
-    if (key === 'fill' && xedIsTransparent(xedBadge[key]) && xedBadge.style !== 'bordered') xedBadge.style = 'bordered'; // the site's law: a transparent background flips the badge to bordered
+    if (key === 'fill') {
+      if (xedIsTransparent(xedBadge[key])) { if (xedBadge.style !== 'bordered') xedBadge.style = 'bordered'; } // the site's law: a transparent background flips the badge to bordered
+      else if (xedHex6(xedBadge[key]) && (xedBadge.style ?? G(xedBadge.g).style) === 'bordered') xedBadge.style = 'filled and bordered'; // Task 536 (owner: "editor for new badges background color is not working properly"): the Task-535 category flip law, mirrored per badge — a NEW badge follows its category, and a 'bordered' category paints NO background, so the pick changed nothing visible; the opaque fill now flips the style so it SHOWS
+    }
     row.classList.toggle('none', xedBadge[key] === 'none');
     row.classList.toggle('inh', xedBadge[key] === undefined);
     syncHex();
@@ -889,15 +922,20 @@ function openBadgeEditor(b, opener) {
      editor before of loading logo on our new badge editor from our previous editor"): the
      previous editor's logo contract ("Image URL override — leave empty for a text badge"),
      integrated as an explicit no/off switch placed BEFORE the logo-loading (Image URL) row.
-     ON = the badge's logo image shows; OFF = the no/off-logo state — the badge renders as a
-     TEXT badge even when an image URL is set (the URL stays in its field, nothing is lost;
-     the previous editor's own leave-empty law still holds). Working settings everywhere:
-     the live preview, the catalog rows, the export JSON (imageURL omitted while off) and
-     reopening the box all follow b.imgOff. Borrowed badges keep their borrowed logo —
-     the borrow IS the logo (the row does not render for them). */
+     ON = the badge's logo image shows; OFF = the no/off-logo state (additive b.imgOff; the
+     URL is never lost; the previous editor's own leave-empty law still holds). Working
+     settings everywhere: the live preview, the catalog rows, the export JSON and reopening
+     the box all follow b.imgOff.
+     Task 536 (owner: "on and off logo is not showing in the badge editor … you said already
+     fixed and already added but its not there"): the row now renders for EVERY badge —
+     borrowed badges included. They were skipped before, so the owner's borrowed pack had
+     NO switch at all in the editor. Off on a borrowed badge hides the borrowed image and
+     the badge falls back to its own look through the same previewImg/exportImg chain every
+     badge follows; On brings it back. A fresh borrow always starts shown; undo-borrow
+     clears the flag; nothing else moved. */
   const logoChk = el('input', { type: 'checkbox', checked: !b.imgOff, 'aria-label': 'Show logo image' });
   logoChk.addEventListener('change', () => { if (logoChk.checked) delete b.imgOff; else b.imgOff = true; liveUpdate(); xedRepaint(); });
-  const logoRow = b.borrowed ? null : el('label', { className: 'xed-chk', title: 'Off = text badge even when an image URL is set' }, logoChk, el('span', null, 'Show logo image'));
+  const logoRow = el('label', { className: 'xed-chk', title: b.borrowed ? 'Off = hide the borrowed image (the badge falls back to its own look)' : 'Off = text badge even when an image URL is set' }, logoChk, el('span', null, 'Show logo image'));
   const patIn = el('input', { type: 'text', className: 'xed-in mono', value: b.p, spellcheck: false, 'aria-label': 'Match pattern (regex)' });
   patIn.addEventListener('input', () => { b.p = patIn.value; xedRepaintStats(); liveUpdate(); });
   const stat = el('p', { className: 'xed-stat' });
@@ -963,6 +1001,24 @@ function openBadgeEditor(b, opener) {
     }
   } catch (e) { /* cross-origin parent — the band law still held at open */ }
   for (const [t, ev] of rtargets) { try { t.addEventListener(ev, repl); xedResize.push([t, ev, repl]); } catch (e) { /* detached */ } }
+  /* Task 536 (owner: "when typing url or name of the badge in badge editor its start to
+     glitch and it doesnot show the editor pop up box"): two more event-driven re-placers.
+     ① the document behind the box CHANGES SIZE on every keystroke (the live catalog rows
+     repaint, images decode, category switches rebuild) — a ResizeObserver on the body (the
+     one signal for all of them; the box is position:absolute, so its own placement can
+     never feed back) keeps the box glued to the visible band while typing. ② the focus
+     moment (the keyboard's cue): place FIRST, then reveal the focused field INSIDE the
+     box's own scroller — so the browser never needs to reveal-scroll the locked page
+     (the scroll-pitch fight the owner filmed). Nothing loops. */
+  try { if (typeof ResizeObserver === 'function') { xedRo = new ResizeObserver(repl); xedRo.observe(document.body); } } catch (e) { xedRo = null; }
+  const onFocus = e => {
+    if (!xedNode) return;
+    placeXed();
+    const t = e.target;
+    if (t && t.closest && t.closest('.xed-body')) { try { t.scrollIntoView({ block: 'nearest' }); } catch (e2) { /* old engine */ } }
+  };
+  bd.addEventListener('focusin', onFocus);
+  xedResize.push([bd, 'focusin', onFocus]);
   xedRepaint();
   xedKey = e => {
     // A confirm dialog (Delete) sits ON TOP of this box — while it is open its own
@@ -983,6 +1039,7 @@ function openBadgeEditor(b, opener) {
 function closeBadgeEditor() {
   if (xedKey) { removeEventListener('keydown', xedKey); xedKey = null; }
   for (const [t, ev, fn] of xedResize.splice(0)) { try { t.removeEventListener(ev, fn); } catch (e) { /* detached */ } } // Task 533: the event-driven re-placers die with the box
+  if (xedRo) { try { xedRo.disconnect(); } catch (e) { /* detached */ } xedRo = null; } // Task 536: the body-size re-placer dies with the box
   while (xedUnlock.length) { try { xedUnlock.pop()(); } catch (e) { /* detached */ } } // Task 533: background scroll restores exactly as it was
   if (xedNode) { xedNode.remove(); xedNode = null; }
   xedBadge = null;
@@ -1818,7 +1875,7 @@ async function applyHash() {
 /* ---------- borrow images from another pack ---------- */
 const normName = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 function repoOf(u) { const m = String(u).match(/^https?:\/\/raw\.githubusercontent\.com\/([^/]+)\/([^/]+)\//i); return m ? { user: m[1], repo: m[2], url: `https://github.com/${m[1]}/${m[2]}` } : null; }
-function undoBorrow(b) { delete b.img; delete b.fill; delete b.border; delete b.text; delete b.style; delete b.borrowed; }
+function undoBorrow(b) { delete b.img; delete b.fill; delete b.border; delete b.text; delete b.style; delete b.borrowed; delete b.imgOff; } // Task 536: the logo flag dies with the borrow
 function borrowFromPack(data, source) {
   const filters = (Array.isArray(data) ? data : (data && data.filters) || []).filter(f => f && typeof f.imageURL === 'string' && /^https?:\/\//i.test(f.imageURL) && typeof f.name === 'string');
   if (!filters.length) throw new Error('that pack has no image badges');
@@ -1829,7 +1886,7 @@ function borrowFromPack(data, source) {
     if (!hits.length) continue;
     const key = normName(b.n);
     const pick = hits.find(f => normName(f.name) === key) || hits.find(f => normName(f.name).includes(key) || key.includes(normName(f.name))) || hits[0];
-    b.img = pick.imageURL; b.fill = 'none'; b.border = 'none'; b.text = 'none'; b.style = 'filled and bordered'; b.borrowed = true;
+    b.img = pick.imageURL; b.fill = 'none'; b.border = 'none'; b.text = 'none'; b.style = 'filled and bordered'; b.borrowed = true; delete b.imgOff; // Task 536: a fresh borrow always starts with its logo shown
     used.add(pick.imageURL); n++;
   }
   if (!n) throw new Error('none of its images matched your badges');

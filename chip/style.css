@@ -452,6 +452,16 @@ input.xed-in,select.xed-in{width:100%;height:32px;background:rgba(255,255,255,.0
   border-radius:10px!important;padding:0 12px;color:#EBEBEE;font:inherit;font-size:16px;outline:none}
 @media(min-width:768px){input.xed-in,select.xed-in{font-size:14px}}
 input.xed-in.mono{font-family:var(--mono);font-size:12px}
+/* Task 536 (owner: "when typing url or name of the badge in badge editor its start to
+   glitch and it doesnot show the editor pop up box"): the mono fields (Image URL, match
+   pattern, the hex values) rendered 12px on phones — below iOS Safari's 16px focus
+   threshold, so every tap into them AUTO-ZOOMED the visual viewport and cropped the
+   absolutely-positioned box down to a stray slice (the owner's screenshots: labels and
+   colour dots clipped at the left edge, the box top cut off above the screen). The site's
+   own no-zoom-on-focus law (its inputs are text-base on phones) now rules the whole box:
+   every focusable box input renders 16px below 768px. Desktop keeps the site's exact
+   14px/12px bytes. */
+@media(max-width:767.98px){input.xed-in,input.xed-in.mono,select.xed-in{font-size:16px}}
 input.xed-in:focus,select.xed-in:focus{border-color:#746FFF;box-shadow:0 0 0 3px rgba(116,111,255,.5)}
 .xed-hex.bad{border-color:#FF6367}
 select.xed-in{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#919298 50%),linear-gradient(135deg,#919298 50%,transparent 50%);
