@@ -119,7 +119,7 @@ const errors = [];
   // A5. LOOKS — the Original look is the snapshot taken at OPEN (the site refreshes it on
   // every open), so the box is reopened here for a clean snapshot; a palette look applies,
   // Original restores it, the active look carries the check badge.
-  await page.click('.xed-done');
+  await page.click('.xed-done-inline');
   await wait(80);
   await firstRow().locator('.sq[title="Edit"]').click();
   await page.waitForSelector('.xed');
@@ -190,7 +190,7 @@ const errors = [];
   assert(!!jx.filters.find(x => x.id === badgeId), 'Include in pack ON puts it back');
 
   // A8. close laws — Done closes; focus returns to the row's ✎
-  await page.click('.xed-done');
+  await page.click('.xed-done-inline');
   await wait(60);
   assert(await page.locator('.xed').count() === 0, 'Done closes the box');
   const fa = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('title'));

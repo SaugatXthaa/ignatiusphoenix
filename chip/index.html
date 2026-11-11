@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="29">
+<html lang="en" data-v="30">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -39,8 +39,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=29"></script>
-<link rel="stylesheet" href="style.css?v=29">
+<script src="embed-bridge.js?v=30"></script>
+<link rel="stylesheet" href="style.css?v=30">
 </head>
 <body>
 
@@ -99,6 +99,15 @@
 
     <section id="style" class="sec" hidden>
       <h2><i>02</i> Style</h2>
+      <div class="lbl">Tone <span class="tagline">keep a shape, change its colors</span></div>
+      <div class="seg" id="tone" role="group" aria-label="Tone"></div>
+      <label class="lctl inl" id="mono-row" hidden><span>Mono color</span><input type="color" id="mono-color" value="#8fb4ff"></label>
+      <p class="hint" id="tone-note"></p>
+
+      <div class="lbl">Color by <span class="tagline">works with every palette and design</span></div>
+      <div class="seg" id="colorby" role="group" aria-label="Color by"></div>
+      <p class="hint" id="colorby-note"></p>
+
       <div class="lbl">Palette <span class="tagline">colored labels Nuvio draws itself</span></div>
       <div id="presets" class="pgrid"></div>
       <div id="fill-wrap">
@@ -301,7 +310,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=29"></script>
-<script src="app.js?v=29"></script>
+<script src="catalog.js?v=30"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>
