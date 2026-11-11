@@ -24,7 +24,7 @@ const textOf = async (p) => (await get(p)).text();
 
 // 1. manifest
 const man = j(await textOf('/manifest.json'));
-assert(man.version === '1.9.328', `manifest.version = ${man.version} (expect 1.9.328)`);
+assert(man.version === '1.9.329', `manifest.version = ${man.version} (expect 1.9.329)`);
 
 // 2. /chip/ policy
 const chipRes = await get('/chip/');
