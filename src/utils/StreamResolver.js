@@ -1171,17 +1171,24 @@ export function enrichMeta(urlResult) {
     try {
       const parsedUrl = new URL(url);
       const hostname = parsedUrl.hostname;
-      // Skip self-routed cards — the addon's own /proxy and /range-proxy
-      // wrappers. Task 185: the old substring guard (`/proxy?`) never matched
-      // `/range-proxy?`, so every card routed through the range-proxy wrapper
-      // derived its subSource from the ADDON'S OWN HOST (e.g.
-      // "Ignatiusphoenix-5zrn" from the Render subdomain) — user-facing
-      // Source lines rendered "MoviesDrive Ignatiusphoenix-5zrn" and
-      // "4KHDHub.one Ignatiusphoenix-5zrn" on the range-proxy fallback cards,
-      // making the SAME source look like a different provider with identical
-      // size/quality. Same pathname predicate as isAlreadyProxied below;
-      // host-agnostic (covers localhost, the Render host, custom domains).
-      const selfRouted = parsedUrl.pathname === '/proxy' || parsedUrl.pathname === '/range-proxy';
+      // Skip self-routed cards — EVERY route the addon itself serves that a
+      // source can mint into a card URL. Task 185 covered /proxy and
+      // /range-proxy (the old substring guard missed `/range-proxy?`, so the
+      // user-facing Source lines rendered "MoviesDrive Ignatiusphoenix-5zrn"
+      // from the addon's own Render subdomain). Task 528 (owner:
+      // "moviesdrive is showing ignatiusphoenix our addon name") measured the
+      // SAME leak on the surviving self-hosted stream routes: the Task-462
+      // MoviesDrive 4K page-card rides `/dl/<payload>` on the addon's own
+      // host, and Gotaku's decrypted trees ride `/gotaku/hls` + `/gotaku/seg`
+      // — none matched the two-path predicate, so their cards derived
+      // subSource "Ignatiusphoenix-7u20" from the addon's own hostname and
+      // the owner template rendered "🛰️ Source MoviesDrive
+      // Ignatiusphoenix-7u20" (live-verified on the 1.9.328 production
+      // /debug/source probe: the page-card's URL host IS the addon host).
+      // The guard stays host-agnostic (covers localhost, the Render host,
+      // custom domains — a PATHNAME list of the addon's own relay routes,
+      // not a hostname allowlist). /subfix is subtitle-only but same class.
+      const selfRouted = /^(?:\/proxy|\/range-proxy|\/dl(?:\/|$)|\/gotaku\/(?:hls|seg)(?:\/|$)|\/subfix(?:\/|$))/.test(parsedUrl.pathname);
       if (hostname !== 'localhost' && !hostname.includes('127.0.0.1') && !selfRouted) {
         const shortName = hostname.replace(/^www\./, '').split('.')[0];
         // Only use shortName if it's a meaningful provider name:
@@ -3836,34 +3843,34 @@ export class StreamResolver {
         str300(urlResult.meta?.filename) ||
         str300(urlResult.meta?.releaseName) ||
         str300(derivedTitleFilename);
-      // Task 527 — the wire DESCRIPTION channel (owner: "not only 7.1, all
-      // other 6.1, 5.1, 2 and other also not working … check for all kinds of
-      // badges top to bottom end to end"). Fresh-production census after the
-      // Task 526 fix: the filename candidate lights 7.1/5.1/HYBRID/REMUX in
-      // the badge engine, BUT the wire still shipped description: 0/138 cards
-      // — while AIOStreams-class addons (the reference wire the owner
-      // compares against) ship a grammar-bearing
-      // description on EVERY stream (their default description template is
-      // the release text; their own getFilename reads
-      // "stream.description || stream.title" FIRST). Two gaps close at once:
-      // (a) app builds whose badge candidate set predates the
-      // behaviorHints.filename channel still read description — the classic
-      // Stremio info field every client parses — so the release grammar now
-      // reaches them; (b) apps that RENDER the description line show the
-      // card's real release text (the metadata parity the owner asked for).
-      // The stamp is the SAME honest value the filename channel carries —
-      // meta.filename → meta.releaseName → the card's own parse text, site
-      // separators preserved ('TrueHD Atmos 7.1' / 'DDP5.1' match the
-      // codec-adjacent channel patterns), 300 cap, honest-void guarded
-      // (wireFilename empty → nothing stamped, nothing invented). Client
-      // safety measured: Nuvio's indexer derivation reads
-      // behaviorHints.indexer first and falls back to a LEADING-EMOJI scan
-      // of description — the stamped text carries no leading emoji (the
-      // derivation above trims them), so the fallback verdict is unchanged;
-      // Stremio renders description as the stream info line (additive, was
-      // empty); Nuvio dedupes identical candidates, so for builds that DO
-      // read the filename channel the wire is byte-neutral.
-      const wireDescription = wireFilename;
+      // Task 528 — the GRAMMAR LINE rides the TITLE, not the description.
+      // REVERTS the Task 527 description stamp — MEASURED display regression
+      // on the owner's real app (luqmanfadlli/NuvioMobile-Enhanced, the fork
+      // the owner runs — verified via its own StreamParser/StreamCard):
+      // StreamParser.kt:45 parses `description = obj.string("description")
+      // ?: obj.string("title")` and StreamCard renders that as the card's
+      // SUBTITLE body — so stamping description = filename REPLACED the
+      // template-rendered multi-line format text (quality / audio / subs /
+      // size / Source lines — the owner's own template face) with the raw
+      // filename on EVERY filename-bearing card. The 527 rationale (badge
+      // reach for app builds predating the behaviorHints.filename channel)
+      // is preserved by moving the SAME honest grammar to the TITLE: the
+      // fork's badgeMatchCandidates (StreamBadgeRules.kt:271, verified at the
+      // owner's pinned enhanced-branch commit 93893a4) lists name, title AND
+      // description individually — each string regex-searched whole — so a
+      // grammar-bearing title reaches every build class, and the rendered
+      // card GAINS the release-name line the reference addons show (display
+      // richer, never thinner). Stremio: the description key returns to
+      // absent (its rows render name + description; title is not rendered
+      // for URL streams) — byte-identical to the long-standing pre-527 wire.
+      // Honest-void guarded: no filename channel → no append. The append is
+      // skipped when the render already carries the filename text (exact
+      // substring guard — a generic template may render {stream.filename}).
+      const grammarLine = wireFilename;
+      const titleForWire =
+        grammarLine && (!builtTitle || !builtTitle.includes(grammarLine))
+          ? `${builtTitle ? builtTitle + '\n' : ''}${grammarLine}`
+          : builtTitle;
       // Task 526 — the SIZE channel must be an INTEGER. NuvioMobile
       // StreamParser.kt decodes behaviorHints.videoSize as a Kotlin Long
       // (`longOrNull ?: contentOrNull.toLongOrNull()`); a fractional JSON
@@ -3880,14 +3887,15 @@ export class StreamResolver {
       const stream = {
         ...(urlResult.isExternal ? { externalUrl: finalUrl.href } : { url: finalUrl.href }),
         name: builtName,
-        title: builtTitle,
-        // Task 527 — the wire description channel: the card's own
-        // grammar-bearing release text (the SAME honest value the
-        // behaviorHints.filename channel carries — see the derivation
-        // above). Parsed by every Stremio-compatible client as the classic
-        // stream info field and a first-class badge candidate in the app's
-        // badge engine; honest-void guarded (empty → key absent).
-        ...(wireDescription && { description: wireDescription }),
+        // Task 528 — the grammar line (the SAME honest value the
+        // behaviorHints.filename channel carries — see the derivation above)
+        // rides the title's tail: the Nuvio forks render `description ?:
+        // title` as the card body, so the template face AND the release text
+        // both display, and every badge-build class gets a grammar-bearing
+        // candidate. No description key is stamped (Task 528 revert — the
+        // fork renders description INSTEAD of title, which replaced the
+        // template face with the raw filename on 1.9.328).
+        title: titleForWire,
         // Task 147: exact per-source attribution for end-to-end audits — the
         // display name/title lines are provider-formatted and often omit the
         // source label entirely, which made every per-source census
