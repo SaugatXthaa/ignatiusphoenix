@@ -199,7 +199,7 @@ function toneLocal(url) { // a built-in artwork file, recolored; '' until it is 
 }
 /* ---------- color by importance (upstream chip): gold hero, muted info, red warnings ---------- */
 const TIER_FS = { 'filled': 'filled', 'bordered': 'bordered', 'filled and bordered': 'both' };
-const tierOn = b => S.colorBy === 'tier' && !!b.tv && !b.borrowed && !b.img;
+const tierOn = b => S.colorBy === 'tier' && !!b.tv && !b.borrowed && (!b.img || b.imgOff); // Task 535: an imgOff badge IS a text badge
 const resolve = b => {
   const g = G(b.g);
   const r = { fill: b.fill ?? g.fill, border: b.border ?? g.border, text: b.text ?? g.text, style: b.style ?? g.style };
@@ -209,7 +209,7 @@ const resolve = b => {
   }
   return toned(b, r);
 };
-const toned = (b, r) => (S.tone === 'color' || b.borrowed || b.img) ? r : { ...r, fill: toneColor(r.fill), border: toneColor(r.border), text: toneColor(r.text) };
+const toned = (b, r) => (S.tone === 'color' || b.borrowed || (b.img && !b.imgOff)) ? r : { ...r, fill: toneColor(r.fill), border: toneColor(r.border), text: toneColor(r.text) }; // Task 535: imgOff badges tone like text
 const hex = c => (c === 'none' || !c) ? '#00000000' : c.toUpperCase();
 function parseColor(c) {
   if (typeof c !== 'string') return undefined;
@@ -248,13 +248,13 @@ const artDir = b => S.theme + (tierOn(b) ? '-tier' : '') + sfx();
 const customOn = b => S.mode === 'image' && S.theme === 'custom' && !b.img;
 const artName = b => b.id.replace(/[^\w.-]/g, '_') + '.png';
 function exportImg(b) {
-  if (b.img) return b.img;
+  if (b.img && !b.imgOff) return b.img; // Task 535: logo off — no imageURL in the pack
   if (customOn(b)) return embedOn() ? (pngGet(artSvg(b)) || (kickPng(artSvg(b)), '')) : `${baseUrl()}custom/${artName(b)}`;
   if (S.mode === 'image' && b.base) return S.tone === 'color' ? `${baseUrl()}${artDir(b)}/${b.id}.png?v=${C.artV}` : toneLocal(`badges/${artDir(b)}/${b.id}.png`);
   return '';
 }
 function previewImg(b) {
-  if (b.img) return b.img;
+  if (b.img && !b.imgOff) return b.img; // Task 535: imgOff = the no/off-logo state — the URL stays but renders nothing
   if (customOn(b)) return customPreview(artSvg(b));
   if (S.mode === 'image' && b.base) { const u = `badges/${artDir(b)}/${b.id}.png`; return S.tone === 'color' ? u : (toneLocal(u) || u); }
   return '';
@@ -291,7 +291,7 @@ function badgeEl(b) {
 }
 
 /* value: undefined = inherit, 'none', or '#rrggbb' */
-function colorCtl(label, val, onChange, { inherit = false, onCommit } = {}) {
+function colorCtl(label, val, onChange, { inherit = false, onCommit, onAdopt } = {}) { // Task 535: onAdopt = the category-adoption hook
   const w = el('span', { className: 'col' });
   const inp = el('input', { type: 'color', value: (val && val !== 'none') ? val : '#000000', title: label, 'aria-label': label });
   const none = el('button', { className: 'sq', type: 'button', title: 'No color (transparent)', 'aria-label': label + ': transparent', textContent: '∅' });
@@ -302,9 +302,12 @@ function colorCtl(label, val, onChange, { inherit = false, onCommit } = {}) {
   };
   paint(val);
   inp.addEventListener('input', () => { val = inp.value; paint(val); onChange(val); }); // Task 519: the two per-input listeners merged into one
-  none.addEventListener('click', () => { const nv = val === 'none' ? (inherit ? undefined : inp.value) : 'none'; val = nv; paint(nv); onChange(nv); });
-  if (inh) inh.addEventListener('click', () => { val = undefined; paint(undefined); onChange(undefined); });
-  if (onCommit) inp.addEventListener('change', onCommit);
+  none.addEventListener('click', () => { const nv = val === 'none' ? (inherit ? undefined : inp.value) : 'none'; val = nv; paint(nv); onChange(nv); if (onAdopt) onAdopt(nv); });
+  if (inh) inh.addEventListener('click', () => { val = undefined; paint(undefined); onChange(undefined); if (onAdopt) onAdopt(undefined); });
+  /* Task 535: the COMMIT points — the native picker closing ('change') and the discrete ∅/↺
+     clicks. The category/global rows hook their ADOPTION law here: a committed colour rules
+     the whole category, a mid-drag pixel never mass-clears badge overrides. */
+  inp.addEventListener('change', () => { if (onCommit) onCommit(inp.value); if (onAdopt) onAdopt(inp.value); });
   w.append(el('span', null, label), inp, none);
   if (inh) w.append(inh);
   return w;
@@ -477,12 +480,18 @@ function renderGlobal() { // the "Apply to every category" row — shows the fir
   const g = $('#global'); g.replaceChildren();
   const first = S.groups[0] || {};
   const set = (key) => v => { for (const x of S.groups) x[key] = v; liveUpdate(); };
-  const commit = () => { renderCatalog(); };
+  /* Task 535: the same ADOPTION law as the per-category rows — a committed global colour
+     clears that key's badge overrides across EVERY category, and an opaque fill committed
+     while a category is styled 'bordered' flips that category to 'filled and bordered'
+     (the site's own transparent→bordered flip, mirrored) so the fill actually shows. */
+  const adoptAll = (key) => { for (const b of S.badges) if (!b.borrowed) delete b[key]; };
+  const commitFill = () => { adoptAll('fill'); for (const x of S.groups) if (x.style === 'bordered') x.style = 'filled and bordered'; adoptAll('style'); renderCatalog(); };
+  const commit = (key) => () => { adoptAll(key); renderCatalog(); };
   g.append(
-    colorCtl('Fill', first.fill, set('fill'), { onCommit: commit }),
-    colorCtl('Border', first.border, set('border'), { onCommit: commit }),
-    colorCtl('Text', first.text, set('text'), { onCommit: commit }),
-    styleSel(first.style, v => { set('style')(v); commit(); }));
+    colorCtl('Fill', first.fill, set('fill'), { onCommit: commitFill }),
+    colorCtl('Border', first.border, set('border'), { onCommit: commit('border') }),
+    colorCtl('Text', first.text, set('text'), { onCommit: commit('text') }),
+    styleSel(first.style, v => { set('style')(v); adoptAll('style'); renderCatalog(); }));
 }
 
 function renderCatalog() {
@@ -523,12 +532,26 @@ function renderCatalog() {
     sec.append(delPanel, inner);
     attachSwipe(inner); // AFTER the append — the swipe needs the .grp ancestor to exist
     if (open) {
+      /* Task 535 (owner: "fix this FILL in a category in badges sections is not working, which
+         ever color i choose its not changing fix it and make it work and adopt all colors that
+         users chooses and use for all categories without breaking anything") — MEASURED live
+         before coding: a badge with its OWN colour (one past edit, one LOOKS-card click, an
+         imported pack) blocks the category colour forever (b.fill ?? g.fill), and a category
+         styled 'bordered' paints no background at all, so a fill pick changed nothing visible.
+         THE ADOPTION LAW: committing a category colour (picker close / ∅ click) clears that
+         key's override on every badge in THIS category (borrowed badges keep their borrowed
+         look, exactly like applyPreset's own mass-clear) — the chosen colour truly rules the
+         whole category. THE FLIP LAW (the site's own transparent→bordered flip, mirrored):
+         committing an OPAQUE fill while the category style is exactly 'bordered' flips the
+         category to 'filled and bordered' and adopts the style, so the chosen fill SHOWS. */
+      const adopt = (key) => { for (const b of S.badges) if (b.g === g.id && !b.borrowed) delete b[key]; };
+      const commitFill = (v) => { adopt('fill'); if (v && v !== 'none' && g.style === 'bordered') { g.style = 'filled and bordered'; adopt('style'); } renderCatalog(); };
       const commit = () => {};
       const gs = el('div', { className: 'grp-style' },
-        colorCtl('Fill', g.fill, v => { g.fill = v; liveUpdate(); }, { onCommit: commit }),
-        colorCtl('Border', g.border, v => { g.border = v; liveUpdate(); }, { onCommit: commit }),
-        colorCtl('Text', g.text, v => { g.text = v; liveUpdate(); }, { onCommit: commit }),
-        styleSel(g.style, v => { g.style = v; liveUpdate(); commit(); }),
+        colorCtl('Fill', g.fill, v => { g.fill = v; liveUpdate(); }, { onCommit: commit, onAdopt: commitFill }),
+        colorCtl('Border', g.border, v => { g.border = v; liveUpdate(); }, { onCommit: commit, onAdopt: () => adopt('border') }),
+        colorCtl('Text', g.text, v => { g.text = v; liveUpdate(); }, { onCommit: commit, onAdopt: () => adopt('text') }),
+        styleSel(g.style, v => { g.style = v; if (v !== undefined) adopt('style'); liveUpdate(); commit(); }),
         // Task 514 (owner: "add option for ADD with + mark beside of the border selecting option
         // instead of the add custom badge at end for each catalogues"): every category — built-in
         // AND newly created — grows its own + ADD button beside its fill/border/text + style row.
@@ -637,8 +660,9 @@ function commitRename(g, v) {
    components, its i18n strings and its design tokens (entry.CV5VNVki.css):
    title "Editing: {name}" + ✕, hint "Adjust this badge's colors, logo, and
    match pattern.", a live badge preview on the near-black surface, the LOOKS
-   section ("Matched looks" dropdown + look cards, click applies the look,
-   check badge on the active one), then Name / Image URL ("Leave blank for a
+   section (the Matched-looks dropdown + look cards, click applies the look,
+   check badge on the active one — RETIRED by Task 535, see below), then
+   Name / Image URL ("Leave blank for a
    text badge") / Match pattern (regex) / Background / Border / Text, each
    colour with a swatch-picker dot row (the site's exact 10 presets +
    checkerboard transparent + rainbow custom), Duplicate + Delete(-red) and a
@@ -651,8 +675,18 @@ function commitRename(g, v) {
    working. Delete keeps the Task-513/514 confirmation law. In the EMBED the
    box is positioned dead-centre of the VISIBLE BAND (the confirm-dialog
    band law, Task 521) since position:fixed inside the content-sized iframe is
-   pinned to the whole document. */
-let xedNode = null, xedKey = null, xedOpener = null, xedBadge = null, xedOrig = null, xedLookSel = 'matched', xedUnlock = [], xedResize = [];
+   pinned to the whole document.
+
+   Task 535 (owner orders, measured before coding): ① the LOOKS section (the
+   Matched-looks dropdown + the look-card grid) is REMOVED from the editor
+   COMPLETELY — the xedLook* helpers, the Original-look snapshot machinery and
+   their CSS die with it; the live preview stays. ② the previous editor's logo
+   contract returns as an explicit "Show logo image" no/off switch placed BEFORE
+   the Image URL (logo-loading) row — off = text badge even when a URL is set
+   (additive b.imgOff state; the URL is never lost) — working everywhere: live
+   preview, catalog rows, the export JSON (no imageURL while off), reopening.
+   ③ Background/Border/Text colour rows re-proven working end to end. */
+let xedNode = null, xedKey = null, xedOpener = null, xedBadge = null, xedUnlock = [], xedResize = [];
 /* Task 533 (owner: "The new you just created is showing glitches while scrolling up and
    down. Make it stable no background scrolling only show scroll for the pop up badge
    editor only.") — the site's own modal law, measured from its live compiled dialog
@@ -725,10 +759,6 @@ function xedInputColorVal(b, k) { // the native <input type=color> wants a 6-dig
   const g = G(b.g);
   return xedHex6(g[k]) ? g[k] : '#000000';
 }
-function xedSnapshot(b) { const s = {}; for (const k of ['fill', 'border', 'text', 'style', 'img']) if (b[k] !== undefined) s[k] = b[k]; return s; }
-function xedRestoreSnapshot(b, s) { for (const k of ['fill', 'border', 'text', 'style', 'img']) { if (s[k] === undefined) delete b[k]; else b[k] = s[k]; } }
-function xedLookFor(palette, gid) { return presetFor(palette, gid, 'default'); } // the badge under a pack palette, as designed
-
 /* the BadgeChip replica — the site renders every badge as a 34px (sm 26px)
    rounded-[6px] pill: fill only in `filled` style, border only in `bordered`
    style, text bold 13px (sm 12px), or the image logo with 2px 3px padding. */
@@ -745,36 +775,9 @@ function xedChipEl(b, size) {
   else wrap.append(el('span', { style: { fontSize: size === 'sm' ? '12px' : '13px' } }, b.n));
   return wrap;
 }
-/* the look cards always render the TEXT badge — a palette look is about the colours, and an
-   image-mode badge would otherwise show the same artwork under every look (nothing to pick). */
-function xedLookChipEl(b, colors, size) {
-  const h = size === 'sm' ? 26 : 34;
-  const filled = colors.style.includes('filled') && colors.fill !== 'none';
-  const bordered = colors.style.includes('bordered') && colors.border !== 'none';
-  return el('span', { className: 'xbadge', title: b.n, style: {
-    height: h + 'px', background: filled ? colors.fill : 'transparent',
-    borderColor: bordered ? colors.border : 'transparent', color: colors.text,
-    padding: '0 8px', maxWidth: '100%',
-  } }, el('span', { style: { fontSize: size === 'sm' ? '12px' : '13px' } }, b.n));
-}
-function xedLookCards() { // what the LOOKS grid shows for the current dropdown pick
-  const pals = Object.entries(PRESETS).filter(([k, p]) => !p.art && k !== 'custom' && k !== 'outline')
-    .map(([k, p]) => ({ key: k, label: p.label, colors: xedLookFor(p, xedBadge.g) }));
-  const original = { key: 'original', label: 'Original', restore: true };
-  if (xedLookSel === 'matched') return [original, ...pals];
-  return [original, ...pals.filter(p => p.key === xedLookSel)];
-}
-function xedVisuals(b) { const r = resolve(b); return { fill: r.fill, border: r.border, text: r.text, style: r.style }; }
-function xedSame(v1, v2) { return v1.fill === v2.fill && v1.border === v2.border && v1.text === v2.text && v1.style === v2.style; }
-function xedApplyLook(card) {
-  if (card.restore) xedRestoreSnapshot(xedBadge, xedOrig);
-  else { xedBadge.fill = card.colors.fill; xedBadge.border = card.colors.border; xedBadge.text = card.colors.text; xedBadge.style = card.colors.style; }
-  liveUpdate(); xedRepaint();
-}
 function xedRepaint() { // refresh the LIVE surfaces inside the open box (never rewrites a value the user is typing)
   if (!xedNode || !xedBadge) return;
   const chip = xedNode.querySelector('.xed-preview'); if (chip) chip.replaceChildren(xedChipEl(xedBadge, 'md'));
-  xedRepaintLooks();
   xedRepaintStats();
   for (const k of ['fill', 'border', 'text']) {
     const row = xedNode.querySelector(`[data-xed-color="${k}"]`); if (!row) continue;
@@ -799,19 +802,6 @@ function xedRepaintStats() {
   const lines = S.titles.split('\n').map(x => x.trim()).filter(Boolean);
   const n = lines.filter(t => matches(xedBadge, t)).length;
   stat.className = 'xed-stat'; stat.textContent = `Valid. Matches ${n} of ${lines.length} preview titles.`;
-}
-function xedRepaintLooks() {
-  const grid = xedNode && xedNode.querySelector('.xed-looks-grid'); if (!grid || !xedBadge) return;
-  const cur = xedVisuals(xedBadge);
-  grid.replaceChildren(...xedLookCards().map(card => {
-    const colors = card.restore ? xedVisuals({ ...xedBadge, ...xedOrig }) : card.colors;
-    const on = card.restore ? xedSame(cur, xedVisuals({ ...xedBadge, ...xedOrig })) : xedSame(cur, colors);
-    const btn = el('button', { className: 'xed-look' + (on ? ' on' : ''), type: 'button', title: card.restore ? 'Restore the look this badge opened with' : `Use the ${card.label} look`, onclick: () => { xedApplyLook(card); } },
-      el('span', { className: 'xed-look-chip' }, xedLookChipEl(xedBadge, colors, 'sm')),
-      el('span', { className: 'xed-look-label' }, card.label));
-    if (on) btn.append(el('span', { className: 'xed-look-check' }, xSvg(XED_CHECK, 10)));
-    return btn;
-  }));
 }
 function xedColorRow(label, key, opts = {}) {
   const row = el('div', { className: 'xed-row xed-color', 'data-xed-color': key });
@@ -874,7 +864,7 @@ function xedColorRow(label, key, opts = {}) {
 }
 function openBadgeEditor(b, opener) {
   closeBadgeEditor();
-  xedBadge = b; xedOrig = xedSnapshot(b); xedLookSel = 'matched'; xedOpener = opener || (document.activeElement && document.activeElement.nodeType ? document.activeElement : null);
+  xedBadge = b; xedOpener = opener || (document.activeElement && document.activeElement.nodeType ? document.activeElement : null);
   const box = el('section', { className: 'xed', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'xed-title' });
   const title = el('h2', { id: 'xed-title', textContent: 'Editing: ' + b.n });
   const head = el('header', { className: 'xed-head' },
@@ -885,44 +875,29 @@ function openBadgeEditor(b, opener) {
   // two-column grid lives in .xed-content (px-4 py-4 grid gap-5 sm:grid-cols-[1.05fr_1fr])
   const body = el('div', { className: 'xed-body' }, el('div', { className: 'xed-content' }));
   // LEFT — the live preview on the site's near-black surface (visible at EVERY breakpoint,
-  // the site's own law) + the LOOKS section: area (relative sm:min-h-48 sm:flex-1) →
-  // inner (sm:absolute sm:inset-0) → scroll (max-h-72 / sm:h-full) → grid (cols-3)
-  const grid = el('div', { className: 'xed-looks-grid' });
+  // the site's own law). Task 535 (owner order): the LOOKS section (the Matched-looks
+  // dropdown + look cards) is REMOVED from the editor completely.
   const left = el('div', { className: 'xed-left' },
-    el('div', { className: 'xed-preview' }, xedChipEl(b, 'md')),
-    el('div', { className: 'xed-looks' },
-      el('div', { className: 'xed-looks-head' },
-        el('span', { className: 'xed-looks-title', textContent: 'Looks' }),
-        (() => {
-          const pals = Object.entries(PRESETS).filter(([k, p]) => !p.art && k !== 'custom' && k !== 'outline');
-          const label = () => xedLookSel === 'matched' ? 'Matched looks' : (PRESETS[xedLookSel] ? PRESETS[xedLookSel].label : 'Matched looks');
-          const btn = el('button', { className: 'xed-looks-btn', type: 'button', 'aria-expanded': 'false' },
-            el('span', { textContent: label() }), el('span', { className: 'xed-chev', 'aria-hidden': 'true' }, xSvg(XED_CHEV, 16)));
-          const menu = el('div', { className: 'xed-looks-menu', hidden: true },
-            el('div', { className: 'xed-menu-title', textContent: 'Looks' }),
-            el('div', { className: 'xed-menu-sep' }),
-            el('button', { className: 'xed-menu-item', type: 'button', onclick: () => { xedLookSel = 'matched'; btn.firstChild.textContent = label(); menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); xedRepaintLooks(); } },
-              el('span', { textContent: 'Matched looks' }), el('span', { className: 'xed-count', textContent: String(pals.length) })),
-            el('div', { className: 'xed-menu-sep' }),
-            pals.map(([k, p]) => {
-              const looks = new Set(S.groups.map(g => JSON.stringify(xedLookFor(p, g.id)))).size;
-              return el('button', { className: 'xed-menu-item' + (xedLookSel === k ? ' on' : ''), type: 'button', onclick: () => { xedLookSel = k; btn.firstChild.textContent = label(); menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); xedRepaintLooks(); } },
-                el('span', { textContent: p.label }), el('span', { className: 'xed-count', textContent: String(looks) }));
-            }));
-          const closeMenu = e => { if (!menu.hidden && !menu.contains(e.target) && !btn.contains(e.target)) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } };
-          btn.addEventListener('click', e => { e.stopPropagation(); menu.hidden = !menu.hidden; btn.setAttribute('aria-expanded', String(!menu.hidden)); });
-          box.addEventListener('click', closeMenu);
-          return el('div', { className: 'xed-looks-pick' }, btn, menu);
-        })()),
-      el('div', { className: 'xed-looks-area' },
-        el('div', { className: 'xed-looks-inner' },
-          el('div', { className: 'xed-looks-scroll' }, grid)))));
+    el('div', { className: 'xed-preview' }, xedChipEl(b, 'md')));
   // RIGHT — the form (the site's exact row order, then the chip-specific rows)
   const right = el('div', { className: 'xed-right' });
   const nameIn = el('input', { type: 'text', className: 'xed-in', value: b.n, spellcheck: false, 'aria-label': 'Name', maxlength: '120' });
   nameIn.addEventListener('input', () => { b.n = nameIn.value; title.textContent = 'Editing: ' + b.n; liveUpdate(); xedRepaintStats(); });
   const imgIn = el('input', { type: 'url', className: 'xed-in mono', value: b.img || '', spellcheck: false, placeholder: 'Leave blank for a text badge', 'aria-label': 'Image URL' });
   imgIn.addEventListener('input', () => { b.img = imgIn.value.trim() || undefined; liveUpdate(); });
+  /* Task 535 (owner: "add and integrate this no/off logo with working settings for badge
+     editor before of loading logo on our new badge editor from our previous editor"): the
+     previous editor's logo contract ("Image URL override — leave empty for a text badge"),
+     integrated as an explicit no/off switch placed BEFORE the logo-loading (Image URL) row.
+     ON = the badge's logo image shows; OFF = the no/off-logo state — the badge renders as a
+     TEXT badge even when an image URL is set (the URL stays in its field, nothing is lost;
+     the previous editor's own leave-empty law still holds). Working settings everywhere:
+     the live preview, the catalog rows, the export JSON (imageURL omitted while off) and
+     reopening the box all follow b.imgOff. Borrowed badges keep their borrowed logo —
+     the borrow IS the logo (the row does not render for them). */
+  const logoChk = el('input', { type: 'checkbox', checked: !b.imgOff, 'aria-label': 'Show logo image' });
+  logoChk.addEventListener('change', () => { if (logoChk.checked) delete b.imgOff; else b.imgOff = true; liveUpdate(); xedRepaint(); });
+  const logoRow = b.borrowed ? null : el('label', { className: 'xed-chk', title: 'Off = text badge even when an image URL is set' }, logoChk, el('span', null, 'Show logo image'));
   const patIn = el('input', { type: 'text', className: 'xed-in mono', value: b.p, spellcheck: false, 'aria-label': 'Match pattern (regex)' });
   patIn.addEventListener('input', () => { b.p = patIn.value; xedRepaintStats(); liveUpdate(); });
   const stat = el('p', { className: 'xed-stat' });
@@ -936,6 +911,7 @@ function openBadgeEditor(b, opener) {
   inc.addEventListener('change', () => { b.on = inc.checked; renderCatalog(); liveUpdate(); });
   right.append(
     el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Name' }), nameIn),
+    logoRow,
     el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Image URL' }), imgIn),
     el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Match pattern (regex)' }), patIn, stat),
     xedColorRow('Background', 'fill', { flipsBg: true }),
@@ -957,7 +933,7 @@ function openBadgeEditor(b, opener) {
         action: 'Delete', btn: ev.currentTarget, fn: () => { closeBadgeEditor(); delBadge(b); },
       });
     } }, xSvg(XED_TRASH, 14), 'Delete'),
-    b.base ? el('button', { className: 'xed-btn', type: 'button', onclick: () => { resetBadge(b); xedOrig = xedSnapshot(b); xedRepaint(); } }, 'Reset') : null);
+    b.base ? el('button', { className: 'xed-btn', type: 'button', onclick: () => { resetBadge(b); xedRepaint(); } }, 'Reset') : null);
   right.append(actions);
   body.firstElementChild.append(left, right);
   const foot = el('footer', { className: 'xed-foot' },
@@ -1009,7 +985,7 @@ function closeBadgeEditor() {
   for (const [t, ev, fn] of xedResize.splice(0)) { try { t.removeEventListener(ev, fn); } catch (e) { /* detached */ } } // Task 533: the event-driven re-placers die with the box
   while (xedUnlock.length) { try { xedUnlock.pop()(); } catch (e) { /* detached */ } } // Task 533: background scroll restores exactly as it was
   if (xedNode) { xedNode.remove(); xedNode = null; }
-  xedBadge = null; xedOrig = null;
+  xedBadge = null;
   // Task 519 focus law: hand focus BACK to the control that opened the box. The catalog
   // re-renders BEFORE the box opens (the ✎ handler), so the captured opener can be a
   // detached node — fall through to the live row's own ✎ (or the + ADD button).
@@ -1139,8 +1115,6 @@ function attachSwipe(slider) {
    lucide copy + trash glyphs on its Duplicate/Delete buttons; unicode emoji would render
    coloured and out of place. Two rounded rects (copy) and the trash-2 paths. */
 const XED_X = ['M18 6 6 18', 'm6 6 12 12']; // lucide x — the site's DialogContent close glyph
-const XED_CHEV = ['m6 9 6 6 6-6']; // lucide chevron-down — the looks dropdown trigger glyph
-const XED_CHECK = ['M20 6 9 17l-5-5']; // lucide check — the active-look badge glyph (size-2.5 on the site)
 const XED_COPY = ['M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1', 'M9 9h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z'];
 const XED_TRASH = ['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2', 'M10 11v6', 'M14 11v6'];
 function xSvg(paths, size) {
@@ -1239,7 +1213,7 @@ function confirmDelete(label, btn, fn) {
 }
 function resetBadge(b) {
   const d = C.badges.find(x => x.id === b.id); if (!d) return;
-  Object.assign(b, { n: d.n, p: d.p, g: d.g }); delete b.fill; delete b.border; delete b.text; delete b.style; delete b.img;
+  Object.assign(b, { n: d.n, p: d.p, g: d.g }); delete b.fill; delete b.border; delete b.text; delete b.style; delete b.img; delete b.imgOff;
   renderAll(); save();
 }
 
@@ -1627,6 +1601,7 @@ function importPack(data) {
     b.fill = parseColor(f.tagColor); b.border = parseColor(f.borderColor); b.text = parseColor(f.textColor);
     b.style = STYLES.includes(f.tagStyle) ? f.tagStyle : undefined;
     b.img = typeof f.imageURL === 'string' && f.imageURL ? f.imageURL : undefined;
+    if (b.img) delete b.imgOff; // Task 535: an imported pack's imageURL IS the logo state
     for (const k of ['fill', 'border', 'text', 'style', 'img']) if (b[k] === undefined) delete b[k];
     order.push(b);
   });

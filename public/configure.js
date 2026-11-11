@@ -11629,14 +11629,14 @@ function App() {
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
         h("div", { className: "badges-embed-box", style: badgeTool !== "badges" ? { display: "none" } : null },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=533`),
+            src: (badgesSrcRef.current ||= `/chip/?v=534`),
             title: "Stream Badge editor",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),
         ),
         h("div", { className: "badges-embed-box", style: badgeTool !== "regex" ? { display: "none" } : null },
           h("iframe", {
-            src: (regexSrcRef.current ||= `/chip/regex.html?v=533`),
+            src: (regexSrcRef.current ||= `/chip/regex.html?v=534`),
             title: "Stream Badge regex builder",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),

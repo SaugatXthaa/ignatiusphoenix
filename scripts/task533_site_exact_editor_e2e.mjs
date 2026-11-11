@@ -75,7 +75,7 @@ const openEditor = async (page) => {
     const looksMenu = document.querySelector('.xed-looks-menu');
     const looksBtn = document.querySelector('.xed-looks-btn');
     const grid = document.querySelector('.xed-looks-grid');
-    const card = grid.querySelector('.xed-look');
+    const card = grid && grid.querySelector('.xed-look');
     return {
       bdBg: cs(bd).backgroundColor,
       bdBlur: cs(bd).backdropFilter,
@@ -99,9 +99,14 @@ const openEditor = async (page) => {
       swatchW: Math.round(swatch.getBoundingClientRect().width), swatchH: Math.round(swatch.getBoundingClientRect().height),
       dotW: Math.round(dot.getBoundingClientRect().width), dotN: dots.length,
       menuW: 0, // measured separately below (the menu must be open to measure)
-      gridCols: cs(grid).gridTemplateColumns.split(' ').length,
-      cardBg: cs(card).backgroundColor,
-      onCard: document.querySelector('.xed-look.on') ? cs(document.querySelector('.xed-look.on')).borderColor : null,
+      looksGone: !looksMenu && !looksBtn && !grid && !card, // Task 535: the LOOKS section is REMOVED
+      logoRow: !!box.querySelector('.xed-chk input[aria-label="Show logo image"]'),
+      logoBeforeImg: (() => {
+        const rows = [...box.querySelector('.xed-right').children];
+        const li = rows.findIndex((n) => n.matches('label.xed-chk') && n.textContent.includes('Show logo image'));
+        const ii = rows.findIndex((n) => n.querySelector('label')?.textContent === 'Image URL');
+        return li >= 0 && li < ii;
+      })(),
       inH: Math.round(document.querySelector('.xed [aria-label="Name"]').getBoundingClientRect().height),
       monoFont: cs(document.querySelector('.xed [aria-label="Match pattern (regex)"]')).fontFamily,
     };
@@ -127,15 +132,10 @@ const openEditor = async (page) => {
   assert(m.lbls.join('|') === 'Name|Image URL|Match pattern (regex)|Background|Border|Text|Category|Style', `A: the labels are the site's exact strings (${m.lbls.join(' / ')})`);
   assert(m.swatchW === 36 && m.swatchH === 32, `A: the colour swatch is the site's w-9 h-8 (${m.swatchW}×${m.swatchH})`);
   assert(m.dotW === 16 && m.dotN === 11, `A: the dot row is the site's size-4 presets ×10 + the rainbow custom (${m.dotN} × ${m.dotW}px)`);
-  await page.click('.xed-looks-btn'); // open the scope menu before measuring (hidden = 0px)
-  await wait(120);
-  const menuW = await page.evaluate(() => Math.round(document.querySelector('.xed-looks-menu').getBoundingClientRect().width));
-  assert(menuW === 240, `A: the looks menu is the site's w-60 (${menuW}px)`);
-  await page.click('.xed-looks-btn'); // close it again
-  await wait(80);
-  assert(m.gridCols === 3, `A: the looks grid is the site's grid-cols-3 (${m.gridCols})`);
-  assert(m.cardBg === 'rgb(6, 8, 12)', `A: the look cards sit on bg-nuvio-surface (${m.cardBg})`);
-  assert(m.onCard === 'rgb(116, 111, 255)', `A: the active look carries the site's border-primary (${m.onCard})`);
+  // Task 535 re-aim: the LOOKS machinery is REMOVED — the site frame carries the live
+  // preview and the previous editor's no/off Logo switch instead.
+  assert(m.looksGone, 'A: the LOOKS section is REMOVED from the editor (no menu, no button, no grid, no cards)');
+  assert(m.logoRow && m.logoBeforeImg, 'A: the no/off Logo switch rides BEFORE the Image URL (logo-loading) row');
   assert(m.inH === 32, `A: the inputs are the site's h-8 (${m.inH}px)`);
   assert(m.monoFont.includes('monospace'), `A: the pattern field is the mono face (${m.monoFont.split(',')[0]} — the site's font-mono stack)`);
   // the ✕ / Escape / Done close laws + focus return
@@ -171,10 +171,8 @@ const openEditor = async (page) => {
       w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, vh: innerHeight,
       bodyOv: getComputedStyle(body).overflowY,
       bodyScrollable: (body.scrollHeight - body.clientHeight) > 0 || (body.scrollTop = 60, body.scrollTop > 0),
-      looksMaxH: getComputedStyle(looks).maxHeight,
-      looksOv: getComputedStyle(looks).overflowY,
+      looksGone: !looks && !document.querySelector('.xed-looks'),
       bodyContain: getComputedStyle(body).overscrollBehavior,
-      looksContain: getComputedStyle(looks).overscrollBehavior,
       previewVisible: getComputedStyle(document.querySelector('.xed-preview')).display !== 'none',
       footDir: getComputedStyle(foot).flexDirection,
       doneW: Math.round(document.querySelector('.xed-done').getBoundingClientRect().width),
@@ -184,8 +182,8 @@ const openEditor = async (page) => {
   assert(m.w <= m.vw - 31 && m.w >= m.vw - 33, `B: the shell is the site's max-w-[calc(100%-2rem)] (${m.w} in ${m.vw})`);
   assert(m.h <= m.vh - 31, `B: the shell maxes at calc(100dvh-2rem) (${m.h} ≤ ${m.vh - 32})`);
   assert(m.bodyOv === 'auto' && m.bodyScrollable, 'B: the popup body scrolls internally (the ONLY scroller)');
-  assert(m.looksMaxH === '288px' && m.looksOv === 'auto', `B: the looks area keeps the site's max-h-72 law (${m.looksMaxH})`);
-  assert(m.bodyContain === 'contain' && m.looksContain === 'contain', `B: the scrollers carry overscroll-behavior:contain (${m.bodyContain}/${m.looksContain}) — internal scroll never chains to the page`);
+  assert(m.looksGone, 'B: the LOOKS section is gone on the phone too (Task 535)');
+  assert(m.bodyContain === 'contain', `B: the body scroller carries overscroll-behavior:contain (${m.bodyContain}) — internal scroll never chains to the page`);
   assert(m.previewVisible, 'B: the preview panel stays visible (the site law, no phone compaction)');
   assert(m.footDir === 'column-reverse', `B: the phone footer is the site's flex-col-reverse (${m.footDir})`);
   assert(m.doneW >= m.boxW - 2, `B: the Done stretches on the phone (${m.doneW} ≥ box content ${m.boxW})`);

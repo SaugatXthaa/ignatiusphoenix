@@ -89,8 +89,11 @@ await t('T476-W6 wyzie bogus key → upstream 403 maps to auth Invalid (keyed pa
 
 // ── ② route contract: ONE law for all five providers (Task 534) ─────────────
 await t('T476-W7 (Task 534 re-aim) /api/subtitles/test-keys route probes a key only when PRESENT — no wyzie escape', () => {
-  const src = readFileSync(join(ROOT, 'src/index.js'), 'utf8');
-  assert.ok(!/p\.id === 'wyzie'/.test(src), 'the Task-476 wyzie route escape is GONE');
+  // Task 535 repair (pre-existing at HEAD, stash-proven): the Task-534 VERSION comment
+  // QUOTES the retired escape while narrating its removal, and the naive substring check
+  // matched the comment. Judge the CODE: strip line comments before the escape check.
+  const src = readFileSync(join(ROOT, 'src/index.js'), 'utf8').replace(/\/\/.*$/mg, '');
+  assert.ok(!/p\.id === 'wyzie'/.test(src), 'the Task-476 wyzie route escape is GONE (code, comments excluded)');
   assert.ok(/results\[p\.id\] = key \? await testSubKey/.test(src), 'route: key ⇒ probe, empty ⇒ No key provided');
 });
 

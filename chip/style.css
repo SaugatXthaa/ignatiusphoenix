@@ -443,56 +443,6 @@ html[data-look-anim] .main .sec.anim-done{animation:none!important}
    exactly like the site — no phone compaction) */
 .xed-preview{flex:none;display:flex;align-items:center;justify-content:center;background:#06080C;
   border-radius:10px!important;padding:20px 16px;overflow:hidden}
-/* the LOOKS section — head mb-2; dropdown (outline h-8 px-3, label max-w-36 truncate,
-   chevron-down 16px/60%); menu = the site's dropdown content: rounded-lg bg-popover
-   shadow-md ring-1 ring-foreground/10 p-1, label px-1.5 py-1 text-xs font-bold, items
-   px-2.5 py-2 text-sm rounded-md focus:bg-foreground/10, separators -mx-1 my-1 h-px */
-.xed-looks{display:flex;flex-direction:column;min-width:0;min-height:0}
-@media(min-width:640px){.xed-looks{flex:1 1 0%}}
-.xed-looks-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex:none}
-.xed-looks-title{font-size:11px;font-weight:600;letter-spacing:.05em;text-transform:uppercase;color:#919298}
-.xed-looks-pick{position:relative}
-.xed-looks-btn{display:inline-flex;align-items:center;gap:8px;height:32px;padding:0 12px;background:rgba(255,255,255,.042);
-  color:#EBEBEE;border:1px solid rgba(255,255,255,.14);border-radius:8px!important;font:inherit;font-size:14px;font-weight:500;cursor:pointer}
-.xed-looks-btn:hover,.xed-looks-btn[aria-expanded=true]{background:rgba(255,255,255,.07)}
-.xed-looks-btn>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:144px}
-.xed-chev{width:16px;height:16px;flex:none;opacity:.6;display:grid;place-items:center}
-.xed-looks-menu{position:absolute;right:0;top:calc(100% + 6px);width:240px;max-height:288px;overflow-y:auto;z-index:5;
-  background:#1D1D26;border-radius:10px!important;padding:4px;overscroll-behavior:contain;
-  box-shadow:0 0 0 1px rgba(235,235,238,.1),0 4px 6px -1px rgba(0,0,0,.4),0 2px 4px -2px rgba(0,0,0,.4)}
-.xed-menu-title{padding:4px 6px;font-size:12px;font-weight:700;color:#919298}
-.xed-menu-sep{height:1px;background:rgba(255,255,255,.08);margin:4px -4px;border:0}
-.xed-menu-item{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:8px 10px;background:transparent;
-  border:0;border-radius:8px!important;color:#919298;font:inherit;font-size:14px;cursor:pointer;text-align:left}
-.xed-menu-item:hover{background:rgba(235,235,238,.1);color:#EBEBEE}
-.xed-menu-item.on{background:rgba(235,235,238,.05);color:#EBEBEE}
-.xed-menu-item>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.xed-count{flex:none;display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;
-  border-radius:999px!important;background:rgba(255,255,255,.08);color:#919298;font-size:11px;font-weight:500}
-/* the look-card area — the site's relative sm:min-h-48 sm:flex-1 wrapper with the
-   sm:absolute sm:inset-0 scroll area inside: phones get max-h-72 (288px) internal scroll,
-   desktop fills the left column (sm:h-full) — grid grid-cols-3 content-start gap-2 pr-3 */
-.xed-looks-area{position:relative}
-@media(min-width:640px){.xed-looks-area{min-height:192px;flex:1 1 0%}}
-.xed-looks-inner{display:flex;flex-direction:column;min-height:0}
-@media(min-width:640px){.xed-looks-inner{position:absolute;inset:0}}
-.xed-looks-scroll{overflow-y:auto;max-height:288px;overscroll-behavior:contain;
-  scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.08) transparent}
-@media(min-width:640px){.xed-looks-scroll{max-height:none;height:100%}}
-.xed-looks-scroll::-webkit-scrollbar{width:10px}
-.xed-looks-scroll::-webkit-scrollbar-track{background:transparent}
-.xed-looks-scroll::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:999px!important}
-.xed-looks-scroll::-webkit-scrollbar-thumb:hover{background:rgba(145,146,152,.4)}
-.xed-looks-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-content:start;padding-right:12px}
-.xed-look{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;padding:12px 6px 8px;min-width:0;
-  background:#06080C;border:1px solid rgba(255,255,255,.08);border-radius:10px!important;cursor:pointer;font:inherit}
-.xed-look:hover{border-color:rgba(145,146,152,.5)}
-.xed-look.on{border-color:#746FFF}
-.xed-look:focus-visible{outline:none;box-shadow:0 0 0 2px #746FFF}
-.xed-look-chip{display:flex;align-items:center;justify-content:center;height:32px;max-width:100%;overflow:hidden}
-.xed-look-label{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 4px;font-size:11px;color:rgba(255,255,255,.45)}
-.xed-look-check{position:absolute;top:6px;right:6px;width:16px;height:16px;border-radius:999px!important;
-  background:#746FFF;display:grid;place-items:center;color:#0B0B10}
 /* form rows — the site's law: label text-xs mb-1 text-muted-foreground; Input h-8
    rounded-lg border-input dark:bg-input/30 px-3, text-base → md:text-sm (768px, the
    site's own no-zoom-on-focus law), focus-visible ring-3 ring-ring/50 */
@@ -559,8 +509,7 @@ select.xed-in{appearance:none;-webkit-appearance:none;background-image:linear-gr
 html[data-look] .xed-head h2{font-family:"Space Grotesk",var(--sans);text-transform:none}
 html[data-look] .xed input,html[data-look] .xed select,html[data-look] .xed textarea{border-radius:10px!important}
 html[data-look] .xed .xed-color-main input[type=color]{border-radius:8px!important}
-html[data-look] .xed .xed-x,html[data-look] .xed .xed-btn,html[data-look] .xed .xed-done,
-html[data-look] .xed .xed-looks-btn{border-radius:8px!important}
+html[data-look] .xed .xed-x,html[data-look] .xed .xed-btn,html[data-look] .xed .xed-done{border-radius:8px!important}
 /* the badge chip the box renders (the site's rounded-[6px] pill — radius must beat the
    global square-corner law AND the Nuvio-round preview switch) */
 .xbadge{display:inline-flex;align-items:center;justify-content:center;max-width:100%;overflow:hidden;

@@ -57,10 +57,12 @@ const errors = [];
   assert((await page.textContent('#xed-title')).startsWith('Editing: '), 'the title reads "Editing: {name}"');
   assert((await page.textContent('.xed-sub')) === "Adjust this badge's colors, logo, and match pattern.", "the hint reads the site's editHint line");
   assert(await page.locator('.xed-preview .xbadge').count() === 1, 'the live preview renders the badge chip on the near-black surface');
-  assert((await page.textContent('.xed-looks-title')) === 'Looks', 'the LOOKS section is present');
-  assert((await page.textContent('.xed-looks-btn span')).includes('Matched looks'), 'the dropdown reads "Matched looks"');
-  const lookCount = await page.locator('.xed-look').count();
-  assert(lookCount >= 6 && (await page.textContent('.xed-look')).includes('Original'), `the LOOKS grid shows Original + the palette looks (${lookCount} cards)`);
+  // Task 535 re-aim: the LOOKS section is REMOVED from the editor completely; the live
+  // preview stays and the previous editor's no/off Logo switch rides before Image URL.
+  assert(await page.locator('.xed-looks, .xed-looks-grid, .xed-looks-btn, .xed-look').count() === 0, 'the LOOKS section is GONE (no dropdown, no cards, no grid)');
+  const boxText529 = await page.textContent('.xed');
+  assert(!boxText529.includes('Matched looks') && !/\bLooks\b/.test(boxText529), 'no "Matched looks" / "Looks" strings anywhere in the box');
+  assert(await page.locator('.xed-chk input[aria-label="Show logo image"]').count() === 1, 'the no/off Logo switch is wired (Task 535)');
   for (const [sel, label] of [['.xed [aria-label="Name"]', 'Name'], ['.xed [aria-label="Image URL"]', 'Image URL'], ['.xed [aria-label="Match pattern (regex)"]', 'Match pattern'], ['.xed [aria-label="Category"]', 'Category'], ['.xed [aria-label="Tag style"]', 'Style'], ['.xed [aria-label="Include in pack"]', 'Include in pack']]) {
     assert(await page.locator(sel).count() === 1, `the ${label} control is wired`);
   }
@@ -116,45 +118,48 @@ const errors = [];
   f = await filterOf(badgeId);
   assert(f.tagColor === catColor, `↺ returns the fill to the category colour (${f.tagColor} = category ${catColor})`);
 
-  // A5. LOOKS — the Original look is the snapshot taken at OPEN (the site refreshes it on
-  // every open), so the box is reopened here for a clean snapshot; a palette look applies,
-  // Original restores it, the active look carries the check badge.
+  // A5. Task 535 re-aim — the no/off Logo switch (the previous editor's logo contract,
+  // placed BEFORE the Image URL row) with its working settings: off = text badge even with
+  // a URL and no imageURL in the export, on = the logo shows from the kept URL, reopen
+  // restores the switch. (The old LOOKS battery is retired with the section itself.)
   await page.click('.xed-done');
   await wait(80);
   await firstRow().locator('.sq[title="Edit"]').click();
   await page.waitForSelector('.xed');
   const snap = JSON.stringify(await filterOf(badgeId));
-  const lookChanged = await page.evaluate(async (id) => {
-    const cards = [...document.querySelectorAll('.xed-look')];
-    const out = document.getElementById('out');
-    const before = JSON.stringify(JSON.parse(out.value).filters.find(x => x.id === id));
-    for (const c of cards.slice(1)) {
-      c.click();
-      await new Promise(r => setTimeout(r, 140));
-      const now = JSON.stringify(JSON.parse(out.value).filters.find(x => x.id === id));
-      if (now !== before) return true;
-    }
-    return false;
-  }, badgeId);
-  assert(lookChanged, 'clicking a palette look card applies that look (chip + export JSON change)');
-  await page.locator('.xed-look').first().click();
+  const logoOrder = await page.evaluate(() => {
+    const rows = [...document.querySelector('.xed-right').children];
+    const li = rows.findIndex((n) => n.matches('label.xed-chk') && n.textContent.includes('Show logo image'));
+    const ii = rows.findIndex((n) => n.querySelector('label')?.textContent === 'Image URL');
+    return { li, ii };
+  });
+  assert(logoOrder.li >= 0 && logoOrder.li < logoOrder.ii, 'the Logo switch sits BEFORE the logo-loading (Image URL) row');
+  const dataUri535 = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  await page.fill('.xed [aria-label="Image URL"]', dataUri535);
   await frame2(page);
+  assert(await page.locator('.xed-preview .xbadge img').count() === 1, 'with the switch ON, an image URL shows the logo (the site law kept)');
+  await page.locator('.xed-chk input[aria-label="Show logo image"]').click(); // OFF — the no/off logo
+  await wait(140);
+  assert(await page.locator('.xed-preview .xbadge img').count() === 0, 'switch OFF → the preview renders the TEXT badge even with the URL set');
   f = await filterOf(badgeId);
-  assert(JSON.stringify(f) === snap, 'the Original look card restores the snapshot the box opened with');
-  assert((await page.locator('.xed-look.on').count()) === 1 && (await page.locator('.xed-look').first().getAttribute('class')).includes('on'), 'the active look carries the check badge');
+  assert(!f.imageURL, 'switch OFF → the export JSON carries no imageURL');
+  assert((await page.inputValue('.xed [aria-label="Image URL"]')) === dataUri535, 'the URL stays in its field — nothing is lost');
+  await page.locator('.xed-chk input[aria-label="Show logo image"]').click(); // ON again
+  await wait(140);
+  assert(await page.locator('.xed-preview .xbadge img').count() === 1, 'switch ON → the logo shows again from the kept URL');
+  await page.click('.xed-done');
+  await wait(120);
+  await firstRow().locator('.sq[title="Edit"]').click();
+  await page.waitForSelector('.xed');
+  f = await filterOf(badgeId);
+  assert(f.imageURL === dataUri535, 'reopen: the pack kept the logo URL through the save law');
+  assert(await page.locator('.xed-chk input[aria-label="Show logo image"]').isChecked(), 'reopen: the switch reads ON (imgOff cleared with the URL lane active)');
+  await page.fill('.xed [aria-label="Image URL"]', '');
+  await wait(100);
 
-  // A6. the LOOKS dropdown — menu opens, a palette pick narrows the grid
-  await page.click('.xed-looks-btn');
-  await page.waitForSelector('.xed-looks-menu:not([hidden])');
-  const menuItems = await page.locator('.xed-menu-item').count();
-  assert(menuItems >= 4, `the dropdown lists Matched looks + the palettes (${menuItems} items)`);
-  await page.locator('.xed-menu-item').nth(1).click();
-  await wait(60);
-  assert((await page.locator('.xed-look').count()) === 2, 'picking a palette shows Original + that palette look');
-  assert((await page.textContent('.xed-looks-btn span')) !== 'Matched looks', 'the dropdown label switches to the picked look source');
-  await page.click('.xed-looks-btn');
-  await page.locator('.xed-menu-item').nth(0).click();
-  await wait(60);
+  // A6. Task 535 re-aim — no LOOKS dropdown exists to open; the box stays fully wired.
+  assert(await page.locator('.xed-looks-btn, .xed-looks-menu, .xed-menu-item').count() === 0, 'no LOOKS dropdown machinery remains in the DOM');
+  assert(await page.locator('.xed-preview .xbadge').count() === 1, 'the live preview keeps rendering through every re-aimed step');
 
   // A7. image URL, category, style, include-in-pack
   const dataUri = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';

@@ -64,9 +64,8 @@ const watch = (page, tag) => {
       boxTop: Math.round(r.top), boxBot: Math.round(r.bottom),
       bodyScrollable: getComputedStyle(body).overflowY,
       bodyOverflows: body.scrollHeight - body.clientHeight,
-      looksWrapScrollable: getComputedStyle(scrollWrap).overflowY,
-      looksWrapH: Math.round(scrollWrap.getBoundingClientRect().height),
-      looksMaxH: getComputedStyle(scrollWrap).maxHeight,
+      looksGone: !scrollWrap && !box.querySelector('.xed-looks') && !box.querySelector('.xed-looks-btn'),
+      logoRow: !!box.querySelector('.xed-chk input[aria-label="Show logo image"]'),
       previewVisible: getComputedStyle(box.querySelector('.xed-preview')).display !== 'none',
       footVisible: getComputedStyle(box.querySelector('.xed-foot')).display !== 'none',
       inlineDoneGone: box.querySelectorAll('.xed-done-inline').length === 0,
@@ -86,9 +85,8 @@ const watch = (page, tag) => {
   assert(m.boxH <= m.vh - 32 && m.boxTop >= 0 && m.boxBot <= m.vh, `A: the box honours the site's cap (min(672, 100dvh-2rem) → ${m.boxH}px at this viewport) and sits fully on screen (${m.boxTop}..${m.boxBot} in 0..${m.vh})`);
   assert(m.previewVisible, 'A: the big preview panel is ALWAYS visible (the site law — no phone compaction)');
   assert(m.footVisible && m.inlineDoneGone, 'A: the footer Done shows on the phone (col-reverse stretch), no inline twin');
-  assert(m.looksWrapScrollable === 'auto', `A: the looks area is its own scroll wrapper (${m.looksWrapScrollable})`);
-  assert(m.looksWrapH <= 292, `A: the looks area keeps the site's max-h-72 cap (${m.looksWrapH}px)`);
-  assert(m.looksMaxH === '288px', `A: the looks scroll cap is the site's max-h-72 (${m.looksMaxH})`);
+  assert(m.looksGone, 'A: the LOOKS section is GONE (Task 535 — no dropdown, no cards, no scroll wrapper)');
+  assert(m.logoRow, 'A: the no/off Logo switch rides before Image URL (Task 535)');
   assert(m.chipRows >= 3, `A: Category + Style + Include stay wired (${m.chipRows} controls)`);
   for (const [k, label] of [['name', 'Name'], ['img', 'Image URL'], ['pat', 'Match pattern'], ['fill', 'Background row'], ['text', 'Text row'], ['cat', 'Category row'], ['inc', 'Include row'], ['actions', 'actions row']]) {
     assert(m[k] === true, `A: the ${label} is reachable through the POPUP's own scroll`);
