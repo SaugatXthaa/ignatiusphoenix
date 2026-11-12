@@ -147,7 +147,7 @@ const browser = await chromium.launch();
   await page.waitForSelector('.sub.tabs button[data-tab="badges"]', { timeout: 30000 });
   await page.click('.sub.tabs button[data-tab="badges"]');
   await page.waitForSelector('.grp[data-gid="g-bord"] .add-badge', { timeout: 30000 });
-  await page.click('.grp[data-gid="g-bord"] .add-badge');
+  await page.click('.grp[data-gid="g-bord"] .btn.add-badge:has-text("+ ADD")'); // Task 538: pick + ADD, not the new COPY CATEGORY
   await page.waitForSelector('.xed');
   const before = await page.evaluate(() => {
     const chip = document.querySelector('.xed-preview .xbadge');

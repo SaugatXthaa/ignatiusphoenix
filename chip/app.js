@@ -560,7 +560,13 @@ function renderCatalog() {
         // Task 514 (owner: "add option for ADD with + mark beside of the border selecting option
         // instead of the add custom badge at end for each catalogues"): every category — built-in
         // AND newly created — grows its own + ADD button beside its fill/border/text + style row.
-        el('button', { className: 'btn add-badge', type: 'button', title: 'Add a badge to ' + g.name, 'aria-label': 'Add a badge to ' + g.name, textContent: '+ ADD', onclick: () => newBadgeIn(g) }));
+        el('button', { className: 'btn add-badge', type: 'button', title: 'Add a badge to ' + g.name, 'aria-label': 'Add a badge to ' + g.name, textContent: '+ ADD', onclick: () => newBadgeIn(g) }),
+        // Task 538 (owner: "add this copy category option beside of add in every category
+        // section"): the Badger-law Copy Category beside the + ADD of EVERY category — one
+        // press stores the category with its name, every badge and the exact on/off toggle
+        // states (localStorage-backed like Badger's groupClipboard, so Paste works on a
+        // later visit too).
+        el('button', { className: 'btn add-badge', type: 'button', title: 'Copy this category with all its badges, colours and on/off states', 'aria-label': 'Copy category ' + g.name, textContent: 'COPY CATEGORY', onclick: () => copyCategory(g) }));
       const rows = el('ul', { className: 'rows' });
       if (!list.length) rows.append(el('li', { className: 'empty' }, 'No badges in this category.'));
       for (const b of list) {
@@ -692,6 +698,7 @@ function commitRename(g, v) {
    preview, catalog rows, the export JSON (no imageURL while off), reopening.
    ③ Background/Border/Text colour rows re-proven working end to end. */
 let xedNode = null, xedKey = null, xedOpener = null, xedBadge = null, xedUnlock = [], xedResize = [], xedRo = null;
+let xedGalQ = ''; // Task 538: the Badge Gallery search query — lives while the box lives
 /* Task 533 (owner: "The new you just created is showing glitches while scrolling up and
    down. Make it stable no background scrolling only show scroll for the pop up badge
    editor only.") — the site's own modal law, measured from its live compiled dialog
@@ -827,6 +834,15 @@ function xedRepaint() { // refresh the LIVE surfaces inside the open box (never 
   }
   const st = xedNode.querySelector('[data-xed-style]');
   if (st && document.activeElement !== st) st.value = xedBadge.style || '';
+  // Task 538: the gallery tile of the badge being edited follows the live edits (preview
+  // chip, name, on/off dimming) — Badger's scheduleBadgePreview law: ONE tile, no rebuild.
+  // Every edit path that matters already rides liveUpdate → repaintBadges → xedRepaint.
+  const tile = xedNode.querySelector(`.xed-g-tile[data-bid="${CSS.escape(xedBadge.id)}"]`);
+  if (tile) {
+    const prev = tile.querySelector('.xed-g-prev'); if (prev) prev.replaceChildren(xedChipEl(xedBadge, 'sm'));
+    const nm = tile.querySelector('.xed-g-name'); if (nm) nm.textContent = xedBadge.n;
+    tile.classList.toggle('is-disabled', !xedBadge.on);
+  }
 }
 function xedRepaintStats() {
   const stat = xedNode && xedNode.querySelector('.xed-stat'); if (!stat || !xedBadge) return;
@@ -905,7 +921,41 @@ function xedColorRow(label, key, opts = {}) {
   row.classList.toggle('inh', xedBadge[key] === undefined);
   return row;
 }
-function openBadgeEditor(b, opener) {
+/* Task 538: the gallery's render + tile-switch — same-to-same with Badger's
+   renderBadgeGallery: the query filters name + pattern, the count reads
+   "(N shown / M total)", every tile carries data-bid / aria-pressed / .active /
+   .is-disabled, and a click selects that badge as the editor's target. */
+function xedRenderGallery() {
+  if (!xedNode || !xedBadge) return;
+  const body = xedNode.querySelector('.xed-g-body'); if (!body) return;
+  const q = xedGalQ.trim().toLowerCase();
+  const list = S.badges.filter(b => !q || (b.n + ' ' + b.p).toLowerCase().includes(q));
+  const count = xedNode.querySelector('.xed-g-count');
+  if (count) count.textContent = `(${list.length} shown / ${S.badges.length} total)`;
+  const grid = el('div', { className: 'xed-g-grid' });
+  for (const b of list) {
+    const active = b.id === xedBadge.id;
+    const tile = el('button', { type: 'button', className: 'xed-g-tile' + (active ? ' active' : '') + (b.on ? '' : ' is-disabled'),
+      'data-bid': b.id, 'aria-label': 'Edit ' + b.n, 'aria-pressed': String(active), title: 'Edit ' + b.n },
+      el('span', { className: 'xed-g-prev' }, xedChipEl(b, 'sm')),
+      el('span', { className: 'xed-g-name', textContent: b.n }));
+    tile.addEventListener('click', () => xedGalleryOpen(b.id));
+    grid.append(tile);
+  }
+  if (!list.length) grid.append(el('p', { className: 'xed-g-empty', textContent: 'No badges match.' }));
+  body.replaceChildren(grid);
+}
+function xedGalleryOpen(id) {
+  if (!xedNode) return;
+  const nb = B(id);
+  if (!nb || nb === xedBadge) return;
+  const opener = xedOpener;
+  const search = xedNode.querySelector('.xed-g-search');
+  if (search) xedGalQ = search.value;
+  closeBadgeEditor();
+  openBadgeEditor(nb, opener, { fromGallery: true, galleryQ: xedGalQ });
+}
+function openBadgeEditor(b, opener, opts = {}) {
   closeBadgeEditor();
   xedBadge = b; xedOpener = opener || (document.activeElement && document.activeElement.nodeType ? document.activeElement : null);
   const box = el('section', { className: 'xed', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'xed-title' });
@@ -920,7 +970,25 @@ function openBadgeEditor(b, opener) {
   // LEFT — the live preview on the site's near-black surface (visible at EVERY breakpoint,
   // the site's own law). Task 535 (owner order): the LOOKS section (the Matched-looks
   // dropdown + look cards) is REMOVED from the editor completely.
-  const left = el('div', { className: 'xed-left' },
+  /* Task 538 (owner: "add this Badge Gallery and show all the available/on badges that the
+     selected pack or custom templates or available templates that our stream badge provides
+     at the top above of the black screen of our badge editor, only show this when user open
+     the badge editor and easy to acces other badges as well with same search feature and all
+     same to same"): the Nintle/Badger Badge Gallery, ported same-to-same, sits in the left
+     column ABOVE the near-black preview — Badger's own structure: header row (Badge Gallery
+     title + "(N shown / M total)" count + the 180px "Search badges..." input), then the
+     scrollable tile grid of EVERY badge the pack carries across ALL categories, each tile
+     the badge's own rendered chip + its name. The gallery exists only inside the open box. */
+  const gCount = el('span', { className: 'xed-g-count' });
+  const gSearch = el('input', { type: 'search', className: 'xed-g-search xed-in', placeholder: 'Search badges...', spellcheck: false, 'aria-label': 'Search badges', style: { width: '180px', maxWidth: '100%' } });
+  const gBody = el('div', { className: 'xed-g-body' });
+  const gallery = el('div', { className: 'xed-gal' },
+    el('div', { className: 'xed-g-head' },
+      el('h3', { className: 'xed-g-title' }, 'Badge Gallery', gCount),
+      gSearch),
+    gBody);
+  gSearch.addEventListener('input', () => { xedGalQ = gSearch.value; xedRenderGallery(); });
+  const left = el('div', { className: 'xed-left' }, gallery,
     el('div', { className: 'xed-preview' }, xedChipEl(b, 'md')));
   // RIGHT — the form (the site's exact row order, then the chip-specific rows)
   const right = el('div', { className: 'xed-right' });
@@ -1044,7 +1112,14 @@ function openBadgeEditor(b, opener) {
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus({ preventScroll: true }); }
   };
   addEventListener('keydown', xedKey);
-  setTimeout(() => { try { nameIn.focus({ preventScroll: true }); nameIn.select(); } catch (e) { /* detached */ } }, 0);
+  // Task 538 gallery boot: the query rides in from a gallery switch (the search keeps its
+  // text across the switch, Badger's behavior), the tiles render once, and a box opened
+  // from a gallery tile focuses its own active tile instead of stealing the Name field.
+  xedGalQ = opts.galleryQ || '';
+  gSearch.value = xedGalQ;
+  xedRenderGallery();
+  if (opts.fromGallery) { const t = gBody.querySelector('.xed-g-tile.active'); if (t) { try { t.focus({ preventScroll: true }); } catch (e) { /* detached */ } } }
+  else setTimeout(() => { try { nameIn.focus({ preventScroll: true }); nameIn.select(); } catch (e) { /* detached */ } }, 0);
 }
 function closeBadgeEditor() {
   if (xedKey) { removeEventListener('keydown', xedKey); xedKey = null; }
@@ -1078,13 +1153,74 @@ function newCatalogue() {
   // category behaves like every built-in one (toggle rows, +/−, reorder, + ADD, rename) and
   // the rename row opens straight away so it can be named on the spot.
   const proto = S.groups[0] || {};
-  const g = { id: 'g-' + Math.random().toString(36).slice(2, 8), name: 'New catalogue', fill: proto.fill, border: proto.border, text: proto.text, style: proto.style, open: true };
+  // Task 538 (owner: "Change the label from NEW CATALOGUE to NEW CATEGORY. For our stream
+  // badge sections for creating new category."): the created category's default name follows
+  // the button — "New category".
+  const g = { id: 'g-' + Math.random().toString(36).slice(2, 8), name: 'New category', fill: proto.fill, border: proto.border, text: proto.text, style: proto.style, open: true };
   S.groups.push(g);
   renameId = g.id;
   renderAll(); save();
   const node = document.querySelector(`.grp[data-gid="${g.id}"]`);
   if (node && window.parent !== window) { try { const z = (typeof window.chipZoom === 'function') ? window.chipZoom() : 1; window.parent.postMessage({ type: 'phoenix-badge-anchor', id: 'catalog', top: (node.getBoundingClientRect().top + window.scrollY) * z }, '*'); } catch (e) { /* parent gone */ } }
   else if (node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+/* ---------- Task 538: COPY / PASTE CATEGORY (the Nintle/Badger law, same-to-same) ----------
+   Owner: "add this copy category option beside of add in every category section. And also add
+   option for paste category below of add new category option. Make sure copy category copies
+   all the badges it has with category names and everything fully and working, and when press
+   the paste category automatically paste and show all the pasted category name and badges
+   under it has all toggled on and off all badges without needing to manually paste the copied
+   category." MEASURED in the Nintle/Badger repo before a line of code (index.html):
+   buildCopiedGroupPayload snapshots the WHOLE group + every filter with spread copies (so
+   names, colours and the isEnabled toggle states ride along), saveCopiedGroupToStorage keeps
+   it in localStorage under a v1 clipboard key with an in-memory fallback, and
+   pasteCopiedGroupIntoState re-ids the group + badges through makeUniqueId, pushes them,
+   OPENS the pasted group and re-renders — no manual clipboard paste anywhere. The same law
+   here: COPY CATEGORY (beside each category's + ADD) snapshots {group, badges} with the
+   exact on/off states; Paste category (below + New category) mints unique ids, appends,
+   opens the pasted category so its name and badges SHOW immediately, and the toggles come
+   back exactly as copied (on stays on, off stays off — nothing pre-toggled for the user to
+   redo). Pasted badges follow the Duplicate precedent (base:false — they are pack entries
+   now, deletable, never catalog-resurrected; borrowed badges keep riding their borrowed
+   image exactly like a Duplicate does). */
+const CAT_CLIP_KEY = 'streamBadge.categoryClipboard.v1';
+let copiedCatPayload = null;
+function saveCopiedCategory(p) {
+  copiedCatPayload = p;
+  try { localStorage.setItem(CAT_CLIP_KEY, JSON.stringify(p)); } catch (e) { /* storage unavailable — the in-memory copy keeps working */ }
+}
+function loadCopiedCategory() {
+  try {
+    const raw = localStorage.getItem(CAT_CLIP_KEY);
+    if (raw) { const p = JSON.parse(raw); if (p && p.group && Array.isArray(p.badges)) { copiedCatPayload = p; return p; } }
+  } catch (e) { /* corrupt — fall through to the in-memory copy */ }
+  return (copiedCatPayload && copiedCatPayload.group && Array.isArray(copiedCatPayload.badges)) ? copiedCatPayload : null;
+}
+function copyCategory(g) {
+  const all = S.badges.filter(b => b.g === g.id);
+  saveCopiedCategory({ version: 1, copiedAt: new Date().toISOString(), group: { ...g }, badges: all.map(b => ({ ...b })) });
+  msg(`Copied category "${g.name}" (${all.length} badge${all.length === 1 ? '' : 's'}, on/off states included). Press Paste category to add a copy.`);
+}
+function makeUniqueId(seed, existing, prefix) {
+  const base = String(seed || '').trim().replace(/\s+/g, '-').replace(/[^a-zA-Z0-9_-]/g, '').replace(/^-+/, '').toLowerCase() || (prefix + '-' + (existing.size + 1));
+  let c = base, i = 2;
+  while (existing.has(c)) { c = base + '-' + i; i++; }
+  existing.add(c);
+  return c;
+}
+function pasteCategory() {
+  const p = loadCopiedCategory();
+  if (!p) return msg('No copied category found yet. Copy a category first.', true);
+  const gids = new Set(S.groups.map(g => g.id));
+  const bids = new Set(S.badges.map(b => b.id));
+  const ngid = makeUniqueId(p.group.id || p.group.name, gids, 'g');
+  const ng = { ...p.group, id: ngid, open: true };
+  const added = p.badges.map(b => ({ ...b, id: makeUniqueId(b.id || b.n, bids, 'b'), g: ngid, base: false }));
+  S.groups.push(ng);
+  S.badges.push(...added);
+  renderAll(); save();
+  msg(`Pasted category "${ng.name}" with ${added.length} badge${added.length === 1 ? '' : 's'} — toggles exactly as copied.`);
 }
 function dupBadge(b) {
   // Task 529: the copy naming follows the site's duplicateFilter law ("{name} copy"),
@@ -1115,7 +1251,7 @@ function delGroup(g) {
   // an editor whose Import path (S.groups[0]) would throw. Refuse honestly instead.
   if (S.groups.length <= 1) {
     renderCatalog();
-    msg('Keep at least one catalogue — badges need a category to live in. Reset brings the defaults back.', true);
+    msg('Keep at least one category — badges need a category to live in. Reset brings the defaults back.', true);
     return;
   }
   const idx = S.groups.indexOf(g); if (idx >= 0) S.groups.splice(idx, 1);
@@ -1377,17 +1513,9 @@ function renderExport() {
   add(true, 'Patterns are tested with JavaScript regex here. Nuvio uses its own engine, so check a real stream after importing.', true);
 }
 
-function renderCredits() {
-  const ul = $('#credit-list');
-  for (const c of C.credits) ul.append(el('li', null,
-    el('span', null, el('a', { href: c.url, target: '_blank', rel: 'noopener noreferrer' }, c.name), ' · ', el('span', { className: 'by' }, c.by)),
-    el('span', { className: 'note' }, c.note)));
-  /* Task 537: the footer rode a permanent `hidden` attribute nothing ever removed — the pack
-     credits AND the borrow-box's own "its author gets credit below" promise (the borrow
-     credit un-hides #borrow-credit inside it) could never become visible. The footer now
-     opens as soon as the catalog carries credits. */
-  $('#credits').hidden = !C.credits.length;
-}
+/* Task 538 (owner: "Remove this credit notes and credit sections from all the badger tabs in
+   stream badge section"): the pack-credits render path is GONE — the footer it fed no longer
+   exists in index.html, so the pack list and the borrow credit line died with it. */
 
 /* ---------- design lab: a small parametric SVG badge engine ---------- */
 const FONTS = { sans: 'Inter,Helvetica,Arial,sans-serif', mono: 'DejaVu Sans Mono,Menlo,Consolas,monospace', serif: 'Georgia,Times New Roman,serif' };
@@ -1929,16 +2057,13 @@ function borrowFromPack(data, source) {
   return n;
 }
 function renderBorrow() {
-  const st = $('#borrow-status'), un = $('#btn-unborrow'), cr = $('#borrow-credit');
+  // Task 538: the borrow credit line died with the credits footer (owner: remove every
+  // credit note and credit section) — the status line keeps the source repo, nothing
+  // promises a credit.
+  const st = $('#borrow-status'), un = $('#btn-unborrow');
   const n = S.badges.filter(b => b.borrowed).length;
   un.hidden = !n;
   st.textContent = n ? `${n} badge${n === 1 ? '' : 's'} use${n === 1 ? 's' : ''} borrowed images.` + (S.borrow && S.borrow.user ? ` Source: ${S.borrow.user}/${S.borrow.repo}.` : '') : '';
-  cr.replaceChildren();
-  if (n && S.borrow) {
-    cr.hidden = false;
-    cr.append(el('li', null, el('span', null, 'Borrowed images · ', S.borrow.link ? el('a', { href: S.borrow.link, target: '_blank', rel: 'noopener noreferrer' }, `${S.borrow.user}/${S.borrow.repo}`) : (S.borrow.url || 'another pack')),
-      el('span', { className: 'note' }, 'Your pack links to images hosted by their author. Logos belong to their owners; check the source for its terms.')));
-  } else cr.hidden = true;
 }
 async function doBorrow(text, source) {
   try { const n = borrowFromPack(JSON.parse(text), source); renderAll(); save(); msg(`Borrowed images for ${n} badges. Turn on the ones you want in Badges.`); }
@@ -2013,7 +2138,7 @@ function wire() {
   $('#btn-reset-pack').addEventListener('click', (ev) => {
     confirmDialog({
       title: 'Reset badges?',
-      copy: 'The badges section returns to the default badges and catalogues. Your style, titles and export settings are not touched. This cannot be undone.',
+      copy: 'The badges section returns to the default badges and categories. Your style, titles and export settings are not touched. This cannot be undone.',
       action: 'Reset',
       center: true, // Task 521: same centered presentation as Reset everything (owner law)
       btn: ev.currentTarget,
@@ -2052,6 +2177,7 @@ function wire() {
   $('#btn-all').addEventListener('click', () => { S.badges.forEach(b => b.on = true); afterToggle(); });
   $('#btn-none').addEventListener('click', () => { S.badges.forEach(b => b.on = false); afterToggle(); });
   $('#btn-new').addEventListener('click', newCatalogue);
+  $('#btn-paste-cat').addEventListener('click', pasteCategory); // Task 538: the Badger-law paste (below + New category)
   // Task 514: the section tabs (Start / Style / Badges / Export) — same pattern as the
   // formatter section's editor/saved/preview tabs.
   document.querySelectorAll('.sub.tabs button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
@@ -2108,7 +2234,6 @@ artKey = JSON.stringify(S.design);
 dUriCache.clear(); // Task 519: boot with empty URI cache (belt + suspenders; it starts empty)
 $('#titles').value = S.titles;
 $('#search').value = S.q = '';
-renderCredits();
 wire();
 applyTab(); // Task 514: honor the persisted tab before the first render
 // Task 516: NO token is pre-filled from storage — there is no stored token anywhere in

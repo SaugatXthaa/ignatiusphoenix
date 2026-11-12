@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="36">
+<html lang="en" data-v="37">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -39,8 +39,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=36"></script>
-<link rel="stylesheet" href="style.css?v=36">
+<script src="embed-bridge.js?v=37"></script>
+<link rel="stylesheet" href="style.css?v=37">
 </head>
 <body>
 
@@ -131,7 +131,8 @@
 
       <div class="lbl">Borrow images <span class="tagline">use another pack's logos</span></div>
       <div class="box" id="borrow-box">
-        <p class="hint">Paste the link to a pack that already has logo images (for example a Dolby, DTS or HDR logo set). Stream Badge matches its images to your badges by name and uses them in place of the drawn badge. The images stay on the other pack's server and its author gets credit below.</p>
+        <!-- Task 538 (owner: "remove this credit notes and credit sections from all the badger tabs"): the borrow hint no longer promises a credit below — the credits footer is gone. -->
+        <p class="hint">Paste the link to a pack that already has logo images (for example a Dolby, DTS or HDR logo set). Stream Badge matches its images to your badges by name and uses them in place of the drawn badge. The images stay on the other pack's server.</p>
         <div class="row nowrap">
           <input id="borrow-url" type="url" placeholder="https://raw.githubusercontent.com/…/badges.json" spellcheck="false" aria-label="Pack link">
           <button class="btn" id="btn-borrow" type="button">Borrow</button>
@@ -184,7 +185,7 @@
            carries the scope). -->
       <div class="badges-head">
         <h2><i>03</i> Badges</h2>
-        <button class="btn" id="btn-reset-pack" title="Reset the badges tab to the default badges and catalogues — your style, titles and export settings are not touched">↺ Reset badges</button>
+        <button class="btn" id="btn-reset-pack" title="Reset the badges tab to the default badges and categories — your style, titles and export settings are not touched">↺ Reset badges</button>
       </div>
       <div class="row nowrap">
         <input id="search" type="search" placeholder="Search badges (e.g. atmos, 4k, netflix)" aria-label="Search badges">
@@ -193,7 +194,14 @@
       </div>
       <p class="hint"><span id="count"></span> Use ✎ to edit a badge in the editor box that opens, ✕ to delete it (it asks first), and + ADD on a category to add your own badge. Swipe a category left to delete it. Order here is the order badges appear in.</p>
       <div id="catalog"></div>
-      <button class="btn" id="btn-new">+ New catalogue</button>
+      <!-- Task 538 (owner: "Change the label from NEW CATALOGUE to NEW CATEGORY. For our stream
+           badge sections for creating new category." + "add option for paste category below of
+           add new category option"): the create label reads + New category and the Badger-law
+           Paste category button sits directly below it — one press pastes the copied category
+           with its name, every badge and the exact on/off toggle states (localStorage-backed,
+           no manual clipboard paste needed). -->
+      <button class="btn" id="btn-new">+ New category</button>
+      <button class="btn" id="btn-paste-cat" type="button">Paste category</button>
       <!-- Task 518: the Task-517 end-of-tab Reset block is GONE — the Reset moved to the
            heading row at the top of this tab (see .badges-head above). -->
     </section>
@@ -300,17 +308,14 @@
   </div>
 </main>
 
-<footer id="credits" class="foot" hidden>
-  <h2>Credits</h2>
-  <p class="lead">This site exists because of work other people did first. Please go and look at their projects.</p>
-  <ul id="credit-list" class="credits"></ul>
-  <ul id="borrow-credit" class="credits" hidden></ul>
-  <p class="hint">Not affiliated with Nuvio, Stremio or any streaming service. Nuvio and every service name belong to their owners. Badge patterns here are matched against stream text, so a badge shows what a release name says, not what the file contains.</p>
-</footer>
+<!-- Task 538 (owner: "Remove this credit notes and credit sections from all the badger tabs in
+     stream badge section"): the whole credits footer — heading, pack list, borrow credit line
+     and the not-affiliated note — is GONE from the page entirely. It rendered below every tab,
+     so removing the footer removes it from all of them; the render path in app.js died with it. -->
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=36"></script>
-<script src="app.js?v=36"></script>
+<script src="catalog.js?v=37"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

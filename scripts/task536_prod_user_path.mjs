@@ -12,7 +12,7 @@
 //     'bordered', pick an opaque Background: the fill must SHOW (preview) and the style must
 //     flip to 'filled and bordered'; the transparent pick flips back.
 // Real production /configure as a real user: throwaway account (POST /api/user), iPhone
-// viewport 430×932, consent → login → Stream Badge tab → chip iframe (?v=536) → … →
+// viewport 430×932, consent → login → Stream Badge tab → chip iframe (?v=537) → … →
 // GLUE law → screenshot → account deleted. Credentials are generated at runtime, written
 // 0600 to /tmp, never printed.
 // Run: node scripts/task536_prod_user_path.mjs [BASE]
@@ -65,7 +65,7 @@ try {
   const loginErr = await page.locator('.install-modal-state p[style*="danger"]').count();
   t('login with the throwaway UUID succeeded', loginErr === 0, loginErr);
 
-  // ── 2. Stream Badge tab → the chip embed (the v=36 family) ──
+  // ── 2. Stream Badge tab → the chip embed (the v=37 family) ──
   const burger = page.locator('.topbar-hamburger');
   if (await burger.count() && await burger.first().isVisible().catch(() => false)) {
     await burger.first().click();
@@ -76,7 +76,7 @@ try {
   t('Stream Badge tab open, embed mounted', true);
   const frameEl = page.locator('iframe[title="Stream Badge editor"]');
   const src = await frameEl.getAttribute('src');
-  t('chip iframe rides the purge buster ?v=536', /v=536/.test(src || ''), src);
+  t('chip iframe rides the purge buster ?v=537', /v=537/.test(src || ''), src);
   const frame = await (await frameEl.elementHandle()).contentFrame();
   await frame.waitForSelector('.sub.tabs', { timeout: 30000 });
   await frame.evaluate(() => {
@@ -84,7 +84,7 @@ try {
     window.addEventListener('error', (e) => window.__errs.push('frame error: ' + e.message));
     window.addEventListener('unhandledrejection', (e) => window.__errs.push('frame rejection: ' + ((e.reason && e.reason.message) || String(e.reason))));
   });
-  t('the family rides: data-v=36 + CHIP_V 36', await frame.evaluate(() =>
+  t('the family rides: data-v=37 + CHIP_V 36', await frame.evaluate(() =>
     document.documentElement.dataset.v === '36' && window.CHIP_V === '36'), null);
 
   // ── 3. complaint ① — the BORROW path: 4K borrows an image, then its editor shows the switch ──

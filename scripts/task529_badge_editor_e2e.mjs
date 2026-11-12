@@ -241,7 +241,7 @@ const errors = [];
   assert(dlgTitle.length > 0, 'the confirm carried the badge copy law');
 
   // A12. + ADD opens the box straight onto the new badge; Escape closes
-  await page.click('.grp-style .add-badge');
+  await page.click('.grp-style .btn.add-badge:has-text("+ ADD")'); // Task 538: pick + ADD, not the new COPY CATEGORY
   await page.waitForSelector('.xed');
   assert((await page.textContent('#xed-title')) === 'Editing: NEW', '+ ADD opens the box on the new badge');
   await page.keyboard.press('Escape');

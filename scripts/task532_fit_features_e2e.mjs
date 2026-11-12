@@ -224,7 +224,7 @@ const watch = (page, tag) => {
   // D2. a CUSTOM badge in a NEW CATALOGUE — + NEW CATALOGUE → + ADD → pattern edit → preview
   await page.click('#btn-new');
   await wait(150);
-  await page.locator('.grp').last().locator('.btn.add-badge').click();
+  await page.locator('.grp').last().locator('.btn.add-badge', { hasText: '+ ADD' }).click(); // Task 538: COPY CATEGORY rides the same row — the locator must pick + ADD
   await page.waitForSelector('.xed');
   await page.fill('.xed [aria-label="Name"]', 'KINDPROBE');
   await page.fill('.xed [aria-label="Match pattern (regex)"]', '(?i)\\bkindprobe\\b');

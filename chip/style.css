@@ -169,11 +169,8 @@ img.badge-img{height:22px;width:auto;display:block}
 
 /* footer */
 .foot{max-width:1760px;margin:0 auto;padding:28px 20px 48px}
-.credits{list-style:none;margin:0 0 16px;padding:0;border:1px solid var(--line)}
-.credits li{padding:12px 14px;border-bottom:1px solid var(--line);display:grid;gap:2px}
-.credits li:last-child{border-bottom:0}
-.credits .by{color:var(--mut);font-size:12px}
-.credits .note{color:var(--mut);font-size:12px}
+/* Task 538: the .credits list rules died with the credits footer (owner removed every
+   credit note and credit section from the Stream Badge page). */
 
 /* compact selects inside control rows */
 .row>select,.grp-style select{width:auto;min-width:170px;padding:5px 8px;font-size:12px}
@@ -284,7 +281,7 @@ input[type=password]:focus{outline:2px solid var(--white);outline-offset:1px}
    comes AFTER it, so these win. Badge artwork is deliberately absent. */
 html[data-look] .box,html[data-look] .grp,html[data-look] .card,html[data-look] .dlg,
 html[data-look] .cov,html[data-look] .lab,html[data-look] .lgrp,html[data-look] .health,
-html[data-look] .credits,html[data-look] .preset,html[data-look] .toast{
+html[data-look] .preset,html[data-look] .toast{
   border-radius:var(--boxR,0px)!important}
 html[data-look] .btn,html[data-look] input,html[data-look] select,html[data-look] textarea,
 html[data-look] .seg,html[data-look] .toast.err{
@@ -507,7 +504,38 @@ select.xed-in{appearance:none;-webkit-appearance:none;background-image:linear-gr
 html[data-look] .xed-head h2{font-family:"Space Grotesk",var(--sans);text-transform:none}
 html[data-look] .xed input,html[data-look] .xed select,html[data-look] .xed textarea{border-radius:10px!important}
 html[data-look] .xed .xed-color-main input[type=color]{border-radius:8px!important}
-html[data-look] .xed .xed-x,html[data-look] .xed .xed-btn,html[data-look] .xed .xed-done{border-radius:8px!important}
+html[data-look] .xed .xed-x,html[data-look] .xed .xed-btn,html[data-look] .xed .xed-done,html[data-look] .xed .xed-g-tile{border-radius:8px!important}
+/* ════ Task 538: THE BADGER BADGE GALLERY INSIDE THE EDITOR BOX ════
+   Same-to-same with Nintle/Badger's Badge Gallery (owner: "at the top above of the black
+   screen of our badge editor, only show this when user open the badge editor … same search
+   feature and all same to same"): the panel sits in the left column ABOVE the near-black
+   preview; header row = title + count + the 180px search; the tile grid is Badger's own
+   measurements — container max-height 480px (240px at ≤920px, Badger's own media query),
+   tiles = rendered chip + name, .active ring on the badge being edited, .is-disabled at
+   Badger's 0.45 dim. Tokens are the box's own (popover/border/primary), so the gallery
+   stays byte-faithful on themed accounts too; the search rides .xed-in (the quarantine
+   already pins its radius; the 16px no-zoom phone law is .xed-in's own media rule). */
+.xed-gal{flex:none;display:flex;flex-direction:column;gap:10px;min-width:0;padding:12px;
+  background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.08);border-radius:10px!important}
+.xed-g-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.xed-g-title{margin:0;font-family:"Space Grotesk",var(--sans);font-size:14px;line-height:1.25;font-weight:600;letter-spacing:-.01em;color:#EBEBEE}
+.xed-g-count{margin-left:6px;font-size:12px;font-weight:400;letter-spacing:0;color:#919298}
+.xed-g-body{max-height:480px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px}
+@media(max-width:920px){.xed-g-body{max-height:240px}}
+.xed-g-body::-webkit-scrollbar{width:8px}
+.xed-g-body::-webkit-scrollbar-track{background:transparent}
+.xed-g-body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.08);border-radius:999px!important}
+.xed-g-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+.xed-g-tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 8px;min-width:0;color:#EBEBEE;
+  background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.08);border-radius:8px!important;cursor:pointer;font:inherit}
+.xed-g-tile:hover{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.22)}
+.xed-g-tile.active{border-color:#746FFF;box-shadow:0 0 0 1px #746FFF}
+.xed-g-tile:focus-visible{outline:none;box-shadow:0 0 0 3px rgba(116,111,255,.5)}
+.xed-g-tile.is-disabled{opacity:.45}
+.xed-g-prev{display:flex;align-items:center;justify-content:center;max-width:100%;min-height:22px;overflow:hidden}
+.xed-g-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:#919298}
+.xed-g-tile.active .xed-g-name{color:#EBEBEE}
+.xed-g-empty{margin:0;padding:14px;text-align:center;font-size:12px;color:#919298}
 /* the badge chip the box renders (the site's rounded-[6px] pill — radius must beat the
    global square-corner law AND the Nuvio-round preview switch) */
 .xbadge{display:inline-flex;align-items:center;justify-content:center;max-width:100%;overflow:hidden;

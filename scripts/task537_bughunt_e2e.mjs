@@ -1,7 +1,8 @@
 // Task 537 — real-browser E2E for the repo-wide bug hunt (default :7788; pass a base URL for production).
 // Every law below pins one Task-537 fix, in the user's own surfaces:
-//   A family tags (v=36 / CHIP_V 36 / ?v=536 / ?v=288 / ?v=270 / 1.9.339)
-//   B the credits footer finally shows (the permanent `hidden` nothing removed)
+//   A family tags (v=37 / CHIP_V 37 / ?v=537 / ?v=289 / ?v=270 / 1.9.340)
+//   B the credits sections are GONE (Task 538: owner removed every credit note and credit
+//     section — footer, lists, borrow credit, the borrow hint's credit promise)
 //   C the borrowed flag dies with Reset and Import (no more lying counter / skipped recolours)
 //   D the editor Background ↺ follows the category look (the transparent-flip pin dissolves)
 //   E the GLOBAL colour rows adopt on ∅/↺ and the flip stays the OPAQUE pick's law
@@ -40,23 +41,23 @@ const consoleGuard = (page, bag) => {
   const [chip, regex, cat, manifest, confHtml, confJs, confCss] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=36').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=37').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
-    fetch(BASE + '/public/configure.js?v=288').then((r) => r.text()),
+    fetch(BASE + '/public/configure.js?v=289').then((r) => r.text()),
     fetch(BASE + '/public/configure.css?v=270').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="36"', chip.includes('data-v="36"'));
-  t('A2 /chip/ asset tags ?v=36 ×4', (chip.match(/\?v=36/g) || []).length === 4, (chip.match(/\?v=36/g) || []).length);
-  t('A3 regex.html data-v="36" + style?v=36 + bridge?v=28 + regex.js?v=24',
-    regex.includes('data-v="36"') && regex.includes('style.css?v=36') && regex.includes('embed-bridge.js?v=28') && regex.includes('regex.js?v=24'));
-  t('A4 catalog.js CHIP_V "36"', cat.includes('window.CHIP_V = "36"'));
-  t('A5 manifest 1.9.339', manifest.version === '1.9.339', manifest.version);
+  t('A1 /chip/ rides data-v="37"', chip.includes('data-v="37"'));
+  t('A2 /chip/ asset tags ?v=37 ×4', (chip.match(/\?v=37/g) || []).length === 4, (chip.match(/\?v=37/g) || []).length);
+  t('A3 regex.html data-v="37" + style?v=37 + bridge?v=28 + regex.js?v=24',
+    regex.includes('data-v="37"') && regex.includes('style.css?v=37') && regex.includes('embed-bridge.js?v=28') && regex.includes('regex.js?v=24'));
+  t('A4 catalog.js CHIP_V "37"', cat.includes('window.CHIP_V = "37"'));
+  t('A5 manifest 1.9.340', manifest.version === '1.9.340', manifest.version);
   // the SERVED /configure script+css tags are the Task-354 content-sha rewrite (serve-time);
   // the repo's literal pins are what task393 pins and what the fetches above proved 200.
   t('A6 /configure tags serve the content-sha law + the repo pins 200',
     /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml) && /configure\.css\?v=[0-9a-f]{8,}/.test(confHtml));
-  t('A7 configure.js rides ?v=536 busters ×2', (confJs.match(/\?v=536/g) || []).length === 2, (confJs.match(/\?v=536/g) || []).length);
+  t('A7 configure.js rides ?v=537 busters ×2', (confJs.match(/\?v=537/g) || []).length === 2, (confJs.match(/\?v=537/g) || []).length);
   t('A8 dead code out (legacyCopy/copyUrlWhenReady/pushConfigToSyncIds)',
     !confJs.includes('function legacyCopy') && !confJs.includes('async function copyUrlWhenReady') && !confJs.includes('function pushConfigToSyncIds'));
   t('A9 Subs.ro rides the rescue map', /rescued = \{[^}]*subsro: typeof kc\.subsro_api_key/.test(confJs) && confJs.includes('subsro: prev.subsro || rescued.subsro'));
@@ -66,7 +67,9 @@ const consoleGuard = (page, bag) => {
   t('A13 embed boxes track 980px', (confCss.match(/max-width: 980px/g) || []).length >= 2 && !confCss.includes('.option-row.compact'));
 }
 
-// ── B. the credits footer shows. ──
+// ── B. the credits sections are GONE (Task 538: owner removed every credit note and credit
+//      section from all the badge tabs — the footer rendered below every tab, so its removal
+//      covers all of them; renderCredits/#credit-list/#borrow-credit died with it). ──
 {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
@@ -74,16 +77,16 @@ const consoleGuard = (page, bag) => {
   await page.goto(BASE + '/chip/', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.removeItem('chip:v1'));
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#credits', { timeout: 30000 });
-  const foot = await page.evaluate(() => {
-    const f = document.querySelector('#credits');
-    return { hidden: f.hidden, items: f.querySelectorAll('#credit-list li').length };
-  });
-  t('B1 the credits footer is VISIBLE with the pack credits', foot.hidden === false && foot.items > 0, foot);
-  // the borrow credit inside the footer: borrow a synthetic pack
-  await page.evaluate(() => {
-    document.querySelector('.sub.tabs button[data-tab="style"]').click(); // the borrow box lives on the Style tab
-  });
+  await page.waitForSelector('#catalog .grp-inner', { timeout: 30000, state: 'attached' }); // boot marker (renderAll ran)
+  const gone = await page.evaluate(() => ({
+    footer: !!document.querySelector('#credits'),
+    list: !!document.querySelector('#credit-list'),
+    borrowCredit: !!document.querySelector('#borrow-credit'),
+  }));
+  t('B1 no credits footer / credit lists anywhere on the live page', !gone.footer && !gone.list && !gone.borrowCredit, gone);
+  t('B2 the served /chip/ HTML carries no credits markup', !/(?:id="credits"|credit-list|borrow-credit)/.test(await (await fetch(BASE + '/chip/')).text()));
+  // borrowing still works and still reports honestly — with NO credit element and NO credit promise
+  await page.evaluate(() => { document.querySelector('.sub.tabs button[data-tab="style"]').click(); }); // the borrow box lives on the Style tab
   await page.evaluate(() => { const d = document.querySelector('#borrow-box details'); if (d) d.open = true; });
   await page.waitForSelector('#borrow-text', { timeout: 30000 });
   await page.evaluate(() => {
@@ -96,15 +99,13 @@ const consoleGuard = (page, bag) => {
   });
   await page.click('#btn-borrow-paste');
   await sleep(600);
-  const bor = await page.evaluate(() => {
-    const f = document.querySelector('#credits');
-    return {
-      footHidden: f.hidden, creditHidden: document.querySelector('#borrow-credit').hidden,
-      status: document.querySelector('#borrow-status').textContent,
-    };
-  });
-  t('B2 the borrow credit line shows inside the visible footer', bor.footHidden === false && bor.creditHidden === false && /badges use borrowed images/.test(bor.status), bor);
-  t('B3 zero console errors (borrow + footer)', errs.length === 0, errs.slice(0, 3));
+  const bor = await page.evaluate(() => ({
+    creditEl: !!document.querySelector('#borrow-credit'),
+    status: document.querySelector('#borrow-status').textContent,
+    hint: document.querySelector('#borrow-box .hint').textContent,
+  }));
+  t('B3 borrow reports count + source, no credit element, no credit-below promise', !bor.creditEl && /badges use borrowed images/.test(bor.status) && !/credit below/i.test(bor.hint), bor);
+  t('B4 zero console errors (borrow without the credits footer)', errs.length === 0, errs.slice(0, 3));
   await ctx.close();
 }
 
@@ -147,7 +148,7 @@ const consoleGuard = (page, bag) => {
     localStorage.setItem('chip:v1', JSON.stringify(st));
   });
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#credits:not([hidden])', { timeout: 30000 }); // the boot marker (renderCredits runs at init) — the static tab buttons exist BEFORE the listeners attach
+  await page.waitForSelector('#catalog .grp-inner', { timeout: 30000, state: 'attached' }); // boot marker (renderAll ran — the static tab buttons exist BEFORE the listeners attach)
   await page.evaluate(() => document.querySelector('.sub.tabs button[data-tab="start"]').click());
   await page.evaluate(() => document.querySelector('#btn-import-toggle').click()); // the import panel rides the Tools box toggle
   await page.waitForSelector('#import-text', { timeout: 30000 });
@@ -337,7 +338,7 @@ const consoleGuard = (page, bag) => {
   await page.goto(BASE + '/chip/', { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => localStorage.removeItem('chip:v1'));
   await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#credits:not([hidden])', { timeout: 30000 });
+  await page.waitForSelector('#catalog .grp-inner', { timeout: 30000, state: 'attached' });
   // UI-driven (the real user path): Style tab → Image badges → Mono tone
   await page.evaluate(() => document.querySelector('.sub.tabs button[data-tab="style"]').click());
   await sleep(400);
@@ -379,9 +380,9 @@ const consoleGuard = (page, bag) => {
     }));
   });
   await page.goto(BASE + '/chip/', { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('#credits:not([hidden])', { timeout: 30000 }); // boot marker
+  await page.waitForSelector('#catalog .grp-inner', { timeout: 30000, state: 'attached' }); // boot marker
   await page.evaluate(() => document.querySelector('.sub.tabs button[data-tab="badges"]').click());
-  await page.waitForSelector('#catalog .grp-inner', { timeout: 30000 });
+  await page.waitForSelector('#catalog .grp-inner', { timeout: 30000, state: 'attached' });
   // H1 the swipe latch: class-based transition — dragging during the move, gone at release
   const inner = page.locator('#catalog .grp-inner').first();
   const box = await inner.boundingBox();
@@ -553,14 +554,14 @@ const consoleGuard = (page, bag) => {
     if (b) b.click();
   });
   await sleep(2500);
-  const frame = page.frames().find((f) => f.url().includes('/chip/?v=536'));
-  t('K1 the Stream Badge embed rides ?v=536', !!frame, page.frames().map((f) => f.url()).join(' | '));
+  const frame = page.frames().find((f) => f.url().includes('/chip/?v=537'));
+  t('K1 the Stream Badge embed rides ?v=537', !!frame, page.frames().map((f) => f.url()).join(' | '));
   if (frame) {
     await frame.waitForSelector('.tools a', { timeout: 30000 });
     await frame.evaluate(() => { window.__t537mark = 'alive'; });
     await frame.locator('.tools a').first().click(); // the CURRENT tool's own link
     await sleep(900);
-    const frame2 = page.frames().find((f) => f.url().includes('/chip/?v=536'));
+    const frame2 = page.frames().find((f) => f.url().includes('/chip/?v=537'));
     const mark = frame2 ? await frame2.evaluate(() => window.__t537mark || 'gone').catch(() => 'navigated') : 'gone';
     t('K2 tapping the current tool link does NOT reboot the iframe', mark === 'alive', mark);
   }

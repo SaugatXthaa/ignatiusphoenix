@@ -2,8 +2,8 @@
 // Checks, against the SHIPPED chip/ tree:
 //   1. every local href/src referenced by index.html / regex.html (formatter.html removed in Task 512)
 //      resolves to a real file (relative resolution against each page's dir);
-//   2. the two DOM targets app.js writes into UNCONDITIONALLY (#credit-list,
-//      #borrow-credit) still exist in shipped index.html (hidden ≠ absent);
+//   2. the credits targets are GONE (Task 538: owner removed every credit note and credit
+//      section — footer, credit-list, borrow-credit — and app.js no longer writes into them);
 //   3. catalog.js artwork references (badges/<design>/<id>.png) resolve on disk;
 //   4. chip's sub-nav anchor targets exist per page (start/style/badges/export...).
 import { readFileSync, existsSync } from 'node:fs';
@@ -25,20 +25,18 @@ for (const page of ['index.html', 'regex.html']) {
   else ok(`${page}: ${refs.length} local refs all resolve`);
 }
 
-// ---- 2. unconditional app.js DOM targets kept ----
+// ---- 2. the credits targets are GONE (Task 538 owner order) ----
 const idx = readFileSync(join(CHIP, 'index.html'), 'utf8');
 for (const id of ['credit-list', 'borrow-credit', 'credits']) {
-  const present = new RegExp(`id="${id}"`).test(idx);
-  if (id === 'credits') {
-    // the footer must exist AND be hidden (owner-ordered hide, hidden ≠ absent)
-    const footer = idx.match(/<footer id="credits"[^>]*>/);
-    if (!footer) bad('footer#credits MISSING from DOM (app.js would throw)');
-    else if (/\bhidden\b/.test(footer[0])) ok('footer#credits present + [hidden] (unconditional writes stay safe)');
-    else bad('footer#credits present but NOT hidden — owner-ordered credit hide is gone');
-  } else if (!present) bad(`#${id} MISSING (app.js writes into it unconditionally)`);
-  else ok(`#${id} present in DOM`);
+  if (new RegExp(`id="${id}"`).test(idx)) bad(`#${id} still present — the Task-538 credits removal is incomplete`);
+  else ok(`#${id} absent from the DOM (Task 538: credit sections removed)`);
 }
-// the sub-nav must NOT link to #credits (owner-ordered link removal)
+if (/<footer id="credits"/.test(idx)) bad('footer#credits still in the DOM');
+else ok('no credits footer in the DOM');
+const appjs = readFileSync(join(CHIP, 'app.js'), 'utf8');
+if (/renderCredits|#credit-list|#borrow-credit/.test(appjs)) bad('app.js still references the removed credits targets');
+else ok('app.js carries no credits render path');
+// the sub-nav must NOT link to #credits (owner-ordered link removal, kept from Task 511)
 const navLeak = /<nav class="sub"[^>]*>[\s\S]*?<\/nav>/.exec(idx)?.[0] ?? '';
 if (/href="#credits"/.test(navLeak)) bad('index.html sub-nav still links #credits');
 else ok('index.html sub-nav carries no Credits link');
