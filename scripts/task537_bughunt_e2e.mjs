@@ -51,7 +51,7 @@ const consoleGuard = (page, bag) => {
   t('A2 /chip/ asset tags ?v=38 ×4', (chip.match(/\?v=38/g) || []).length === 4, (chip.match(/\?v=38/g) || []).length);
   t('A3 regex.html data-v="38" + style?v=38 + bridge?v=28 + regex.js?v=24',
     regex.includes('data-v="38"') && regex.includes('style.css?v=38') && regex.includes('embed-bridge.js?v=28') && regex.includes('regex.js?v=24'));
-  t('A4 catalog.js CHIP_V "38"', cat.includes('window.CHIP_V = "37"'));
+  t('A4 catalog.js CHIP_V "38"', cat.includes('window.CHIP_V = "38"'));
   t('A5 manifest 1.9.341', manifest.version === '1.9.341', manifest.version);
   // the SERVED /configure script+css tags are the Task-354 content-sha rewrite (serve-time);
   // the repo's literal pins are what task393 pins and what the fetches above proved 200.
