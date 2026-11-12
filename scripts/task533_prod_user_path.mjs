@@ -80,8 +80,8 @@ try {
     window.addEventListener('error', (e) => window.__errs.push('frame error: ' + e.message));
     window.addEventListener('unhandledrejection', (e) => window.__errs.push('frame rejection: ' + ((e.reason && e.reason.message) || String(e.reason))));
   });
-  t('the new family rides: data-v=37 + CHIP_V 36', await frame.evaluate(() =>
-    document.documentElement.dataset.v === '36' && window.CHIP_V === '36'), null);
+  t('the new family rides: data-v=37 + CHIP_V 37', await frame.evaluate(() =>
+    document.documentElement.dataset.v === '37' && window.CHIP_V === '37'), null);
 
   // ── 3. ✎ opens the BOX — the site-exact frame ──
   await frame.click('.sub.tabs button[data-tab="badges"]');
