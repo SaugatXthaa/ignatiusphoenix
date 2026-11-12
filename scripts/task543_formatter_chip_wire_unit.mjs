@@ -20,8 +20,8 @@
 //   B. chip/regex.js is engine-free (zero ChipFormatter/ChipData refs) and keeps
 //      both tester sources + parseCustom + serialize.
 //   C. Surface: the engine/data files are GONE, formatter.css STAYS (load-bearing
-//      for the regex page's own .pgrid/.issues/.plain classes), family v=41,
-//      regex.js?v=26, busters ?v=541 ×2, configure.html js ?v=293, VERSION 1.9.345,
+//      for the regex page's own .pgrid/.issues/.plain classes), family v=42,
+//      regex.js?v=26, busters ?v=542 ×2, configure.html js ?v=294, VERSION 1.9.346,
 //      our own /public/formatter-engine.js?v=11 bundle untouched.
 //   D. THE WIRE LAW, end-to-end against a LIVE server (the sandbox's own egress to
 //      the upstream sites is blocked, so a local resolve yields 0 cards — the law is
@@ -80,7 +80,7 @@ ok('per-call fresh objects (the old fmtStreams semantics)', /function sampleStre
 ok('custom seed rides the static table (serialize(sampleStreams()))', /serialize\(sampleStreams\(\)\)/.test(regexJs));
 
 /* --------------------------------------------------------- C: surface + family */
-section('C. surface: engine files gone, formatter.css stays, family v=41');
+section('C. surface: engine files gone, formatter.css stays, family v=42');
 ok('chip/formatter-engine.js deleted', !existsSync(ROOT + 'chip/formatter-engine.js'));
 ok('chip/formatter-data.js deleted', !existsSync(ROOT + 'chip/formatter-data.js'));
 ok('chip/formatter.css kept (regex page styles)', existsSync(ROOT + 'chip/formatter.css'));
@@ -94,12 +94,12 @@ const regexHtmlDom = regexHtml.replace(/<!--[\s\S]*?-->/g, ''); // the law comme
 ok('regex.html: no engine/data script tags', !/formatter-engine\.js|formatter-data\.js/.test(regexHtmlDom));
 ok('regex.html: formatter.css link stays', /formatter\.css\?v=18/.test(regexHtml));
 ok('regex.html: regex.js?v=26', /regex\.js\?v=26/.test(regexHtml));
-ok('regex.html: data-v=41', /data-v="41"/.test(regexHtml));
-ok('index.html: data-v=41 + asset tags ?v=41 ×4', /data-v="41"/.test(indexHtml) && (indexHtml.match(/\?v=41/g) || []).length === 4, (indexHtml.match(/\?v=41/g) || []).length);
-ok('catalog.js: CHIP_V "41"', /window\.CHIP_V = "41";/.test(catalogJs));
-ok('configure.js: chip iframe busters ?v=541 ×2', (confJs.match(/\?v=541/g) || []).length === 2, (confJs.match(/\?v=541/g) || []).length);
-ok('configure.html: js ?v=293', /\/public\/configure\.js\?v=293/.test(confHtml));
-ok('src/index.js VERSION 1.9.345', /const VERSION = '1\.9\.345';/.test(indexJs));
+ok('regex.html: data-v=42', /data-v="42"/.test(regexHtml));
+ok('index.html: data-v=42 + asset tags ?v=42 ×4', /data-v="42"/.test(indexHtml) && (indexHtml.match(/\?v=42/g) || []).length === 4, (indexHtml.match(/\?v=42/g) || []).length);
+ok('catalog.js: CHIP_V "42"', /window\.CHIP_V = "42";/.test(catalogJs));
+ok('configure.js: chip iframe busters ?v=542 ×2', (confJs.match(/\?v=542/g) || []).length === 2, (confJs.match(/\?v=542/g) || []).length);
+ok('configure.html: js ?v=294', /\/public\/configure\.js\?v=294/.test(confHtml));
+ok('src/index.js VERSION 1.9.346', /const VERSION = '1\.9\.346';/.test(indexJs));
 ok('our own aioformatter engine untouched (src/utils/aioformatter present)', existsSync(ROOT + 'src/utils/aioformatter/index.js') && existsSync(ROOT + 'src/utils/aioformatter/adapter.js'));
 
 /* ----------------------------------------------------- D: the wire law, live */

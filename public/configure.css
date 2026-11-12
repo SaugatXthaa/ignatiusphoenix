@@ -53,6 +53,11 @@
 
       * {
         box-sizing: border-box;
+        /* Task 547: suppress the mobile default tap flash (translucent blue box that
+           appears on tap and fades) — the persistent .on/.active/.selected states are
+           the site's own tap feedback; matches chip/style.css and the injected dialog
+           rows in configure.js. */
+        -webkit-tap-highlight-color: transparent;
       }
 
       body {

@@ -168,7 +168,7 @@ page.on('console', (m) => {
 try {
   await page.goto(`${BASE}/chip/regex.html`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForSelector('#rx-streams .rs', { timeout: 30000 });
-  ok('regex.html boots on production (data-v=41 law)', (await page.getAttribute('html', 'data-v')) === '41', await page.getAttribute('html', 'data-v'));
+  ok('regex.html boots on production (data-v=41 law)', (await page.getAttribute('html', 'data-v')) === '42', await page.getAttribute('html', 'data-v'));
   const n0 = await page.locator('#rx-streams .rs').count();
   ok(`tester preview renders the 8 Task-543 sample streams in the REAL page (${n0})`, n0 === 8, n0);
   ok('zero page/console errors on boot', errors.length === 0, errors.slice(0, 3));
