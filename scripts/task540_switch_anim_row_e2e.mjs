@@ -1,5 +1,5 @@
 // Task 540 — real-browser E2E (default :7788; pass a base URL for production).
-//   A family tags (data-v=40 / ?v=42 ×4 / CHIP_V 41 / regex 41 / manifest 1.9.346 /
+//   A family tags (data-v=40 / ?v=42 ×4 / CHIP_V 41 / regex 41 / manifest 1.9.347 /
 //     configure ?v=542 ×2 / html pin) + the Task-540 bytes (no-anim law, TWO Border colorCtls)
 //   B the category-row law the owner ordered with the screenshot ("Revert back the changes for
 //     the badge categories only, and remove this boarder with white circled not another, and
@@ -60,7 +60,7 @@ const errs = [];
   t('A3 regex.html data-v="42" + style?v=42 (regex.js v=26 / bridge v=40 family-wide)',
     regex.includes('data-v="42"') && regex.includes('style.css?v=42') && regex.includes('regex.js?v=26') && regex.includes('embed-bridge.js?v=42'));
   t('A4 catalog.js CHIP_V "41"', cat.includes('window.CHIP_V = "42"'));
-  t('A5 manifest 1.9.346', manifest.version === '1.9.346', manifest.version);
+  t('A5 manifest 1.9.347', manifest.version === '1.9.347', manifest.version);
   t('A6 configure.js rides ?v=542 chip busters ×2', (confJs.match(/\?v=542/g) || []).length === 2, (confJs.match(/\?v=542/g) || []).length);
   t('A7 the served /configure keeps the content-sha tag law', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
   const appJs = await fetch(BASE + '/chip/app.js?v=42').then((r) => r.text());

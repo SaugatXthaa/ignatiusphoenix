@@ -21,7 +21,7 @@
 //      both tester sources + parseCustom + serialize.
 //   C. Surface: the engine/data files are GONE, formatter.css STAYS (load-bearing
 //      for the regex page's own .pgrid/.issues/.plain classes), family v=42,
-//      regex.js?v=26, busters ?v=542 ×2, configure.html js ?v=294, VERSION 1.9.346,
+//      regex.js?v=26, busters ?v=542 ×2, configure.html js ?v=295, VERSION 1.9.347,
 //      our own /public/formatter-engine.js?v=11 bundle untouched.
 //   D. THE WIRE LAW, end-to-end against a LIVE server (the sandbox's own egress to
 //      the upstream sites is blocked, so a local resolve yields 0 cards — the law is
@@ -98,8 +98,8 @@ ok('regex.html: data-v=42', /data-v="42"/.test(regexHtml));
 ok('index.html: data-v=42 + asset tags ?v=42 ×4', /data-v="42"/.test(indexHtml) && (indexHtml.match(/\?v=42/g) || []).length === 4, (indexHtml.match(/\?v=42/g) || []).length);
 ok('catalog.js: CHIP_V "42"', /window\.CHIP_V = "42";/.test(catalogJs));
 ok('configure.js: chip iframe busters ?v=542 ×2', (confJs.match(/\?v=542/g) || []).length === 2, (confJs.match(/\?v=542/g) || []).length);
-ok('configure.html: js ?v=294', /\/public\/configure\.js\?v=294/.test(confHtml));
-ok('src/index.js VERSION 1.9.346', /const VERSION = '1\.9\.346';/.test(indexJs));
+ok('configure.html: js ?v=295', /\/public\/configure\.js\?v=295/.test(confHtml));
+ok('src/index.js VERSION 1.9.347', /const VERSION = '1\.9\.347';/.test(indexJs));
 ok('our own aioformatter engine untouched (src/utils/aioformatter present)', existsSync(ROOT + 'src/utils/aioformatter/index.js') && existsSync(ROOT + 'src/utils/aioformatter/adapter.js'));
 
 /* ----------------------------------------------------- D: the wire law, live */

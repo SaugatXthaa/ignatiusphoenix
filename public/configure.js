@@ -4255,6 +4255,13 @@ function App() {
   const [badgeTool, setBadgeTool] = useState("badges");
   const badgeToolRef = useRef("badges"); // Task 521: sync shadow for the message handler (no stale closure)
   const badgesTalkedRef = useRef(false); // Task 513: flips true on the embed's first phoenix-badge-height post
+  // Task 548: the user's OWN badge-pack URL (the same pack they configured in
+  // their Nuvio app) — a plain staged setting like every other: typed here,
+  // saved ONLY by the Save flows (the Task-515 law), restored by login/apply.
+  // The server adopts it for the {stream.badges}/{stream.badgeList} formatter
+  // tokens; empty = the addon ships no badge list (the app's own badge chips
+  // are unaffected — they match in-app). No hardcode anywhere.
+  const [badgePackUrl, setBadgePackUrl] = useState("");
 
   // Local config versions (Account tab) — Task 198: SERVER-SIDE ONLY, same
   // model as the formatter library: boots EMPTY, rides the saved config
@@ -6246,6 +6253,9 @@ function App() {
     // by silently rewriting user bytes.
     if (committedFormatter.name && committedFormatter.name.trim()) config.formatter_name = committedFormatter.name;
     if (committedFormatter.description && committedFormatter.description.trim()) config.formatter_description = committedFormatter.description;
+    // Task 548: the user's OWN badge-pack URL rides the saved config (the same
+    // Save law as every setting — unsaved edits never ship).
+    if (badgePackUrl.trim()) config.badge_pack_url = badgePackUrl.trim();
     // Task 508: the committed PREVIEW scenario rides every build once saved
     // (null = never committed — the key stays absent and pre-508 reload
     // behavior is byte-identical).
@@ -9365,6 +9375,10 @@ function App() {
     setMaxTimeout(Number(config.max_timeout) || 15); // Task 537: a stored "30" must hydrate as the number the segmented row compares
     setMinSizeGb(config.min_size_gb != null && config.min_size_gb !== "" ? String(config.min_size_gb) : "");
     setMaxSizeGb(config.max_size_gb != null && config.max_size_gb !== "" ? String(config.max_size_gb) : "");
+    // Task 548: the user's own badge-pack URL restores on every apply path
+    // (boot/login/version activation) — a version snapshot without the key
+    // resets it to empty (a snapshot IS a full configuration).
+    setBadgePackUrl(typeof config.badge_pack_url === "string" ? config.badge_pack_url : "");
     // Task 169: a version activation IS an apply path for the formatter pair —
     // it re-bases the editor's dirty baseline (the stale one would light the
     // Modified pill against a pair the user never touched), clears the
@@ -11803,6 +11817,30 @@ function App() {
       // taps arrive as {type:"phoenix-badge-tool"}); each box keeps its own
       // content-fitted height via the source-scoped height channel.
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
+        // Task 548: the user's OWN badge-pack URL — a plain staged setting row on
+        // the Badges tool (hidden on the regex tool), the SAME Save law as every
+        // setting (staged here, committed only by the Save flows, restored by
+        // login/apply via applyServerConfig). The server dereferences it for the
+        // {stream.badges}/{stream.badgeList} formatter tokens; nothing about the
+        // pack is hardcoded anywhere. Reuses the .size-field visual language —
+        // no new CSS, no cache-buster ride on the stylesheet.
+        h("div", { style: { display: badgeTool === "badges" ? "block" : "none", padding: "10px 16px 0", background: "var(--surface)" } },
+          h("div", { className: "size-field" },
+            h("label", { htmlFor: "badge-pack-url" }, "Your badge pack URL (the same pack URL you imported in the Nuvio app)"),
+            h("input", {
+              id: "badge-pack-url",
+              type: "url",
+              inputMode: "url",
+              spellCheck: false,
+              autoComplete: "off",
+              placeholder: "https://gist.githubusercontent.com/you/…/raw/Your-Badges.json",
+              value: badgePackUrl,
+              onChange: (e) => setBadgePackUrl(e.target.value),
+            }),
+          ),
+          h("p", { style: { margin: "6px 0 0", fontSize: "0.72rem", color: "var(--subtle)", lineHeight: 1.45 } },
+            "The addon matches YOUR OWN saved pack for the {stream.badges} format tags — no hardcoded badges. Paste the exact URL you imported in the Nuvio app; leave empty to ship no addon-side badge list (the app's own badge chips are unaffected either way). Saved with your configuration — press Save."),
+        ),
         h("div", { className: "badges-embed-box", style: badgeTool !== "badges" ? { display: "none" } : null },
           h("iframe", {
             src: (badgesSrcRef.current ||= `/chip/?v=542`),

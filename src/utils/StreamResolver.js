@@ -635,9 +635,12 @@ function addTitleLangCodes(titleLower, codes) {
   if (/\blatino\b|\blatino\s*audio\b/i.test(titleLower)) codes.add('es');
 }
 
-export function enrichMeta(urlResult) {
+export function enrichMeta(urlResult, opts = null) {
   const meta = { ...urlResult.meta };
   const url = urlResult.url?.href || '';
+  // Task 548: opts.badgePackUrl — the requesting user's OWN badge-pack URL
+  // (ctx.addonConfig.badgePackUrl, threaded from the card assembly). The §8e
+  // stamp prefers it over the deployment env channel; absent → env → honest void.
   // Task 524 — THE UNIVERSAL RELEASE-TEXT FALLBACK (owner: "make sure no more
   // this issue again for all kinds of enriched metadata formats tags for every
   // sources and their streams and metadata fetcher"). The tag battery (§8c),
@@ -1043,14 +1046,21 @@ export function enrichMeta(urlResult) {
     else if (/\bHD\b/i.test(title) && !/\bHDR\b/i.test(title)) meta.resolutionLabel = 'HD';
   }
 
-  // 8e. Badges — the owner's badge-config regex set (10 groups / 221
-  // filters: DIR CUT, PROPER, B&W, IMAX Enhanced, Remux, WEB-DL, DV, 7.1,
-  // NETFLIX, …) matched against the SAME release text enrichMeta already
-  // assembled. Compiled at boot + memoized per text (0.09ms/card measured);
-  // unloaded config fail-opens to no badge (zero cost). meta.badges is the
-  // render string ({stream.badges}), meta.badgeList the ordered array.
+  // 8e. Badges — THE USER'S OWN badge pack (Task 548: badge_pack_url, the pack
+  // they configured in their Nuvio app) matched against the SAME release text
+  // enrichMeta already assembled; falls back to the deployment env channel
+  // (BADGE_CONFIG_URL) when the user saved none. Compiled once per pack URL
+  // (background single-flight, 6h TTL, LRU 32) + memoized per text
+  // (0.09-0.31ms/card measured); NOTHING on the request path dials the network —
+  // a cold pack fail-opens to no badge for this card (zero cost) while the warm
+  // lands. Absent env + absent user URL = the honest void (no hardcode — the
+  // owner-gist default is GONE). meta.badges is the render string
+  // ({stream.badges}), meta.badgeList the ordered array.
   if (meta.badgeList == null) {
-    const badgeHits = badgeEngine.matchBadges(title);
+    const userPackUrl = opts && typeof opts.badgePackUrl === 'string' ? opts.badgePackUrl.trim() : '';
+    const badgeHits = userPackUrl
+      ? badgeEngine.matchBadgesFor(userPackUrl, title)
+      : badgeEngine.matchBadges(title);
     if (badgeHits && badgeHits.length) {
       meta.badgeList = badgeHits;
       meta.badges = badgeHits.join(' · ');
@@ -2084,6 +2094,14 @@ export class StreamResolver {
   async _resolveInternal(ctx, sources, type, id) {
     const resolveT0 = Date.now();
 
+    // Task 548: warm the requesting user's OWN badge pack (badge_pack_url) —
+    // fire-and-forget single-flight: a fresh cache hit is a map lookup, a cold
+    // URL kicks exactly one background fetch so the §8e stamp (after the source
+    // sweeps, seconds away) usually finds a hot pack on the FIRST resolve. A
+    // cold pack still fail-opens badgeless for this round — never a wait.
+    const userBadgePackUrl = ctx?.addonConfig?.badgePackUrl;
+    if (userBadgePackUrl) badgeEngine.warmUserPack(userBadgePackUrl);
+
     // Task 143: per-source TTL map for the HTTP cache-control decision —
     // sources whose stream URLs expire FAST (atlantic 60s payload rotation,
     // anikage 3min tokens, movielinkbd 3-5min CDN rotation) must not be served
@@ -3092,7 +3110,7 @@ export class StreamResolver {
     // isolation: a bad card is dropped, the other 100+ still ship.
     for (const r of urlResults) {
       if (r.error) continue;
-      try { enrichMeta(r); } catch (e) { this.logger.warn(`enrichMeta failed for a card (${e?.message || e}) — card dropped`); }
+      try { enrichMeta(r, { badgePackUrl: userBadgePackUrl || null }); } catch (e) { this.logger.warn(`enrichMeta failed for a card (${e?.message || e}) — card dropped`); }
     }
 
     // Task 137: REAL metadata probe — bounded phase (≤3.5s inside the client

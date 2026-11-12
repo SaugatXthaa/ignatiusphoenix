@@ -19,7 +19,9 @@ const t = (name, cond, detail) => {
   if (!cond) fails++;
 };
 
-await be.startBadgeEngine();
+// Task 548 re-aim: the hardcoded owner-gist default is GONE — the suite seeds the
+// singleton deterministically from the verified Task-509 fixture pack (zero network).
+be.loadBadgeConfig(createRequire(import.meta.url)('../scripts/fixtures/owner_badges_gist_task509.json'), 'task461-fixture');
 t('badge config loaded (221 filters / 10 groups)', !!be.matchBadges('PROPER')?.length);
 
 // The REAL enrichMeta input shape: sources set meta.title (curated) and

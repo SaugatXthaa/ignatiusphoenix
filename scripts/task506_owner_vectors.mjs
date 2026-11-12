@@ -4,6 +4,7 @@
 import { enrichMeta } from '../src/utils/StreamResolver.js';
 import * as badgeEngine from '../src/utils/badgeEngine.cjs';
 import { Format } from '../src/types.js';
+import { createRequire } from 'module';
 
 const vectors = [
   {
@@ -28,7 +29,9 @@ const vectors = [
   },
 ];
 
-await badgeEngine.ensureBadgeConfig();
+// Task 548 re-aim: seed from the verified Task-509 fixture (zero network — the
+// hardcoded owner-gist default is gone from the engine by the owner's order).
+badgeEngine.loadBadgeConfig(createRequire(import.meta.url)('../scripts/fixtures/owner_badges_gist_task509.json'), 'task506-fixture');
 for (const v of vectors) {
   const m = enrichMeta({ url: new URL('https://x.example/f.mkv'), format: Format.mp4, meta: { ...v.meta } }).meta;
   const badges = badgeEngine.matchBadges((v.meta.title + ' ' + v.meta.releaseName).slice(0, 600)) || [];
