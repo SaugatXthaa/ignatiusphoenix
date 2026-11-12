@@ -1,5 +1,5 @@
 // Task 541 — real-browser E2E for the repo-wide bug hunt (default :7788; pass a base URL).
-//   A version needles: v=40 family / 1.9.343 / ?v=540 ×2 / ?v=292 / bridge family-wide (no ?v=28)
+//   A version needles: v=40 family / 1.9.344 / ?v=540 ×2 / ?v=292 / bridge family-wide (no ?v=28)
 //   B TEXT-MODE Copy JSON + Download JSON WORK (the Task-541 law: ensurePngs answers true in text mode)
 //   C the publish path honours the drawing-failure false (honest toast, no silent broken pack)
 //   D the import imgOff law (a no-URL import kills the stale flag)
@@ -69,7 +69,7 @@ const errs = [];
   t('A3 regex.html data-v="40" + style?v=40 + bridge?v=40 family-wide + regex.js?v=25 (the ?v=28 drift is dead)',
     regex.includes('data-v="40"') && regex.includes('style.css?v=40') && regex.includes('embed-bridge.js?v=40') && regex.includes('regex.js?v=25') && !regex.includes('embed-bridge.js?v=28'));
   t('A4 catalog.js CHIP_V "40"', cat.includes('window.CHIP_V = "40"'));
-  t('A5 manifest 1.9.343', manifest.version === '1.9.343', manifest.version);
+  t('A5 manifest 1.9.344', manifest.version === '1.9.344', manifest.version);
   t('A6 configure.js rides ?v=540 chip busters ×2', (confJs.match(/\?v=540/g) || []).length === 2, (confJs.match(/\?v=540/g) || []).length);
   t('A7 the served /configure keeps the content-sha tag law', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
 }

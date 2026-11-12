@@ -1,6 +1,6 @@
 // Task 537 — real-browser E2E for the repo-wide bug hunt (default :7788; pass a base URL for production).
 // Every law below pins one Task-537 fix, in the user's own surfaces:
-//   A family tags (v=40 / CHIP_V 40 / ?v=540 / ?v=292 / ?v=270 / 1.9.343)
+//   A family tags (v=40 / CHIP_V 40 / ?v=540 / ?v=292 / ?v=270 / 1.9.344)
 //   B the credits sections are GONE (Task 538: owner removed every credit note and credit
 //     section — footer, lists, borrow credit, the borrow hint's credit promise)
 //   C the borrowed flag dies with Reset and Import (no more lying counter / skipped recolours)
@@ -52,7 +52,7 @@ const consoleGuard = (page, bag) => {
   t('A3 regex.html data-v="40" + style?v=40 + bridge?v=40 + regex.js?v=25',
     regex.includes('data-v="40"') && regex.includes('style.css?v=40') && regex.includes('embed-bridge.js?v=40') && regex.includes('regex.js?v=25'));
   t('A4 catalog.js CHIP_V "40"', cat.includes('window.CHIP_V = "40"'));
-  t('A5 manifest 1.9.343', manifest.version === '1.9.343', manifest.version);
+  t('A5 manifest 1.9.344', manifest.version === '1.9.344', manifest.version);
   // the SERVED /configure script+css tags are the Task-354 content-sha rewrite (serve-time);
   // the repo's literal pins are what task393 pins and what the fetches above proved 200.
   t('A6 /configure tags serve the content-sha law + the repo pins 200',

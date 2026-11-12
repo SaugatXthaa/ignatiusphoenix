@@ -1,6 +1,6 @@
 // Task 538 — real-browser E2E for the Badger laws (default :7788; pass a base URL for production).
 // The owner's four orders, each pinned below in the user's own surfaces:
-//   A family tags (data-v=40 / ?v=40 ×4 / CHIP_V 40 / regex 40 / manifest 1.9.343 / configure ?v=540 ×2 / html pin ?v=292)
+//   A family tags (data-v=40 / ?v=40 ×4 / CHIP_V 40 / regex 40 / manifest 1.9.344 / configure ?v=540 ×2 / html pin ?v=292)
 //   B the credits sections are GONE from every tab (footer + credit-list + borrow-credit + the hint's credit promise)
 //   C the NEW CATEGORY label (+ New category button, created name, paste button sits BELOW it)
 //   D COPY/PASTE CATEGORY (the Nintle/Badger law): COPY CATEGORY beside + ADD on every open
@@ -50,7 +50,7 @@ const errs = [];
   t('A3 regex.html data-v="40" + style?v=40 (regex.js v=25 / bridge v=40 family-wide)',
     regex.includes('data-v="40"') && regex.includes('style.css?v=40') && regex.includes('regex.js?v=25') && regex.includes('embed-bridge.js?v=40'));
   t('A4 catalog.js CHIP_V "40"', cat.includes('window.CHIP_V = "40"'));
-  t('A5 manifest 1.9.343', manifest.version === '1.9.343', manifest.version);
+  t('A5 manifest 1.9.344', manifest.version === '1.9.344', manifest.version);
   t('A6 the served /chip/ HTML carries no credits markup', !/(?:id="credits"|credit-list|borrow-credit)/.test(chip));
   t('A7 configure.js rides ?v=540 chip busters ×2', (confJs.match(/\?v=540/g) || []).length === 2, (confJs.match(/\?v=540/g) || []).length);
   t('A8 the served /configure keeps the Task-354 content-sha tag law', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));

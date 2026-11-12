@@ -54,7 +54,7 @@ const errs = [];
   t('A3 regex.html data-v="40" + style?v=40 (regex.js v=25 / bridge v=40 family-wide)',
     regex.includes('data-v="40"') && regex.includes('style.css?v=40') && regex.includes('regex.js?v=25') && regex.includes('embed-bridge.js?v=40'));
   t('A4 catalog.js CHIP_V "40"', cat.includes('window.CHIP_V = "40"'));
-  t('A5 manifest 1.9.343', manifest.version === '1.9.343', manifest.version);
+  t('A5 manifest 1.9.344', manifest.version === '1.9.344', manifest.version);
   t('A6 configure.js rides ?v=540 chip busters ×2', (confJs.match(/\?v=540/g) || []).length === 2, (confJs.match(/\?v=540/g) || []).length);
   t('A7 the served /configure keeps the content-sha tag law + the ?v=290 pin', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
   const appJs = await fetch(BASE + '/chip/app.js?v=40').then((r) => r.text());

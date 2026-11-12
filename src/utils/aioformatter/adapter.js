@@ -59,10 +59,21 @@ const STREAM_TYPES = new Set([
 ]);
 
 // code ('en'/'fre') -> display name ('English'/'French'); names pass through
+// Task 542 — NON-ISO two-letter site codes the tables below don't hold.
+// Aether's fem gateway resolves 'albanian' → 'al' (its own alias table), and
+// the card's subtitle tracks carry lang 'al' — but iso6391ToLanguage holds
+// Albanian under its ISO 639-1 code 'sq' only, so {stream.subtitles} rendered
+// the raw code verbatim ("Subtitles: … Turkish, al, Bulgarian …" — owner
+// screenshot 2026-11-13) while the native builders (languageFromCountryCode)
+// and the track's own label rendered "Albanian". 'al' is Albania's ISO 3166-1
+// country code — the same shape the reference's own tables resolve — so map
+// it to the ISO 639-1 code the table already holds. Data table, not display
+// hardcoding: any future non-ISO code joins here.
+const NON_ISO_CODE_ALIAS = { al: 'sq' };
 function languageName(value) {
   const raw = String(value ?? '').toLowerCase().trim();
   if (!raw) return undefined;
-  const code = normaliseLangCode(raw);
+  const code = normaliseLangCode(NON_ISO_CODE_ALIAS[raw] ?? raw);
   const byIso = iso6391ToLanguage(code) ?? iso6391ToLanguage(raw);
   if (byIso) return byIso;
   const named = normaliseLanguage(raw);
@@ -170,8 +181,36 @@ export function toParsedStream(meta, extras = {}) {
   const type = STREAM_TYPES.has(meta?.streamType) ? meta.streamType : 'http';
   const proxied = BOOL(meta?.proxied) ?? (proxiedDetected || undefined);
 
+  // Task 542 — the Task-526 WIRE law reaches the formatter channel. The
+  // indexer stamp exists to surface a DIFFERENT server identity (FSL /
+  // Pixeldrain / Mega / HubCloud / R2); when the derivation's URL-host
+  // fallback lands on the funnel's OWN label (an aether.* host → 'Aether' on
+  // an Aether card), the owner template line
+  // "🌐 Source {addon.name} {stream.indexer}" rendered the doubled
+  // "Source Aether Aether" (owner screenshot 2026-11-13) — while the WIRE
+  // correctly stamped nothing since Task 526 (behaviorHints.indexer is
+  // suppressed when wireServer ≡ sourceLabel). Same comparison the wire
+  // runs: case-insensitive vs meta.sourceLabel. Precedence kept: a
+  // source-stamped meta.indexer still wins over the derived identity.
+  const rawIndexer = STR(meta?.indexer, 120)
+    ?? (extras.serverIdentity ? STR(extras.serverIdentity, 120) : undefined);
+  const indexerValue = rawIndexer
+    && String(rawIndexer).toLowerCase() !== String(meta?.sourceLabel || '').toLowerCase()
+    ? rawIndexer
+    : undefined;
+
   const regexScore = NUM(meta?.regexScore);
   const seScore = NUM(meta?.seScore);
+
+  // Task 542 — the reference's getFilename third arm: when the card carries
+  // neither filename nor releaseName, AIOStreams derives the release text
+  // from the stream's own text (leading emoji trimmed — parser/streams.ts
+  // getFilename over "description || title"). Precomputed once (the wire's
+  // derivedTitleFilename uses the identical expression — see StreamResolver
+  // Task 526); the parsedFile.filename spread below consumes it.
+  const titleFilename = typeof meta?.title === 'string'
+    ? meta.title.replace(/^\p{Emoji_Presentation}+/gu, '').trim()
+    : '';
 
   const parsedFile = {
     ...(STR(meta?.releaseGroup, 120) ? { releaseGroup: STR(meta.releaseGroup, 120) } : {}),
@@ -265,9 +304,12 @@ export function toParsedStream(meta, extras = {}) {
     ...(NUM(meta?.bytes) > 0 ? { size: NUM(meta.bytes) } : {}),
     ...(NUM(meta?.folderSize) > 0 ? { folderSize: NUM(meta.folderSize) } : {}),
     type,
-    // the derived server identity — the SAME value the wire layer stamps into
-    // behaviorHints.indexer, so {stream.indexer} renders it (Task 370 law)
-    ...(STR(meta?.indexer, 120) ? { indexer: STR(meta.indexer, 120) } : extras.serverIdentity ? { indexer: extras.serverIdentity } : {}),
+    // Task 370: the derived server identity — the SAME value the wire layer
+    // stamps into behaviorHints.indexer, so {stream.indexer} renders it
+    // (Task 370 law). Task 542: suppressed when it IS the source's own
+    // label — the Task-526 wire law, one derivation, two surfaces, no
+    // drift (see rawIndexer above).
+    ...(indexerValue ? { indexer: indexerValue } : {}),
     ...(ageHours != null ? { age: ageHours } : {}),
     torrent: {
       ...(STR(meta?.infoHash, 64) ? { infoHash: STR(meta.infoHash, 64) } : {}),
@@ -289,11 +331,25 @@ export function toParsedStream(meta, extras = {}) {
     // set meta.filename by hand, task506_prod_noir) stayed green. Fall back
     // to the releaseName channel: the same raw text, same cap, nothing
     // invented — sources that carry neither keep the honest void.
+    // Task 542 — REFERENCE getFilename PARITY on the formatter channel. The
+    // wire has carried the Task-526 third arm (the card's OWN emoji-trimmed
+    // title text) since 1.9.326 — AIOStreams getFilename
+    // (parser/streams.ts) derives a filename from the stream's own text
+    // when the addon stamped none — but the ADAPTER stopped at
+    // releaseName, so cards whose only release text is the page title
+    // (Aether's gateway legs stamp no file_name) rendered NO
+    // {stream.filename} line in ANY template while the SAME card's
+    // behaviorHints.filename carried the text — the owner's "the formatting
+    // templates doesn't have that streams full titles" (2026-11-13). Same
+    // derivation byte-for-byte as the wire's derivedTitleFilename, same
+    // 300 cap, nothing invented.
     ...(STR(meta?.filename, 300)
       ? { filename: STR(meta.filename, 300) }
       : STR(meta?.releaseName, 300)
         ? { filename: STR(meta.releaseName, 300) }
-        : {}),
+        : titleFilename
+          ? { filename: STR(titleFilename, 300) }
+          : {}),
     ...(STR(meta?.folderName, 300) ? { folderName: STR(meta.folderName, 300) } : {}),
     ...(extras.service && STR(extras.service.id, 40) ? { service: { id: STR(extras.service.id, 40), cached: BOOL(extras.service.cached) ?? false } } : {}),
     ...(durationMs != null ? { duration: durationMs } : {}),

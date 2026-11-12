@@ -167,7 +167,7 @@ const ICON = "/public/logo.png";
 // no 400ms debounce + mobile round-trip (the "Rendering preview…" lag and
 // the stale scenario card). The /api/formatter-preview endpoint stays as
 // the fallback for a blocked or failed bundle load.
-const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=10";
+const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=11";
 let formatterEnginePromise = null;
 function loadFormatterEngine() {
   if (window.PhoenixFormatterEngine) return Promise.resolve(window.PhoenixFormatterEngine);

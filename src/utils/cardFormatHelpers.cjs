@@ -306,7 +306,12 @@ const CLEAN_TITLE_STOP = /^(?:(?:\d{3,4}[pi])|(?:19|20)\d{2}|s\d{1,2}(?:e\d{1,3}
 // title can contain a language word: "English Vinglish", "Hindi Medium").
 const CLEAN_TITLE_LANG = /^(?:multi|hindi|english|tamil|telugu|malayalam|kannada|bengali|bangla|marathi|punjabi|gujarati|urdu|spanish|espanol|castellano|french|francais|german|deutsch|italian|korean|japanese|chinese|mandarin|cantonese|russian|arabic|turkish|portuguese|polish|dutch|swedish|danish|norwegian|finnish|greek|hebrew|persian|farsi|thai|vietnamese|indonesian|malay|filipino|tagalog|ukrainian|czech|hungarian|romanian|dual|audio|dubbed|esub?s?|subs?|fan+dubbed)$/i;
 const CLEAN_TITLE_YEAR = /^(?:19|20)\d{2}$/;
-const CLEAN_TITLE_SEPARATORS = /^[·|,\-–—]\s+|\s+[·|,\-–—]$/;
+// Task 542: the U+2022 BULLET (•) joins the separator class — Aether's card
+// titles bake "Title (2026) • 4K" (hLabel) and the bullet survived every
+// tail-trim (the class held only '·' U+00B7), leaving the year unreachable
+// at the string tail and the Task-460 agreeing-year strip dead ("Resident
+// Evil (2026) • (2026)" — owner screenshot 2026-11-13).
+const CLEAN_TITLE_SEPARATORS = /^[·•|,\-–—]\s+|\s+[·•|,\-–—]$/;
 // Task 124: STRONG-ANCHORED MID-CUT classes (space-separated page titles).
 // The Task 119 tail-pop only stripped STRONG junk at the END, so weak junk
 // (language words / dubbed / dual-audio / ORG / V2 …) sitting BETWEEN the
@@ -514,7 +519,14 @@ function cleanReleaseTitle(raw) {
       const parts = s.split(/\s+/).filter(Boolean);
       while (parts.length > 1) {
         const last = parts[parts.length - 1].replace(CLEAN_TITLE_SEPARATORS, '');
-        if (last && CLEAN_TITLE_TAIL_JUNK.test(last)) { parts.pop(); continue; }
+        // Task 542: a SEPARATOR-ONLY token ("Resident Evil (2026) • 4K" once
+        // the "4K" pop lands) is a remnant, not content — pop it and KEEP
+        // walking so the junk beneath stays reachable. The Task-460
+        // agreeing-year strip in the adapter needs the year at the string
+        // tail to fire; a trailing "•" defeated it and the owner's card
+        // rendered "Resident Evil (2026) • (2026)" (year token + baked year).
+        if (!last) { parts.pop(); continue; }
+        if (CLEAN_TITLE_TAIL_JUNK.test(last)) { parts.pop(); continue; }
         break;
       }
       const trimmed = parts.join(' ').replace(CLEAN_TITLE_SEPARATORS, '').replace(CLEAN_TITLE_SEPARATORS, '').trim();
