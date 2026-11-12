@@ -3866,7 +3866,32 @@ export class StreamResolver {
       // Honest-void guarded: no filename channel → no append. The append is
       // skipped when the render already carries the filename text (exact
       // substring guard — a generic template may render {stream.filename}).
-      const grammarLine = wireFilename;
+      // Task 543 (owner: "remove the chip formatter engine … only use our own
+      // formatter engine … make it work same to same like aio streams formatter
+      // engine, which was working perfectly before implementing the chip repos
+      // stream badge" + the white-circled full-filename screenshots IMG_5590/IMG_5584).
+      // THE REFERENCE WIRE, read at AIOStreams HEAD this session
+      // (packages/core/src/transformers/stremio.ts convertParsedStreamToStream):
+      // it stamps { name: formatted.name, description: formatted.description,
+      // behaviorHints: { …, videoSize, filename: stream.filename } } — the
+      // formatted face is the ONLY visible text and the raw filename rides
+      // behaviorHints.filename (match-only) — the reference NEVER appends the
+      // filename to the visible name/description. The Task-528 append below
+      // deviated exactly there: on every filename-bearing card whose template
+      // does not render {stream.filename} it shipped the raw release name as a
+      // visible extra line UNDER the template face (the owner's white circle —
+      // the configure-UI preview never showed that line, so the real card
+      // disagreed with its own preview). THE LAW NOW: a formatter-configured
+      // card renders the template face ALONE — same-to-same with the reference
+      // addon and with the preview. The append stays for NATIVE (unconfigured)
+      // cards byte-identically (their old-build badge reach is unchanged).
+      // BADGE GRAMMAR IS UNTOUCHED ON EVERY CARD: behaviorHints.filename below
+      // keeps stamping the same wireFilename (the fork's StreamBadgeRules reads
+      // it as a first-class candidate — the Task-525 battery B proves badges
+      // light from the filename candidate ALONE), so no badge can dim. This
+      // amends the Task-528 note above for the template-configured case only.
+      const templateConfigured = !!(ac && (ac.formatterName || ac.formatterDescription));
+      const grammarLine = templateConfigured ? '' : wireFilename;
       const titleForWire =
         grammarLine && (!builtTitle || !builtTitle.includes(grammarLine))
           ? `${builtTitle ? builtTitle + '\n' : ''}${grammarLine}`

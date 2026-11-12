@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="40">
+<html lang="en" data-v="41">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,8 +11,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&family=Sora:wght@400;600;700;800&family=Manrope:wght@400;500;600;700;800&family=Fredoka:wght@400;500;600;700&family=Nunito:wght@400;600;700;800&family=Figtree:wght@400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
-<script src="embed-bridge.js?v=40"></script>
-<link rel="stylesheet" href="style.css?v=40">
+<script src="embed-bridge.js?v=41"></script>
+<link rel="stylesheet" href="style.css?v=41">
 <link rel="stylesheet" href="formatter.css?v=18">
 <link rel="stylesheet" href="regex.css?v=19">
 <!-- Task 534 (owner): the tab row is FOUR tabs — Presets / Build / Pattern / Limits.
@@ -149,8 +149,11 @@
   </aside>
 </main>
 
-<script src="formatter-engine.js?v=18"></script>
-<script src="formatter-data.js?v=17"></script>
-<script src="regex.js?v=25"></script>
+<!-- Task 543 (owner: remove the chip repo's formatter engine — only the addon's own
+     AIOStreams port formats streams): formatter-engine.js/formatter-data.js REMOVED.
+     Their only consumer was regex.js's built-in sample source, which now ships the
+     same rendered text as a static table. formatter.css stays — its .pgrid/.issues/
+     .plain/.preset classes style THIS page's presets grid and checks list. -->
+<script src="regex.js?v=26"></script>
 </body>
 </html>

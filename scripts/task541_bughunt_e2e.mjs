@@ -1,5 +1,5 @@
 // Task 541 — real-browser E2E for the repo-wide bug hunt (default :7788; pass a base URL).
-//   A version needles: v=40 family / 1.9.344 / ?v=540 ×2 / ?v=292 / bridge family-wide (no ?v=28)
+//   A version needles: v=40 family / 1.9.345 / ?v=541 ×2 / ?v=293 / bridge family-wide (no ?v=28)
 //   B TEXT-MODE Copy JSON + Download JSON WORK (the Task-541 law: ensurePngs answers true in text mode)
 //   C the publish path honours the drawing-failure false (honest toast, no silent broken pack)
 //   D the import imgOff law (a no-URL import kills the stale flag)
@@ -59,18 +59,18 @@ const errs = [];
   const [chip, regex, cat, manifest, confHtml, confJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=40').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=41').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
-    fetch(BASE + '/public/configure.js?v=292').then((r) => r.text()),
+    fetch(BASE + '/public/configure.js?v=293').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="40"', chip.includes('data-v="40"'));
-  t('A2 /chip/ asset tags ?v=40 ×4', (chip.match(/\?v=40/g) || []).length === 4, (chip.match(/\?v=40/g) || []).length);
-  t('A3 regex.html data-v="40" + style?v=40 + bridge?v=40 family-wide + regex.js?v=25 (the ?v=28 drift is dead)',
-    regex.includes('data-v="40"') && regex.includes('style.css?v=40') && regex.includes('embed-bridge.js?v=40') && regex.includes('regex.js?v=25') && !regex.includes('embed-bridge.js?v=28'));
-  t('A4 catalog.js CHIP_V "40"', cat.includes('window.CHIP_V = "40"'));
-  t('A5 manifest 1.9.344', manifest.version === '1.9.344', manifest.version);
-  t('A6 configure.js rides ?v=540 chip busters ×2', (confJs.match(/\?v=540/g) || []).length === 2, (confJs.match(/\?v=540/g) || []).length);
+  t('A1 /chip/ rides data-v="41"', chip.includes('data-v="41"'));
+  t('A2 /chip/ asset tags ?v=41 ×4', (chip.match(/\?v=41/g) || []).length === 4, (chip.match(/\?v=41/g) || []).length);
+  t('A3 regex.html data-v="41" + style?v=41 + bridge?v=41 family-wide + regex.js?v=26 (the ?v=28 drift is dead)',
+    regex.includes('data-v="41"') && regex.includes('style.css?v=41') && regex.includes('embed-bridge.js?v=41') && regex.includes('regex.js?v=26') && !regex.includes('embed-bridge.js?v=28'));
+  t('A4 catalog.js CHIP_V "41"', cat.includes('window.CHIP_V = "41"'));
+  t('A5 manifest 1.9.345', manifest.version === '1.9.345', manifest.version);
+  t('A6 configure.js rides ?v=541 chip busters ×2', (confJs.match(/\?v=541/g) || []).length === 2, (confJs.match(/\?v=541/g) || []).length);
   t('A7 the served /configure keeps the content-sha tag law', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
 }
 
@@ -224,8 +224,8 @@ const errs = [];
 // ── F. byte laws (source guard + popup honesty + canonicalizer + htmlFor) ──
 {
   const [appJs, confJs] = await Promise.all([
-    fetch(BASE + '/chip/app.js?v=40').then((r) => r.text()),
-    fetch(BASE + '/public/configure.js?v=292').then((r) => r.text()),
+    fetch(BASE + '/chip/app.js?v=41').then((r) => r.text()),
+    fetch(BASE + '/public/configure.js?v=293').then((r) => r.text()),
   ]);
   t('F1 the token-RPC listener accepts only OUR parent (the source guard law)',
     appJs.includes("if (window.parent !== window && e.source !== window.parent) return;"));
@@ -341,11 +341,11 @@ const errs = [];
 // ── K. the server-side laws ──
 {
   const pubHtml = await fetch(BASE + '/public/configure.html').then((r) => r.text());
-  t('K1 /public/configure.html rides the content-sha rewriter (not the raw ?v=292 placeholder)',
-    /configure\.js\?v=[0-9a-f]{8,}/.test(pubHtml) && !pubHtml.includes('configure.js?v=292') && pubHtml.includes('modulepreload'));
+  t('K1 /public/configure.html rides the content-sha rewriter (not the raw ?v=293 placeholder)',
+    /configure\.js\?v=[0-9a-f]{8,}/.test(pubHtml) && !pubHtml.includes('configure.js?v=293') && pubHtml.includes('modulepreload'));
   const bare = await fetch(BASE + '/chip/app.js');
   t('K2 a bare unversioned /chip asset revalidates (max-age=0, no heuristic caching)', (bare.headers.get('cache-control') || '') === 'public, max-age=0', bare.headers.get('cache-control'));
-  const ver = await fetch(BASE + '/chip/app.js?v=40');
+  const ver = await fetch(BASE + '/chip/app.js?v=41');
   t('K3 the versioned chip asset keeps the immutable law', (ver.headers.get('cache-control') || '').includes('immutable'), ver.headers.get('cache-control'));
   const confHead = await fetch(BASE + '/configure');
   const csp = confHead.headers.get('content-security-policy') || '';

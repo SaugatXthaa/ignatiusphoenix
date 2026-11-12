@@ -126,7 +126,7 @@ function t(name, ok, got) {
   const html = fs.readFileSync(`${ROOT}/public/configure.html`, 'utf8');
   // Task 523 re-aim: forward-only — the needles ride the CURRENT tags (js v=284,
   // css v=269); the intent (html pins the fresh tags so caches bust) is unchanged.
-  t('buster: configure.html pins js v=292 (Task 541, forward-only)', html.includes('/public/configure.js?v=292'), 'v pin');
+  t('buster: configure.html pins js v=293 (Task 543, forward-only)', html.includes('/public/configure.js?v=293'), 'v pin');
   t('buster: css pin v=270 (Task 537, forward-only)', html.includes('/public/configure.css?v=270'), 'v pin');
 }
 

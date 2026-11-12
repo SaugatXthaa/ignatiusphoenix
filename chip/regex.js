@@ -1,7 +1,17 @@
 /* Regex builder UI for Nuvio's "Auto-play regex match". Independent implementation. */
 (function () {
   'use strict';
-  var F = window.ChipFormatter, D = window.ChipData;
+  /* Task 543 (owner: "remove the formatter engine from chip repo ... only use our own
+     formatter engine which we fully implemented from aio streams"): the vendored
+     chip formatter-engine.js/formatter-data.js are GONE from the addon. Their only
+     consumer here was the tester's built-in sample source (fmtStreams rendered
+     ChipData.SAMPLES through the chip's 'Detailed' preset); the chip:fmt template
+     key had NO setter anywhere in this addon (the upstream formatter page was never
+     vendored), so that render was a frozen constant for every user. The same text
+     ships below as a static table (produced by the engine the moment before
+     deletion) — the tester keeps both sources and every option with zero engine
+     dependency. Stream formatting everywhere else is the addon's own AIOStreams
+     port (src/utils/aioformatter) and always was. */
   var $ = function (s) { return document.querySelector(s); };
   function el(tag, props) {
     var e = document.createElement(tag);
@@ -171,15 +181,19 @@
   }
 
   /* ------------------------------------------------------------- streams */
-  function fmtTemplates() {
-    try { var s = JSON.parse(lsGet('chip:fmt') || 'null'); if (s && typeof s.n === 'string' && typeof s.d === 'string') return s; } catch (e) {}
-    var d = D.PRESETS.filter(function (p) { return p.id === 'detailed'; })[0];
-    return { n: d.name, d: d.desc };
-  }
-  function fmtStreams() {
-    var t = fmtTemplates();
-    return D.SAMPLES.map(function (s) {
-      return { label: s.label, addon: (s.data.addon && s.data.addon.name) || '', name: F.render(t.n, s.data, []), desc: F.render(t.d, s.data, []), playableDefault: !(s.data.service && s.data.service.cached === false) };
+  var SAMPLE_STREAMS = [
+    { label: "Movie 4K", addon: "Torrentio", name: "⚡ Torrentio [RD]\n2160p", desc: "🎬 Dune Part Two (2024)\n🎥 BluRay REMUX 🎞️ HEVC 📺 DV | HDR10 \n🎧 TrueHD | Atmos 🔊 7.1\n📦 62.4 GB 👥 142 🔍 Knaben\n🌎 🇬🇧  📝 🇬🇧 🇫🇷\n🏷️ FraMeSToR", playableDefault: true },
+    { label: "Series 1080p", addon: "Comet", name: "⚡ Comet [TB]\n1080p", desc: "🎬 The Bear (2022) S03E05\n🎥 WEB-DL 🎞️ AVC \n🎧 DD+ 🔊 5.1\n📦 2.1 GB 👥 56 🔍 EZTV\n🌎 🇬🇧 🇫🇷 🇪🇸  📝 🇬🇧\n🏷️ NTb", playableDefault: true },
+    { label: "Anime BD", addon: "Nyaa", name: "⚡ Nyaa [AD]\n1080p", desc: "🎬 Frieren S01E12\n🎥 BluRay 🎞️ HEVC 📺 10bit \n🎧 FLAC 🔊 2.0\n📦 9.8 GB 👥 31 🔍 Nyaa\n🌎 🇯🇵 🇬🇧  📝 🇬🇧\n🏷️ Group", playableDefault: true },
+    { label: "Uncached 720p", addon: "Torrentio", name: "⏳ Torrentio [RD]\n720p", desc: "🎬 Old Movie (1998)\n🎥 BluRay 🎞️ AVC \n🎧 AAC 🔊 2.0\n📦 1.4 GB 👥 8 🔍 ThePirateBay\n🌎 🇬🇧\n🏷️ GRP\nℹ️ Download required", playableDefault: false },
+    { label: "Sparse", addon: "Some Addon", name: "🕵️  Some Addon", desc: "", playableDefault: true },
+    { label: "4K WEB-DL", addon: "Comet", name: "⚡ Comet [TB]\n2160p", desc: "🎬 Dune Part Two (2024)\n🎥 WEB-DL 🎞️ HEVC 📺 HDR10+ \n🎧 DD+ | Atmos 🔊 5.1\n📦 24.5 GB 👥 80 🔍 Jackett\n🌎 🇬🇧\n🏷️ FLUX", playableDefault: true },
+    { label: "1080p BluRay", addon: "MediaFusion", name: "⚡ MediaFusion [RD]\n1080p", desc: "🎬 Dune Part Two (2024)\n🎥 BluRay 🎞️ AVC \n🎧 DTS-HD MA 🔊 5.1\n📦 14 GB 👥 210 🔍 ThePirateBay\n🌎 🇬🇧\n🏷️ HiFi", playableDefault: true },
+    { label: "CAM rip", addon: "Torrentio", name: "⚡ Torrentio [RD]\n1080p", desc: "🎬 Dune Part Two (2024)\n🎥 CAM 🎞️ AVC \n🎧 AAC 🔊 2.0\n📦 2.2 GB 👥 400 🔍 ThePirateBay\n🌎 🇬🇧\n🏷️ GRP", playableDefault: true },
+  ];
+  function sampleStreams() {
+    return SAMPLE_STREAMS.map(function (s) {
+      return { label: s.label, addon: s.addon, name: s.name, desc: s.desc, playableDefault: s.playableDefault };
     });
   }
   function parseCustom(text) {
@@ -195,7 +209,7 @@
   function serialize(streams) { return streams.map(function (s) { return s.addon + ' | ' + s.name + (s.desc ? '\n' + s.desc : ''); }).join('\n---\n'); }
   var cur = [], lastKey = '';
   function currentStreams() {
-    var base = state.src === 'custom' ? parseCustom(state.custom) : fmtStreams();
+    var base = state.src === 'custom' ? parseCustom(state.custom) : sampleStreams();
     var key = state.src + ':' + base.length;
     if (key !== lastKey) { lastKey = key; state.order = base.map(function (_, i) { return i; }); state.playable = {}; }
     cur = base.map(function (s, i) { s.playable = state.playable[i] !== undefined ? state.playable[i] : s.playableDefault; return s; });
@@ -372,8 +386,8 @@
     state.src = m;
     Array.prototype.forEach.call(document.querySelectorAll('#rx-src button'), function (b) { b.classList.toggle('on', b.dataset.m === m); });
     $('#rx-custombox').hidden = m !== 'custom';
-    $('#rx-srcnote').textContent = m === 'fmt' ? 'Streams are the built-in sample streams rendered with the Detailed template.' : 'Edit the text below or paste real stream text from your addon.';
-    if (m === 'custom' && !state.custom.trim()) { state.custom = serialize(fmtStreams()); }
+    $('#rx-srcnote').textContent = m === 'fmt' ? 'Streams are the built-in sample streams.' : 'Edit the text below or paste real stream text from your addon.';
+    if (m === 'custom' && !state.custom.trim()) { state.custom = serialize(sampleStreams()); }
     $('#rx-custom').value = state.custom;
     lastKey = '';
   }
