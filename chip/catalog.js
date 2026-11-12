@@ -1495,44 +1495,10 @@ window.CATALOG = {
   "Some.Movie.2024.HDCAM.x264.AAC-GRP",
   "Old.Show.S01.480p.AI.Upscaled.DVDRip.Dubbed"
  ],
- "credits": [
-  {
-   "name": "Badger",
-   "by": "Nintle (Nint)",
-   "url": "https://github.com/Nintle/Badger",
-   "note": "The idea this site follows: a simple browser editor for Nuvio / Fusion badge packs."
-  },
-  {
-   "name": "Nuvio Badge Studio",
-   "by": "Voidxo",
-   "url": "https://itsvoidog.github.io/nuvio-badge-studio/",
-   "note": "Badger credits Voidxo for making its badge editor possible."
-  },
-  {
-   "name": "Core Builds badge docs",
-   "by": "Core Builds",
-   "url": "https://core-builds.mintlify.app/nuvio-badges",
-   "note": "Reference for how Nuvio badge packs and import work."
-  },
-  {
-   "name": "NuvioSync badge guide",
-   "by": "NuvioSync",
-   "url": "https://nuviosync.com/blog/nuvio-badge-urls-stream-badges",
-   "note": "Reference for native badge-rule JSON versus AIOStreams formatter text."
-  },
-  {
-   "name": "Elite-Badges",
-   "by": "leonevz",
-   "url": "https://github.com/leonevz/Elite-Badges",
-   "note": "A logo-image pack used as the test case for Borrow images. Chip does not copy or host any of its files."
-  },
-  {
-   "name": "Community badge packs",
-   "by": "sweatycab, 9mousaa, Deigue, kingsizew and others",
-   "url": "https://github.com/Deigue/nuvio-solid-badges",
-   "note": "Public packs studied only to confirm the JSON fields. No artwork or patterns are copied here."
-  }
- ],
+ /* Task 541 bug hunt: the dead "credits" data array is out — its only render path (the
+    pack-credits footer) died with the Task-538 credits removal; nothing has read it since
+    (verified: zero `.credits` consumers in app.js/regex.js, and regex.html's own
+    "rx-credits" tab is static HTML about limits, unrelated). */
  "artV": "75cd49f7",
  "roundR": 8,
  "packs": [
@@ -1666,4 +1632,4 @@ window.CATALOG = {
   }
  ]
 };
-window.CHIP_V = "39";
+window.CHIP_V = "40";

@@ -1,6 +1,6 @@
 // Task 537 — real-browser E2E for the repo-wide bug hunt (default :7788; pass a base URL for production).
 // Every law below pins one Task-537 fix, in the user's own surfaces:
-//   A family tags (v=37 / CHIP_V 37 / ?v=539 / ?v=289 / ?v=270 / 1.9.342)
+//   A family tags (v=40 / CHIP_V 40 / ?v=540 / ?v=292 / ?v=270 / 1.9.343)
 //   B the credits sections are GONE (Task 538: owner removed every credit note and credit
 //     section — footer, lists, borrow credit, the borrow hint's credit promise)
 //   C the borrowed flag dies with Reset and Import (no more lying counter / skipped recolours)
@@ -41,23 +41,23 @@ const consoleGuard = (page, bag) => {
   const [chip, regex, cat, manifest, confHtml, confJs, confCss] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=39').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=40').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
     fetch(BASE + '/public/configure.js?v=289').then((r) => r.text()),
     fetch(BASE + '/public/configure.css?v=270').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="39"', chip.includes('data-v="39"'));
-  t('A2 /chip/ asset tags ?v=39 ×4', (chip.match(/\?v=39/g) || []).length === 4, (chip.match(/\?v=39/g) || []).length);
-  t('A3 regex.html data-v="39" + style?v=39 + bridge?v=28 + regex.js?v=24',
-    regex.includes('data-v="39"') && regex.includes('style.css?v=39') && regex.includes('embed-bridge.js?v=28') && regex.includes('regex.js?v=24'));
-  t('A4 catalog.js CHIP_V "39"', cat.includes('window.CHIP_V = "39"'));
-  t('A5 manifest 1.9.342', manifest.version === '1.9.342', manifest.version);
+  t('A1 /chip/ rides data-v="40"', chip.includes('data-v="40"'));
+  t('A2 /chip/ asset tags ?v=40 ×4', (chip.match(/\?v=40/g) || []).length === 4, (chip.match(/\?v=40/g) || []).length);
+  t('A3 regex.html data-v="40" + style?v=40 + bridge?v=40 + regex.js?v=25',
+    regex.includes('data-v="40"') && regex.includes('style.css?v=40') && regex.includes('embed-bridge.js?v=40') && regex.includes('regex.js?v=25'));
+  t('A4 catalog.js CHIP_V "40"', cat.includes('window.CHIP_V = "40"'));
+  t('A5 manifest 1.9.343', manifest.version === '1.9.343', manifest.version);
   // the SERVED /configure script+css tags are the Task-354 content-sha rewrite (serve-time);
   // the repo's literal pins are what task393 pins and what the fetches above proved 200.
   t('A6 /configure tags serve the content-sha law + the repo pins 200',
     /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml) && /configure\.css\?v=[0-9a-f]{8,}/.test(confHtml));
-  t('A7 configure.js rides ?v=539 busters ×2', (confJs.match(/\?v=539/g) || []).length === 2, (confJs.match(/\?v=539/g) || []).length);
+  t('A7 configure.js rides ?v=540 busters ×2', (confJs.match(/\?v=540/g) || []).length === 2, (confJs.match(/\?v=540/g) || []).length);
   t('A8 dead code out (legacyCopy/copyUrlWhenReady/pushConfigToSyncIds)',
     !confJs.includes('function legacyCopy') && !confJs.includes('async function copyUrlWhenReady') && !confJs.includes('function pushConfigToSyncIds'));
   t('A9 Subs.ro rides the rescue map', /rescued = \{[^}]*subsro: typeof kc\.subsro_api_key/.test(confJs) && confJs.includes('subsro: prev.subsro || rescued.subsro'));
@@ -554,14 +554,14 @@ const consoleGuard = (page, bag) => {
     if (b) b.click();
   });
   await sleep(2500);
-  const frame = page.frames().find((f) => f.url().includes('/chip/?v=539'));
-  t('K1 the Stream Badge embed rides ?v=539', !!frame, page.frames().map((f) => f.url()).join(' | '));
+  const frame = page.frames().find((f) => f.url().includes('/chip/?v=540'));
+  t('K1 the Stream Badge embed rides ?v=540', !!frame, page.frames().map((f) => f.url()).join(' | '));
   if (frame) {
     await frame.waitForSelector('.tools a', { timeout: 30000 });
     await frame.evaluate(() => { window.__t537mark = 'alive'; });
     await frame.locator('.tools a').first().click(); // the CURRENT tool's own link
     await sleep(900);
-    const frame2 = page.frames().find((f) => f.url().includes('/chip/?v=539'));
+    const frame2 = page.frames().find((f) => f.url().includes('/chip/?v=540'));
     const mark = frame2 ? await frame2.evaluate(() => window.__t537mark || 'gone').catch(() => 'navigated') : 'gone';
     t('K2 tapping the current tool link does NOT reboot the iframe', mark === 'alive', mark);
   }

@@ -30,12 +30,37 @@
     /* 1 — theme before paint: this script sits in <head> before style.css, so the tokens are
        already pinned when the stylesheet applies (inline style beats the :root defaults). */
     const sub = parentTok('--subtle'), bg = parentTok('--bg');
+    /* Task 541 bug hunt: --ink (the text painted ON accent surfaces — hovered buttons, active
+       tabs, the toast) was pinned #111827 for EVERY theme. A dashboard theme with a DARK
+       accent rendered accent-on-accent text (~1.2:1, unreadable). Parse the accent's
+       luminance when it is a hex/rgb() colour and flip --ink to the light text for dark
+       accents; unparseable formats keep the old bytes exactly. */
+    const accentTok = parentTok('--accent');
+    const accentLum = (() => {
+      try {
+        const c = String(accentTok || '').trim().toLowerCase();
+        let r, g, b;
+        const hex = c.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/);
+        if (hex) {
+          let h = hex[1];
+          if (h.length === 3) h = h.split('').map((x) => x + x).join('');
+          const n = parseInt(h, 16); r = ((n >> 16) & 255) / 255; g = ((n >> 8) & 255) / 255; b = (n & 255) / 255;
+        } else {
+          const rm = c.match(/^rgba?\(\s*(\d{1,3})\s*[, ]\s*(\d{1,3})\s*[, ]\s*(\d{1,3})/);
+          if (!rm) return null;
+          r = rm[1] / 255; g = rm[2] / 255; b = rm[3] / 255;
+        }
+        const lin = (u) => (u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4));
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+      } catch (e) { return null; }
+    })();
+    const inkTok = accentLum != null && accentLum < 0.35 ? '#EBEBEE' : '#111827';
     if (bg) {
       const map = {
         '--bg': bg, '--panel': parentTok('--surface'), '--panel2': parentTok('--surface-2'),
         '--line': parentTok('--line'), '--line2': parentTok('--line-strong'),
         '--text': parentTok('--text'), '--mut': sub,
-        '--white': parentTok('--accent'), '--ink': '#111827',
+        '--white': accentTok, '--ink': inkTok,
         '--dim-a': sub, '--dim-b': sub, '--dim-c': '#111827', '--dim-d': sub, '--dim-e': sub, '--dim-f': parentTok('--muted'),
         /* Task 516: the REST of the Themes engine — corner roundness (--lk-radius → the
            OUTER-box radius law in style.css), text size (--lk-fs), spacing (--lk-pad /
@@ -115,7 +140,11 @@
     document.addEventListener('click', (e) => {
       const a = e.target && e.target.closest && e.target.closest('a[href^="#"]');
       if (!a) return;
-      const t = document.getElementById(decodeURIComponent(a.getAttribute('href').slice(1)));
+      /* Task 541 bug hunt: a malformed anchor fragment (#%E0%A4%A) threw an uncaught URIError
+         inside this capture listener — harden the decode. */
+      let frag = '';
+      try { frag = decodeURIComponent(a.getAttribute('href').slice(1)); } catch (err) { return; }
+      const t = document.getElementById(frag);
       if (!t) return;
       e.preventDefault();
       try {

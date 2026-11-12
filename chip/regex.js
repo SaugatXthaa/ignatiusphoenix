@@ -183,7 +183,11 @@
     });
   }
   function parseCustom(text) {
-    return text.split(/^\s*---\s*$/m).map(function (b) { return b.replace(/^\s*\n/, '').replace(/\s+$/, ''); }).filter(Boolean).map(function (b, i) {
+    /* Task 541 bug hunt: an unbounded paste (a multi-MB text, thousands of --- blocks) froze
+       the tab — every keystroke re-parsed and re-built the whole tester DOM. Hard caps: the
+       first 200k chars and 500 blocks, which is far past any real stream list. */
+    text = String(text == null ? '' : text).slice(0, 200000);
+    return text.split(/^\s*---\s*$/m).slice(0, 500).map(function (b) { return b.replace(/^\s*\n/, '').replace(/\s+$/, ''); }).filter(Boolean).map(function (b, i) {
       var lines = b.split('\n'), first = lines.shift(), bar = first.indexOf('|');
       return { label: 'Stream ' + (i + 1), addon: bar >= 0 ? first.slice(0, bar).trim() : '', name: bar >= 0 ? first.slice(bar + 1).trim() : first.trim(), desc: lines.join('\n'), playableDefault: true };
     });
@@ -315,8 +319,14 @@
      the exact handlers the page always had). */
   function copyPattern() { copy($('#rx-out').value, 'Pattern'); }
   function clearProfile() { var p = P(), n = p.name; state.profiles[state.active] = blank(n); renderBuild(); update(); }
-  function addProfile() { var names = ['A', 'B', 'C'].filter(function (n) { return !state.profiles.some(function (p) { return p.name === n; }); }); state.profiles.push(blank(names[0] || 'D')); state.active = state.profiles.length - 1; renderBuild(); update(); }
-  function removeProfile() { state.profiles.splice(state.active, 1); state.active = 0; renderBuild(); update(); }
+  /* Task 541 bug hunt: the toolbox buttons (#rx-tool-addprof / #rx-tool-delprof) share these
+     handlers with the Build-row buttons but NOT the disabled-state guards — the toolbox could
+     push a 4th profile (sane() then rejected the whole chip:rx store on the next load: ALL
+     profiles reset to blank A — silent work loss) or remove the LAST one (P() returned
+     undefined and renderBuild threw, a dead tab). The cap/floor now lives IN the handlers so
+     every entry path is safe. */
+  function addProfile() { if (state.profiles.length >= 3) return; var names = ['A', 'B', 'C'].filter(function (n) { return !state.profiles.some(function (p) { return p.name === n; }); }); state.profiles.push(blank(names[0] || 'D')); state.active = state.profiles.length - 1; renderBuild(); update(); }
+  function removeProfile() { if (state.profiles.length <= 1) return; state.profiles.splice(state.active, 1); state.active = 0; renderBuild(); update(); }
   function copy(text, label) {
     var note = $('#rx-note');
     function done(ok) { note.textContent = ok ? label + ' copied.' : 'Copy was blocked by the browser. Select the text and copy it by hand.'; }

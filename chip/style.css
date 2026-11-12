@@ -36,15 +36,15 @@ h2 i{font-style:normal;color:var(--mut);margin-right:10px;font-weight:500}
 .top .sub{display:flex;align-items:center;gap:2px;padding:0 14px;height:30px;overflow-x:auto;scrollbar-width:none}
 .top .sub::-webkit-scrollbar{display:none}
 .top .sub .here{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim-a);padding:0 10px 0 6px;white-space:nowrap}
-.top .sub a{padding:5px 10px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;text-decoration:none;color:var(--mut);white-space:nowrap}
-.top .sub a:hover{background:var(--white);color:var(--ink)}
+/* Task 541 bug hunt: the four `.top .sub a*` rules died with the Task-516 anchor sub-nav —
+   both pages render BUTTON tab rows (`.top .sub button` below) and neither app.js nor
+   regex.js has created an anchor in `.sub` since; the stale comment claiming regex.html
+   "keeps its own anchor sub-nav" went with them. */
 /* Task 514: the on-page anchors became REAL TABS (like the formatter section's editor/saved/
-   preview tabs) — one section per tab, the `.here` tool label beside Start is gone. regex.html
-   keeps its own anchor sub-nav, so the a rules above stay. */
+   preview tabs) — one section per tab, the `.here` tool label beside Start is gone. */
 .top .sub button{background:transparent;border:0;color:var(--mut);padding:5px 10px;font:inherit;font-size:12px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
 .top .sub button:hover{background:var(--white);color:var(--ink)}
 .top .sub button.on{background:var(--white);color:var(--ink)}
-.top .sub a.ext{margin-left:auto}
 /* Task 515 (owner: "for those 4 tabs make it 4 toolbars to fit properly upto end"): the four
    section tabs are ONE full-width toolbar — four equal segments spanning the row edge to
    end at every width. No horizontal scroll, no cut labels, no dead space after Export.
@@ -74,6 +74,10 @@ h2 i{font-style:normal;color:var(--mut);margin-right:10px;font-weight:500}
 .lbl{display:block;margin:18px 0 6px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .row.nowrap{flex-wrap:nowrap}
+/* Task 541 bug hunt: a flex item's automatic minimum is its min-content, so the search
+   input floored at ~20ch and the Badges search row overflowed 360px screens by a few px
+   (40+ at 320px). min-width:0 lets the input shrink; the buttons keep their intrinsic size. */
+.row.nowrap input{min-width:0}
 .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:560px){.grid2{grid-template-columns:1fr}}
 .box{border:1px solid var(--line);background:var(--panel);padding:4px 14px 14px;margin-top:12px}
@@ -167,8 +171,8 @@ img.badge-img{height:22px;width:auto;display:block}
 .steps em{color:var(--text);font-style:normal}
 #raw-out{margin-top:8px;font-family:var(--mono);font-size:12px}
 
-/* footer */
-.foot{max-width:1760px;margin:0 auto;padding:28px 20px 48px}
+/* Task 541 bug hunt: the `.foot` rule died with the Task-538 credits footer — no element
+   carries the class and app.js never creates one. */
 /* Task 538: the .credits list rules died with the credits footer (owner removed every
    credit note and credit section from the Stream Badge page). */
 
@@ -234,7 +238,10 @@ input[type=range]{accent-color:var(--white);width:100%;margin:0;height:18px}
 .btn.danger:hover{background:transparent;color:#e5484d;border-color:#e5484d}
 
 /* toast */
-.toast{position:fixed;left:20px;bottom:20px;max-width:min(520px,calc(100vw - 40px));display:none;z-index:20;padding:10px 14px;font-size:12px;
+/* Task 541 bug hunt: z 20 sat UNDER the editor backdrop (40) and the dialogs (60/61) — a
+   toast fired while either was open (gallery errors, copy confirmations) painted behind the
+   dimmer and was invisible. 70 rides above every overlay; the banner (99999) stays top. */
+.toast{position:fixed;left:20px;bottom:20px;max-width:min(520px,calc(100vw - 40px));display:none;z-index:70;padding:10px 14px;font-size:12px;
   background:var(--white);color:var(--ink);border:1px solid var(--white)}
 .toast.show{display:block}
 .toast.err{background:var(--ink);color:var(--white)}
@@ -244,10 +251,11 @@ input[type=password]{width:100%;background:var(--panel);color:var(--text);border
 input[type=password]:focus{outline:2px solid var(--white);outline-offset:1px}
 .chk{display:flex;align-items:center;gap:8px;margin:10px 0 0;font-size:13px;color:var(--white);cursor:pointer}
 .chk input{margin:0}
-.pgrid.packs{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
+/* Task 541 bug hunt: `.pgrid.packs` lost every declaration to the #packs !important law on
+   the same element (<div id="packs" class="pgrid packs">), and the first `.pack .pdesc`
+   was fully re-declared (and re-won) by the rule a few lines down — both dead weights out. */
 .preset.pack{gap:4px;cursor:pointer;font:inherit}
 .pack .pname{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--white)}
-.pack .pdesc{font-size:12px;line-height:1.35;color:var(--dim-e)}
 #packs{display:grid!important;grid-template-columns:repeat(auto-fill,minmax(170px,1fr))!important;gap:8px}
 #packs .preset{width:100%;align-items:flex-start}
 .pack .pdesc{text-transform:none;letter-spacing:0;font-weight:400;font-size:12px;line-height:1.4;color:var(--dim-e)}
@@ -451,7 +459,12 @@ input.xed-in.mono{font-family:var(--mono);font-size:12px}
    own no-zoom-on-focus law (its inputs are text-base on phones) now rules the whole box:
    every focusable box input renders 16px below 768px. Desktop keeps the site's exact
    14px/12px bytes. */
-@media(max-width:767.98px){input.xed-in,input.xed-in.mono,select.xed-in{font-size:16px}}
+/* Task 541 bug hunt: the law is CONTAINER-scoped now (every input/select/textarea inside
+   .xed) — the old class-scoped list regressed the day any input was added without .xed-in.
+   The explicit .xed input.xed-in.mono form out-specifies the 12px mono rule
+   (input.xed-in.mono is 0,2,1 and the plain container form is 0,1,1) — without it the mono
+   fields measure 12px on phones again, exactly what task536 A2-A4 pins. */
+@media(max-width:767.98px){.xed input,.xed select,.xed textarea,.xed input.xed-in.mono{font-size:16px}}
 input.xed-in:focus,select.xed-in:focus{border-color:#746FFF;box-shadow:0 0 0 3px rgba(116,111,255,.5)}
 .xed-hex.bad{border-color:#FF6367}
 select.xed-in{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#919298 50%),linear-gradient(135deg,#919298 50%,transparent 50%);

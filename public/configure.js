@@ -644,6 +644,11 @@ function changeSnapshot(s) {
       customUrl: String(s.trCustomUrl || "").trim(),
       customModel: String(s.trCustomModel || "").trim(),
       models: Object.fromEntries(Object.entries(s.trModels || {}).map(([k, v]) => [k, String(v || "").trim()])),
+      /* Task 541 bug hunt: the Learn pair + the committed Preview scenario join the snapshot
+         (the caller now passes them) — a Learn-Mode toggle or a saved Preview pick is a
+         loggable setting exactly like every other AI field. */
+      learn: { on: !!s.trLearnOn, langs: [...(s.trLearnLangs || [])].sort() },
+      preview: s.preview ? JSON.parse(JSON.stringify(s.preview)) : null,
     },
     look: s.look ? JSON.parse(JSON.stringify(s.look)) : null,
   };
@@ -1455,6 +1460,31 @@ function canonicalSettingsForCompare(cfg) {
     if (k.startsWith("quality_limit_")) {
       const n = Number(v);
       if (Number.isFinite(n) && (n > 0 || n === 0)) out[k] = n;
+      continue;
+    }
+    // Task 541 bug hunt: the WHOLE AI-translation family + the subtitle type/HI/platform
+    // trio ride the saved config AND every version snapshot (buildConfig emits them,
+    // applyServerConfig restores them) — they are version diffs exactly like the subtitle
+    // keys. But the fall-through below silently dropped them from BOTH sides, so a version
+    // dirty-compare never saw an AI/HI/type/platform edit: "Save into version" replied
+    // "already up to date" while nothing was saved, and "Save this change" never lit.
+    // Same trim law as SUB_CONFIG_KEYS (empty = dropped on both sides, mirroring emit).
+    if (k.startsWith("tr_")) {
+      const s = String(v || "").trim();
+      if (s) out[k] = s;
+      continue;
+    }
+    if (k === "sub_types") {
+      const csv = Array.isArray(v) ? v.filter(Boolean).map((x) => String(x).trim()).filter(Boolean).join(",") : String(v || "").trim();
+      if (csv) out[k] = csv;
+      continue;
+    }
+    if (k === "sub_hi") {
+      if (v === "exclude" || v === "only") out[k] = v; // the emitted values only (buildConfig never emits "include")
+      continue;
+    }
+    if (k === "sub_platform") {
+      if (v === "webapp") out[k] = v; // buildConfig emits only the non-default "webapp"
       continue;
     }
     // Unknown keys: snapshot-era noise the live build no longer emits — they
@@ -4385,6 +4415,7 @@ function App() {
   const [resetMsg, setResetMsg] = useState(null);        // { kind: 'err'|'warn', text }
   const [resetResult, setResetResult] = useState(null);  // { uuid, installUrl } on success
   const [resetUrlCopied, setResetUrlCopied] = useState(false);
+  const resetUrlCopiedTimerRef = useRef(null); // Task 541: copyResetInstallUrl clears its predecessor (the Task-537 copy law)
   const [savingCfg, setSavingCfg] = useState(false);
   const [loadingCfg, setLoadingCfg] = useState(false);
   const [copiedField, setCopiedField] = useState(null);
@@ -4619,7 +4650,7 @@ function App() {
   // so a Themes-tab-only edit or a FebBox-cookie-only edit IS a version diff
   // and MUST light "Save this change" in the same commit (the memos used to
   // return the cached false and the edit indicator silently lied).
-  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]); // Task 537: trModels joins — buildConfig emits tr_model_<id>, so a model pick must light the version's dirty verdict (the Task-396 class)
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, look, theme, febboxToken]); // Task 537: trModels joins + Task 541: committedPreviewInput joins (buildConfig emits config.formatter_preview from it — a Preview-scenario-only edit must light the version verdict in the same commit) — buildConfig emits tr_model_<id>, so a model pick must light the version's dirty verdict (the Task-396 class)
   // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
   // "reload + re-login must reset to the last-saved settings for the main
   // overview AND all config versions, with no save prompt for discarded
@@ -4646,7 +4677,7 @@ function App() {
   // Task 387 (P3 hunt): activeTemplateId joins the deps — buildConfig emits
   // formatter_active_id from it, so an apply/clear that changes the build
   // MUST recompute the dirty verdict in the same commit.
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]); // Task 537: trModels joins (configDirty — same Task-396 class)
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]); // Task 537: trModels joins (configDirty — same Task-396 class) + Task 541: committedPreviewInput joins (same law)
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -4744,7 +4775,7 @@ function App() {
       setSavedBaseline(stableConfigJson(buildConfig()));
     } catch { /* keep the interim baseline */ }
   // Task 387: activeTemplateId joins the deps (buildConfig emits the marker).
-  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]); // Task 537: trModels joins the post-settle baseline rebuild (a model pick is a real diff)
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, savedTemplates, localVersions, activatedVersionId, activeTemplateId]); // Task 537: trModels joins the post-settle baseline rebuild (a model pick is a real diff) + Task 541: committedPreviewInput joins (it rides buildConfig too)
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -5776,14 +5807,22 @@ function App() {
         // Task 386: honest validity verdict for the imported library rows —
         // a real invalid token says INVALID in the Saved tab right away.
         // Task 387: seq-guarded (a rapid second import owns the banner).
+        // Task 541 bug hunt: the validation ran as ONE Promise.all over every imported
+        // template — a 100-template import burst 100 POSTs in one tick against a 0.1-CPU
+        // instance. The verdicts now walk in chunks of 4 (seq guard + message timing
+        // unchanged: the success banner still lands immediately, the invalid banner later).
         const savedImportSeq = ++formatterVerdictSeqRef.current;
-        Promise.all(added.map((t) => formatterTemplateDiagnostics(t.name, t.description))).then((verdicts) => {
+        (async () => {
+          const verdicts = [];
+          for (let i = 0; i < added.length; i += 4) {
+            verdicts.push(...await Promise.all(added.slice(i, i + 4).map((t) => formatterTemplateDiagnostics(t.name, t.description))));
+          }
           if (savedImportSeq !== formatterVerdictSeqRef.current) return;
           const bad = verdicts.filter((v) => v.validated && v.diagnostics.length);
           if (!bad.length) return;
           const first = added[verdicts.indexOf(bad[0])];
           setTemplateLibraryMsg(`Imported ${added.length} template${added.length === 1 ? "" : "s"} — ${bad.length} of them INVALID: "${first.label}" has ${formatInvalidDiagnostics(bad[0].diagnostics, bad[0].diagnostics.length)}`);
-        });
+        })();
       }
       setTemplateLibraryMsg(added.length
         ? `Imported ${added.length} template${added.length === 1 ? "" : "s"}${skipped ? ` (${skipped} skipped)` : ""}.`
@@ -6753,7 +6792,17 @@ function App() {
         h(ChevronDown, { size: 15, style: { flex: "none", color: "var(--muted)", transform: open ? "rotate(180deg)" : "none", transition: "transform .15s" } }),
       ),
       open ? h("div", { className: "sub-dd-backdrop", onClick: () => setOpen(false) }) : null,
-      open ? h("div", { className: "sub-dd-panel", role: "listbox", "aria-multiselectable": "true", "aria-label": label },
+      open ? h("div", { className: "sub-dd-panel", role: "listbox", "aria-multiselectable": "true", "aria-label": label,
+        /* Task 541 bug hunt: keyboard walk for the option rows (they are focusable now). */
+        onKeyDown: (e) => {
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          const opts = [...e.currentTarget.querySelectorAll('[role="option"]')];
+          if (!opts.length) return;
+          e.preventDefault();
+          const i = opts.indexOf(document.activeElement);
+          const next = e.key === "ArrowDown" ? (i + 1) % opts.length : (i <= 0 ? opts.length - 1 : i - 1);
+          try { opts[next].focus({ preventScroll: true }); } catch (err) { opts[next].focus(); }
+        } },
         h("div", { className: "sub-dd-filterrow" },
           h("input", { type: "text", value: query, placeholder: "Filter languages…", "aria-label": `Filter ${label}`, className: "sub-dd-filter", autoFocus: true, onChange: (e) => setQuery(e.target.value) }),
           h("button", {
@@ -6773,7 +6822,13 @@ function App() {
             "aria-selected": active,
             className: `sub-dd-row${active ? " is-active" : ""}`,
             title: `${l.name} — ${l.native} (${l.code})`,
+            /* Task 541 bug hunt: the language pickers were mouse/touch-only — the option rows
+               were plain divs with no focus or key handling, so keyboard users could not pick
+               a primary/secondary/learn/target language at all (WCAG 2.1.1). The rows are now
+               focusable and toggle on Enter/Space; the panel walks them with ArrowUp/Down. */
+            tabIndex: -1,
             onClick: () => onToggle(l.code),
+            onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(l.code); } },
           },
             h("span", { className: "sub-dd-name" }, l.name, h("span", { className: "sub-dd-native" }, l.native)),
             h("span", { className: "sub-dd-tick" }, active ? h(Check, { size: 15 }) : null),
@@ -6811,6 +6866,15 @@ function App() {
     setTrTargets([]);
     setTrTest({});
     setTrTesting(null);
+    /* Task 541 bug hunt: the model picks + the model LISTS and the tested-signature refs
+       survived every reset — sign out of account A (model pick saved, key tested) into a
+       fresh screen and account B's first Save carried A's tr_model_* (buildConfig reads
+       trModels), and a re-pasted same-value key read "Untested" forever (the hydration
+       effect saw its stale sig in the ref and refused to re-fire). */
+    setTrModels({});
+    setTrModelLists({});
+    subTestedSigsRef.current = {};
+    trTestedSigsRef.current = {};
     setSubLangQueryP("");
     setSubLangQueryS("");
     setSubLangQueryL("");
@@ -7471,7 +7535,11 @@ function App() {
   // copyPlain's chain, so this button matches the site-wide contract.
   function copyResetInstallUrl() {
     if (!resetResult?.installUrl) return;
-    const done = () => { setResetUrlCopied(true); window.setTimeout(() => setResetUrlCopied(false), 1400); };
+    /* Task 541 bug hunt: this timer never cleared its predecessor — a fast second press had
+       the FIRST 1400ms timer wipe the second press's "Copied!" early (the Task-537 law that
+       fixed copyPlain/copyAddonUrl missed this one). Same ref law as copiedFieldTimerRef. */
+    if (resetUrlCopiedTimerRef.current) window.clearTimeout(resetUrlCopiedTimerRef.current);
+    const done = () => { setResetUrlCopied(true); resetUrlCopiedTimerRef.current = window.setTimeout(() => { resetUrlCopiedTimerRef.current = null; setResetUrlCopied(false); }, 1400); };
     let res = null;
     try { res = copyTextSync(resetResult.installUrl); } catch {}
     if (res && res.legacyOk) { done(); return; }
@@ -7532,6 +7600,12 @@ function App() {
     setFormatterDescription(defPair.description);
     setCommittedFormatter(defPair);
     setFormatterPreset(detectFormatterPreset(defPair.name, defPair.description));
+    /* Task 541 bug hunt: the formatter PREVIEW scenario is a committed, saved setting
+       (Task 508) — sign-out used to leave account A's committed scenario in the draft, so
+       the anonymous install-URL segment and the next account's first Save embedded A's
+       preview picks. Reset to the boot default (movie scenario, nothing committed). */
+    setPreviewInput(applyScenarioInput("movie"));
+    setCommittedPreviewInput(null);
     setActiveTemplateId(null);
     rememberEditingSaved(null);
     setEditorBaseline(defPair);
@@ -7556,6 +7630,9 @@ function App() {
     setChangeLog([]);
     activityPushGateRef.current = false;
     logChange("Signed out"); // r25 Recent changes (reference wording)
+    /* Task 541 bug hunt: Reset clears this; sign-out must too — key-shaped fields stashed
+       by a file import under account A otherwise ride account B's next "include keys" export. */
+    importedApiKeysRef.current = null;
     setAccountMsg({ kind: "ok", text: "Signed out — this page is back to the default configuration. The saved configuration stays on the server; installed addons keep working." });
   }
   // ── Task 195: auto-open the Load Saved Configuration dialog on a gear deep
@@ -7594,6 +7671,11 @@ function App() {
       dual: subDual, types: subTypes, hi: subHi, platform: subPlatform,
       febbox: febboxToken,
       trOn: trEnabled, trProvider, trKeys, trMulti, trProviders, trTargets, trCustomUrl, trCustomModel, trModels, // Task 537: the AI section rides the feed
+      /* Task 541 bug hunt: Learn Mode and the committed Preview scenario are saved settings
+         (buildConfig emits tr_learn_enabled/tr_learn_langs + config.formatter_preview) —
+         they were invisible in the feed. */
+      trLearnOn: trLearnEnabled, trLearnLangs,
+      preview: committedPreviewInput,
       look,
     });
     if (changeSuppRef.current) {
@@ -7758,7 +7840,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme, activeTemplateId, trModels]); // Task 537: activeTemplateId (formatter_active_id) + trModels (tr_model_*) join — the anonymous install URL was frozen until an unrelated dep moved
+  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, committedPreviewInput, sourcesReady, accountTick, look, theme, activeTemplateId, trModels]); // Task 537: activeTemplateId (formatter_active_id) + trModels (tr_model_*) join — the anonymous install URL was frozen until an unrelated dep moved
   // Task 226 (img 5086/5087): the copied overview URL and the Install
   // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
   // before the effect re-ran (or on a restored tab) handed out the giant
@@ -8441,16 +8523,21 @@ function App() {
        honest timeout copy (every other lane here is bounded). */
     const ac = new AbortController();
     const timer = window.setTimeout(() => ac.abort(), 20000);
+    /* Task 541 bug hunt: the 20s abort covered only the CONNECTION phase — the timer was
+       cleared in the finally the moment headers arrived, and `response.text()` hung
+       unbounded on a host that stalls its body. The fetch AND the body read now share the
+       one 20s lane (the abort rejects text() with the same honest timeout copy). */
     let response;
+    let body;
     try {
       response = await fetch(target, { cache: "no-store", signal: ac.signal });
+      body = await response.text();
     } catch (e) {
       if (ac.signal.aborted) throw new Error("The link took too long to answer (20s)");
       throw e;
     } finally {
       window.clearTimeout(timer);
     }
-    const body = await response.text();
     if (!response.ok) {
       let message = `The link returned ${response.status}`;
       try { message = JSON.parse(body)?.error || message; } catch {}
@@ -8512,7 +8599,17 @@ function App() {
     // server round-trip) exactly like the addon boot does.
     const segMatch = raw.match(/^https?:\/\/[^/]+\/([^/?#]+)\/manifest\.json\/?$/i);
     if (segMatch && !/^stremio$/i.test(segMatch[1])) {
-      const decoded = await decodeInstallSegmentJson(decodeURIComponent(segMatch[1]));
+      /* Task 541 bug hunt: decodeURIComponent threw a URIError on a segment carrying a bare
+         '%' (…/abc%zz/manifest.json) OUTSIDE every try/catch — an unhandled rejection, the
+         press died silently, no message, the button never even showed busy. An honest
+         import error now covers the whole decode lane. */
+      let decoded = null;
+      try {
+        decoded = await decodeInstallSegmentJson(decodeURIComponent(segMatch[1]));
+      } catch (e) {
+        setImpexMsg({ ok: false, text: "That install URL is malformed (its segment is not valid URL-encoded text), so it could not be imported." });
+        return;
+      }
       if (decoded) {
         try {
           importConfigurationData(decoded, "the install URL", { stripCredentials: true });
@@ -8594,6 +8691,10 @@ function App() {
     setFormatterDescription(defPair.description);
     setCommittedFormatter(defPair);
     setFormatterPreset(detectFormatterPreset(defPair.name, defPair.description));
+    /* Task 541 bug hunt: same preview-scenario reset as sign-out — Reset-to-defaults must
+       not leave a committed Preview scenario (or its input) in the "default" draft. */
+    setPreviewInput(applyScenarioInput("movie"));
+    setCommittedPreviewInput(null);
     setActiveTemplateId(null);
     rememberEditingSaved(null);
     setEditorBaseline(defPair);
@@ -8692,6 +8793,9 @@ function App() {
         // Task 233: renames survive a reload immediately too.
         void persistLibraryToServer(next, activatedVersionId).then((ok) => {
           if (!ok) setVersionError("Renamed here — press Save Configuration to store the new name on the server copy too.");
+          // Task 541 bug hunt: a SUCCESSFUL version action clears the note — a stale
+          // fallback message used to linger on the Account tab through later actions.
+          else setVersionError("");
         });
         logChange(`Renamed version to "${label}"`); // r25 Recent changes
       }
@@ -9045,6 +9149,15 @@ function App() {
   // durable immediately; fail-soft keeps the Save-Configuration fallback.
   function saveChangesToVersion(id) {
     setVersionError("");
+    /* Task 541 bug hunt: the version card's "Save this change" was the ONE publish path that
+       bypassed the Task-423 subtitle wipe guard (requestSave and the armed "Save into" both
+       consult it) — a draft with a cleared Subtitles tab published into the version with no
+       confirmation, then re-baselined the banner so the erase looked intentional. The same
+       guard now blocks the card button too; the message names the "Save anyway" confirmation
+       on the main Save press, which consumes the wipe signature for any later publish. */
+    let wipeGate = null;
+    try { wipeGate = ensureSubtitleWipeGuard(); } catch { wipeGate = null; }
+    if (wipeGate && wipeGate.block) { setVersionError(wipeGate.block); return; }
     const version = localVersions.find((v) => v.id === id);
     if (!version) return;
     if (activatedVersionId !== id) return; // safety: activated card only
@@ -9230,6 +9343,12 @@ function App() {
     setTrTesting(null);
     setSubTest(null); // stale verdicts never survive a restore
     setSubTestSig("");
+    /* Task 541 bug hunt: the verdict MAPS died here but the tested-SIGNATURE refs lived on —
+       a restored config whose key equals a previously tested value skipped the hydration
+       re-test (the ref said "already tested") while the fresh verdict map showed Untested.
+       The refs follow their maps now. */
+    subTestedSigsRef.current = {};
+    trTestedSigsRef.current = {};
     // Task 285 r4: login restores are the one place the SERVER's own bytes
     // enter the screen — snapshot their subtitle summary so the banner
     // compares the live UI against what the account actually carries (version
@@ -10558,7 +10677,7 @@ function App() {
                       // the whole primary list — the user re-selects from scratch.
                       onClear: () => setSubPrimaryLangs([]),
                       open: subDdOpen.p,
-                      setOpen: (v) => setSubDdOpen((s) => ({ ...s, p: v })),
+                      setOpen: (v) => setSubDdOpen(() => ({ p: false, s: false, l: false, t: false, p: v })), // Task 541: exclusive open — one listbox at a time
                       query: subLangQueryP,
                       setQuery: setSubLangQueryP,
                       label: "Select primary languages",
@@ -10574,7 +10693,7 @@ function App() {
                       // open for re-selection).
                       onClear: () => setSubSecondaryLangs([]),
                       open: subDdOpen.s,
-                      setOpen: (v) => setSubDdOpen((s) => ({ ...s, s: v })),
+                      setOpen: (v) => setSubDdOpen(() => ({ p: false, s: false, l: false, t: false, s: v })), // Task 541: exclusive open — one listbox at a time
                       query: subLangQueryS,
                       setQuery: setSubLangQueryS,
                       label: "Select secondary languages",
@@ -10609,7 +10728,7 @@ function App() {
                         onToggle: (code) => setTrLearnLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
                         onClear: () => setTrLearnLangs([]),
                         open: subDdOpen.l,
-                        setOpen: (v) => setSubDdOpen((s) => ({ ...s, l: v })),
+                        setOpen: (v) => setSubDdOpen(() => ({ p: false, s: false, l: false, t: false, l: v })), // Task 541: exclusive open — one listbox at a time
                         query: subLangQueryL,
                         setQuery: setSubLangQueryL,
                         label: "Select learn languages",
@@ -10926,7 +11045,7 @@ function App() {
                         onToggle: (code) => setTrTargets((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (prev.length >= 6 ? prev : [...prev, code])),
                         onClear: () => setTrTargets([]),
                         open: subDdOpen.t,
-                        setOpen: (v) => setSubDdOpen((s) => ({ ...s, t: v })),
+                        setOpen: (v) => setSubDdOpen(() => ({ p: false, s: false, l: false, t: false, t: v })), // Task 541: exclusive open — one listbox at a time
                         query: subLangQueryT,
                         setQuery: setSubLangQueryT,
                         label: "Select target languages (max 6)",
@@ -11423,13 +11542,13 @@ function App() {
               h("p", { className: "install-modal-copy", style: { marginBottom: "14px", textAlign: "center" } },
                 "Create a password to protect your configuration. You'll need this password to access your configuration later."),
               h("div", { style: { display: "grid", gap: "4px" } },
-                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "pw1-input" }, "Password"),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, htmlFor: "pw1-input" }, "Password"),
                 h("div", { style: { position: "relative" } },
                   h("input", { id: "pw1-input", autoFocus: true, type: pw1Show ? "text" : "password", value: pw1, onChange: (e) => setPw1(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "Enter your password", "aria-label": "Password", autoComplete: "new-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
                   h("button", { type: "button", "aria-label": pw1Show ? "Hide password" : "Show password", onClick: () => setPw1Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, pw1Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
                 ),
                 h("p", { style: { margin: "0 0 10px", color: "var(--muted)", fontSize: "0.78rem" } }, "Password must be at least 6 characters long."),
-                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "pw2-input" }, "Confirm Password"),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, htmlFor: "pw2-input" }, "Confirm Password"),
                 h("div", { style: { position: "relative" } },
                   h("input", { id: "pw2-input", type: pw2Show ? "text" : "password", value: pw2, onChange: (e) => setPw2(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "Confirm your password", "aria-label": "Confirm Password", autoComplete: "new-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
                   h("button", { type: "button", "aria-label": pw2Show ? "Hide password" : "Show password", onClick: () => setPw2Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, pw2Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
@@ -11441,13 +11560,13 @@ function App() {
                 // warning if not added then can't reset the password." So the
                 // box is skippable, and the amber warning shows whenever it
                 // is left empty (it disappears the moment an email is typed).
-                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "pw-email-input" }, "Email Address (optional)"),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, htmlFor: "pw-email-input" }, "Email Address (optional)"),
                 h("input", { id: "pw-email-input", type: "email", value: pwEmail, onChange: (e) => setPwEmail(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "you@example.com", "aria-label": "Email Address (optional)", autoComplete: "email", spellCheck: false, autoCapitalize: "none", style: inputModalStyle }),
                 pwEmail.trim()
                   ? h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Used only to verify a password reset — never for anything else.")
                   : h("p", { style: { margin: 0, color: "var(--warn, #d97706)", fontSize: "0.78rem" } }, "Warning: if you skip this and later forget your password, it cannot be reset — you would lose access to this configuration."),
                 requiresAddonPassword ? h("div", { style: { display: "grid", gap: "4px", marginTop: "10px" } },
-                  h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "pw-addon-input" }, "Addon Password"),
+                  h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, htmlFor: "pw-addon-input" }, "Addon Password"),
                   h("input", { id: "pw-addon-input", type: "password", value: accountAddonPassword, onChange: (e) => setAccountAddonPassword(e.target.value), placeholder: "Enter the addon password", "aria-label": "Addon Password", onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } }, style: inputModalStyle }),
                   h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Required by the addon administrator."),
                 ) : null,
@@ -11483,18 +11602,18 @@ function App() {
               // texts and speeches"). The prefilled UUID + focused password
               // field carry the context on their own.
               h("div", { style: { display: "grid", gap: "4px" } },
-                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "login-uuid-input" }, "UUID"),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, htmlFor: "login-uuid-input" }, "UUID"),
                 // Task 195: when opened from an installed addon's Configure deep
                 // link the UUID is the install's own — locked (grayed) exactly
                 // like the reference dialog; focus goes to the password field.
                 h("input", { id: "login-uuid-input", autoFocus: !loginUuidLocked, readOnly: loginUuidLocked, type: "text", value: loginUuid, onChange: (e) => setLoginUuid(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your UUID", "aria-label": "UUID", autoComplete: "off", spellCheck: false, style: { ...inputModalStyle, ...(loginUuidLocked ? { background: "var(--surface-3)", color: "var(--muted)", cursor: "not-allowed" } : null) } }),
-                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "login-pw-input" }, "Password"),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, htmlFor: "login-pw-input" }, "Password"),
                 h("div", { style: { position: "relative" } },
                   h("input", { id: "login-pw-input", autoFocus: loginUuidLocked, type: loginPwShow ? "text" : "password", value: loginPw, onChange: (e) => setLoginPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your password", "aria-label": "Password", autoComplete: "current-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
                   h("button", { type: "button", "aria-label": loginPwShow ? "Hide password" : "Show password", onClick: () => setLoginPwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, loginPwShow ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
                 ),
                 requiresAddonPassword ? h("div", { style: { display: "grid", gap: "4px", marginTop: "10px" } },
-                  h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "login-addon-input" }, "Addon Password"),
+                  h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, htmlFor: "login-addon-input" }, "Addon Password"),
                   h("input", { id: "login-addon-input", type: "password", value: accountAddonPassword, onChange: (e) => setAccountAddonPassword(e.target.value), placeholder: "Enter the addon password", "aria-label": "Addon Password", style: inputModalStyle }),
                   h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Required by the addon administrator."),
                 ) : null,
@@ -11561,9 +11680,9 @@ function App() {
               h("p", { className: "install-modal-copy", style: { marginBottom: "12px", textAlign: "center" } },
                 "Forgot your password? Enter your account UUID and the email address you added when creating it. Your settings are NOT touched — only the password changes, and your old addon install URLs stop working."),
               h("div", { style: { display: "grid", gap: "4px" } },
-                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "reset-uuid-input" }, "Account UUID"),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, htmlFor: "reset-uuid-input" }, "Account UUID"),
                 h("input", { id: "reset-uuid-input", autoFocus: true, type: "text", value: resetUuid, onChange: (e) => setResetUuid(e.target.value), placeholder: "The UUID from your addon URL (after /stremio/)", "aria-label": "Account UUID", spellCheck: false, style: inputModalStyle }),
-                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "reset-email-input" }, "Security Email"),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, htmlFor: "reset-email-input" }, "Security Email"),
                 h("input", { id: "reset-email-input", type: "email", value: resetEmail, onChange: (e) => setResetEmail(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); verifyResetEmail(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "The email you added at signup", "aria-label": "Security Email", spellCheck: false, autoCapitalize: "none", style: inputModalStyle }),
                 h("p", { style: { margin: "4px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, "No password needed here — the email is only verified against the one on your account. Accounts without a security email cannot reset by email."),
                 resetMsg ? h("p", { style: { margin: "8px 0 0", color: resetMsg.kind === "err" ? "var(--danger)" : "var(--warn, #d97706)", fontSize: "0.8rem" } }, resetMsg.text) : null,
@@ -11576,12 +11695,12 @@ function App() {
               h("p", { className: "install-modal-copy", style: { marginBottom: "12px", textAlign: "center" } },
                 "Email verified. Now choose your new password — it must be entered twice (confirmation), and then your password is changed. Your settings stay exactly as they are."),
               h("div", { style: { display: "grid", gap: "4px" } },
-                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "reset-pw-input" }, "New Password"),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, htmlFor: "reset-pw-input" }, "New Password"),
                 h("div", { style: { position: "relative" } },
                   h("input", { id: "reset-pw-input", autoFocus: true, type: resetPwShow ? "text" : "password", value: resetPw, onChange: (e) => setResetPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "At least 6 characters", "aria-label": "New Password", autoComplete: "new-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
                   h("button", { type: "button", "aria-label": resetPwShow ? "Hide password" : "Show password", onClick: () => setResetPwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, resetPwShow ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
                 ),
-                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "reset-pw2-input" }, "Confirm Password"),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, htmlFor: "reset-pw2-input" }, "Confirm Password"),
                 h("div", { style: { position: "relative" } },
                   h("input", { id: "reset-pw2-input", type: resetPw2Show ? "text" : "password", value: resetPw2, onChange: (e) => setResetPw2(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "Repeat the new password", "aria-label": "Confirm Password", autoComplete: "new-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
                   h("button", { type: "button", "aria-label": resetPw2Show ? "Hide password" : "Show password", onClick: () => setResetPw2Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, resetPw2Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
@@ -11686,14 +11805,14 @@ function App() {
       badgesMounted ? h("div", { className: "badges-embed-host", style: activeTab === "streambadges" ? null : { display: "none" } },
         h("div", { className: "badges-embed-box", style: badgeTool !== "badges" ? { display: "none" } : null },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=539`),
+            src: (badgesSrcRef.current ||= `/chip/?v=540`),
             title: "Stream Badge editor",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),
         ),
         h("div", { className: "badges-embed-box", style: badgeTool !== "regex" ? { display: "none" } : null },
           h("iframe", {
-            src: (regexSrcRef.current ||= `/chip/regex.html?v=539`),
+            src: (regexSrcRef.current ||= `/chip/regex.html?v=540`),
             title: "Stream Badge regex builder",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),

@@ -160,7 +160,7 @@ console.log('§1 static source pins (configure page)');
   // ?v=537) — the forward-only re-tag chain; the suite's intent is 'the html pins the
   // FRESH tag' so caches bust; historical needles (v=268/282/284/285) go stale per re-tag.
   t('configure.html pins css v=270 (Task 537, forward-only)', html.includes('/public/configure.css?v=270'));
-  t('configure.html pins js v=289 (forward-only re-tag chain)', html.includes('/public/configure.js?v=289'));
+  t('configure.html pins js v=292 (forward-only re-tag chain, Task 541)', html.includes('/public/configure.js?v=292'));
   t('no stale v=263/v=273/v=275 pins remain', !html.includes('configure.css?v=263') && !html.includes('configure.js?v=273') && !html.includes('configure.js?v=275'));
 }
 

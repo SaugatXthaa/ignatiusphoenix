@@ -63,6 +63,11 @@ function fresh(preset = 'ash') {
   };
 }
 function normalize(s) {
+  /* Task 541 bug hunt (found LIVE by the new E2E's corrupt-pack probe): a pack without a
+     known preset key (hand-edited state, a partial save) left S.preset undefined and
+     renderStyle's PRESETS[S.preset].art threw at boot — the error banner ate the app. Every
+     PRESETS[...] reader assumes a real key: normalize lands unknown presets on 'ash'. */
+  if (!PRESETS[s.preset]) s.preset = 'ash';
   if (!s.design) s.design = seedDesign('clean');
   if (s.urlMode !== 'gist' && s.urlMode !== 'manual') s.urlMode = 'gist';
   if (typeof s.nround !== 'boolean') s.nround = true;
@@ -75,22 +80,28 @@ function normalize(s) {
   for (const b of s.badges) { const c = CAT_B.get(b.id); if (c && b.base) { if (c.t) b.t = c.t; else delete b.t; if (c.tv) b.tv = 1; else delete b.tv; } }
   if (!hex6(s.accent)) s.accent = '#8fb4ff';
   if (!TABS.includes(s.tab)) s.tab = 'start'; // Task 514: additive field — old saved states land on Start
+  /* Task 541 bug hunt: a JSON-valid corrupt pack (hand-edited localStorage, an old save
+     file) could carry titles as null/number — renderPreview's S.titles.split then threw at
+     boot and the error banner ate the app instead of the honest defaults. unpackSetup
+     already guards this for the file path; the localStorage/parent paths now do too. */
+  if (typeof s.titles !== 'string' || !s.titles.trim()) s.titles = C.samples.join('\n');
   if (!Array.isArray(s.deletedGroups)) s.deletedGroups = []; // Task 516: additive — slide-deleted catalogues stay deleted
   else s.deletedGroups = s.deletedGroups.filter(x => typeof x === 'string');
-  const have = new Set(s.badges.map(b => b.id)), gh = new Set(s.groups.map(g => g.id));
-  const del = new Set(s.deletedIds || []); // Task 513: owner-deleted catalog badges stay deleted across loads
-  const delG = new Set(s.deletedGroups); // Task 516: owner-deleted catalog CATALOGUES stay deleted across loads
-  C.groups.forEach(g => { if (!gh.has(g.id) && !delG.has(g.id)) s.groups.push({ ...s.groups[0], id: g.id, name: g.name, open: false }); });
-  C.badges.forEach(b => { if (!have.has(b.id) && !del.has(b.id)) s.badges.push({ ...b, base: true }); });
-  /* Task 519: a degenerate legacy state (EVERY catalogue deleted) can no longer be reached
-     (delGroup refuses to remove the last one), but a pack saved by an older build could
-     carry it — recover honestly instead of booting an editor with zero categories (the
-     import path reads S.groups[0] and would throw). */
+  /* Task 541 bug hunt: the degenerate `groups: []` pack used to resurrect colourless
+     categories — the loop spread `s.groups[0]` (undefined) BEFORE the Task-519 zero-groups
+     recovery ran, and since the array was non-empty by then the recovery never fired. The
+     recovery now hoists ABOVE the resurrection so a corrupt pack boots styled presets, and
+     the spread keeps a guard for any residual empty-array path. */
   if (!s.groups.length) {
     const p = PRESETS[s.preset] || PRESETS.ash;
     s.deletedGroups = [];
     s.groups = C.groups.map(g => ({ id: g.id, name: g.name, ...presetFor(p, g.id, s.fillStyle), open: false }));
   }
+  const have = new Set(s.badges.map(b => b.id)), gh = new Set(s.groups.map(g => g.id));
+  const del = new Set(s.deletedIds || []); // Task 513: owner-deleted catalog badges stay deleted across loads
+  const delG = new Set(s.deletedGroups); // Task 516: owner-deleted catalog CATALOGUES stay deleted across loads
+  C.groups.forEach(g => { if (!gh.has(g.id) && !delG.has(g.id)) s.groups.push({ ...(s.groups[0] || {}), id: g.id, name: g.name, open: false }); });
+  C.badges.forEach(b => { if (!have.has(b.id) && !del.has(b.id)) s.badges.push({ ...b, base: true }); });
   return s;
 }
 /* Task 515 (owner: "If user removes the badges tags and doesn't save the configuration ui then
@@ -114,12 +125,15 @@ function load() {
     // The parent owns persistence now: the staged pack (unsaved edits, this page session)
     // boots over the committed one (the last saved pack). Same chip:v1 schema through normalize().
     const raw = (pp.staged != null && typeof pp.staged === 'string') ? pp.staged : pp.committed;
-    if (raw) { try { const s = JSON.parse(raw); if (s && s.v === 1 && s.groups && s.badges) return normalize(s); } catch (e) { /* corrupt — fall to defaults */ } }
+    /* Task 541 bug hunt: `groups`/`badges` must be ARRAYS — any truthy non-array (a string,
+       an object) passed the old check and normalize() threw on .push/.map at boot. */
+    if (raw) { try { const s = JSON.parse(raw); if (s && s.v === 1 && Array.isArray(s.groups) && Array.isArray(s.badges)) return normalize(s); } catch (e) { /* corrupt — fall to defaults */ } }
     return fresh();
   }
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const s = JSON.parse(raw); if (s && s.v === 1 && s.groups && s.badges) return normalize(s); }
+    /* Task 541 bug hunt: same array-shape law as the parent path above. */
+    if (raw) { const s = JSON.parse(raw); if (s && s.v === 1 && Array.isArray(s.groups) && Array.isArray(s.badges)) return normalize(s); }
   } catch (e) { /* storage unavailable */ }
   return fresh();
 }
@@ -1689,7 +1703,11 @@ function kickPng(svg) {
   rasterTone(svg).then(u => { pngCache.set(k, u); }).catch(() => {}).finally(() => { pngBusy.delete(k); clearTimeout(pngT); if (!pngBusy.size) pngT = setTimeout(() => { renderPresets(); repaintBadges(); renderPreview(); renderExport(); }, 60); });
 }
 async function ensurePngs() {
-  if (S.mode !== 'image') return;
+  /* Task 541 bug hunt: the bare `return` made TEXT mode (the default) answer `undefined`, and
+     the Task-537 gate `if (!(await ensurePngs())) return;` reads `!undefined` as true — so
+     Copy JSON and Download JSON did NOTHING in the very mode every fresh visitor boots in.
+     Text mode has no images to draw: the contract is a plain `true`. */
+  if (S.mode !== 'image') return true;
   const jobs = [];
   if (S.theme === 'custom' && embedOn()) for (const b of ordered().filter(b => customOn(b))) { const v = artSvg(b), k = pk(v); if (!pngCache.has(k)) jobs.push(rasterTone(v).then(u => pngCache.set(k, u))); }
   if (S.theme !== 'custom' && S.tone !== 'color') for (const b of ordered().filter(b => b.base && !b.img)) {
@@ -1872,7 +1890,12 @@ function importPack(data) {
     b.fill = parseColor(f.tagColor); b.border = parseColor(f.borderColor); b.text = parseColor(f.textColor);
     b.style = STYLES.includes(f.tagStyle) ? f.tagStyle : undefined;
     b.img = typeof f.imageURL === 'string' && f.imageURL ? f.imageURL : undefined;
-    if (b.img) delete b.imgOff; // Task 535: an imported pack's imageURL IS the logo state
+    /* Task 541 bug hunt: imgOff died with the import whether or not the pack carries a URL —
+       the imported pack IS the badge state (the Task-535 law). A stale imgOff on a
+       no-URL badge re-surfaced the moment the user typed a fresh Image URL: the
+       'Show logo image' switch rendered OFF (checked: !b.imgOff) and the logo stayed
+       hidden — the exact Task-536 'logo not showing' complaint class. */
+    delete b.imgOff;
     delete b.borrowed; // Task 537: the imported pack IS the badge state — a badge it redefines can no longer be riding a borrowed image (the flag blocked recolours and kept the borrow counter lying)
     for (const k of ['fill', 'border', 'text', 'style', 'img']) if (b[k] === undefined) delete b[k];
     order.push(b);
@@ -1928,6 +1951,11 @@ function tokenRpc(payload) {
   });
 }
 addEventListener('message', e => {
+  /* Task 541 bug hunt: the token RPC replies and status nudges only ever come from OUR
+     parent — without a source check any same-page frame could resolve an in-flight
+     waiter with a forged payload (waiter ids are sequential and guessable) and write a
+     fake gist id into chip:gist. Standalone pages have no parent to hear from. */
+  if (window.parent !== window && e.source !== window.parent) return;
   if (e.data && e.data.type === 'phoenix-badge-token' && tokenRpcWaiters.has(e.data.id)) {
     const resolve = tokenRpcWaiters.get(e.data.id);
     tokenRpcWaiters.delete(e.data.id);
@@ -2014,13 +2042,20 @@ async function publishGist() {
 async function manualGist() {
   const text = $('#out').value; let ok = false;
   try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { const o = $('#out'); o.focus(); o.select(); try { ok = document.execCommand('copy'); } catch (e2) { /* ignore */ } }
-  window.open('https://gist.github.com/', '_blank', 'noopener');
-  msg(ok ? 'Pack copied. Paste it into the new Gist tab.' : 'Could not copy automatically. Use Copy JSON, then paste it into the Gist tab.', !ok);
+  /* Task 541 bug hunt: this open rides AFTER an await, so iOS/Safari often drop the transient
+     user activation and silently block the tab — the old toast still promised a "new Gist
+     tab" the user never got. window.open answers null when blocked: say so honestly. */
+  const w = window.open('https://gist.github.com/', '_blank', 'noopener');
+  msg(ok ? (w ? 'Pack copied. Paste it into the new Gist tab.' : 'Pack copied — allow pop-ups for this site, then paste into a gist.github.com tab.') : (w ? 'Could not copy automatically. Use Copy JSON, then paste it into the Gist tab.' : 'Could not copy automatically, and the Gist tab was blocked — allow pop-ups for this site, then use Copy JSON and paste.'), !ok || !w);
 }
 async function createUrl() {
   flushLive(); // Task 519: publish reads the RENDERED export — force any pending coalesced pass first
   if (!readyToUpload()) return;
-  try { await ensurePngs(); } catch (e) { return msg('Could not draw the images: ' + e.message + '.', true); }
+  /* Task 541 bug hunt: ensurePngs stopped throwing in Task 537 (it returns `false` + shows
+     the honest toast), so this catch was dead code and a drawing failure published a pack
+     with missing images anyway. Honour the `false` like Copy/Download do; the catch stays
+     as a belt-and-braces guard for anything unexpected. */
+  try { if (!(await ensurePngs())) return; } catch (e) { return msg('Could not draw the images: ' + ((e && e.message) || e) + '.', true); }
   const btn = $('#btn-url'); btn.disabled = true;
   if (S.urlMode === 'gist') btn.textContent = 'Publishing…';
   try { await (S.urlMode === 'gist' ? publishGist() : manualGist()); }

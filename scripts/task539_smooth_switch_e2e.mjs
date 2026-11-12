@@ -44,20 +44,20 @@ const errs = [];
   const [chip, regex, cat, manifest, confHtml, confJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=39').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=40').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
-    fetch(BASE + '/public/configure.js?v=291').then((r) => r.text()),
+    fetch(BASE + '/public/configure.js?v=292').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="39"', chip.includes('data-v="39"'));
-  t('A2 /chip/ asset tags ?v=39 ×4', (chip.match(/\?v=39/g) || []).length === 4, (chip.match(/\?v=39/g) || []).length);
-  t('A3 regex.html data-v="39" + style?v=39 (regex.js v=24 / bridge v=28 unmoved)',
-    regex.includes('data-v="39"') && regex.includes('style.css?v=39') && regex.includes('regex.js?v=24') && regex.includes('embed-bridge.js?v=28'));
-  t('A4 catalog.js CHIP_V "39"', cat.includes('window.CHIP_V = "39"'));
-  t('A5 manifest 1.9.342', manifest.version === '1.9.342', manifest.version);
-  t('A6 configure.js rides ?v=539 chip busters ×2', (confJs.match(/\?v=539/g) || []).length === 2, (confJs.match(/\?v=539/g) || []).length);
+  t('A1 /chip/ rides data-v="40"', chip.includes('data-v="40"'));
+  t('A2 /chip/ asset tags ?v=40 ×4', (chip.match(/\?v=40/g) || []).length === 4, (chip.match(/\?v=40/g) || []).length);
+  t('A3 regex.html data-v="40" + style?v=40 (regex.js v=25 / bridge v=40 family-wide)',
+    regex.includes('data-v="40"') && regex.includes('style.css?v=40') && regex.includes('regex.js?v=25') && regex.includes('embed-bridge.js?v=40'));
+  t('A4 catalog.js CHIP_V "40"', cat.includes('window.CHIP_V = "40"'));
+  t('A5 manifest 1.9.343', manifest.version === '1.9.343', manifest.version);
+  t('A6 configure.js rides ?v=540 chip busters ×2', (confJs.match(/\?v=540/g) || []).length === 2, (confJs.match(/\?v=540/g) || []).length);
   t('A7 the served /configure keeps the content-sha tag law + the ?v=290 pin', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
-  const appJs = await fetch(BASE + '/chip/app.js?v=39').then((r) => r.text());
+  const appJs = await fetch(BASE + '/chip/app.js?v=40').then((r) => r.text());
   t('A8 app.js serves the Task-539 laws (exact toasts + rename law + in-place switch)',
     appJs.includes('COPIED CATEGORY "') && appJs.includes('PASTED CATEGORY "') && appJs.includes('base + \' copy\'') && appJs.includes('replaceChildren(built.box)'));
   const borderSites = (appJs.match(/colorCtl\('Border'/g) || []).length;
