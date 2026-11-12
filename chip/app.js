@@ -552,21 +552,25 @@ function renderCatalog() {
       const adopt = (key) => { for (const b of S.badges) if (b.g === g.id && !b.borrowed) delete b[key]; };
       const commitFill = (v) => { adopt('fill'); if (v && v !== 'none' && g.style === 'bordered') { g.style = 'filled and bordered'; adopt('style'); } renderCatalog(); };
       const commit = () => {};
+      /* Task 539 (owner: "Remove the boarder selecting options from all categories and move
+         the copy category in place in boarder"): the per-category BORDER picker is gone from
+         EVERY category row and the COPY CATEGORY button now sits exactly where the Border
+         picker lived — the row reads Fill / COPY CATEGORY / Text / style / + ADD. The stored
+         g.border value itself is untouched (existing packs keep rendering exactly as before
+         through resolve()); only the UI to change it per category is removed, per the order.
+         The Style tab's "Apply to every category" row is a separate surface and stays. */
       const gs = el('div', { className: 'grp-style' },
         colorCtl('Fill', g.fill, v => { g.fill = v; liveUpdate(); }, { onCommit: commit, onAdopt: commitFill }),
-        colorCtl('Border', g.border, v => { g.border = v; liveUpdate(); }, { onCommit: commit, onAdopt: () => adopt('border') }),
+        // Task 538/539: COPY CATEGORY in the Border picker's old slot — one press stores the
+        // category with its name, every badge and the exact on/off toggle states
+        // (localStorage-backed like Badger's groupClipboard, so Paste works on a later visit).
+        el('button', { className: 'btn add-badge', type: 'button', title: 'Copy this category with all its badges, colours and on/off states', 'aria-label': 'Copy category ' + g.name, textContent: 'COPY CATEGORY', onclick: () => copyCategory(g) }),
         colorCtl('Text', g.text, v => { g.text = v; liveUpdate(); }, { onCommit: commit, onAdopt: () => adopt('text') }),
         styleSel(g.style, v => { g.style = v; if (v !== undefined) adopt('style'); liveUpdate(); commit(); }),
         // Task 514 (owner: "add option for ADD with + mark beside of the border selecting option
         // instead of the add custom badge at end for each catalogues"): every category — built-in
         // AND newly created — grows its own + ADD button beside its fill/border/text + style row.
-        el('button', { className: 'btn add-badge', type: 'button', title: 'Add a badge to ' + g.name, 'aria-label': 'Add a badge to ' + g.name, textContent: '+ ADD', onclick: () => newBadgeIn(g) }),
-        // Task 538 (owner: "add this copy category option beside of add in every category
-        // section"): the Badger-law Copy Category beside the + ADD of EVERY category — one
-        // press stores the category with its name, every badge and the exact on/off toggle
-        // states (localStorage-backed like Badger's groupClipboard, so Paste works on a
-        // later visit too).
-        el('button', { className: 'btn add-badge', type: 'button', title: 'Copy this category with all its badges, colours and on/off states', 'aria-label': 'Copy category ' + g.name, textContent: 'COPY CATEGORY', onclick: () => copyCategory(g) }));
+        el('button', { className: 'btn add-badge', type: 'button', title: 'Add a badge to ' + g.name, 'aria-label': 'Add a badge to ' + g.name, textContent: '+ ADD', onclick: () => newBadgeIn(g) }));
       const rows = el('ul', { className: 'rows' });
       if (!list.length) rows.append(el('li', { className: 'empty' }, 'No badges in this category.'));
       for (const b of list) {
@@ -949,15 +953,30 @@ function xedGalleryOpen(id) {
   if (!xedNode) return;
   const nb = B(id);
   if (!nb || nb === xedBadge) return;
-  const opener = xedOpener;
+  /* Task 539 (owner: "fix when switching the badges from badge gallery its showing glitch
+     of box disappears and opens again. Make it smooth changes and switching the badges
+     without closing and opening") — the old switch path ran closeBadgeEditor() +
+     openBadgeEditor(), so every tile click REMOVED the box node and appended a new one
+     (the visible disappear/reopen), unlocked and re-locked the Task-533 scroll lock, and
+     handed focus back to the catalog row in between. The switch now happens IN PLACE: the
+     backdrop node SURVIVES (the wheel/touch guards, the scroll lock, the Task-536
+     re-placers, the focusin law and the Tab trap keep running untouched), only the box
+     content is rebuilt and swapped synchronously before the next paint, placeXed() re-fits
+     it in the same frame, and the search text + active-tile focus ride over exactly as the
+     Task-538 law demands. Nothing closes; nothing reopens. */
   const search = xedNode.querySelector('.xed-g-search');
   if (search) xedGalQ = search.value;
-  closeBadgeEditor();
-  openBadgeEditor(nb, opener, { fromGallery: true, galleryQ: xedGalQ });
+  xedBadge = nb;
+  const built = buildXedBox(nb);
+  xedNode.replaceChildren(built.box);
+  placeXed();
+  xedRepaint();
+  built.gSearch.value = xedGalQ;
+  xedRenderGallery();
+  const t = built.gBody.querySelector('.xed-g-tile.active');
+  if (t) { try { t.focus({ preventScroll: true }); } catch (e) { /* detached */ } }
 }
-function openBadgeEditor(b, opener, opts = {}) {
-  closeBadgeEditor();
-  xedBadge = b; xedOpener = opener || (document.activeElement && document.activeElement.nodeType ? document.activeElement : null);
+function buildXedBox(b) {
   const box = el('section', { className: 'xed', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'xed-title' });
   const title = el('h2', { id: 'xed-title', textContent: 'Editing: ' + b.n });
   const head = el('header', { className: 'xed-head' },
@@ -1055,6 +1074,12 @@ function openBadgeEditor(b, opener, opts = {}) {
   const foot = el('footer', { className: 'xed-foot' },
     el('button', { className: 'xed-done', type: 'button', textContent: 'Done', onclick: () => closeBadgeEditor() }));
   box.append(head, body, foot);
+  return { box, nameIn, gSearch, gBody }; // Task 539: the box builder — openBadgeEditor mounts it; xedGalleryOpen swaps it in place
+}
+function openBadgeEditor(b, opener, opts = {}) {
+  closeBadgeEditor();
+  xedBadge = b; xedOpener = opener || (document.activeElement && document.activeElement.nodeType ? document.activeElement : null);
+  const { box, nameIn, gSearch, gBody } = buildXedBox(b);
   const bd = el('div', { className: 'xed-backdrop', onclick: e => { if (e.target === bd) closeBadgeEditor(); } }, box);
   xedNode = bd;
   document.body.append(bd);
@@ -1200,7 +1225,10 @@ function loadCopiedCategory() {
 function copyCategory(g) {
   const all = S.badges.filter(b => b.g === g.id);
   saveCopiedCategory({ version: 1, copiedAt: new Date().toISOString(), group: { ...g }, badges: all.map(b => ({ ...b })) });
-  msg(`Copied category "${g.name}" (${all.length} badge${all.length === 1 ? '' : 's'}, on/off states included). Press Paste category to add a copy.`);
+  // Task 539 (owner: "remove this extra details showing after copying the category … Only
+  // show COPIED CATEGORY \"RESOLUTIONS\" … only"): the toast is EXACTLY this — no badge
+  // count, no next-step sentence (Badger's own status is the same one-liner shape).
+  msg(`COPIED CATEGORY "${g.name}"`);
 }
 function makeUniqueId(seed, existing, prefix) {
   const base = String(seed || '').trim().replace(/\s+/g, '-').replace(/[^a-zA-Z0-9_-]/g, '').replace(/^-+/, '').toLowerCase() || (prefix + '-' + (existing.size + 1));
@@ -1215,12 +1243,22 @@ function pasteCategory() {
   const gids = new Set(S.groups.map(g => g.id));
   const bids = new Set(S.badges.map(b => b.id));
   const ngid = makeUniqueId(p.group.id || p.group.name, gids, 'g');
-  const ng = { ...p.group, id: ngid, open: true };
+  // Task 539 (owner: "change the categories name from resolution to other as per the user
+  // copy and pasted"): the pasted category never keeps the copied name — the site's own
+  // duplicate naming law ("{name} copy", the dupBadge/Task-529 precedent), deduped through
+  // Badger's own counter law ("{name} copy 2", "{name} copy 3", …) when taken. The badges
+  // inside keep their names (they ARE the copies); only the category is renamed.
+  const base = String(p.group.name || '').trim() || 'Category';
+  const taken = new Set(S.groups.map(x => String(x.name || '').trim().toLowerCase()));
+  let nm = base + ' copy', i = 2;
+  while (taken.has(nm.toLowerCase())) { nm = base + ' copy ' + i; i++; }
+  const ng = { ...p.group, id: ngid, name: nm, open: true };
   const added = p.badges.map(b => ({ ...b, id: makeUniqueId(b.id || b.n, bids, 'b'), g: ngid, base: false }));
   S.groups.push(ng);
   S.badges.push(...added);
   renderAll(); save();
-  msg(`Pasted category "${ng.name}" with ${added.length} badge${added.length === 1 ? '' : 's'} — toggles exactly as copied.`);
+  // Task 539: the toast is EXACTLY this — no badge count, no toggle sentence.
+  msg(`PASTED CATEGORY "${nm}"`);
 }
 function dupBadge(b) {
   // Task 529: the copy naming follows the site's duplicateFilter law ("{name} copy"),

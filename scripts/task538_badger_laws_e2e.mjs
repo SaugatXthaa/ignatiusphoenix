@@ -1,6 +1,6 @@
 // Task 538 — real-browser E2E for the Badger laws (default :7788; pass a base URL for production).
 // The owner's four orders, each pinned below in the user's own surfaces:
-//   A family tags (data-v=37 / ?v=37 ×4 / CHIP_V 37 / regex 37 / manifest 1.9.340 / configure ?v=537 ×2 / html pin ?v=289)
+//   A family tags (data-v=37 / ?v=38 ×4 / CHIP_V 37 / regex 37 / manifest 1.9.341 / configure ?v=538 ×2 / html pin ?v=289)
 //   B the credits sections are GONE from every tab (footer + credit-list + borrow-credit + the hint's credit promise)
 //   C the NEW CATEGORY label (+ New category button, created name, paste button sits BELOW it)
 //   D COPY/PASTE CATEGORY (the Nintle/Badger law): COPY CATEGORY beside + ADD on every open
@@ -40,21 +40,21 @@ const errs = [];
   const [chip, regex, cat, manifest, confHtml, confJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=37').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=38').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
     fetch(BASE + '/public/configure.js?v=289').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="37"', chip.includes('data-v="37"'));
-  t('A2 /chip/ asset tags ?v=37 ×4', (chip.match(/\?v=37/g) || []).length === 4, (chip.match(/\?v=37/g) || []).length);
-  t('A3 regex.html data-v="37" + style?v=37 (regex.js v=24 / bridge v=28 unmoved)',
-    regex.includes('data-v="37"') && regex.includes('style.css?v=37') && regex.includes('regex.js?v=24') && regex.includes('embed-bridge.js?v=28'));
-  t('A4 catalog.js CHIP_V "37"', cat.includes('window.CHIP_V = "37"'));
-  t('A5 manifest 1.9.340', manifest.version === '1.9.340', manifest.version);
+  t('A1 /chip/ rides data-v="38"', chip.includes('data-v="38"'));
+  t('A2 /chip/ asset tags ?v=38 ×4', (chip.match(/\?v=38/g) || []).length === 4, (chip.match(/\?v=38/g) || []).length);
+  t('A3 regex.html data-v="38" + style?v=38 (regex.js v=24 / bridge v=28 unmoved)',
+    regex.includes('data-v="38"') && regex.includes('style.css?v=38') && regex.includes('regex.js?v=24') && regex.includes('embed-bridge.js?v=28'));
+  t('A4 catalog.js CHIP_V "38"', cat.includes('window.CHIP_V = "38"'));
+  t('A5 manifest 1.9.341', manifest.version === '1.9.341', manifest.version);
   t('A6 the served /chip/ HTML carries no credits markup', !/(?:id="credits"|credit-list|borrow-credit)/.test(chip));
-  t('A7 configure.js rides ?v=537 chip busters ×2', (confJs.match(/\?v=537/g) || []).length === 2, (confJs.match(/\?v=537/g) || []).length);
+  t('A7 configure.js rides ?v=538 chip busters ×2', (confJs.match(/\?v=538/g) || []).length === 2, (confJs.match(/\?v=538/g) || []).length);
   t('A8 the served /configure keeps the Task-354 content-sha tag law', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
-  const appJs = await fetch(BASE + '/chip/app.js?v=37').then((r) => r.text());
+  const appJs = await fetch(BASE + '/chip/app.js?v=38').then((r) => r.text());
   t('A9 app.js serves the Task-538 laws (copy/paste + gallery, credits path gone)',
     appJs.includes("'COPY CATEGORY'") && appJs.includes('streamBadge.categoryClipboard.v1') && appJs.includes('xedRenderGallery') && !/renderCredits|credit-list|borrow-credit/.test(appJs));
 }
@@ -120,8 +120,8 @@ async function freshPage() {
   await sleep(200);
   await first.locator('.grp-style .add-badge', { hasText: 'COPY CATEGORY' }).click();
   await sleep(200);
-  t('D2 the copy confirms with the category name + toggle note', /Copied category ".+" \(\d+ badges?, on\/off states included\)/.test((await page.textContent('#toast')) || ''), await page.textContent('#toast'));
   const copied = await page.evaluate(() => { try { return JSON.parse(localStorage.getItem('streamBadge.categoryClipboard.v1') || 'null'); } catch (e) { return null; } });
+  t('D2 the copy confirms EXACTLY COPIED CATEGORY "<name>" (Task-539 law)', (await page.textContent('#toast')) === (copied ? `COPIED CATEGORY "${copied.group.name}"` : '?'), await page.textContent('#toast'));
   t('D3 the clipboard payload snapshots group + badges (Badger\u2019s storage law)', !!copied && copied.group && Array.isArray(copied.badges) && copied.badges.length > 0 && copied.version === 1, copied && { name: copied.group && copied.group.name, n: copied.badges && copied.badges.length });
 
   // paste → the copy appears OPEN at the end with the same name and the same toggles
@@ -140,7 +140,7 @@ async function freshPage() {
   t('D5 every pasted badge carries the EXACT copied on/off toggle states', JSON.stringify(origRows) === JSON.stringify(pasted.rows), { orig: origRows.length, pasted: pasted.rows.length });
   t('D6 the badge we turned off before copying is OFF in the paste too',
     pasted.rows.some((r) => r.label === offLabel && r.on === false) && origRows.some((r) => r.label === offLabel && r.on === false), offLabel);
-  t('D7 the paste confirms by name + count', /Pasted category ".+" with \d+ badges? — toggles exactly as copied\./.test((await page.textContent('#toast')) || ''), await page.textContent('#toast'));
+  t('D7 the paste confirms EXACTLY PASTED CATEGORY "<name> copy" (Task-539 law: renamed + short)', (await page.textContent('#toast')) === (copied ? `PASTED CATEGORY "${copied.group.name} copy"` : '?'), await page.textContent('#toast'));
 
   // a second paste → a second independent copy (unique ids, both survive)
   await page.click('#btn-paste-cat');

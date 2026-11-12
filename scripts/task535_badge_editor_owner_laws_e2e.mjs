@@ -185,13 +185,16 @@ await setCatColor('Fill', '#ff00ff');
 await page.waitForTimeout(300);
 t('E4 the category style FLIPS to filled and bordered', (await catStyleVal()) === 'filled and bordered', await catStyleVal());
 t('E5 the chosen fill now SHOWS on the badges', (await badgeVisual('4K')).bg === 'rgb(255, 0, 255)', await badgeVisual('4K'));
-// E3: border + text adoption
-await setCatColor('Border', '#0a0b0c');
+// E3: text adoption. Task-539 re-aim: the per-category BORDER picker is GONE (owner order
+// "remove the boarder selecting options from all categories"), so the border-commit path no
+// longer exists in the UI; the honest pins are (a) the Text commit still adopts, and (b) the
+// stored category border state is UNTOUCHED by the picker removal (renders byte-identically).
+const borderBefore = (await exportJson()).filters.find((f) => f.name === '4K')?.borderColor;
 await setCatColor('Text', '#0d0e0f');
 await page.waitForTimeout(300);
 ex = await exportJson();
 const f4k = ex.filters.find((f) => f.name === '4K');
-t('E6 border/text commits adopt onto the category badges', f4k && f4k.borderColor === '#0A0B0C' && f4k.textColor === '#0D0E0F', f4k && `${f4k.borderColor}/${f4k.textColor}`);
+t('E6 text commit adopts; stored border state untouched by the Task-539 picker removal', f4k && f4k.textColor === '#0D0E0F' && f4k.borderColor === borderBefore, f4k && `${f4k.borderColor}/${f4k.textColor}`);
 // E4: a per-badge style override is adopted by the category STYLE select.
 await openEditorOn('720p');
 await page.evaluate(() => {
