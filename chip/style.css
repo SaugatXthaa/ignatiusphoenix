@@ -395,6 +395,11 @@ html[data-look-anim] .main .sec.anim-done{animation:none!important}
   box-shadow:0 0 0 1px rgba(235,235,238,.1);animation:xedPop .1s ease}
 @media(min-width:640px){.xed{max-width:768px;max-height:min(672px,calc(100dvh - 2rem))}}
 .xed.abs{--xed-ty:0%;position:absolute;transform:translateX(-50%)}
+/* Task 540: an in-place Badge-Gallery switch swaps the box CONTENT while the box stays open
+   — the entry pop must replay ONLY on a genuine open, never on a switch (the swapped-in
+   .xed restarted xedPop from opacity:0/scale(.95), which read as the box disappearing and
+   reopening on every switch). xedGalleryOpen builds the swapped box with .no-anim. */
+.xed.no-anim{animation:none}
 @keyframes xedFade{from{opacity:0}to{opacity:1}}
 @keyframes xedPop{from{opacity:0;transform:translateX(-50%) translateY(var(--xed-ty)) scale(.95)}to{opacity:1;transform:translateX(-50%) translateY(var(--xed-ty)) scale(1)}}
 @media(prefers-reduced-motion:reduce){.xed-backdrop,.xed{animation:none}}

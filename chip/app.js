@@ -552,24 +552,30 @@ function renderCatalog() {
       const adopt = (key) => { for (const b of S.badges) if (b.g === g.id && !b.borrowed) delete b[key]; };
       const commitFill = (v) => { adopt('fill'); if (v && v !== 'none' && g.style === 'bordered') { g.style = 'filled and bordered'; adopt('style'); } renderCatalog(); };
       const commit = () => {};
-      /* Task 539 (owner: "Remove the boarder selecting options from all categories and move
-         the copy category in place in boarder"): the per-category BORDER picker is gone from
-         EVERY category row and the COPY CATEGORY button now sits exactly where the Border
-         picker lived — the row reads Fill / COPY CATEGORY / Text / style / + ADD. The stored
-         g.border value itself is untouched (existing packs keep rendering exactly as before
-         through resolve()); only the UI to change it per category is removed, per the order.
-         The Style tab's "Apply to every category" row is a separate surface and stays. */
+      /* Task 540 (owner, screenshot-circled: "Revert back the changes for the badge categories
+         only, and remove this boarder with white circled not another, and move the copy
+         category to that circled place and revert back the previous boarder option") — the
+         Task-539 row change is PARTIALLY reverted, on the category rows ONLY: the Border
+         picker is BACK in every category row (the pre-539 line, verbatim) and the thing the
+         owner circled — the per-category STYLE dropdown showing "bordered" — is gone from the
+         row, with COPY CATEGORY sitting exactly where that dropdown lived, right before
+         + ADD. The row reads Fill / Border / Text / COPY CATEGORY / + ADD. The stored
+         g.style / g.border values are untouched (existing packs render byte-identically
+         through resolve()); per-category style still changes through the flip law (an opaque
+         fill commit on a 'bordered' category flips it to 'filled and bordered') and through
+         the Style tab's "Apply to every category" row — a separate surface that keeps its own
+         three pickers + style dropdown (that is the "not another" the owner spared). */
       const gs = el('div', { className: 'grp-style' },
         colorCtl('Fill', g.fill, v => { g.fill = v; liveUpdate(); }, { onCommit: commit, onAdopt: commitFill }),
-        // Task 538/539: COPY CATEGORY in the Border picker's old slot — one press stores the
-        // category with its name, every badge and the exact on/off toggle states
+        colorCtl('Border', g.border, v => { g.border = v; liveUpdate(); }, { onCommit: commit, onAdopt: () => adopt('border') }),
+        colorCtl('Text', g.text, v => { g.text = v; liveUpdate(); }, { onCommit: commit, onAdopt: () => adopt('text') }),
+        // Task 538/540: COPY CATEGORY in the circled style dropdown's exact slot — one press
+        // stores the category with its name, every badge and the exact on/off toggle states
         // (localStorage-backed like Badger's groupClipboard, so Paste works on a later visit).
         el('button', { className: 'btn add-badge', type: 'button', title: 'Copy this category with all its badges, colours and on/off states', 'aria-label': 'Copy category ' + g.name, textContent: 'COPY CATEGORY', onclick: () => copyCategory(g) }),
-        colorCtl('Text', g.text, v => { g.text = v; liveUpdate(); }, { onCommit: commit, onAdopt: () => adopt('text') }),
-        styleSel(g.style, v => { g.style = v; if (v !== undefined) adopt('style'); liveUpdate(); commit(); }),
         // Task 514 (owner: "add option for ADD with + mark beside of the border selecting option
         // instead of the add custom badge at end for each catalogues"): every category — built-in
-        // AND newly created — grows its own + ADD button beside its fill/border/text + style row.
+        // AND newly created — grows its own + ADD button beside its fill/border/text row.
         el('button', { className: 'btn add-badge', type: 'button', title: 'Add a badge to ' + g.name, 'aria-label': 'Add a badge to ' + g.name, textContent: '+ ADD', onclick: () => newBadgeIn(g) }));
       const rows = el('ul', { className: 'rows' });
       if (!list.length) rows.append(el('li', { className: 'empty' }, 'No badges in this category.'));
@@ -967,7 +973,7 @@ function xedGalleryOpen(id) {
   const search = xedNode.querySelector('.xed-g-search');
   if (search) xedGalQ = search.value;
   xedBadge = nb;
-  const built = buildXedBox(nb);
+  const built = buildXedBox(nb, { noAnim: true }); // Task 540: the swap must not replay the entry pop — see buildXedBox
   xedNode.replaceChildren(built.box);
   placeXed();
   xedRepaint();
@@ -976,8 +982,17 @@ function xedGalleryOpen(id) {
   const t = built.gBody.querySelector('.xed-g-tile.active');
   if (t) { try { t.focus({ preventScroll: true }); } catch (e) { /* detached */ } }
 }
-function buildXedBox(b) {
-  const box = el('section', { className: 'xed', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'xed-title' });
+function buildXedBox(b, opts = {}) {
+  /* Task 540 (owner: the gallery-switch glitch — "box disappears and opens again", still
+     seen on the phone AFTER the Task-539 in-place swap): the swap was already in place, but
+     built.box is a NEW section.xed, and .xed carries the entry pop (animation:xedPop .1s
+     ease, from{opacity:0;scale(.95)}) — so every switch replayed the OPEN animation on the
+     swapped-in node: the old content vanished instantly and the new box started invisible
+     and popped in, reading exactly as a close+reopen. A switch now builds the box with
+     noAnim — .xed.no-anim{animation:none} — so the content swap is a same-frame change on
+     the open, already-positioned box: nothing disappears, nothing re-opens. A genuine open
+     (openBadgeEditor) keeps the pop. */
+  const box = el('section', { className: 'xed' + (opts.noAnim ? ' no-anim' : ''), role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'xed-title' });
   const title = el('h2', { id: 'xed-title', textContent: 'Editing: ' + b.n });
   const head = el('header', { className: 'xed-head' },
     title,

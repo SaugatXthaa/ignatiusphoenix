@@ -82,7 +82,25 @@ const setCatColor = (label, hex) => page.evaluate(({ label, hex }) => {
   inp.dispatchEvent(new Event('input', { bubbles: true }));
   inp.dispatchEvent(new Event('change', { bubbles: true })); // the commit — adoption rides here
 }, { label, hex });
-const catStyleVal = () => page.evaluate(() => document.querySelector('#catalog .grp .grp-style select').value);
+const catStyleVal = () => page.evaluate(() => (JSON.parse(localStorage.getItem('chip:v1') || '{}').groups || [{}])[0].style); // Task-540 re-aim: the category-row style dropdown is GONE (owner circled it) — read the STORED style
+const seedGroupStyle = async (style) => { // Task-540 re-aim: seed the stored group style + reload (the UI dropdown this test used to drive no longer exists)
+  await page.evaluate((s) => {
+    const st = JSON.parse(localStorage.getItem('chip:v1'));
+    st.groups[0].style = s;
+    // mirror the replaced select's own onChange law: g.style = v + adopt('style') — a per-badge
+    // style override in the group yields (borrowed badges keep their borrowed look, as always)
+    for (const b of (st.badges || [])) if (b.g === st.groups[0].id && !b.borrowed) delete b.style;
+    const orig = Storage.prototype.setItem;
+    orig.call(localStorage, 'chip:v1', JSON.stringify(st)); // the seed lands
+    // the app flushes its IN-MEMORY state on pagehide — drop every chip:v1 write from now
+    // until the reload (the fresh document restores the untouched prototype)
+    Storage.prototype.setItem = function (k, v) { if (k === 'chip:v1') return; return orig.call(this, k, v); };
+  }, style);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#catalog .grp-inner', { timeout: 30000 });
+  await page.evaluate(() => document.querySelector('.sub.tabs button[data-tab="badges"]').click());
+  await page.waitForTimeout(200);
+};
 
 // ── B. LOOKS removed from the editor ──
 await openEditorOn('4K');
@@ -173,12 +191,8 @@ const f1080b = ex.filters.find((f) => f.name === '1080p');
 t('E1 category fill commit ADOPTS onto the overridden badge', f1080b && f1080b.tagColor === '#FF0000', f1080b && f1080b.tagColor);
 t('E2 the badge visually follows the category fill', (await badgeVisual('1080p')).bg === 'rgb(255, 0, 0)', await badgeVisual('1080p'));
 // E2: the FLIP law — bordered category + opaque fill commit → style flips and the fill shows.
-await page.evaluate(() => {
-  const g = document.querySelector('#catalog .grp');
-  const sel = g.querySelector('.grp-style select');
-  sel.value = 'bordered';
-  sel.dispatchEvent(new Event('change', { bubbles: true }));
-});
+// Task-540 re-aim: the row style dropdown is gone (owner order) — seed the bordered state.
+await seedGroupStyle('bordered');
 await page.waitForTimeout(250);
 t('E3 bordered category hides the fill (the measured complaint)', (await badgeVisual('4K')).bg === 'rgba(0, 0, 0, 0)', await badgeVisual('4K'));
 await setCatColor('Fill', '#ff00ff');
@@ -204,16 +218,16 @@ await page.evaluate(() => {
 });
 await page.click('.xed-done');
 await page.waitForTimeout(250);
-await page.evaluate(() => {
-  const g = document.querySelector('#catalog .grp');
-  const sel = g.querySelector('.grp-style select');
-  sel.value = 'filled';
-  sel.dispatchEvent(new Event('change', { bubbles: true }));
-});
+// E4: a per-badge style override is adopted when the category style changes — through the
+// SURVIVING per-category path (Task-540 re-aim: the row dropdown is gone; the FLIP law is the
+// per-category style change that remains): seed bordered, commit an opaque fill → the style
+// flips AND the per-badge style override is adopted away with it.
+await seedGroupStyle('bordered');
+await setCatColor('Fill', '#00ff44');
 await page.waitForTimeout(300);
 ex = await exportJson();
 const f720 = ex.filters.find((f) => f.name === '720p');
-t('E7 category style pick adopts onto a per-badge style override', f720 && f720.tagStyle === 'filled', f720 && f720.tagStyle);
+t('E7 the flip-law style adoption clears a per-badge style override (Task-540 re-aim)', f720 && f720.tagStyle === 'filled and bordered', f720 && f720.tagStyle);
 // E5: the GLOBAL row adopts across every category.
 await page.evaluate(() => { document.querySelector('.sub.tabs button[data-tab="style"]').click(); });
 await page.waitForTimeout(250);

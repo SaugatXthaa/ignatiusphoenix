@@ -44,24 +44,24 @@ const errs = [];
   const [chip, regex, cat, manifest, confHtml, confJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=38').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=39').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
-    fetch(BASE + '/public/configure.js?v=290').then((r) => r.text()),
+    fetch(BASE + '/public/configure.js?v=291').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="38"', chip.includes('data-v="38"'));
-  t('A2 /chip/ asset tags ?v=38 ×4', (chip.match(/\?v=38/g) || []).length === 4, (chip.match(/\?v=38/g) || []).length);
-  t('A3 regex.html data-v="38" + style?v=38 (regex.js v=24 / bridge v=28 unmoved)',
-    regex.includes('data-v="38"') && regex.includes('style.css?v=38') && regex.includes('regex.js?v=24') && regex.includes('embed-bridge.js?v=28'));
-  t('A4 catalog.js CHIP_V "38"', cat.includes('window.CHIP_V = "38"'));
-  t('A5 manifest 1.9.341', manifest.version === '1.9.341', manifest.version);
-  t('A6 configure.js rides ?v=538 chip busters ×2', (confJs.match(/\?v=538/g) || []).length === 2, (confJs.match(/\?v=538/g) || []).length);
+  t('A1 /chip/ rides data-v="39"', chip.includes('data-v="39"'));
+  t('A2 /chip/ asset tags ?v=39 ×4', (chip.match(/\?v=39/g) || []).length === 4, (chip.match(/\?v=39/g) || []).length);
+  t('A3 regex.html data-v="39" + style?v=39 (regex.js v=24 / bridge v=28 unmoved)',
+    regex.includes('data-v="39"') && regex.includes('style.css?v=39') && regex.includes('regex.js?v=24') && regex.includes('embed-bridge.js?v=28'));
+  t('A4 catalog.js CHIP_V "39"', cat.includes('window.CHIP_V = "39"'));
+  t('A5 manifest 1.9.342', manifest.version === '1.9.342', manifest.version);
+  t('A6 configure.js rides ?v=539 chip busters ×2', (confJs.match(/\?v=539/g) || []).length === 2, (confJs.match(/\?v=539/g) || []).length);
   t('A7 the served /configure keeps the content-sha tag law + the ?v=290 pin', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
-  const appJs = await fetch(BASE + '/chip/app.js?v=38').then((r) => r.text());
+  const appJs = await fetch(BASE + '/chip/app.js?v=39').then((r) => r.text());
   t('A8 app.js serves the Task-539 laws (exact toasts + rename law + in-place switch)',
     appJs.includes('COPIED CATEGORY "') && appJs.includes('PASTED CATEGORY "') && appJs.includes('base + \' copy\'') && appJs.includes('replaceChildren(built.box)'));
   const borderSites = (appJs.match(/colorCtl\('Border'/g) || []).length;
-  t('A9 exactly ONE colorCtl(\'Border\') left in app.js (the Style-tab global row; the per-category one is gone)', borderSites === 1, borderSites);
+  t('A9 exactly TWO colorCtl(\'Border\') in app.js (Task-540: the category row restored + the global row)', borderSites === 2, borderSites);
 }
 
 // shared boot: a fresh standalone chip page
@@ -99,7 +99,7 @@ async function ensureOpen(page) { // open every category so every row is measure
   if (anyClosed) await openAllGroups(page);
 }
 
-// ── B. the per-category BORDER picker is gone; COPY CATEGORY sits in its slot ──
+// ── B. the category row (Task-540 law): Fill / Border / Text / COPY CATEGORY / + ADD ──
 {
   const { ctx, page } = await freshPage();
   await openBadges(page);
@@ -117,16 +117,16 @@ async function ensureOpen(page) { // open every category so every row is measure
     };
   });
   t('B1 the category row has exactly 5 children', row && row.n === 5, row && row.order);
-  t('B2 the row order is Fill / COPY CATEGORY / Text / style / + ADD',
-    row && row.order.join('|') === 'col:Fill|btn:COPY CATEGORY|col:Text|select|btn:+ ADD', row && row.order.join('|'));
-  t('B3 exactly 2 color controls remain in the row (Fill + Text — no Border)', row && row.cols.length === 2 && row.anyBorderBtn === 2, row && row.cols.length + '/' + row.anyBorderBtn);
+  t('B2 the row order is Fill / Border / Text / COPY CATEGORY / + ADD (Task-540 re-aim)',
+    row && row.order.join('|') === 'col:Fill|col:Border|col:Text|btn:COPY CATEGORY|btn:+ ADD', row && row.order.join('|'));
+  t('B3 exactly 3 color controls in the row (Fill + Border + Text — Task-540 re-aim)', row && row.cols.length === 3 && row.anyBorderBtn === 3, row && row.cols.length + '/' + row.anyBorderBtn);
   // every rendered category obeys the same law
   const all = await page.evaluate(() => [...document.querySelectorAll('#catalog .grp .grp-style')].map((gs) => ({
     cols: gs.querySelectorAll('.col').length,
     copy: !!([...gs.querySelectorAll('button')].find((b) => b.textContent.trim() === 'COPY CATEGORY')),
   })));
-  t('B4 EVERY rendered category row: 2 color controls + a COPY CATEGORY button, zero Border pickers',
-    all.length > 0 && all.every((r) => r.cols === 2 && r.copy), all.length);
+  t('B4 EVERY rendered category row: 3 color controls + a COPY CATEGORY button (Task-540 re-aim)',
+    all.length > 0 && all.every((r) => r.cols === 3 && r.copy), all.length);
   // the badge editor's own Border row is UNTOUCHED
   await page.evaluate(() => document.querySelector('#catalog .grp .brow .sq[title="Edit"]').click());
   await page.waitForSelector('.xed-backdrop .xed', { timeout: 15000 });
