@@ -52,7 +52,7 @@ console.log('§1 static source pins');
 // P2-2: the install URL effect sees look/theme.
 {
   const deps3 = (js.match(/\}, \[selectedSources, selectedQualities, subtitlesDisabled[^\]]*accountTick[^\]]*\]\);/) || [''])[0];
-  t('installUrl effect deps include look, theme', /, look, theme\]\);/.test(deps3), deps3.slice(-60));
+  t('installUrl effect deps include look, theme (Task 541: + committedPreviewInput — config.formatter_preview rides buildConfig)', /, look, theme, activeTemplateId, trModels\]\);/.test(deps3) && deps3.includes('committedPreviewInput'), deps3.slice(-80));
 }
 
 // P2-3: sign-out clears the FebBox credential.
@@ -65,10 +65,10 @@ console.log('§1 static source pins');
   t('notice modals close on Escape (both branches)', (js.match(/onKeyDown: \(e\) => \{ if \(e\.key === "Escape"\) \{ e\.stopPropagation\(\); setNoticeOpen\(null\); \} \}/g) || []).length === 2);
   t('notice modals autoFocus their close button', (js.match(/"aria-label": "Close", autoFocus: true \}/g) || []).length === 2);
   t('consent gate autoFocuses I CONSENT', /className: "button primary legal-consent-btn", type: "button", autoFocus: true, onClick: \(\) => setLegalAgreed\(true\)/.test(js));
-  t('copyResetInstallUrl consumes the async backup + watchdog', /res\.asyncOk\.then\(\(\) => \{ settled\.v = true; done\(\); \}, \(\) => \{ settled\.v = true; done\(\); \}\);\s*window\.setTimeout\(\(\) => \{ if \(!settled\.v\) done\(\); \}, 1200\);/.test(js.slice(js.indexOf('function copyResetInstallUrl'), js.indexOf('function copyResetInstallUrl') + 900)));
+  t('copyResetInstallUrl consumes the async backup + watchdog', /res\.asyncOk\.then\(\(\) => \{ settled\.v = true; done\(\); \}, \(\) => \{ settled\.v = true; done\(\); \}\);\s*window\.setTimeout\(\(\) => \{ if \(!settled\.v\) done\(\); \}, 1200\);/.test(js.slice(js.indexOf('function copyResetInstallUrl'), js.indexOf('function copyResetInstallUrl') + 1600)));
   t('changeSnapshot carries the febbox credential', /febbox: String\(s\.febbox \|\| ""\)\.trim\(\),/.test(js));
   t('change feed logs FebBox add/update/remove', /if \(a\.febbox !== b\.febbox\) msgs\.push\(b\.febbox \? \(a\.febbox \? "FebBox cookie updated" : "FebBox cookie added"\) : "FebBox cookie removed"\);/.test(js));
-  t('snapshot call site passes febboxToken', /febbox: febboxToken,\s*look,/.test(js));
+  t('snapshot call site passes febboxToken (+ Task 541: the Learn pair + the committed Preview scenario)', /febbox: febboxToken,[\s\S]*?trLearnOn: trLearnEnabled, trLearnLangs,[\s\S]*?preview: committedPreviewInput,[\s\S]*?look,/.test(js));
   t('dead lookIsDefault is deleted (definition gone; only the removal note may mention it)', !js.includes('const lookIsDefault') && !js.includes('lookIsDefault('));
 }
 
