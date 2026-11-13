@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Task 506 — the owner's screenshot vectors (IMG_5459/5460/5461) + Dune Hybrid,
-// run through enrichMeta (§8c/§8a/§8b) + the gist badge engine, per layer.
+// run through enrichMeta (§8c/§8a/§8b), per layer.
+// Task 549 re-aim: the badge-engine lines are retired with the whole addon-side
+// badge channel (the Nuvio app renders its own imported pack) — the §8c/§8a/§8b
+// structured vectors remain.
 import { enrichMeta } from '../src/utils/StreamResolver.js';
-import * as badgeEngine from '../src/utils/badgeEngine.cjs';
 import { Format } from '../src/types.js';
-import { createRequire } from 'module';
 
 const vectors = [
   {
@@ -29,12 +30,8 @@ const vectors = [
   },
 ];
 
-// Task 548 re-aim: seed from the verified Task-509 fixture (zero network — the
-// hardcoded owner-gist default is gone from the engine by the owner's order).
-badgeEngine.loadBadgeConfig(createRequire(import.meta.url)('../scripts/fixtures/owner_badges_gist_task509.json'), 'task506-fixture');
 for (const v of vectors) {
   const m = enrichMeta({ url: new URL('https://x.example/f.mkv'), format: Format.mp4, meta: { ...v.meta } }).meta;
-  const badges = badgeEngine.matchBadges((v.meta.title + ' ' + v.meta.releaseName).slice(0, 600)) || [];
   console.log('=== ' + v.label + ' ===');
   console.log('  specialTags      :', m.specialTags ?? '(void)');
   console.log('  editions         :', JSON.stringify(m.editions ?? null));
@@ -42,6 +39,5 @@ for (const v of vectors) {
   console.log('  audioCodec/ch    :', m.audioCodec ?? '(void)', '/', m.audioChannels ?? '(void)');
   console.log('  hdr/bitDepth     :', m.hdr ?? '(void)', '/', m.bitDepth ?? '(void)');
   console.log('  proper/repack/unrated/uncensored:', m.proper ?? '-', m.repack ?? '-', m.unrated ?? '-', m.uncensored ?? '-');
-  console.log('  badgeList (gist) :', JSON.stringify(badges));
   console.log();
 }

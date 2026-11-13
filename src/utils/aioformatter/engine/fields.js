@@ -113,10 +113,9 @@ export const FIELD_REGISTRY = {
     'bitDepth',
     'resolutionLabel',
     'subSource',
-    // Task 460 — badge channel (badgeEngine.cjs hits: {stream.badges} render
-    // string, {stream.badgeList} ordered array).
-    'badges',
-    'badgeList',
+    // Task 549: the badge channel ('badges'/'badgeList', Task 460) is GONE —
+    // the owner removed the {stream.badge} formatter token; badges render in
+    // the user's Nuvio app from their own imported pack.
   ],
   metadata: [
     'queryType',

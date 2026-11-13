@@ -254,12 +254,8 @@ export function toParsedStream(meta, extras = {}) {
     ...(STR(meta?.bitDepth, 16) ? { bitDepth: STR(meta.bitDepth, 16) } : {}),
     ...(STR(meta?.resolutionLabel, 24) ? { resolutionLabel: STR(meta.resolutionLabel, 24) } : {}),
     ...(STR(meta?.subSource, 80) ? { subSource: STR(meta.subSource, 80) } : {}),
-    // Task 460 — badge channel: the badge-engine's ordered hit list
-    // (meta.badgeList) and its render string (meta.badges). The formatter's
-    // {stream.badges}/{stream.badgeList} tokens render them; absent config →
-    // absent fields → tokens render empty (honest void, no fabrication).
-    ...(LIST(meta?.badgeList, 64)?.length ? { badgeList: LIST(meta.badgeList, 64) } : {}),
-    ...(STR(meta?.badges, 400) ? { badges: STR(meta.badges, 400) } : {}),
+    // Task 549: the badge mapping (meta.badgeList/meta.badges → parsedFile,
+    // Task 460) is GONE with the {stream.badges}/{stream.badgeList} tokens.
     ...(BOOL(meta?.regraded) != null ? { regraded: BOOL(meta.regraded) } : {}),
     ...(BOOL(meta?.repack) != null ? { repack: BOOL(meta.repack) } : {}),
     ...(BOOL(meta?.proper) != null ? { proper: BOOL(meta.proper) } : {}),

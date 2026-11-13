@@ -205,10 +205,8 @@ function normalisePreviewSample(raw) {
     specialTags: previewString(metaIn.specialTags, 120),
     resolutionLabel: previewString(metaIn.resolutionLabel, 12),
     subSource: previewString(metaIn.subSource, 60),
-    // Task 460 — badge channel: the scenario editor can stamp the same
-    // badgeList the engine produces on real cards (badgeEngine.cjs).
-    badgeList: previewList(metaIn.badgeList, 60, 64).length ? previewList(metaIn.badgeList, 60, 64) : undefined,
-    badges: previewString(metaIn.badges, 400),
+    // Task 549: the badgeList/badges preview feeds (Task 460) are GONE with
+    // the {stream.badges}/{stream.badgeList} tokens.
     year: typeof metaIn.year === 'number' && Number.isFinite(metaIn.year) ? metaIn.year : previewString(metaIn.year, 20),
     streamType: PREVIEW_STREAM_TYPES.has(metaIn.streamType) ? metaIn.streamType : '',
     // boolean only when the client actually sent one — absent keeps the

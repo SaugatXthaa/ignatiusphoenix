@@ -234,9 +234,6 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     unknownHeights: null,
     formatterName: null,
     formatterDescription: null,
-    // Task 548: the user's own badge-pack URL (the pack they configured in the
-    // Nuvio app) — null = no server-side badge matching for this user (fail-open).
-    badgePackUrl: null,
     // Task 266: official subtitle providers (subsource/subdl/wyzie/jimaku;
     // Task 270: OpenSubtitles removed). Absent keys → legacy fail-open: engine
     // runs with its
@@ -381,16 +378,11 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     cfg.formatterDescription = raw.formatter_description; cfg.hasAny = true;
   }
 
-  // Task 548: the user's OWN badge-pack URL — the same pack they configured in
-  // their Nuvio app (their gist). Drives the §8e {stream.badges}/{stream.badgeList}
-  // formatter tokens through badgeEngine.matchBadgesFor. Absent key → null → the
-  // §8e stamp fail-opens to the deployment env channel (BADGE_CONFIG_URL) or to
-  // no badges at all — NOTHING is hardcoded (the owner-gist default is gone).
-  // The URL is only a fetch POINTER the server dereferences (validated public
-  // https + egress-guarded in badgeEngine before any fetch) — never rendered.
-  if (typeof raw.badge_pack_url === 'string' && raw.badge_pack_url.trim()) {
-    cfg.badgePackUrl = raw.badge_pack_url.trim().slice(0, 500); cfg.hasAny = true;
-  }
+  // Task 549: the badge_pack_url key (Task 548) is GONE with the addon-side
+  // badge channel — the owner removed the Stream Badge URL option and the
+  // {stream.badge} formatter token. Legacy saved configs still carrying the
+  // key are tolerated (the unknown key is simply dropped here, hasAny false)
+  // so old snapshots normalize without error.
 
   // Task 266: official subtitle provider settings. Language lists accept a
   // comma string (segment config) or an array (store payload); codes are

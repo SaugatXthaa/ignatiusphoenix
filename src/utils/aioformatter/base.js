@@ -627,9 +627,7 @@ export class BaseFormatter {
         bitDepth: stream.parsedFile?.bitDepth || null,
         resolutionLabel: stream.parsedFile?.resolutionLabel || null,
         subSource: stream.parsedFile?.subSource || null,
-        // Task 460 — badge channel ({stream.badges} / {stream.badgeList}).
-        badges: stream.parsedFile?.badges || null,
-        badgeList: stream.parsedFile?.badgeList || null,
+        // Task 549: badges/badgeList (Task 460) GONE with the tokens.
       },
       metadata: {
         queryType: this.formatterContext.queryType || null,

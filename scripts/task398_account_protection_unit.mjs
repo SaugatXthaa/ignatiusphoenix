@@ -71,7 +71,7 @@ t('no code posts to the rotate route', !jsSrc.includes('/api/account/rotate-inst
 t('Danger Zone keeps Reset + Delete (the surviving arms)', jsSrc.includes('"Reset to defaults"') && jsSrc.includes('"Permanently delete account"'));
 // Task 541 re-aim: forward-only — the needle rides the CURRENT js tag (v=292)
 // instead of the historical v=282; the intent (html pins the fresh tag) is unchanged.
-t('js hand pin bumped to v295 (Task 543, forward-only)', htmlSrc.includes('configure.js?v=295'));
+t('js hand pin bumped to v296 (Task 543, forward-only)', htmlSrc.includes('configure.js?v=296'));
 
 // ── §4: real-server serve arms ─────────────────────────────────────────────
 console.log('§4 real-server arms (:7199)');
