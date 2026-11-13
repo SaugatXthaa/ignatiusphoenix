@@ -79,6 +79,10 @@ console.log('§2 static pins (streamGate + cf-fetch + gitignore)');
   const hubSrc = fs.readFileSync(path.join(ROOT, 'src/extractor/HubExtractor.js'), 'utf8');
   t('HubExtractor peek curls with -g (Task 550 F2: independent argv, same glob class)',
     hubSrc.includes("execFile('curl', ['-g', '-s'"));
+  // Task 551 (audit-cf-run15 F3): both static mounts stamp a deny-all document CSP on image/svg+xml.
+  const idxSrc = fs.readFileSync(path.join(ROOT, 'src/index.js'), 'utf8');
+  const svgCspCalls = (idxSrc.match(/if \(\/\\\.svg\$\/i\.test\((?:p|res\.req\?\.path \|\| '')\)\) res\.setHeader\('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"\)/g) || []).length;
+  t('both static mounts stamp the svg document CSP (Task 551 F3)', svgCspCalls === 2);
 
   const gi = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
   t('.gitignore carries the secrets shape-classes', /\.env\*/.test(gi) && /secrets\*?\.env/.test(gi) && /\*\.jwt/.test(gi) && /!\.env\.example/.test(gi));
