@@ -6,7 +6,7 @@
 // shipped state (82 sources, no anieawe row) is guarded by task408's pins.
 // Verdict + evidence: docs/task553_eawe_geo_fence_verdict.md.
 //
-#!/usr/bin/env node
+// (#!/usr/bin/env node — shebang commented: the frozen banner above it made it a mid-file token)
 // Task 553 — ani.eawe.me (Anieawe) source unit: the registry-sync laws and the
 // wire contract the source ships under. The LIVE resolve/playability vectors
 // are recorded in the worklog + scripts/anieawe_probe*.mjs (master 200, variant

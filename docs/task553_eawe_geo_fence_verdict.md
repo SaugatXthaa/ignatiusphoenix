@@ -91,7 +91,11 @@ From `eawe.me/assets/index-DQRrPiZo.js` (+ API chunk `DzqRrnBG.js`, watch chunk 
    `GET /v1/shows/<imdbId>/seasons/<n>/episodes/<e>/subtitles` → `{subtitles:[{label,url}]}`.
 
 Frozen probe (handshake + signed GET + AES-GCM decrypt, runnable the moment the backend
-answers): `scripts/fixtures/task553_eawe_protocol_probe.mjs`.
+answers): `scripts/fixtures/task553_eawe_protocol_probe.mjs`. The parallel-window
+evidence chain is frozen beside it: `task553_anieawe_wire_probe.mjs` (protocol variance
+across 5 titles), `task553_anieawe_playability_probe.mjs` (season semantics, variant
+URL diff, master→variant→segment walk, WebVTT fetch), `task553_eawe_v1_handshake_probe.mjs`
+(the ECDH v1 client that measured the fence-off window end to end).
 
 ## Revival path
 
@@ -103,6 +107,42 @@ floor/battery entries, re-measure end-to-end (streams + subtitles + a real segme
 from Render egress via the production addon, and only then commit. For the movie leg, start
 from the frozen probe: the handshake must succeed from Render egress first; if it still
 geo-404s, the site remains unshippable regardless of code readiness.
+
+## Addendum — the fence-OFF window (provenance reconciliation, same day)
+
+The no-ship verdict above was measured 16:23–16:35 UTC. A PARALLEL session had measured the
+SAME endpoints WORKING earlier the same day (~14:30–15:45 UTC) — the fence was OFF (or
+mid-rollout) during that window, and the complete anime implementation was verified
+END-TO-END PLAYABLE in it. Both evidence sets stand; together they prove the code is
+correct and the operator's fence is the ONLY blocker. The parallel-window vectors:
+
+- `GET cdn.eawe.me/v1/geo` → 200 `{"gate":"off"}` (the fence switch itself, read live);
+  the cookie gate was decoded (`GET /v1/geo` mints `eawe_sid`; the v1 encrypted API also
+  required it).
+- `GET cdn.eawe.me/v2/streams?anilistID=21&ep=1&audio=sub` → 200 with 5 provider rows
+  (relay URLs on fetch.nexabloom.top / hls.dramahot.top / krussdomi / megavid.se), from the
+  sandbox AND from the Render production egress via the addon's own `/proxy` (200, 3422
+  bytes) — the exact request that now answers `Upstream error: 404`.
+- `GET cdn.eawe.me/v2/subtitles` → 200, real WebVTT bytes (`WEBVTT` head verified);
+  18-language tracks on Frieren.
+- The ECDH v1 movie leg decrypted IN-PAGE on eawe.me (real Chrome): The Odyssey internal id
+  `Xdf7VpK` (the site's OWN opaque catalog ids — note: NOT IMDb tt-ids; TMDB numeric watch
+  URLs answer "This title could not be loaded"; id resolution rides the fenced /v1/db
+  catalog, so the movie leg needs the fence open anyway) → `{server:"miami", streams:
+  480p/720p/1080p/2160p, playlist, thumbnails}` — server `miami` is the same wecollege
+  city-server family the shipped Vidy source rides; subtitles `{label,url}` multi-language.
+  The `/v1/s/` playlist + segment URLs were OPEN (200 from sandbox AND Render, master lists
+  3840x2160 first) — but token minting requires the fenced v1 handshake.
+- The full local pipeline (frozen source + hls=1 self-host wrapper): Frieren S1E1 → 14
+  cards (Megaplay/Krussdomi/MegaVid/Dramahot SUB+DUB, 8 sub tracks, per-quality rows),
+  walked through the addon's own `/proxy` tree: master 200 → variant 200 (hls=1 propagated,
+  340 rewritten children) → segment 200 with MPEG-TS sync byte 0x47. ffprobe end-to-end is
+  the one vector that needs a self-consistent https host (local-test artifact only).
+
+Conclusion unchanged: during the OFF window the source satisfied "it works" completely; once
+the fence closed (~16:00 UTC boundary), every egress the addon has is refused BY THE
+OPERATOR'S OWN STATED POLICY, and a datacenter-hosted addon cannot ship against that. The
+fence is operator-toggled, so the revival path above is the entire remaining work.
 
 ## What shipped instead
 
