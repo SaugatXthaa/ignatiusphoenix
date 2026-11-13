@@ -1422,15 +1422,22 @@ function closeDeleteDialog() {
    its own wording. */
 /* Task 521 (owner: "fix for this reset conformation to show same like our account reset, in
    the middle not on the left top corner … for both reset in stream badge sections start tabs
-   reset everything and badge sections reset badges options"): opts.center renders the dialog
+   reset everything and badge sections reset badges options"): opts.center rendered the dialog
    CENTERED IN THE VISIBLE BAND — the same dead-center presentation the dashboard's account
-   reset modal (install-modal-backdrop grid place-items:center) gives on the parent document.
-   In the embed the box is absolutely positioned at the band's vertical midpoint (clamped into
-   the band ∩ document overlap) instead of the Task-514 anchor-to-the-tapped-button placement;
-   horizontally it stays centered (left:50% + translateX(-50%) from the .dlg rules). The
-   badge/catalogue DELETE dialogs keep the anchor-to-button placement (that Task-514 law is
-   untouched) — only the two Resets are centered. Standalone keeps the stylesheet's own
-   fixed viewport centering. */
+   reset modal (install-modal-backdrop grid place-items:center) gives on the parent document;
+   the badge/catalogue DELETE dialogs kept the Task-514 anchor-to-the-tapped-button placement. */
+/* Task 554 (owner: "fix this issue its showing in random places fix it to show in middle
+   while deleteing in stream badge sections" — the screenshots show the DELETE CATEGORY box
+   landing at a different spot every time): the anchor-to-button placement is RETIRED. The
+   band clamp that kept the Task-514 box on screen also made it land wherever the clamped
+   button happened to sit — which reads as a random position on a phone. EVERY confirm dialog
+   (the badge ✕ deletes, the category slide-panel deletes, the editor-box Delete and both
+   Resets) now renders dead-center of the VISIBLE band — the account-reset presentation the
+   owner already approved in Task 521 — and stays horizontally centered (left:50% +
+   translateX(-50%) from the .dlg rules). Centering keeps the box on screen by construction:
+   the band IS what the parent can currently see. Standalone keeps the stylesheet's own fixed
+   viewport centering (no band → no .abs). btn keeps its Task-519 focus-return role;
+   opts.center is gone — nothing passes it and nothing anchors anymore. */
 function confirmDialog(opts) {
   closeDeleteDialog();
   const box = el('section', { className: 'dlg', role: 'alertdialog', 'aria-modal': 'true', 'aria-labelledby': 'dlg-title' },
@@ -1450,25 +1457,18 @@ function confirmDialog(opts) {
   if (!xedNode) dlgUnlock = xedLockScroll();
   dlgOpener = (opts.btn && opts.btn.nodeType) ? opts.btn : (document.activeElement || null); // Task 519: focus return target
   document.body.append(bd);
-  // In the embed, anchor the dialog to the tapped button's document Y (iframe scrollY is 0 —
-  // the content-sized document never scrolls internally), clamped into the visible band.
-  // opts.center: the RESET presentations — dead-center of the VISIBLE band instead (the
-  // account-reset presentation), not near the button.
+  // Task 554: in the embed the dialog sits dead-center of the VISIBLE band (iframe scrollY
+  // is 0 — the content-sized document never scrolls internally), clamped into the
+  // band ∩ document overlap. Horizontally centered by the .dlg rules (left:50% +
+  // translateX(-50%)); the .abs class swaps fixed for the band-absolute positioning.
   const band = typeof window.chipBand === 'function' ? window.chipBand() : null;
   if (band) {
     box.classList.add('abs');
     const dh = box.offsetHeight;
     const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
     const bandBottom = Math.min(band.top + band.height, bodyBottom);
-    let top;
-    if (opts.center) {
-      top = band.top + Math.max(8, (band.height - dh) / 2);
-      top = Math.min(top, bandBottom - dh - 8);
-    } else {
-      const y = (opts.btn && opts.btn.getBoundingClientRect ? opts.btn.getBoundingClientRect().top : 0) + window.scrollY;
-      top = Math.max(band.top + 8, Math.min(y - dh / 2, bandBottom - dh - 8));
-    }
-    top = Math.max(band.top + 8, top);
+    let top = band.top + Math.max(8, (band.height - dh) / 2);
+    top = Math.max(band.top + 8, Math.min(top, bandBottom - dh - 8));
     box.style.top = Math.max(8, Math.round(top)) + 'px';
   }
   dlgKey = e => {
@@ -2197,15 +2197,15 @@ function wire() {
   /* Task 521 (owner: "fix for this reset conformation to show same like our account reset, in
      the middle not on the left top corner"): the Start tab's Reset everything used the BROWSER
      NATIVE confirm() — small system sheet pinned to the top corner on phone webviews, a
-     completely different presentation from every other destructive action on this page. It now
-     uses the SAME centered formatter-style dialog the pack Reset uses (opts.center — the
-     account-reset presentation), with the honest full-scope copy. */
+     completely different presentation from every other destructive action on this page. It
+     uses the SAME centered formatter-style dialog the pack Reset uses — since Task 554 that
+     centered band presentation is the placement law for EVERY confirm dialog here — with the
+     honest full-scope copy. */
   $('#btn-reset').addEventListener('click', (ev) => {
     confirmDialog({
       title: 'Reset everything?',
       copy: 'Every badge, style, title and export setting returns to the default pack. This cannot be undone.',
       action: 'Reset',
-      center: true,
       btn: ev.currentTarget,
       fn: () => {
         S = fresh(); artKey = JSON.stringify(S.design); artCache.clear(); dUriCache.clear(); reCache.clear(); renameId = null; $('#titles').value = S.titles; renderAll(); save(); msg('Everything reset to the default pack.');
@@ -2228,7 +2228,6 @@ function wire() {
       title: 'Reset badges?',
       copy: 'The badges section returns to the default badges and categories. Your style, titles and export settings are not touched. This cannot be undone.',
       action: 'Reset',
-      center: true, // Task 521: same centered presentation as Reset everything (owner law)
       btn: ev.currentTarget,
       fn: () => {
         const p = PRESETS[S.preset] || PRESETS.ash;

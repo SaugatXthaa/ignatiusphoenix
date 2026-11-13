@@ -1,5 +1,5 @@
 // Task 541 — real-browser E2E for the repo-wide bug hunt (default :7788; pass a base URL).
-//   A version needles: v=40 family / 1.9.350 / ?v=542 ×2 / ?v=293 / bridge family-wide (no ?v=28)
+//   A version needles: v=40 family / 1.9.351 / ?v=542 ×2 / ?v=293 / bridge family-wide (no ?v=28)
 //   B TEXT-MODE Copy JSON + Download JSON WORK (the Task-541 law: ensurePngs answers true in text mode)
 //   C the publish path honours the drawing-failure false (honest toast, no silent broken pack)
 //   D the import imgOff law (a no-URL import kills the stale flag)
@@ -59,17 +59,17 @@ const errs = [];
   const [chip, regex, cat, manifest, confHtml, confJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=42').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=43').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
     fetch(BASE + '/public/configure.js?v=293').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="42"', chip.includes('data-v="42"'));
-  t('A2 /chip/ asset tags ?v=42 ×4', (chip.match(/\?v=42/g) || []).length === 4, (chip.match(/\?v=42/g) || []).length);
-  t('A3 regex.html data-v="42" + style?v=42 + bridge?v=42 family-wide + regex.js?v=26 (the ?v=28 drift is dead)',
-    regex.includes('data-v="42"') && regex.includes('style.css?v=42') && regex.includes('embed-bridge.js?v=42') && regex.includes('regex.js?v=26') && !regex.includes('embed-bridge.js?v=28'));
-  t('A4 catalog.js CHIP_V "41"', cat.includes('window.CHIP_V = "42"'));
-  t('A5 manifest 1.9.350', manifest.version === '1.9.350', manifest.version);
+  t('A1 /chip/ rides data-v="43"', chip.includes('data-v="43"'));
+  t('A2 /chip/ asset tags ?v=43 ×4', (chip.match(/\?v=43/g) || []).length === 4, (chip.match(/\?v=43/g) || []).length);
+  t('A3 regex.html data-v="43" + style?v=43 + bridge?v=43 family-wide + regex.js?v=26 (the ?v=28 drift is dead)',
+    regex.includes('data-v="43"') && regex.includes('style.css?v=43') && regex.includes('embed-bridge.js?v=43') && regex.includes('regex.js?v=26') && !regex.includes('embed-bridge.js?v=28'));
+  t('A4 catalog.js CHIP_V "41"', cat.includes('window.CHIP_V = "43"'));
+  t('A5 manifest 1.9.351', manifest.version === '1.9.351', manifest.version);
   t('A6 configure.js rides ?v=542 chip busters ×2', (confJs.match(/\?v=542/g) || []).length === 2, (confJs.match(/\?v=542/g) || []).length);
   t('A7 the served /configure keeps the content-sha tag law', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
 }
@@ -224,7 +224,7 @@ const errs = [];
 // ── F. byte laws (source guard + popup honesty + canonicalizer + htmlFor) ──
 {
   const [appJs, confJs] = await Promise.all([
-    fetch(BASE + '/chip/app.js?v=42').then((r) => r.text()),
+    fetch(BASE + '/chip/app.js?v=43').then((r) => r.text()),
     fetch(BASE + '/public/configure.js?v=293').then((r) => r.text()),
   ]);
   t('F1 the token-RPC listener accepts only OUR parent (the source guard law)',
@@ -345,7 +345,7 @@ const errs = [];
     /configure\.js\?v=[0-9a-f]{8,}/.test(pubHtml) && !pubHtml.includes('configure.js?v=293') && pubHtml.includes('modulepreload'));
   const bare = await fetch(BASE + '/chip/app.js');
   t('K2 a bare unversioned /chip asset revalidates (max-age=0, no heuristic caching)', (bare.headers.get('cache-control') || '') === 'public, max-age=0', bare.headers.get('cache-control'));
-  const ver = await fetch(BASE + '/chip/app.js?v=42');
+  const ver = await fetch(BASE + '/chip/app.js?v=43');
   t('K3 the versioned chip asset keeps the immutable law', (ver.headers.get('cache-control') || '').includes('immutable'), ver.headers.get('cache-control'));
   const confHead = await fetch(BASE + '/configure');
   const csp = confHead.headers.get('content-security-policy') || '';

@@ -1,6 +1,6 @@
 // Task 537 — real-browser E2E for the repo-wide bug hunt (default :7788; pass a base URL for production).
 // Every law below pins one Task-537 fix, in the user's own surfaces:
-//   A family tags (v=40 / CHIP_V 41 / ?v=542 / ?v=293 / ?v=270 / 1.9.350)
+//   A family tags (v=40 / CHIP_V 43 / ?v=542 / ?v=293 / ?v=270 / 1.9.351)
 //   B the credits sections are GONE (Task 538: owner removed every credit note and credit
 //     section — footer, lists, borrow credit, the borrow hint's credit promise)
 //   C the borrowed flag dies with Reset and Import (no more lying counter / skipped recolours)
@@ -41,18 +41,18 @@ const consoleGuard = (page, bag) => {
   const [chip, regex, cat, manifest, confHtml, confJs, confCss] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=42').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=43').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
     fetch(BASE + '/public/configure.js?v=289').then((r) => r.text()),
     fetch(BASE + '/public/configure.css?v=270').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="42"', chip.includes('data-v="42"'));
-  t('A2 /chip/ asset tags ?v=42 ×4', (chip.match(/\?v=42/g) || []).length === 4, (chip.match(/\?v=42/g) || []).length);
-  t('A3 regex.html data-v="42" + style?v=42 + bridge?v=42 + regex.js?v=26',
-    regex.includes('data-v="42"') && regex.includes('style.css?v=42') && regex.includes('embed-bridge.js?v=42') && regex.includes('regex.js?v=26'));
-  t('A4 catalog.js CHIP_V "41"', cat.includes('window.CHIP_V = "42"'));
-  t('A5 manifest 1.9.350', manifest.version === '1.9.350', manifest.version);
+  t('A1 /chip/ rides data-v="43"', chip.includes('data-v="43"'));
+  t('A2 /chip/ asset tags ?v=43 ×4', (chip.match(/\?v=43/g) || []).length === 4, (chip.match(/\?v=43/g) || []).length);
+  t('A3 regex.html data-v="43" + style?v=43 + bridge?v=43 + regex.js?v=26',
+    regex.includes('data-v="43"') && regex.includes('style.css?v=43') && regex.includes('embed-bridge.js?v=43') && regex.includes('regex.js?v=26'));
+  t('A4 catalog.js CHIP_V "41"', cat.includes('window.CHIP_V = "43"'));
+  t('A5 manifest 1.9.351', manifest.version === '1.9.351', manifest.version);
   // the SERVED /configure script+css tags are the Task-354 content-sha rewrite (serve-time);
   // the repo's literal pins are what task393 pins and what the fetches above proved 200.
   t('A6 /configure tags serve the content-sha law + the repo pins 200',
