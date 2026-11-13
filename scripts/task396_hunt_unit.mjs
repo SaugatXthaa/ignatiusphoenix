@@ -45,7 +45,7 @@ console.log('§1 static source pins');
   const deps1 = (js.match(/\}, \[activatedVersionId, localVersions[^\]]*sourcesReady, look, theme, febboxToken\]\);/) || [''])[0];
   t('activatedVersionDirty deps include look, theme, febboxToken', / look, theme, febboxToken\]/.test(deps1), deps1.slice(-90));
   const deps2 = (js.match(/\}, \[savedBaseline, selectedSources[^\]]*\]\);/) || [''])[0];
-  t('configDirty deps include look, theme, febboxToken', / look, theme, febboxToken\]/.test(deps2), deps2.slice(-90));
+  t('configDirty deps include look, theme, febboxToken, badgePackTick (Task 555)', / look, theme, febboxToken, badgePackTick\]/.test(deps2), deps2.slice(-90));
   t('canonicalizer keeps the look (parsed + canonJson)', /if \(k === "look"\) \{\s*let parsed = null;\s*try \{ parsed = JSON\.parse\(v\); \} catch \{\}\s*if \(parsed && typeof parsed === "object"\) out\.look = canonJson\(parsed\);/.test(js));
 }
 

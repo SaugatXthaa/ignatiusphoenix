@@ -8,10 +8,10 @@
 // .tog.on, .rs.win, .xed-g-tile.active) are untouched — they remain the tap feedback.
 //
 // This probe proves, on a REAL browser against a REAL local server:
-//   [A] /chip/regex.html?v=43 — computed tap-highlight on a preset card + a .tog
+//   [A] /chip/regex.html?v=44 — computed tap-highlight on a preset card + a .tog
 //       toggle is transparent; the persistent .on state still applies after tap;
 //       zero console errors; family rides v=43.
-//   [B] /chip/?v=43 — same law on the Stream Badge page's starter-pack card.
+//   [B] /chip/?v=44 — same law on the Stream Badge page's starter-pack card.
 //   [C] /configure — computed transparent on a dashboard control + the CSS pin v=271.
 //   [D] the stylesheet bytes carry the declaration on every surface.
 //
@@ -30,21 +30,21 @@ const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
 section('[D] the stylesheet bytes carry the law');
-const styleCss = await (await fetch(BASE + '/chip/style.css?v=43')).text();
+const styleCss = await (await fetch(BASE + '/chip/style.css?v=44')).text();
 const confCss = await (await fetch(BASE + '/public/configure.css?v=271')).text();
-ok('chip/style.css?v=43 serves the tap-highlight law', /-webkit-tap-highlight-color:\s*transparent/.test(styleCss));
+ok('chip/style.css?v=44 serves the tap-highlight law', /-webkit-tap-highlight-color:\s*transparent/.test(styleCss));
 ok('configure.css?v=271 serves the tap-highlight law', /-webkit-tap-highlight-color:\s*transparent/.test(confCss));
-const rxHtml = await (await fetch(BASE + '/chip/regex.html?v=43')).text();
-const chipHtml = await (await fetch(BASE + '/chip/?v=43')).text();
-ok('regex.html family data-v=43 + style.css?v=43', rxHtml.includes('data-v="43"') && rxHtml.includes('style.css?v=43'));
-ok('chip index family data-v=43 + style.css?v=43', chipHtml.includes('data-v="43"') && chipHtml.includes('style.css?v=43'));
+const rxHtml = await (await fetch(BASE + '/chip/regex.html?v=44')).text();
+const chipHtml = await (await fetch(BASE + '/chip/?v=44')).text();
+ok('regex.html family data-v=43 + style.css?v=44', rxHtml.includes('data-v="44"') && rxHtml.includes('style.css?v=44'));
+ok('chip index family data-v=43 + style.css?v=44', chipHtml.includes('data-v="44"') && chipHtml.includes('style.css?v=44'));
 
 section('[A] /chip/regex.html — the PRESETS tab cards (IMG_5595/5596 surface)');
 const pageA = await ctx.newPage();
 const errsA = [];
 pageA.on('console', (m) => { if (m.type() === 'error') errsA.push(m.text()); });
 pageA.on('pageerror', (e) => errsA.push(String(e)));
-await pageA.goto(BASE + '/chip/regex.html?v=43', { waitUntil: 'networkidle' });
+await pageA.goto(BASE + '/chip/regex.html?v=44', { waitUntil: 'networkidle' });
 const thA = await pageA.evaluate(() => {
   const el = document.querySelector('.preset, .tog');
   if (!el) return null;
@@ -69,7 +69,7 @@ const pageB = await ctx.newPage();
 const errsB = [];
 pageB.on('console', (m) => { if (m.type() === 'error') errsB.push(m.text()); });
 pageB.on('pageerror', (e) => errsB.push(String(e)));
-await pageB.goto(BASE + '/chip/?v=43', { waitUntil: 'networkidle' });
+await pageB.goto(BASE + '/chip/?v=44', { waitUntil: 'networkidle' });
 const thB = await pageB.evaluate(() => {
   const el = document.querySelector('.preset.pack, #packs .preset, .preset');
   if (!el) return null;

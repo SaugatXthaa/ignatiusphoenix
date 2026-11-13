@@ -308,18 +308,28 @@ html[data-look] .sec{padding:var(--chipPadV,24px) 20px}
 html[data-look] #presets,html[data-look] .pgrid,html[data-look] #cards{gap:var(--chipGap,8px)}
 /* surface style → the panel boxes wear Glass/Solid/Outline/Liquid exactly like the
    dashboard's own cards (mirrored from configure.css, chip tokens substituted) */
+/* Task 555 (owner: "Still showing same glitch transparency delete conformation box"): the
+   THEMES SURFACE STYLES (Task 516) painted the confirm dialog too — glass gave .dlg a 6%
+   text-tint background (94% see-through), outline a fully transparent one, liquid a gradient
+   over transparent. A MODAL over the dimmed backdrop must be READABLE: .dlg is retired from
+   every surface list below and always wears the base law's solid var(--panel) background
+   (line ~231). The dashboard's own modals (account reset, install) are solid the same way —
+   the surface styles stay a CONTENT-surface choice (.box/.grp/.card), never a modal one. */
 html[data-look][data-look-surf="solid"] .box,html[data-look][data-look-surf="solid"] .grp,
-html[data-look][data-look-surf="solid"] .card,html[data-look][data-look-surf="solid"] .dlg{
+html[data-look][data-look-surf="solid"] .card{
   background:color-mix(in srgb,var(--bg) 90%,var(--text) 9%)}
 html[data-look][data-look-surf="glass"] .box,html[data-look][data-look-surf="glass"] .grp,
-html[data-look][data-look-surf="glass"] .card,html[data-look][data-look-surf="glass"] .dlg{
+html[data-look][data-look-surf="glass"] .card{
   background:color-mix(in srgb,var(--text) 6%,transparent)}
 html[data-look][data-look-surf="outline"] .box,html[data-look][data-look-surf="outline"] .grp,
-html[data-look][data-look-surf="outline"] .card,html[data-look][data-look-surf="outline"] .dlg{
+html[data-look][data-look-surf="outline"] .card{
   background:transparent}
 html[data-look][data-look-surf="liquid"] .box,html[data-look][data-look-surf="liquid"] .grp,
-html[data-look][data-look-surf="liquid"] .card,html[data-look][data-look-surf="liquid"] .dlg{
+html[data-look][data-look-surf="liquid"] .card{
   background:linear-gradient(145deg,color-mix(in srgb,var(--text) 13%,transparent),color-mix(in srgb,var(--text) 3%,transparent))}
+/* the belt-and-suspenders modal law: whatever a future rule tries, the dialog box itself
+   stays opaque (the radius rule above still rounds it, the border still outlines it). */
+html[data-look] .dlg{background:var(--panel)}
 /* the theme CANVAS (backgrounds incl. custom gradients) reaches into the iframe */
 html[data-look] body{background:var(--chipBgC,var(--bg));background-image:var(--chipBgI,none)}
 /* hover glow — the same radial law as the dashboard's cards (app.js paints --mx/--my) */

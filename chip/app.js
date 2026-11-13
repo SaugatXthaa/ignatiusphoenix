@@ -102,6 +102,20 @@ function normalize(s) {
   const delG = new Set(s.deletedGroups); // Task 516: owner-deleted catalog CATALOGUES stay deleted across loads
   C.groups.forEach(g => { if (!gh.has(g.id) && !delG.has(g.id)) s.groups.push({ ...(s.groups[0] || {}), id: g.id, name: g.name, open: false }); });
   C.badges.forEach(b => { if (!have.has(b.id) && !del.has(b.id)) s.badges.push({ ...b, base: true }); });
+  /* Task 555 heal (found live by the new E2E's legacy-pack probe): a COLORLESS group — a
+     hand-edited/legacy pack whose groups[] entries carry no fill/border/text/style — left
+     resolve() with style undefined and `r.style.includes(...)` threw at boot: the error
+     banner ate the app. The Task-541 doctrine is that a JSON-valid corrupt pack HEALS to
+     honest defaults, never eats the editor. Every group paints: missing keys come from the
+     pack's own preset. Painted (real) groups are untouched — every key present → no-op. */
+  {
+    const pDef = PRESETS[s.preset] || PRESETS.ash;
+    for (const g of s.groups) {
+      if (!g || (g.fill != null && g.border != null && g.text != null && g.style != null)) continue;
+      const painted = presetFor(pDef, g.id, s.fillStyle);
+      for (const k of ['fill', 'border', 'text', 'style']) if (g[k] == null) g[k] = painted[k];
+    }
+  }
   return s;
 }
 /* Task 515 (owner: "If user removes the badges tags and doesn't save the configuration ui then
@@ -146,7 +160,16 @@ function flush() {
   clearTimeout(saveT);
   const body = JSON.stringify(S);
   const pp = parentPack();
-  if (pp) { try { pp.staged = body; } catch (e) { /* parent gone */ } return; }
+  if (pp) {
+    try { pp.staged = body; } catch (e) { /* parent gone */ }
+    /* Task 555: the parent's phoenix-badge-state handler exists but nothing sent it — the
+       same-origin shortcut wrote pp.staged silently, so the parent could not tell that the
+       UNSAVED pack changed and its "Unsaved changes" banner never lit on badge-only edits.
+       The DB-sync law (badge_pack rides the saved configuration now) needs the banner to
+       react: every staged write also announces itself. Same payload the handler expects. */
+    try { window.parent.postMessage({ type: 'phoenix-badge-state', state: body }, '*'); } catch (e) { /* parent gone */ }
+    return;
+  }
   try { localStorage.setItem(KEY, body); } catch (e) { /* ignore */ }
 }
 addEventListener('pagehide', flush);
@@ -1861,27 +1884,69 @@ async function downloadArt() {
 function renderAll() { renderPacks(); renderBorrow(); renderStyle(); renderCatalog(); renderPreview(); renderExport(); }
 
 /* ---------- import ---------- */
+/* Task 555 (owner: "when I imported the json file for the badges its importing to different
+   category while codec is showing different categories, specially tags in different
+   categories, release edition categories, channel edition categories, fix it properly to
+   import in proper category. Also fix it showing new categories automatically without
+   creating any new categories"): the old import trusted the pack's raw group IDs — but the
+   PhoenixX pack vocabulary COLLIDES with the catalog's ids while meaning something else
+   (pack `gc`=Channels vs catalog `gc`=Codec → 5.1/7.1 landed in CODEC; pack `ge`=Encoder vs
+   catalog `ge`=Release / Edition → HEVC/AVC landed in RELEASE / EDITION), and unknown pack
+   ids (gst/glang/gsub) were ensureGroup()-ed into NEW duplicate categories ("Special Tags",
+   a SECOND "Language"…). The law is now:
+   ① a pack group resolves to an EXISTING category — normalized NAME match first (name is the
+     semantic key: pack "Channels" must hit the catalog's Channels even though its id is gc),
+   ② then the curated synonyms table for the known PhoenixX pack vocabulary,
+   ③ then id match (the chip's own export round-trip, incl renamed categories — AFTER the
+     name/synonym laws because the pack ids COLLIDE with catalog ids of different meanings),
+   ④ then a relaxed contains-match, ⑤ then the first existing category — and the import
+   NEVER CREATES a category (ensureGroup is gone). ⑥ A badge matches its existing row by id,
+   else by normalized NAME inside the resolved category (the pack's "PROPER" updates the
+   catalog's PROPER instead of adding a duplicate), else it is added. ⑦ Non-catalog junk
+   categories that THIS import emptied (every member re-homed) are removed — the e-pack /
+   e-proper … leftovers of the old mis-imports clean themselves out; categories the user
+   created and stocked by hand (or catalog groups) are never touched. */
+const PACK_GROUP_SYNONYMS = { specialtags: 'ge', quality: 'gq', visual: 'gv', encoder: 'gc', subtitle: 'gl' };
+// name normalizer: the module's own normName (borrow section) — identical law, reused
 function importPack(data) {
   const filters = Array.isArray(data) ? data : (data && Array.isArray(data.filters) ? data.filters : []);
   const groups = data && Array.isArray(data.groups) ? data.groups : [];
   if (!filters.length) throw new Error('No "filters" array found in that JSON.');
-  const proto = S.groups[0];
-  const ensureGroup = (id, name) => {
-    let g = S.groups.find(x => x.id === id);
-    if (!g) { g = { id, name: name || id, fill: proto.fill, border: proto.border, text: proto.text, style: proto.style, open: true }; S.groups.push(g); }
-    return g;
+  if (!S.groups.length) S.groups = C.groups.map(g => ({ id: g.id, name: g.name, open: false })); // degenerate guard (normalize's law)
+  const groupNameOf = new Map(groups.filter(g => g && g.id).map(g => [String(g.id), g.name]));
+  const byNameG = new Map(S.groups.map(g => [normName(g.name), g]));
+  const byIdG = new Map(S.groups.map(g => [g.id, g]));
+  const resolveGroup = (packGid) => {
+    const packName = normName(groupNameOf.get(packGid));
+    if (packName && byNameG.has(packName)) return byNameG.get(packName);          // ① name is the semantic key
+    if (packName && PACK_GROUP_SYNONYMS[packName]) {                              // ② known pack vocabulary
+      const g = S.groups.find(x => x.id === PACK_GROUP_SYNONYMS[packName]);
+      if (g) return g;
+    }
+    if (byIdG.has(packGid)) return byIdG.get(packGid);                            // ③ id match (own-export round trip, incl renamed categories)
+    if (packName) {                                                               // ④ relaxed contains-match
+      const g = S.groups.find(x => x !== S.groups[0] && (normName(x.name).includes(packName) || packName.includes(normName(x.name))));
+      if (g) return g;
+    }
+    const firstCatId = C.groups.map(g => g.id).find(id => byIdG.has(id));
+    return (firstCatId && byIdG.get(firstCatId)) || S.groups[0];                  // ⑤ honest fallback — a KNOWN catalog category, never a new one, never junk
   };
-  groups.forEach(g => g && g.id && ensureGroup(String(g.id), g.name));
   const byId = new Map(S.badges.map(b => [b.id, b]));
+  const beforeMembers = new Map(S.groups.map(g => [g.id, S.badges.filter(b => b.g === g.id).length]));
   const used = new Set(), order = [];
-  let added = 0, matched = 0;
-  filters.forEach((f, i) => {
-    if (!f || typeof f !== 'object') return;
+  let added = 0, matched = 0, dup = 0;
+  for (const f of filters) {
+    if (!f || typeof f !== 'object') continue;
     let id = String(f.id || uid());
-    if (used.has(id)) id = id + '-' + i;
+    if (used.has(id)) id = id + '-' + (++dup); // duplicate id inside one pack — disambiguate like the old forEach index did
     used.add(id);
     let b = byId.get(id);
-    const gid = f.groupId ? ensureGroup(String(f.groupId)).id : (b ? b.g : S.groups[0].id);
+    if (!b && f.groupId) { // ⑥ name de-dupe inside the RESOLVED category (no id → no false cross-group hits)
+      const g = resolveGroup(String(f.groupId));
+      const nn = normName(f.name);
+      if (nn) b = S.badges.find(x => x.g === g.id && normName(x.n) === nn);
+    }
+    const gid = f.groupId ? resolveGroup(String(f.groupId)).id : (b ? b.g : S.groups[0].id);
     if (b) matched++;
     else { b = { id, g: gid, n: 'BADGE', p: '', base: false }; byId.set(id, b); added++; }
     b.g = gid; b.on = f.isEnabled !== false;
@@ -1899,13 +1964,21 @@ function importPack(data) {
     delete b.borrowed; // Task 537: the imported pack IS the badge state — a badge it redefines can no longer be riding a borrowed image (the flag blocked recolours and kept the borrow counter lying)
     for (const k of ['fill', 'border', 'text', 'style', 'img']) if (b[k] === undefined) delete b[k];
     order.push(b);
-  });
+  }
   const orderSet = new Set(order);
   S.badges.forEach(b => { if (!orderSet.has(b)) b.on = false; });
   S.badges = [...order, ...S.badges.filter(b => !orderSet.has(b))]; // every ordered badge is already here first — the old re-push loop was dead (Task 519)
+  /* ⑦ the cleanup: a NON-catalog category that HELD badges before the import and holds none
+     after (every member re-homed by the mapping above) is the debris of the old mis-imports —
+     it goes. Hand-made empty categories, hand-stocked categories and catalog groups never do. */
+  const catIds = new Set(C.groups.map(g => g.id));
+  S.groups = S.groups.filter(g => {
+    if (catIds.has(g.id)) return true;
+    return (beforeMembers.get(g.id) || 0) === 0 || S.badges.some(b => b.g === g.id);
+  });
   S.sel = null;
   renderAll(); save();
-  msg(`Imported ${filters.length} badges (${matched} known, ${added} added as custom).`);
+  msg(`Imported ${filters.length} badges into your existing categories (${matched} matched, ${added} added). No new categories were created.`);
 }
 function tryImport(text) {
   try { importPack(JSON.parse(text)); }

@@ -188,6 +188,12 @@ async function createTables() {
       gist_token_fp TEXT,
       gist_gist_id TEXT,
       gist_login TEXT,
+      -- Task 555: the Stream Badge editor pack (the chip state JSON, gzip blob) — the
+      -- pack syncs with the DB like every other configuration setting (owner law), so
+      -- a login on any device shows the saved badges. It deliberately does NOT ride
+      -- config_data: the pack alone compresses to ~460KB, which against the shared
+      -- 512KB durable config ceiling would 413 every save. Own column, own ceiling.
+      badge_pack BLOB,
       created_at TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now')),
       updated_at TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
     )`,
@@ -337,6 +343,13 @@ async function createTables() {
     gistColumnsOk = true;
   } catch (error) {
     if (/duplicate column/i.test(String(error?.message || error))) gistColumnsOk = true;
+  }
+  // Task 555 — the badge_pack column (same idempotent pattern as the gist columns above:
+  // fresh tables already carry it, 'duplicate column' = a previous boot migrated = success).
+  try {
+    await runQuery(`ALTER TABLE user_configs ADD COLUMN badge_pack BLOB`);
+  } catch (error) {
+    if (!/duplicate column/i.test(String(error?.message || error))) console.warn(`[userStore] badge_pack column: ${String(error?.message || error).slice(0, 120)}`);
   }
   if (gistColumnsOk) {
     for (const col of ['gist_token_fp TEXT', 'gist_gist_id TEXT', 'gist_login TEXT']) {
@@ -665,7 +678,7 @@ async function getUser(userUUID) {
 async function verifyUserGetConfigAndHash(userUUID, password) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!isUuid(userUUID)) return null;
-  const row = await getQuery('SELECT password_hash, config_data FROM user_configs WHERE user_uuid = $1', [userUUID]);
+  const row = await getQuery('SELECT password_hash, config_data, badge_pack FROM user_configs WHERE user_uuid = $1', [userUUID]);
   if (row) {
     const storedHash = row.password_hash;
     if (verifyPasswordHash(password, storedHash)) {
@@ -697,7 +710,7 @@ async function verifyUserGetConfigAndHash(userUUID, password) {
       } catch {
         config = null;
       }
-      if (config) return { config, passwordHash: effectiveHash };
+      if (config) return { config, passwordHash: effectiveHash, badgePack: decodeBadgePack(row.badge_pack) };
       // r7: a v2 row whose bytes no longer parse falls through to the compact
       // copy below instead of locking the account out.
     }
@@ -1370,6 +1383,37 @@ async function gistTokenForget(userUUID, password) {
   );
   cacheDel(userUUID);
   return { remembered: false };
+}
+
+// ── Task 555: the Stream Badge editor pack (badge_pack BLOB) ──
+// The pack syncs with the DB like every other configuration setting (owner law:
+// "make it sync with db like our other configuration settings and options … If user saves
+// the settings and options, after login show the configured settings and options in stream
+// badge as well"). Stored gzip-encoded in its OWN column — never inside config_data, whose
+// 512KB compressed durable ceiling a full pack (~460KB gz) would blow. The pack is editor
+// state, not a secret: gzip like the config blob, no encryption beyond the store itself.
+function decodeBadgePack(blob) {
+  if (blob == null) return null;
+  try {
+    const s = decodeConfigBlob(blob);
+    return s && s.startsWith('{') ? s : null;
+  } catch { return null; }
+}
+// Password-verified write (the same one-indexed-read verify the gist helpers use).
+// Returns { saved: true } or null (bad credentials / store down / pack too large).
+async function badgePackSave(userUUID, password, packJson) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!isUuid(userUUID) || typeof packJson !== 'string' || !packJson) return null;
+  const rowHash = await verifyPasswordGetHash(userUUID, password); // one indexed read
+  if (!rowHash) return null;
+  const blob = encodeConfigBlob(packJson);
+  if (blob.length > MAX_DURABLE_CONFIG_BYTES) return { tooLarge: true, bytes: blob.length };
+  await runQuery(
+    'UPDATE user_configs SET badge_pack = $1, updated_at = $2 WHERE user_uuid = $3',
+    [blob, sqlPool.nowStr(), userUUID]
+  );
+  cacheDel(userUUID);
+  return { saved: true };
 }
 
 // Verify a candidate email against the stored one — the USER-facing reset
@@ -2436,6 +2480,7 @@ module.exports = {
   setSecurityEmail,
   // Task 516: the Stream Badge gist-token remember (server-side salted hash, never plaintext)
   gistTokenSave, gistTokenStatus, gistTokenForget,
+  decodeBadgePack, badgePackSave,
   // r24: storage footprint (one-glance DB size) + free-page reclamation
   dbStats, storageMaintenance, storageStatus, purgeProbeUploads,
   // Task 322: one-shot env-gated database reset (fresh start)

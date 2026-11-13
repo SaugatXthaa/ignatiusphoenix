@@ -44,20 +44,20 @@ const errs = [];
   const [chip, regex, cat, manifest, confHtml, confJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=43').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=44').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
     fetch(BASE + '/public/configure.js?v=293').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="43"', chip.includes('data-v="43"'));
-  t('A2 /chip/ asset tags ?v=43 ×4', (chip.match(/\?v=43/g) || []).length === 4, (chip.match(/\?v=43/g) || []).length);
-  t('A3 regex.html data-v="43" + style?v=43 (regex.js v=26 / bridge v=43 family-wide)',
-    regex.includes('data-v="43"') && regex.includes('style.css?v=43') && regex.includes('regex.js?v=26') && regex.includes('embed-bridge.js?v=43'));
-  t('A4 catalog.js CHIP_V "41"', cat.includes('window.CHIP_V = "43"'));
-  t('A5 manifest 1.9.351', manifest.version === '1.9.351', manifest.version);
+  t('A1 /chip/ rides data-v="44"', chip.includes('data-v="44"'));
+  t('A2 /chip/ asset tags ?v=44 ×4', (chip.match(/\?v=44/g) || []).length === 4, (chip.match(/\?v=44/g) || []).length);
+  t('A3 regex.html data-v="44" + style?v=44 (regex.js v=26 / bridge v=44 family-wide)',
+    regex.includes('data-v="44"') && regex.includes('style.css?v=44') && regex.includes('regex.js?v=26') && regex.includes('embed-bridge.js?v=44'));
+  t('A4 catalog.js CHIP_V "41"', cat.includes('window.CHIP_V = "44"'));
+  t('A5 manifest 1.9.352', manifest.version === '1.9.352', manifest.version);
   t('A6 configure.js rides ?v=542 chip busters ×2', (confJs.match(/\?v=542/g) || []).length === 2, (confJs.match(/\?v=542/g) || []).length);
   t('A7 the served /configure keeps the content-sha tag law + the ?v=290 pin', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
-  const appJs = await fetch(BASE + '/chip/app.js?v=43').then((r) => r.text());
+  const appJs = await fetch(BASE + '/chip/app.js?v=44').then((r) => r.text());
   t('A8 app.js serves the Task-539 laws (exact toasts + rename law + in-place switch)',
     appJs.includes('COPIED CATEGORY "') && appJs.includes('PASTED CATEGORY "') && appJs.includes('base + \' copy\'') && appJs.includes('replaceChildren(built.box)'));
   const borderSites = (appJs.match(/colorCtl\('Border'/g) || []).length;

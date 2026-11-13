@@ -47,9 +47,18 @@ const h = React.createElement;
 // (phoenix-badge-state) and it is held IN MEMORY ONLY; the chip boots from staged (this
 // session) over committed (the last Save). A page reload without a save discards the staged
 // pack — the pack reverts to the last committed one (the factory defaults for a never-saved
-// browser), exactly like every other unsaved section. The Save flows commit staged →
-// localStorage chip:v1 (commitBadgePack below). The chip:v1 schema and the standalone /chip/
-// page's own local persistence are unchanged.
+// browser), exactly like every other unsaved section.
+// ── Task 555: the pack now SYNCES WITH THE DB like every other setting (owner: "Don't keep
+// any local browser cache or any kinds of cache, make it sync with db like our other
+// configuration settings and options … If user saves the settings and options, after login
+// show the configured settings and options in stream badge as well"). The Save flows build
+// badge_pack into the saved config (buildConfig below); the server stores it in its OWN
+// durable column (never the 512KB config blob); the login/restore funnel (applyServerConfig)
+// seeds `committed` from the server bytes. localStorage chip:v1 is a ONE-TIME migration
+// bridge only: read at boot (pre-login) and adopted by applyServerConfig when the server has
+// no pack yet, and DELETED the moment the DB pack is adopted or a Save commits — from then
+// on this browser keeps ZERO badge bytes. The standalone /chip/ page keeps its own local
+// persistence (no account, no save flow to join — unchanged).
 if (typeof window !== "undefined" && !window.__phoenixBadges) {
   let committed = null;
   try { committed = window.localStorage.getItem("chip:v1"); } catch (e) { /* storage unavailable */ }
@@ -58,17 +67,21 @@ if (typeof window !== "undefined" && !window.__phoenixBadges) {
 // The Save flows are the only internal callers; the host exposes the same
 // commit for diagnostics (the chip E2E drives it to prove the staging law).
 window.__phoenixBadges.commit = commitBadgePack;
-// Task 515: called by BOTH save paths (createConfiguration / saveToAccount) after the server
+// Task 555: called by BOTH save paths (createConfiguration / saveToAccount) after the server
 // accepted the save — the ONE moment unsaved edits become saved, for the pack like for the
-// config JSON itself.
+// config JSON itself. The pack is IN that save (buildConfig emitted badge_pack), so the
+// commit is memory-only: staged → committed, and the localStorage bridge key dies — the
+// browser keeps no badge cache from this moment on. A phoenix-badge-pack-commit event lets
+// the React layer re-read the pack state (the Unsaved-changes banner law).
 function commitBadgePack() {
   try {
     const pb = window.__phoenixBadges;
     if (pb && typeof pb.staged === "string" && pb.staged) {
-      window.localStorage.setItem("chip:v1", pb.staged);
       pb.committed = pb.staged;
       pb.staged = null;
     }
+    try { window.localStorage.removeItem("chip:v1"); } catch (e) { /* storage unavailable */ }
+    try { window.dispatchEvent(new CustomEvent("phoenix-badge-pack-commit")); } catch (e) { /* diagnostics only */ }
   } catch (e) { /* storage unavailable */ }
 }
 
@@ -4245,6 +4258,19 @@ function App() {
   // loads lazily per design) and its src freezes at first mount. Chip styles
   // itself (self-contained look), so no theme channel rides the src.
   const [badgesMounted, setBadgesMounted] = useState(false);
+  // Task 555: the pack-sync tick — bumped whenever the UNSAVED pack changes (the chip's
+  // phoenix-badge-state posts) or a Save commits it (phoenix-badge-pack-commit). The pack
+  // bytes live outside React (window.__phoenixBadges), so this tick is what lets the
+  // configDirty memo recompute on badge-only edits and light the Unsaved-changes banner
+  // ("until user saves" — the same law every other section obeys).
+  const [badgePackTick, setBadgePackTick] = useState(0);
+  // Task 555: a Save press commits the pack (commitBadgePack — module scope) and announces
+  // it here; the banner recomputes clean in the same commit the baseline is rebuilt from.
+  useEffect(() => {
+    const bump = () => setBadgePackTick((t) => t + 1);
+    window.addEventListener("phoenix-badge-pack-commit", bump);
+    return () => window.removeEventListener("phoenix-badge-pack-commit", bump);
+  }, []);
   const badgesSrcRef = useRef(null);
   // Task 521: the SECOND persistent chip tool page — the regex builder. Both pages mount
   // hidden at the first tick (the Task-512 prewarm law) and the tool switch only flips
@@ -4647,6 +4673,10 @@ function App() {
     const stableString = (cfg) => JSON.stringify(canonJson(cfg));
     const live = canonicalSettingsForCompare(stripLibraries(buildConfig())); delete live.sync_id;
     const saved = canonicalSettingsForCompare(stripLibraries({ ...version.config })); delete saved.sync_id;
+    // Task 555: the pack is ACCOUNT-level state — version snapshots never carry it, so the
+    // compare strips it from the live side (else a live draft would forever differ from the
+    // snapshot and "Save this change" could never go clean).
+    delete live.badge_pack; delete saved.badge_pack;
     return stableString(live) !== stableString(saved);
   // Task 396 (P2 hunt): look/theme/febboxToken join the deps — buildConfig
   // embeds config.look (JSON of the look + uiTheme) and config.febbox_ui_token,
@@ -4680,7 +4710,10 @@ function App() {
   // Task 387 (P3 hunt): activeTemplateId joins the deps — buildConfig emits
   // formatter_active_id from it, so an apply/clear that changes the build
   // MUST recompute the dirty verdict in the same commit.
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]); // Task 537: trModels joins (configDirty — same Task-396 class) + Task 541: committedPreviewInput joins (same law)
+  // Task 555: badgePackTick joins — buildConfig emits badge_pack from
+  // window.__phoenixBadges (outside React), so this tick is what recomputes
+  // the verdict when the chip stages a badge edit (or a Save commits it).
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken, badgePackTick]); // Task 537: trModels joins (configDirty — same Task-396 class) + Task 541: committedPreviewInput joins (same law) + Task 555: badgePackTick joins (badge_pack rides buildConfig from outside React)
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -4977,8 +5010,15 @@ function App() {
         // only (window.__phoenixBadges.staged), committed by the Save flows
         // (commitBadgePack). A reload without a save discards it — the owner's
         // "doesn't save → reset back" law.
+        // Task 555: the chip now actually SENDS this message on every staged write
+        // (before, the same-origin shortcut wrote pb.staged silently and the handler was
+        // dead code) — and the tick bump makes the Unsaved-changes banner react to
+        // badge-only edits (the DB-sync law: badge edits need a Save press to reach the DB).
         try {
-          if (typeof e.data.state === "string" && window.__phoenixBadges) window.__phoenixBadges.staged = e.data.state;
+          if (typeof e.data.state === "string" && window.__phoenixBadges) {
+            window.__phoenixBadges.staged = e.data.state;
+            setBadgePackTick((t) => t + 1);
+          }
         } catch { /* parent state host gone — ignore */ }
       } else if (e.data.type === "phoenix-badge-anchor" && embedVisible()) {
         const fr = iframeOf(e.source) || document.querySelector(".badges-embed-host iframe");
@@ -6293,6 +6333,16 @@ function App() {
     // live theme state, not the possibly-stale look mirror) — saved configs
     // restore it on login; fresh/reloaded pages boot dark until then.
     config.look = JSON.stringify({ ...look, uiTheme: theme });
+    // Task 555: the Stream Badge editor pack rides the saved configuration like every other
+    // setting — the server extracts it to its own durable column (never the 512KB config
+    // blob) and login merges it back. Unsaved chip edits (staged) win over the last saved
+    // pack (committed); a device that never opened the badge tab emits the saved pack, so
+    // every Save keeps the pack durable even when the tab was never visited this session.
+    {
+      const pb = (typeof window !== "undefined" && window.__phoenixBadges) || null;
+      const pack = pb ? (typeof pb.staged === "string" && pb.staged ? pb.staged : (typeof pb.committed === "string" && pb.committed ? pb.committed : null)) : null;
+      if (pack) config.badge_pack = pack;
+    }
     return config;
   }
 
@@ -8150,8 +8200,12 @@ function App() {
     const liveDraft = applyLiveFormatterPair(buildConfig());
     const live = canonicalSettingsForCompare(stripLibraries({ ...liveDraft })); delete live.sync_id;
     const saved = canonicalSettingsForCompare(stripLibraries({ ...version.config })); delete saved.sync_id;
+    // Task 555: the pack is ACCOUNT-level state — never part of a version snapshot or its
+    // diff (the server's normalizeLocalVersionsForEmbed strips it server-side too).
+    delete live.badge_pack; delete saved.badge_pack;
     if (stableString(live) === stableString(saved)) return null; // draft matches — nothing to follow
     const snapshot = { ...stripLibraries(liveDraft), sync_id: version.id };
+    delete snapshot.badge_pack; // Task 555: snapshots stay pack-free
     return {
       version,
       snapshot,
@@ -8447,11 +8501,16 @@ function App() {
       for (const k of Object.keys(config)) {
         if (isApiKeyField(k) || k === "febbox_ui_token") delete config[k];
       }
+      // Task 555: a URL-sourced import carries SETTINGS ONLY — never another account's
+      // badge pack (the pack is per-account editor state; the file/import round-trip
+      // of one's OWN export keeps it, same as the API keys above).
+      delete config.badge_pack;
       for (const v of (Array.isArray(config.local_versions) ? config.local_versions : [])) {
         if (v && typeof v === "object" && v.config && typeof v.config === "object") {
           for (const k of Object.keys(v.config)) {
             if (isApiKeyField(k) || k === "febbox_ui_token") delete v.config[k];
           }
+          delete v.config.badge_pack;
         }
       }
     }
@@ -9233,6 +9292,28 @@ function App() {
   function applyServerConfig(config, opts = {}) {
     if (!config || typeof config !== "object") return;
     suppressChangeLog(); // r25: restores (login/activation/import/deactivate) are never per-setting entries
+    // Task 555: seed the Stream Badge pack from the restored configuration — DB-first (the
+    // server merges badge_pack from its own column at /api/config/load), with the legacy
+    // localStorage chip:v1 as the ONE-TIME migration bridge when the server has no pack yet
+    // (this deploy's pre-555 packs survive; the bridge key is deleted the moment the DB pack
+    // is adopted or the next Save commits — "don't keep any kinds of cache in local
+    // browser"). Restored bytes win over this session's staged edits — the same law every
+    // other section follows on login/activation (unsaved edits yield to the restore).
+    try {
+      const pb = window.__phoenixBadges;
+      if (pb) {
+        const fromDb = typeof config.badge_pack === "string" && config.badge_pack.startsWith("{") ? config.badge_pack : null;
+        if (fromDb) {
+          if (pb.committed !== fromDb) { pb.committed = fromDb; pb.staged = null; }
+          try { window.localStorage.removeItem("chip:v1"); } catch (e) { /* storage unavailable */ }
+        } else if (!pb.committed) {
+          try {
+            const legacy = window.localStorage.getItem("chip:v1");
+            if (legacy && legacy.startsWith("{")) pb.committed = legacy; // bridge until the first Save reaches the DB
+          } catch (e) { /* storage unavailable */ }
+        }
+      }
+    } catch (e) { /* the pack must never break a restore */ }
     const sources = {};
     for (const provider of providers()) {
       sources[provider.key] = config[provider.key] === "on" || config[provider.key] === true;
