@@ -1632,4 +1632,4 @@ window.CATALOG = {
   }
  ]
 };
-window.CHIP_V = "46";
+window.CHIP_V = "47";

@@ -272,7 +272,19 @@ const reCache = new Map();
 function compile(p) {
   if (reCache.has(p)) return reCache.get(p);
   let s = p || '', flags = '', out;
-  if (s.startsWith('(?i)')) { flags = 'i'; s = s.slice(4); }
+  /* Task 559 (owner: "check whats the root cause of invalid pattern in those"): the owner's
+     language/subtitle pack carries inline-flag PREFIXES beyond plain (?i) — (?is), (?ims)…
+     — which are valid in Nuvio's native engine and were compiled by hand-stripping only
+     (?i), so every one of them was flagged "Invalid pattern" even when the pattern body
+     itself is fine. The prefix is now read properly: a leading (?flags) whose flags are all
+     i/m/s maps onto the JS flags of the same names (s = dot-matches-newlines — irrelevant
+     for single-line titles, harmless to honour); any other flag letter stays untouched and
+     still reads as invalid — the health check must not go soft on patterns JS truly
+     cannot run (the (?-i:…) scoped groups in that same pack remain invalid by design). */
+  {
+    const m = s.match(/^\(\?([a-z]+)\)/);
+    if (m && /^[ims]+$/.test(m[1])) { flags = [...new Set(m[1])].join(''); s = s.slice(m[0].length); }
+  }
   try { out = { re: new RegExp(s, flags) }; } catch (e) { out = { err: e.message.replace(/^Invalid regular expression: /, '') }; }
   reCache.set(p, out);
   // Task 519: typing a pattern caches every intermediate prefix — keep the cache bounded
@@ -2199,18 +2211,49 @@ async function publishGist() {
      server-side keys on the file name (measured: zero repo references outside this push).
      Task 557: the content rides exportFull — the FULL pack, never the bounded preview. */
   const files = { 'PhoeniX-badges.json': { content: exportFull } };
-  /* Task 558: the rename must be ATOMIC — a PATCH that only adds PhoeniX-badges.json
-     would leave the legacy chip-badges.json behind, and Nuvio URLs pinned to the old
-     file would serve a pack that never updates again (the exact "newly added badges
-     never show" class the owner reported). GitHub's files:null idiom deletes it; a
-     no-op on gists that never carried the old name. */
-  files['chip-badges.json'] = null;
+  /* Task 559 (owner: "fix publish is not working, its showing this error 422"): the
+     Task-558 rename put the legacy delete entry ('chip-badges.json': null) into ONE files
+     object shared by BOTH paths — but GitHub only accepts a null file entry on PATCH
+     (update semantics); on POST /gists (CREATE) a null-content entry fails validation and
+     GitHub answers 422 Validation Failed. That is exactly the owner's first-publish path:
+     the remembered gist is gone → PATCH 404 → POST with the null entry → 422 forever. The
+     delete entry now rides the PATCH body ONLY; a create body carries the pack file alone.
+     Task 558's atomic-rename law is untouched: every UPDATE still deletes the legacy file.
+     Task 559 belt: a fine-grained token cannot create a PUBLIC gist (GitHub's own 422) —
+     a 422 on the public create retries once as a secret gist (the raw link still works for
+     Nuvio; only listing/search hides it), and GitHub's validation text is surfaced instead
+     of the opaque status code so any future 422 is diagnosable from the toast. */
+  const patchFiles = { ...files, 'chip-badges.json': null };
   let g = gistInfo(), r;
   msg('Publishing to GitHub…');
+  /* Task 559: GitHub's error bodies carry the real reason — read them for the toast. */
+  const ghErr = async (status) => {
+    let d = '';
+    try { const j = await r.json(); d = [j.message, ...(Array.isArray(j.errors) ? j.errors.map(x => (x && x.message) || x) : [])].filter(Boolean).join(': '); } catch (e) { /* body unreadable */ }
+    if (status === 401) return 'GitHub rejected the token' + (d ? ' — ' + d : '');
+    if (status === 403 || status === 404) return 'the token needs the "gist" permission (or GitHub is rate limiting you)' + (d ? ' — ' + d : '');
+    return 'GitHub replied ' + status + (d ? ' — ' + d : '');
+  };
   try {
-    if (g) { r = await tfetch('https://api.github.com/gists/' + g.id, { method: 'PATCH', headers: hdr, body: JSON.stringify({ files, description: 'PhoeniX Stream Badge pack for Nuvio' }) }); if (r.status === 404) g = null; }
-    if (!g) r = await tfetch('https://api.github.com/gists', { method: 'POST', headers: hdr, body: JSON.stringify({ description: 'PhoeniX Stream Badge pack for Nuvio', public: true, files }) });
-    if (!r.ok) throw new Error(r.status === 401 ? 'GitHub rejected the token' : (r.status === 403 || r.status === 404) ? 'the token needs the "gist" permission (or GitHub is rate limiting you)' : 'GitHub replied ' + r.status);
+    if (g) {
+      r = await tfetch('https://api.github.com/gists/' + g.id, { method: 'PATCH', headers: hdr, body: JSON.stringify({ files: patchFiles, description: 'PhoeniX Stream Badge pack for Nuvio' }) });
+      /* Task 559 (owner: "don't show update when the user creates a new gist"): a 404 means
+         the remembered gist is GONE — this publish is a CREATE. The session gist is cleared
+         and the label flips to "Publish to Gist" BEFORE the create fires, so the button
+         never lies about what the press will do; after the create lands it reads
+         "Update Gist" again (the owner's after-published law). */
+      if (r.status === 404) { g = null; gistSession = null; updateUrlUI(); }
+    }
+    if (!g) {
+      r = await tfetch('https://api.github.com/gists', { method: 'POST', headers: hdr, body: JSON.stringify({ description: 'PhoeniX Stream Badge pack for Nuvio', public: true, files }) });
+      /* Task 559: fine-grained tokens can only create SECRET gists — GitHub 422s the
+         public create. Retry the identical body as a secret gist once; the raw URL keeps
+         working in Nuvio either way (secret gists are URL-accessible). */
+      if (r.status === 422) {
+        r = await tfetch('https://api.github.com/gists', { method: 'POST', headers: hdr, body: JSON.stringify({ description: 'PhoeniX Stream Badge pack for Nuvio', public: false, files }) });
+      }
+    }
+    if (!r.ok) throw new Error(await ghErr(r.status));
     const j = await r.json(), login = j.owner && j.owner.login;
     if (!j.id || !login) throw new Error('unexpected reply from GitHub');
     gistSession = { id: j.id, login }; // Task 558: session memory — the browser keeps nothing
@@ -2227,12 +2270,9 @@ async function publishGist() {
 }
 
 async function manualGist() {
-  const text = exportFull; let ok = false;
-  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
-    /* Task 557: the execCommand fallback copies a hidden double with the FULL text —
-       #out only carries the bounded preview now, so selecting it would paste a broken pack. */
-    try { const t = el('textarea', { style: { position: 'fixed', top: '0', left: '0', opacity: '0', pointerEvents: 'none' } }); t.value = text; document.body.append(t); t.focus(); t.select(); ok = document.execCommand('copy'); t.remove(); } catch (e2) { /* ignore */ }
-  }
+  /* Task 559: the duplicated copy fallback is gone — manualGist rides the same
+     iOS-robust copyText ladder (full text, visible-element rung) as Copy JSON. */
+  const ok = await copyText(exportFull);
   /* Task 541 bug hunt: this open rides AFTER an await, so iOS/Safari often drop the transient
      user activation and silently block the tab — the old toast still promised a "new Gist
      tab" the user never got. window.open answers null when blocked: say so honestly. */
@@ -2365,10 +2405,29 @@ function toRaw(u) {
   return '';
 }
 async function copyText(t) {
-  try { await navigator.clipboard.writeText(t); return true; }
-  /* Task 557: same law as manualGist — the fallback double carries the PASSED text (the
-     full pack); #out is a bounded preview and would copy a truncated pack. */
-  catch (e) { try { const o = el('textarea', { style: { position: 'fixed', top: '0', left: '0', opacity: '0', pointerEvents: 'none' } }); o.value = t; document.body.append(o); o.focus(); o.select(); const ok = document.execCommand('copy'); o.remove(); return ok; } catch (e2) { return false; } }
+  /* Task 559 (owner: "copy json is not working, its not copying all the json codes"): two
+     measured failure classes — (a) iOS/Safari throws NotAllowedError on navigator.clipboard
+     inside an embed when the frame does not hold focus, and (b) the old fallback copied from
+     a display-hidden double, which iOS ignores (a hidden element cannot hold a selection),
+     so on the owner's iPhone nothing (or a hand-selected bounded preview) landed. The ladder
+     now ends on the REAL #out textarea: the FULL pack is parked in the visible box, selected
+     and copied with the tap's own activation, then the bounded preview is restored — the
+     same element the owner would select by hand, so the manual path stays one tap away. */
+  try { if (document.hasFocus && !document.hasFocus()) window.focus(); } catch (e) { /* focus best-effort */ }
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* next rung */ }
+  const out = $('#out');
+  if (out) {
+    try {
+      const prev = out.value; out.value = t; out.focus(); out.select();
+      const ok = document.execCommand('copy');
+      out.value = prev;
+      return ok;
+    } catch (e2) { /* last rung below */ }
+  }
+  try {
+    const o = el('textarea', { style: { position: 'fixed', top: '0', left: '0', opacity: '0', pointerEvents: 'none' } }); o.value = t; document.body.append(o); o.focus(); o.select();
+    const ok = document.execCommand('copy'); o.remove(); return ok;
+  } catch (e3) { return false; }
 }
 
 function wire() {

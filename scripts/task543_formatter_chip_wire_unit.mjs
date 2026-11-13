@@ -21,7 +21,7 @@
 //      both tester sources + parseCustom + serialize.
 //   C. Surface: the engine/data files are GONE, formatter.css STAYS (load-bearing
 //      for the regex page's own .pgrid/.issues/.plain classes), family v=44,
-//      regex.js?v=27, busters ?v=542 ×2, configure.html js ?v=298, VERSION 1.9.354,
+//      regex.js?v=27, busters ?v=542 ×2, configure.html js ?v=298, VERSION 1.9.355,
 //      our own /public/formatter-engine.js?v=11 bundle untouched.
 //   D. THE WIRE LAW, end-to-end against a LIVE server (the sandbox's own egress to
 //      the upstream sites is blocked, so a local resolve yields 0 cards — the law is
@@ -94,9 +94,9 @@ const regexHtmlDom = regexHtml.replace(/<!--[\s\S]*?-->/g, ''); // the law comme
 ok('regex.html: no engine/data script tags', !/formatter-engine\.js|formatter-data\.js/.test(regexHtmlDom));
 ok('regex.html: formatter.css link stays', /formatter\.css\?v=18/.test(regexHtml));
 ok('regex.html: regex.js?v=27', /regex\.js\?v=27/.test(regexHtml)); // Task 558 re-aim: the body was still pinning v=26
-ok('regex.html: data-v=46', /data-v="46"/.test(regexHtml));
-ok('index.html: data-v=46 + asset tags ?v=46 ×4', /data-v="46"/.test(indexHtml) && (indexHtml.match(/\?v=46/g) || []).length === 4, (indexHtml.match(/\?v=46/g) || []).length);
-ok('catalog.js: CHIP_V "46"', /window\.CHIP_V = "46";/.test(catalogJs));
+ok('regex.html: data-v=47', /data-v="47"/.test(regexHtml));
+ok('index.html: data-v=47 + asset tags ?v=47 ×4', /data-v="47"/.test(indexHtml) && (indexHtml.match(/\?v=47/g) || []).length === 4, (indexHtml.match(/\?v=47/g) || []).length);
+ok('catalog.js: CHIP_V "46"', /window\.CHIP_V = "47";/.test(catalogJs));
 ok('configure.js: chip iframe busters ?v=542 ×2', (confJs.match(/\?v=542/g) || []).length === 2, (confJs.match(/\?v=542/g) || []).length);
 ok('configure.html: js ?v=298', /\/public\/configure\.js\?v=298/.test(confHtml));
 ok('src/index.js carries the living 1.9.x VERSION line (Task-448 A35 law — a literal needle went stale on every bump)', /const VERSION = '1\.9\.\d+';/.test(indexJs));

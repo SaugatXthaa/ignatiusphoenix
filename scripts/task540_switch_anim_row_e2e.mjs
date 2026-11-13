@@ -1,5 +1,5 @@
 // Task 540 — real-browser E2E (default :7788; pass a base URL for production).
-//   A family tags (data-v=40 / ?v=46 ×4 / CHIP_V 44 / regex 41 / manifest 1.9.354 /
+//   A family tags (data-v=40 / ?v=47 ×4 / CHIP_V 44 / regex 41 / manifest 1.9.355 /
 //     configure ?v=542 ×2 / html pin) + the Task-540 bytes (no-anim law, TWO Border colorCtls)
 //   B the category-row law the owner ordered with the screenshot ("Revert back the changes for
 //     the badge categories only, and remove this boarder with white circled not another, and
@@ -50,21 +50,21 @@ const errs = [];
   const [chip, regex, cat, manifest, confHtml, confJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=46').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=47').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
     fetch(BASE + '/public/configure.js?v=293').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="46"', chip.includes('data-v="46"'));
-  t('A2 /chip/ asset tags ?v=46 ×4', (chip.match(/\?v=46/g) || []).length === 4, (chip.match(/\?v=46/g) || []).length);
-  t('A3 regex.html data-v="46" + style?v=46 (regex.js v=27 / bridge v=46 family-wide)',
-    regex.includes('data-v="46"') && regex.includes('style.css?v=46') && regex.includes('regex.js?v=27') && regex.includes('embed-bridge.js?v=46'));
-  t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "46"'));
-  t('A5 manifest 1.9.354', manifest.version === '1.9.354', manifest.version);
+  t('A1 /chip/ rides data-v="47"', chip.includes('data-v="47"'));
+  t('A2 /chip/ asset tags ?v=47 ×4', (chip.match(/\?v=47/g) || []).length === 4, (chip.match(/\?v=47/g) || []).length);
+  t('A3 regex.html data-v="47" + style?v=47 (regex.js v=27 / bridge v=47 family-wide)',
+    regex.includes('data-v="47"') && regex.includes('style.css?v=47') && regex.includes('regex.js?v=27') && regex.includes('embed-bridge.js?v=47'));
+  t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "47"'));
+  t('A5 manifest 1.9.355', manifest.version === '1.9.355', manifest.version);
   t('A6 configure.js rides ?v=542 chip busters ×2', (confJs.match(/\?v=542/g) || []).length === 2, (confJs.match(/\?v=542/g) || []).length);
   t('A7 the served /configure keeps the content-sha tag law', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
-  const appJs = await fetch(BASE + '/chip/app.js?v=46').then((r) => r.text());
-  const cssJs = await fetch(BASE + '/chip/style.css?v=46').then((r) => r.text());
+  const appJs = await fetch(BASE + '/chip/app.js?v=47').then((r) => r.text());
+  const cssJs = await fetch(BASE + '/chip/style.css?v=47').then((r) => r.text());
   t('A8 app.js serves the Task-540 no-anim switch law (buildXedBox(b, opts) + noAnim + in-place swap)',
     appJs.includes('buildXedBox(b, opts = {})') && appJs.includes("opts.noAnim") && appJs.includes('buildXedBox(nb, { noAnim: true })') && appJs.includes('replaceChildren(built.box)'));
   t('A9 exactly TWO colorCtl(\'Border\') in app.js (the category row RESTORED + the Style-tab global row)',

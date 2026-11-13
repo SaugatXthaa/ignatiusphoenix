@@ -1,6 +1,6 @@
 // Task 557 — the laws verifier for the owner's three speed/label orders + the completed
 // Task-555 login law. Every check rides a REAL browser against the REAL server.
-//   §A served-bytes pins (cache family v=46, configure ?v=298, VERSION 1.9.354, markers)
+//   §A served-bytes pins (cache family v=47, configure ?v=298, VERSION 1.9.355, markers)
 //   §B EXPORT opens fast at phone-class CPU (4x) with a real 221-filter/550KB pack —
 //      the pre-fix long task was ~600ms; the law: the tab-switch long task < 200ms
 //      AND the preview is bounded while Download carries the FULL pack (byte-checked)
@@ -94,17 +94,17 @@ const PACK = JSON.stringify({
   const [chipHtml, regex, cat, manifest, confHtml, appJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=46').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=47').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
-    fetch(BASE + '/chip/app.js?v=46').then((r) => r.text()),
+    fetch(BASE + '/chip/app.js?v=47').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="46"', chipHtml.includes('data-v="46"'));
-  t('A2 /chip/ asset tags ?v=46 ×4', (chipHtml.match(/\?v=46/g) || []).length === 4, (chipHtml.match(/\?v=46/g) || []).length);
-  t('A3 regex.html data-v="46" + style?v=46 + bridge?v=46 (regex.js?v=27 stands)',
-    regex.includes('data-v="46"') && regex.includes('style.css?v=46') && regex.includes('embed-bridge.js?v=46') && regex.includes('regex.js?v=27'));
-  t('A4 catalog.js CHIP_V "45"', cat.includes('window.CHIP_V = "46"'));
-  t('A5 manifest 1.9.354', manifest.version === '1.9.354', manifest.version);
+  t('A1 /chip/ rides data-v="47"', chipHtml.includes('data-v="47"'));
+  t('A2 /chip/ asset tags ?v=47 ×4', (chipHtml.match(/\?v=47/g) || []).length === 4, (chipHtml.match(/\?v=47/g) || []).length);
+  t('A3 regex.html data-v="47" + style?v=47 + bridge?v=47 (regex.js?v=27 stands)',
+    regex.includes('data-v="47"') && regex.includes('style.css?v=47') && regex.includes('embed-bridge.js?v=47') && regex.includes('regex.js?v=27'));
+  t('A4 catalog.js CHIP_V "45"', cat.includes('window.CHIP_V = "47"'));
+  t('A5 manifest 1.9.355', manifest.version === '1.9.355', manifest.version);
   t('A6 /configure serves the ?v=298 configure.js pin', /configure\.js\?v=[0-9a-f]{8,}|configure\.js\?v=298/.test(confHtml), (confHtml.match(/configure\.js\?v=[^"]+/) || [])[0]);
   t('A7 app.js: the bounded-preview law + exportFull consumers are live',
     appJs.includes('EXPORT_PREVIEW_CAP') && appJs.includes('exportFull') && !/copyText\(\$\('#out'\)\.value\)/.test(appJs) && !/Blob\(\[\$\('#out'\)\.value\]/.test(appJs) && !/content: \$\('#out'\)\.value/.test(appJs));

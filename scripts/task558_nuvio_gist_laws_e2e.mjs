@@ -1,6 +1,6 @@
 // Task 558 — the laws verifier for the owner's Nuvio-export / gist-remember / preset-glow
 // batch. Every check rides a REAL browser against the REAL server (local build).
-//   §A served-bytes pins (cache family v=46, regex.js v=27, VERSION 1.9.354, code markers)
+//   §A served-bytes pins (cache family v=47, regex.js v=27, VERSION 1.9.355, code markers)
 //   §B the owner's exact flow on the standalone chip: legacy chip:gist removal, the REAL
 //      PhoenixX pack import (the "n.standardSelectors" crash repro) → all 7 starter packs,
 //      the .preset.on persistence, the Nuvio law (EVERY exported filter carries imageURL),
@@ -49,25 +49,25 @@ try {
 const [chipHtml, regexHtml, cat, manifest, appJs, styleCss, indexSrc, storeSrc] = await Promise.all([
   fetch(BASE + '/chip/').then((r) => r.text()),
   fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=46').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=47').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/chip/app.js?v=46').then((r) => r.text()),
-  fetch(BASE + '/chip/style.css?v=46').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=47').then((r) => r.text()),
+  fetch(BASE + '/chip/style.css?v=47').then((r) => r.text()),
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
   readFileSync(new URL('../src/utils/userStore.cjs', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="46"', chipHtml.includes('data-v="46"'));
-t('A2 /chip/ asset tags ?v=46 ×4', (chipHtml.match(/\?v=46/g) || []).length === 4, (chipHtml.match(/\?v=46/g) || []).length);
-t('A3 regex.html data-v="46" + style/bridge ?v=46 + regex.js?v=27',
-  regexHtml.includes('data-v="46"') && regexHtml.includes('style.css?v=46') && regexHtml.includes('embed-bridge.js?v=46') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "46"'));
-t('A5 manifest 1.9.354', manifest.version === '1.9.354', manifest.version);
+t('A1 /chip/ rides data-v="47"', chipHtml.includes('data-v="47"'));
+t('A2 /chip/ asset tags ?v=47 ×4', (chipHtml.match(/\?v=47/g) || []).length === 4, (chipHtml.match(/\?v=47/g) || []).length);
+t('A3 regex.html data-v="47" + style/bridge ?v=47 + regex.js?v=27',
+  regexHtml.includes('data-v="47"') && regexHtml.includes('style.css?v=47') && regexHtml.includes('embed-bridge.js?v=47') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "47"'));
+t('A5 manifest 1.9.355', manifest.version === '1.9.355', manifest.version);
 t('A6 app.js: the Nuvio law — imageURL is ALWAYS emitted (the no-key drop is gone)',
   appJs.includes('f.imageURL = exportImg(b);') && !/if \(u\) f\.imageURL/.test(appJs));
 t('A7 app.js: the gist bookkeeping is session memory (no chip:gist writes, legacy key removed at boot)',
   appJs.includes('let gistSession = null') && appJs.includes("localStorage.removeItem('chip:gist')") && !appJs.includes("lsSet('chip:gist'"));
-t('A8 app.js: the label is "Update Gist" and the rename is atomic (legacy file deleted in the PATCH)',
-  appJs.includes("'Update Gist'") && !appJs.includes('(new link)') && /files\['chip-badges\.json'\] = null/.test(appJs));
+t('A8 app.js: the label is "Update Gist" and the rename is PATCH-only (the Task-559 law: the CREATE body must NOT carry the null entry — GitHub 422s it on POST)',
+  appJs.includes("'Update Gist'") && !appJs.includes('(new link)') && /const patchFiles = \{ \.\.\.files, 'chip-badges\.json': null \};/.test(appJs) && /public: true, files \}\)/.test(appJs));
 t('A9 app.js: the starter-pack .on law (render + apply + normalize + honest clears)',
   appJs.includes("'preset pack' + (S.pack === pk.key ? ' on' : '')") && appJs.includes('S.pack = pk.key') &&
   appJs.includes('C.packs.some(pk => pk.key === s.pack)') && appJs.includes('S.pack = null; // Task 558'));
@@ -92,7 +92,7 @@ t('A12 regex.js: the preset marker rides the state (render .on, save, load)',
 t('A13 userStore: the encrypted remember (enc column, encryptText save, decrypt-on-status, password-change kill, forget clears enc)',
   storeSrc.includes('gist_token_enc') && storeSrc.includes('try { enc = encryptText(String(token)); }') &&
   storeSrc.includes('token = decryptText(row.gist_token_enc)') && storeSrc.includes('gist_token_enc = NULL, gist_token_hash = NULL, gist_token_fp = NULL'));
-t('A14 src/index.js carries the Task-558 record', (indexSrc.match(/Task 558/g) || []).length >= 2);
+t('A14 src/index.js carries the Task-558 record in the chain (the head is now Task 559)', (indexSrc.match(/Task 558/g) || []).length >= 1 && (indexSrc.match(/Task 559/g) || []).length >= 1);
 
 /* ════ §B the standalone chip, the owner's exact flow ════ */
 {
@@ -158,8 +158,8 @@ t('A14 src/index.js carries the Task-558 record', (indexSrc.match(/Task 558/g) |
   await sleep(2500);
   let body = null;
   try { body = JSON.parse(gistReq.body); } catch { /* below */ }
-  t('B8 the publish POSTS a new gist with the PhoeniX file (no remembered gist on a fresh session)',
-    !!body && !!body.files['PhoeniX-badges.json'] && body.files['chip-badges.json'] === null && body.description === 'PhoeniX Stream Badge pack for Nuvio',
+  t('B8 the publish CREATE body carries the PhoeniX file and NO null entry (Task-559: null file entries are PATCH-only — GitHub 422s them on POST)',
+    !!body && !!body.files['PhoeniX-badges.json'] && !('chip-badges.json' in body.files) && body.description === 'PhoeniX Stream Badge pack for Nuvio',
     gistReq ? Object.keys(body?.files || {}).join(',') : 'no request');
   t('B9 the gist body carries the FULL pack (every filter, not the preview)', !!body && (() => {
     try { const p = JSON.parse(body.files['PhoeniX-badges.json'].content); return p.filters.length > 200 && p.filters.every((f) => 'imageURL' in f); } catch { return false; }

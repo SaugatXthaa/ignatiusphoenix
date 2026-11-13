@@ -232,11 +232,19 @@ input[type=range]{accent-color:var(--white);width:100%;margin:0;height:18px}
    the token input wraps in a relative row so the eye button sits INSIDE the field, exactly
    like the dashboard's login/password eye (absolute right, vertically centred). */
 .tokwrap{position:relative;margin-top:2px}
-.tokwrap input{width:100%;padding-right:40px}
-.tokwrap .eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--dim-e);cursor:pointer;display:flex;align-items:center;padding:4px;border-radius:6px}
-.tokwrap .eye:hover{color:var(--text)}
+.tokwrap input{width:100%;padding-right:44px}
+/* Task 559 (owner: "make it more visible for eye icon when its off, when on its visible
+   but when off its not visible"): the eye rode --dim-e (#9a9aa0, the pack-description gray)
+   at 16px with no surface — on the dark input it read as nothing at all, so the OFF state
+   looked like the button was missing. The eye is now a real control in both states: bright
+   icon on a subtle panel pill, 18px glyph, and a pressed (token visible) state in white so
+   ON vs OFF is tellable at a glance. */
+.tokwrap .eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:var(--panel2);border:1px solid var(--line);color:var(--white);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:5px;border-radius:6px!important}
+.tokwrap .eye:hover{border-color:var(--line2);color:var(--white)}
+.tokwrap .eye:active{background:var(--line)}
+.tokwrap .eye[aria-pressed="true"]{background:var(--white);border-color:var(--white);color:var(--ink)}
 .tokwrap .eye:focus-visible{outline:1px solid var(--white);outline-offset:1px}
-.tokwrap .eye svg{display:block}
+.tokwrap .eye svg{display:block;width:18px;height:18px}
 
 /* Task 514: delete-with-confirmation dialog — the SAME remove-with-confirmation option the
    formatter's saved formats use (backdrop + alertdialog, Delete first, Cancel last, backdrop
