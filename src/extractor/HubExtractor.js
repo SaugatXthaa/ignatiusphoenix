@@ -23,8 +23,14 @@ function _curlRedirectTarget(u) {
   // dials it, and the adopted %{redirect_url} Location is name-policy
   // re-checked before it leaves this resolver (refusal → '' = the existing
   // failure return; caller skips the instant branch).
+  // Task 550 (audit-cf-run15 F2, confirmed-low hubextractor-curl-peek-url-
+  // globbing): `-g` first in the argv — this peek builds its OWN curl argv
+  // (independent of cf-fetch's builder), so it carried the same default
+  // URL-globbing: {} / [] in the upstream-derived instant-token URL would
+  // expand into multiple dials after the entry policy validated the raw
+  // spelling. One literal HEAD peek at the exact policy-checked URL.
   return assertPublicProbeHop(u).then((parsed) => new Promise((resolve) => {
-    execFile('curl', ['-s', '-o', '/dev/null', '-w', '%{redirect_url}', '-I', '--max-time', '12', '--proto', '=http,https', '-A',
+    execFile('curl', ['-g', '-s', '-o', '/dev/null', '-w', '%{redirect_url}', '-I', '--max-time', '12', '--proto', '=http,https', '-A',
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', '--', parsed.href],
       { encoding: 'utf8', timeout: 15000, maxBuffer: 64 * 1024 }, (e, stdout) => {
         const loc = e ? '' : String(stdout || '').trim();

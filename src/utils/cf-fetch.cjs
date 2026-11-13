@@ -62,7 +62,13 @@ function curlArgsFor(url, opts = {}) {
   // could read local files or hit gopher SSRF through this helper. The `--`
   // end-of-options terminator stops a URL beginning with `-` from being
   // parsed as curl flags (it is always the LAST argv element).
-  const args = ['-sL', '--max-time', String(maxTimeSec), '--compressed', '--proto', '=http,https', '--proto-redir', '=http,https', '-H', `User-Agent: ${userAgent}`];
+  // Task 550 (audit-cf-run15 F1, confirmed-low cf-fetch-curl-url-globbing):
+  // `-g` (--globoff) joins the base args — curl's default URL globbing expands
+  // {} / [] in the URL into MULTIPLE dials AFTER the entry policy validated the
+  // pre-expansion spelling (measured: one argv "file[1-2].mkv" dialed twice).
+  // The URL is opaque data: exactly one dial to the exact policy-checked
+  // spelling, whatever characters it carries. No consumer relies on globbing.
+  const args = ['-sgL', '--max-time', String(maxTimeSec), '--compressed', '--proto', '=http,https', '--proto-redir', '=http,https', '-H', `User-Agent: ${userAgent}`];
   for (const [k, v] of Object.entries(headers)) {
     if (String(k).toLowerCase() === 'user-agent') continue;
     // Task 394 (audit-cf-run1 defense-in-depth: cf-fetch-header-crlf): the

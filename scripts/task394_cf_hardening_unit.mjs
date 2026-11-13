@@ -72,6 +72,13 @@ console.log('§2 static pins (streamGate + cf-fetch + gitignore)');
   const cf = fs.readFileSync(path.join(ROOT, 'src/utils/cf-fetch.cjs'), 'utf8');
   t('cf-fetch strips CR/LF/NUL from header names', cf.includes("String(k).replace(/[\\r\\n\\0]+/g, '')"));
   t('cf-fetch strips CR/LF/NUL from header values', cf.includes("String(v).replace(/[\\r\\n\\0]+/g, ' ')"));
+  // Task 550 (audit-cf-run15 F1): curl must run with --globoff — upstream URLs
+  // are opaque data, never glob patterns (measured: file[1-2].mkv dialed twice
+  // without -g).
+  t('cf-fetch curls with globoff (-sgL) so upstream URLs are never glob-expanded', cf.includes("['-sgL',"));
+  const hubSrc = fs.readFileSync(path.join(ROOT, 'src/extractor/HubExtractor.js'), 'utf8');
+  t('HubExtractor peek curls with -g (Task 550 F2: independent argv, same glob class)',
+    hubSrc.includes("execFile('curl', ['-g', '-s'"));
 
   const gi = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8');
   t('.gitignore carries the secrets shape-classes', /\.env\*/.test(gi) && /secrets\*?\.env/.test(gi) && /\*\.jwt/.test(gi) && /!\.env\.example/.test(gi));
