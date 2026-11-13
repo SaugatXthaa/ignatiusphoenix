@@ -9304,7 +9304,21 @@ function App() {
       if (pb) {
         const fromDb = typeof config.badge_pack === "string" && config.badge_pack.startsWith("{") ? config.badge_pack : null;
         if (fromDb) {
-          if (pb.committed !== fromDb) { pb.committed = fromDb; pb.staged = null; }
+          if (pb.committed !== fromDb) {
+            pb.committed = fromDb; pb.staged = null;
+            // Task 557: the prewarm law mounts the chip embed at the dashboard's FIRST tick —
+            // often BEFORE this restore lands (a manual login on a fresh device: the chip
+            // booted factory defaults and never re-read `committed`). Tell the live embed to
+            // re-read now, so the owner's Task-555 law ("after login show the configured
+            // settings and options in stream badge as well") holds on EVERY login path, not
+            // only when the boot race happens to win. The chip re-reads committed (staged
+            // edits die with the restore — the same law every other section follows).
+            try {
+              for (const fr of document.querySelectorAll(".badges-embed-host iframe")) {
+                try { fr?.contentWindow?.postMessage({ type: "phoenix-badge-pack-reset" }, window.location.origin); } catch { /* frame not ready */ }
+              }
+            } catch { /* no embed mounted — the chip boots with the seed when it mounts */ }
+          }
           try { window.localStorage.removeItem("chip:v1"); } catch (e) { /* storage unavailable */ }
         } else if (!pb.committed) {
           try {

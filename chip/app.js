@@ -85,6 +85,12 @@ function normalize(s) {
      boot and the error banner ate the app instead of the honest defaults. unpackSetup
      already guards this for the file path; the localStorage/parent paths now do too. */
   if (typeof s.titles !== 'string' || !s.titles.trim()) s.titles = C.samples.join('\n');
+  /* Task 557 heal (found live by the task556 legacy-pack probe): a q-less pack (a hand-built
+     fixture, an older save) landed S.q undefined and renderCatalog's S.q.trim() threw at
+     boot — the error banner ate the app. Same doctrine as the titles heal above: a
+     JSON-valid pack heals to honest defaults, never eats the editor. sel rides along. */
+  if (typeof s.q !== 'string') s.q = '';
+  if (s.sel === undefined) s.sel = null;
   if (!Array.isArray(s.deletedGroups)) s.deletedGroups = []; // Task 516: additive — slide-deleted catalogues stay deleted
   else s.deletedGroups = s.deletedGroups.filter(x => typeof x === 'string');
   /* Task 541 bug hunt: the degenerate `groups: []` pack used to resurrect colourless
@@ -536,44 +542,14 @@ function renderGlobal() { // the "Apply to every category" row — shows the fir
     styleSel(first.style, v => { set('style')(v); adoptAll('style'); renderCatalog(); }));
 }
 
-function renderCatalog() {
-  const root = $('#catalog'); root.replaceChildren();
-  const q = S.q.trim().toLowerCase();
-  const total = S.badges.length, on = S.badges.filter(b => b.on).length;
-  $('#count').textContent = `${on} of ${total} on.`;
-  S.groups.forEach((g, gi) => {
-    const all = S.badges.filter(b => b.g === g.id);
-    const list = q ? all.filter(b => (b.n + ' ' + b.id).toLowerCase().includes(q)) : all;
-    if (q && !list.length) return;
-    const open = q ? true : g.open;
-    const onN = all.filter(b => b.on).length;
-    // Task 514: the ✎ on a CATEGORY renames it (the ✎ on a ROW still edits the badge). The
-    // rename row replaces the toggle while active and survives unrelated re-renders.
-    const toggle = renameId === g.id ? renameRow(g)
-      : el('button', { className: 'grp-toggle', type: 'button', 'aria-expanded': String(open), onclick: () => { g.open = !g.open; renderCatalog(); save(); } },
-        el('span', { className: 'car' }, open ? '▾' : '▸'), g.name, el('span', { className: 'n' }, `${onN}/${all.length}`));
-    const head = el('div', { className: 'grp-head' },
-      toggle,
-      el('button', { className: 'sq', type: 'button', title: 'Turn category on', textContent: '+', onclick: () => { all.forEach(b => b.on = true); afterToggle(); } }),
-      el('button', { className: 'sq', type: 'button', title: 'Turn category off', textContent: '−', onclick: () => { all.forEach(b => b.on = false); afterToggle(); } }),
-      el('button', { className: 'sq', type: 'button', title: 'Move category up', textContent: '↑', disabled: gi === 0, onclick: () => { swap(S.groups, gi, gi - 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
-      el('button', { className: 'sq', type: 'button', title: 'Move category down', textContent: '↓', disabled: gi === S.groups.length - 1, onclick: () => { swap(S.groups, gi, gi + 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
-      el('button', { className: 'sq', type: 'button', title: 'Rename category', 'aria-label': 'Rename category ' + g.name, textContent: '✎', onclick: () => { renameId = g.id; renderCatalog(); } }));
-    const sec = el('div', { className: 'grp', 'data-gid': g.id });
-    // Task 516 (owner: "add this slide to delete feature from right to left only for
-    // categories options with confirm delete option to delete it"): the card is a two-layer
-    // slide unit — the red Delete panel sits BEHIND, the content slides left over it.
-    const delPanel = el('div', { className: 'grp-del' },
-      el('button', { className: 'btn danger', type: 'button', textContent: 'Delete', 'aria-label': 'Delete category ' + g.name,
-        onclick: () => confirmDialog({
-          title: 'Delete category?',
-          copy: `"${g.name}" and its ${all.length} badge${all.length === 1 ? '' : 's'} will be removed from your badge pack. This cannot be undone.`,
-          action: 'Delete', btn: delPanel, fn: () => delGroup(g),
-        }) }));
-    const inner = el('div', { className: 'grp-inner' }, head);
-    sec.append(delPanel, inner);
-    attachSwipe(inner); // AFTER the append — the swipe needs the .grp ancestor to exist
-    if (open) {
+/* Task 557 (owner: "when colapsing or expanding the colapsed or expanded for the categories
+   in badges tabs it takes too long fix it also and make it quicker without breaking
+   anything"): the open-category body builder — EXTRACTED byte-identical from renderCatalog
+   so the collapse/expand toggle below can mount/unmount ONE category's body instead of
+   rebuilding the whole catalog DOM (at the owner's 267-badge pack every toggle re-created
+   every open category's rows and re-decoded every badge image). renderCatalog still calls
+   this for every open group; the rows/pickers/handlers are unchanged. */
+function buildGroupBody(g, all, list, q) {
       /* Task 535 (owner: "fix this FILL in a category in badges sections is not working, which
          ever color i choose its not changing fix it and make it work and adopt all colors that
          users chooses and use for all categories without breaking anything") — MEASURED live
@@ -628,8 +604,61 @@ function renderCatalog() {
           el('button', { className: 'sq' + (S.sel === b.id ? ' on' : ''), type: 'button', title: 'Edit', textContent: '✎', onclick: e => { S.sel = b.id; renderCatalog(); save(); openBadgeEditor(b, e.currentTarget); } }),
           el('button', { className: 'sq sq-del', type: 'button', title: 'Delete badge', 'aria-label': 'Delete ' + b.n, textContent: '✕', onclick: e => confirmDelete(b.n, e.currentTarget, () => delBadge(b)) })));
       }
-      inner.append(el('div', { className: 'grp-body' }, gs, rows));
-    }
+      return el('div', { className: 'grp-body' }, gs, rows);
+}
+function renderCatalog() {
+  const root = $('#catalog'); root.replaceChildren();
+  const q = S.q.trim().toLowerCase();
+  const total = S.badges.length, on = S.badges.filter(b => b.on).length;
+  $('#count').textContent = `${on} of ${total} on.`;
+  S.groups.forEach((g, gi) => {
+    const all = S.badges.filter(b => b.g === g.id);
+    const list = q ? all.filter(b => (b.n + ' ' + b.id).toLowerCase().includes(q)) : all;
+    if (q && !list.length) return;
+    const open = q ? true : g.open;
+    const onN = all.filter(b => b.on).length;
+    // Task 514: the ✎ on a CATEGORY renames it (the ✎ on a ROW still edits the badge). The
+    // rename row replaces the toggle while active and survives unrelated re-renders.
+    const toggle = renameId === g.id ? renameRow(g)
+      : el('button', { className: 'grp-toggle', type: 'button', 'aria-expanded': String(open), onclick: () => {
+          /* Task 557: MEASURED — the old path rebuilt the WHOLE catalog DOM on every toggle
+             (renderCatalog; the owner's pack paid a full re-render + image re-decode per tap).
+             The toggle now mounts/unmounts THIS category's body only and flips the caret in
+             place. The full render stays for every path that genuinely rebuilds the tree
+             (search mode, +/−/move/rename, the editor) — g.open remains the one source of
+             truth, so a later full renderCatalog lands byte-identically. */
+          g.open = !g.open;
+          if (q) { renderCatalog(); save(); return; } // the search-filtered tree rebuilds
+          const body = inner.querySelector('.grp-body');
+          if (g.open) { if (!body) inner.append(buildGroupBody(g, all, all, '')); }
+          else if (body) body.remove();
+          const car = toggle.querySelector('.car'); if (car) car.textContent = g.open ? '▾' : '▸';
+          toggle.setAttribute('aria-expanded', String(g.open));
+          save();
+        } },
+        el('span', { className: 'car' }, open ? '▾' : '▸'), g.name, el('span', { className: 'n' }, `${onN}/${all.length}`));
+    const head = el('div', { className: 'grp-head' },
+      toggle,
+      el('button', { className: 'sq', type: 'button', title: 'Turn category on', textContent: '+', onclick: () => { all.forEach(b => b.on = true); afterToggle(); } }),
+      el('button', { className: 'sq', type: 'button', title: 'Turn category off', textContent: '−', onclick: () => { all.forEach(b => b.on = false); afterToggle(); } }),
+      el('button', { className: 'sq', type: 'button', title: 'Move category up', textContent: '↑', disabled: gi === 0, onclick: () => { swap(S.groups, gi, gi - 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
+      el('button', { className: 'sq', type: 'button', title: 'Move category down', textContent: '↓', disabled: gi === S.groups.length - 1, onclick: () => { swap(S.groups, gi, gi + 1); renderCatalog(); renderPreview(); renderExport(); save(); } }),
+      el('button', { className: 'sq', type: 'button', title: 'Rename category', 'aria-label': 'Rename category ' + g.name, textContent: '✎', onclick: () => { renameId = g.id; renderCatalog(); } }));
+    const sec = el('div', { className: 'grp', 'data-gid': g.id });
+    // Task 516 (owner: "add this slide to delete feature from right to left only for
+    // categories options with confirm delete option to delete it"): the card is a two-layer
+    // slide unit — the red Delete panel sits BEHIND, the content slides left over it.
+    const delPanel = el('div', { className: 'grp-del' },
+      el('button', { className: 'btn danger', type: 'button', textContent: 'Delete', 'aria-label': 'Delete category ' + g.name,
+        onclick: () => confirmDialog({
+          title: 'Delete category?',
+          copy: `"${g.name}" and its ${all.length} badge${all.length === 1 ? '' : 's'} will be removed from your badge pack. This cannot be undone.`,
+          action: 'Delete', btn: delPanel, fn: () => delGroup(g),
+        }) }));
+    const inner = el('div', { className: 'grp-inner' }, head);
+    sec.append(delPanel, inner);
+    attachSwipe(inner); // AFTER the append — the swipe needs the .grp ancestor to exist
+    if (open) inner.append(buildGroupBody(g, all, list, q)); // Task 557: the body builder lives in buildGroupBody() above
     root.append(sec);
   });
   if (!root.children.length) root.append(el('div', { className: 'empty' }, 'Nothing matches that search.'));
@@ -1547,6 +1576,11 @@ function renderCoverage(box, lines, list) {
     el('div', { className: 'cwrap' }, unused.map(b => chip(b))));
   box.append(d);
 }
+/* Task 557: the FULL export JSON lives here (renderExport refreshes it every pass);
+   #out only shows a bounded preview of it — see the Task-557 note in renderExport. */
+const EXPORT_PREVIEW_CAP = 50000;
+let exportFull = '';
+
 function renderPreview() {
   const box = $('#cards'); box.replaceChildren();
   const lines = S.titles.split('\n').map(x => x.trim()).filter(Boolean);
@@ -1562,9 +1596,21 @@ function renderPreview() {
 
 function renderExport() {
   const pack = build();
-  $('#out').value = JSON.stringify(pack, null, 2);
+  /* Task 557 (owner: "when moving from any tabs to export it takes too long to open export
+     tabs, fix it to make it quicker"): MEASURED live at phone-class CPU (4x throttle, the
+     owner's real 221-filter/571KB pack) — the 571KB JSON cost ~5ms to stringify and ~1ms
+     to assign, but UNHIDING the export section laid out the giant textarea for ~490ms of
+     frozen main thread on every tab open. THE FIX: the #out textarea shows a bounded
+     PREVIEW (the first EXPORT_PREVIEW_CAP chars + an honest note) while every consumer
+     that needs the whole pack — Copy JSON, Download, the gist push, the share-link
+     snapshot and the staleness check — reads exportFull (the FULL string, refreshed here
+     on every render). Packs under the cap render byte-identically to before. */
+  exportFull = JSON.stringify(pack, null, 2);
+  $('#out').value = exportFull.length > EXPORT_PREVIEW_CAP
+    ? exportFull.slice(0, EXPORT_PREVIEW_CAP) + '\n… (truncated preview — the full ' + Math.round(exportFull.length / 1024) + ' KB pack rides Copy JSON, Download and the gist push)'
+    : exportFull;
   const un = $('#url-note'); if (un && !$('#url-box').hidden) {
-    const stale = urlFor && urlFor !== $('#out').value;
+    const stale = urlFor && urlFor !== exportFull;
     $('#url-box').classList.toggle('stale', !!stale);
     un.dataset.stale = stale ? '1' : '';
     const base = un.textContent.replace(/ ⚠.*$/, '');
@@ -1591,10 +1637,10 @@ function renderExport() {
   const ab = $('#art-box'); ab.hidden = !(S.mode === 'image' && S.theme === 'custom');
   $('#embed').checked = embedOn(); $('#embed').disabled = S.tone !== 'color';
   if (!ab.hidden) {
-    if (embedOn()) add(true, `Images are embedded in the JSON (about ${Math.round($('#out').value.length / 1024)} KB), so nothing needs hosting. If badges show empty in Nuvio, untick Embed and use the ZIP.`, true);
+    if (embedOn()) add(true, `Images are embedded in the JSON (about ${Math.round(exportFull.length / 1024)} KB), so nothing needs hosting. If badges show empty in Nuvio, untick Embed and use the ZIP.`, true);
     else add(true, `Upload the artwork ZIP so the files are reachable at ${baseUrl()}custom/`, true);
   }
-  if (S.mode === 'image' && S.theme !== 'custom' && S.tone !== 'color') add(true, `Recolored images are embedded in the JSON (about ${Math.round($('#out').value.length / 1024)} KB), so nothing needs hosting.`, true);
+  if (S.mode === 'image' && S.theme !== 'custom' && S.tone !== 'color') add(true, `Recolored images are embedded in the JSON (about ${Math.round(exportFull.length / 1024)} KB), so nothing needs hosting.`, true);
   else if (S.mode === 'image' && !(S.theme === 'custom' && embedOn())) {
     const u = baseUrl();
     if (/^(file:|https?:\/\/(localhost|127\.|192\.168\.|10\.))/i.test(u)) add(false, 'Image badges point at a local address. Deploy the site (or set "Hosted at") before importing into Nuvio.');
@@ -2039,6 +2085,21 @@ addEventListener('message', e => {
   if (e.data && e.data.type === 'phoenix-badge-token-status') {
     tokenStatus().then(renderRemembered).catch(() => {});
   }
+  // Task 557: the parent re-seeded the committed pack (login / restore / activation) AFTER
+  // this embed booted. The prewarm law mounts the chip at the dashboard's FIRST tick —
+  // before a manual login ever lands — so the chip read the OLD committed (factory
+  // defaults on a fresh device) and never re-read it: the owner's "after login show the
+  // configured settings and options in stream badge as well" law silently missed the
+  // manual-login path (measured live). The nudge re-reads + re-renders. The restore law
+  // applies unchanged: restored bytes win over this session's staged edits, so NO save()
+  // here — the pack lands as committed, exactly like every other section on login.
+  if (e.data && e.data.type === 'phoenix-badge-pack-reset' && EMBED) {
+    S = load();
+    artKey = JSON.stringify(S.design); artCache.clear(); dUriCache.clear();
+    $('#titles').value = S.titles; S.q = ''; $('#search').value = ''; // Task 557: the restore lands like a fresh boot (the useSetup law)
+    $('#nround').checked = !!S.nround; $('#cards').classList.toggle('nround', !!S.nround);
+    updateUrlUI(); renderAll();
+  }
 });
 async function tokenStatus() {
   const res = await tokenRpc({ action: 'status' });
@@ -2067,8 +2128,9 @@ function renderRemembered(res) {
   } else line.hidden = true;
 }
 
+/* Task 557: the share-link snapshot rides exportFull — the FULL pack, never the preview */
 function showUrl(url, note) {
-  urlFor = $('#out').value; $('#url-out').value = url; $('#url-box').hidden = false;
+  urlFor = exportFull; $('#url-out').value = url; $('#url-box').hidden = false;
   $('#url-note').textContent = note; renderExport(); $('#url-out').select();
 }
 function updateUrlUI() {
@@ -2090,12 +2152,17 @@ async function publishGist() {
   // chip:token remember is gone). Remembering = the parent stores a salted hash
   // of the token on the logged-in account, exactly like the account password.
   const hdr = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' };
-  const files = { 'chip-badges.json': { content: $('#out').value } };
+  /* Task 557 (owner: "when user push to github the gist use PhoeniX label not chip"): the
+     gist file + description carry the PhoeniX name now. The raw URL below is built from
+     the same file name, so the link the owner pastes into Nuvio keeps matching. Nothing
+     server-side keys on the file name (measured: zero repo references outside this push).
+     Task 557: the content rides exportFull — the FULL pack, never the bounded preview. */
+  const files = { 'PhoeniX-badges.json': { content: exportFull } };
   let g = gistInfo(), r;
   msg('Publishing to GitHub…');
   try {
     if (g) { r = await tfetch('https://api.github.com/gists/' + g.id, { method: 'PATCH', headers: hdr, body: JSON.stringify({ files }) }); if (r.status === 404) g = null; }
-    if (!g) r = await tfetch('https://api.github.com/gists', { method: 'POST', headers: hdr, body: JSON.stringify({ description: 'Stream Badge pack for Nuvio', public: true, files }) });
+    if (!g) r = await tfetch('https://api.github.com/gists', { method: 'POST', headers: hdr, body: JSON.stringify({ description: 'PhoeniX Stream Badge pack for Nuvio', public: true, files }) });
     if (!r.ok) throw new Error(r.status === 401 ? 'GitHub rejected the token' : (r.status === 403 || r.status === 404) ? 'the token needs the "gist" permission (or GitHub is rate limiting you)' : 'GitHub replied ' + r.status);
     const j = await r.json(), login = j.owner && j.owner.login;
     if (!j.id || !login) throw new Error('unexpected reply from GitHub');
@@ -2107,14 +2174,18 @@ async function publishGist() {
       if (res && res.error === 'no-account') msg('Published. Log in to the configuration UI to remember the token on your account.', false);
     }
     const ver = j.history && j.history[0] && j.history[0].version;
-    showUrl(`https://gist.githubusercontent.com/${login}/${j.id}/raw/${ver ? ver + '/' : ''}chip-badges.json`,
+    showUrl(`https://gist.githubusercontent.com/${login}/${j.id}/raw/${ver ? ver + '/' : ''}PhoeniX-badges.json`,
       'Public Gist. This link is pinned to this exact version, so Nuvio and GitHub cannot serve an older copy. After every Update Gist the link changes: copy the new one and import it (remove the old pack in Nuvio first).');
   } catch (e) { msg('Could not publish: ' + e.message + '.', true); }
 }
 
 async function manualGist() {
-  const text = $('#out').value; let ok = false;
-  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) { const o = $('#out'); o.focus(); o.select(); try { ok = document.execCommand('copy'); } catch (e2) { /* ignore */ } }
+  const text = exportFull; let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+    /* Task 557: the execCommand fallback copies a hidden double with the FULL text —
+       #out only carries the bounded preview now, so selecting it would paste a broken pack. */
+    try { const t = el('textarea', { style: { position: 'fixed', top: '0', left: '0', opacity: '0', pointerEvents: 'none' } }); t.value = text; document.body.append(t); t.focus(); t.select(); ok = document.execCommand('copy'); t.remove(); } catch (e2) { /* ignore */ }
+  }
   /* Task 541 bug hunt: this open rides AFTER an await, so iOS/Safari often drop the transient
      user activation and silently block the tab — the old toast still promised a "new Gist
      tab" the user never got. window.open answers null when blocked: say so honestly. */
@@ -2248,7 +2319,9 @@ function toRaw(u) {
 }
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; }
-  catch (e) { const o = $('#out'); o.focus(); o.select(); try { return document.execCommand('copy'); } catch (e2) { return false; } }
+  /* Task 557: same law as manualGist — the fallback double carries the PASSED text (the
+     full pack); #out is a bounded preview and would copy a truncated pack. */
+  catch (e) { try { const o = el('textarea', { style: { position: 'fixed', top: '0', left: '0', opacity: '0', pointerEvents: 'none' } }); o.value = t; document.body.append(o); o.focus(); o.select(); const ok = document.execCommand('copy'); o.remove(); return ok; } catch (e2) { return false; } }
 }
 
 function wire() {
@@ -2342,11 +2415,11 @@ function wire() {
   // formatter section's editor/saved/preview tabs.
   document.querySelectorAll('.sub.tabs button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
   $('#titles').addEventListener('input', e => { S.titles = e.target.value; renderPreview(); renderExport(); xedRepaintStats(); save(); });
-  $('#btn-copy').addEventListener('click', async () => { flushLive(); if (!(await ensurePngs())) return; const ok = await copyText($('#out').value); msg(ok ? 'Copied the pack JSON.' : 'Copy failed. Select the text and copy it manually.', !ok); });
+  $('#btn-copy').addEventListener('click', async () => { flushLive(); if (!(await ensurePngs())) return; const ok = await copyText(exportFull); msg(ok ? 'Copied the pack JSON.' : 'Copy failed. Select the text and copy it manually.', !ok); });
   $('#btn-download').addEventListener('click', async () => {
     flushLive(); // Task 519: same rendered-export law as Copy/publish
     if (!(await ensurePngs())) return;
-    const a = el('a', { href: URL.createObjectURL(new Blob([$('#out').value], { type: 'application/json' })), download: 'stream-badge.json' });
+    const a = el('a', { href: URL.createObjectURL(new Blob([exportFull], { type: 'application/json' })), download: 'stream-badge.json' });
     document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   });
   $('#seed').addEventListener('change', e => { if (!e.target.value) return; S.design = seedDesign(e.target.value); e.target.value = ''; renderLab(); designChanged(); });
