@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="45">
+<html lang="en" data-v="46">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -39,8 +39,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=45"></script>
-<link rel="stylesheet" href="style.css?v=45">
+<script src="embed-bridge.js?v=46"></script>
+<link rel="stylesheet" href="style.css?v=46">
 </head>
 <body>
 
@@ -71,13 +71,17 @@
            a pack · Save setup · Load setup · Reset everything) with the import panel and the
            storage hint INSIDE it. Every id/handler is byte-identical (btn-import-toggle,
            btn-reset, btn-save, setup-file, import-box) — only the container changed. -->
-      <div class="lbl">Tools <span class="tagline">import · save · load · reset</span></div>
+      <div class="lbl">Tools <span class="tagline">import · save · load</span></div>
+      <!-- Task 558 (owner: "Also create its own box same like other options for reset everything
+           with same visible text so user can find that option"): the Reset everything button
+           LEFT the Tools grid — it now owns its own labelled box directly below (same .box
+           surface, same visible "Reset everything" text, plus a hint that says what it
+           resets). Same id (btn-reset), same confirm dialog — only the container moved. -->
       <div class="box tools-box">
         <div class="tools-grid">
           <button class="btn" id="btn-import-toggle" aria-expanded="false" aria-controls="import-box">Import a pack</button>
           <button class="btn" id="btn-save">Save setup</button>
           <label class="btn file">Load setup<input type="file" id="setup-file" accept=".json,application/json" hidden></label>
-          <button class="btn ghost" id="btn-reset">Reset everything</button>
         </div>
         <div id="import-box" class="box" hidden>
           <label class="lbl" for="import-text">Paste badge JSON</label>
@@ -94,6 +98,11 @@
           <p class="hint">Imported badges keep their own colors. Badges that are not in the file are switched off, and unknown ones are added as custom badges.</p>
         </div>
         <p class="hint">Everything is stored only in this browser, so clearing site data loses it. Save a file to keep a copy for any device. Your GitHub token is never part of it.</p>
+      </div>
+      <div class="lbl">Reset everything <span class="tagline">back to the factory pack</span></div>
+      <div class="box reset-box">
+        <p class="hint">Puts every badge, category, style, title and export setting back to the defaults and forgets this browser's saved setup. Your downloaded files and your GitHub Gist are not touched.</p>
+        <button class="btn ghost" id="btn-reset">Reset everything</button>
       </div>
     </section>
 
@@ -128,7 +137,6 @@
         <div id="labctl"></div>
       </div>
       <p class="hint">Designs are drawn as PNG artwork, so they switch to Image mode and need to be hosted (GitHub Pages works). Custom badges you add stay plain text.</p>
-
       <div class="lbl">Borrow images <span class="tagline">use another pack's logos</span></div>
       <div class="box" id="borrow-box">
         <!-- Task 538 (owner: "remove this credit notes and credit sections from all the badger tabs"): the borrow hint no longer promises a credit below — the credits footer is gone. -->
@@ -152,6 +160,8 @@
       </div>
       <p class="hint" id="mode-hint"></p>
 
+      <!-- Task 558: the image options (Corners / Artwork set / Hosted at) STAY in Style — the
+           owner moved ONLY the "Apply to every category" block to the Badges tab. -->
       <div id="image-opts" hidden>
         <div class="lbl">Corners</div>
         <div class="seg" id="corners" role="group" aria-label="Corners">
@@ -171,9 +181,6 @@
         </div>
         <p class="hint">Nuvio downloads each image from this address, so it must be public. Deployed on GitHub Pages, the automatic value works.</p>
       </div>
-
-      <div class="lbl">Apply to every category</div>
-      <div class="row" id="global"></div>
     </section>
 
     <section id="badges" class="sec" role="tabpanel" hidden>
@@ -193,6 +200,17 @@
         <button class="btn" id="btn-none">All off</button>
       </div>
       <p class="hint"><span id="count"></span> Use ✎ to edit a badge in the editor box that opens, ✕ to delete it (it asks first), and + ADD on a category to add your own badge. Swipe a category left to delete it. Order here is the order badges appear in.</p>
+      <!-- Task 558 (owner: "move this badge types apply to every category settings and options
+           only from style tabs to badge tabs below of badges and above of the resolution
+           categories … don't move the text badges or image badges settings and options, move
+           only the below of that options apply to all categories options"): the
+           "Apply to every category" block (the ONLY block below the Badge type / image rows
+           in Style) moved here — between the badges header/search row and the category list
+           (Resolution first). Same id (#global), same renderGlobal()/adoption handlers — a
+           DOM move only; the Badge type Text/Image segment and every image option stay in
+           Style untouched. -->
+      <div class="lbl">Apply to every category</div>
+      <div class="row" id="global"></div>
       <div id="catalog"></div>
       <!-- Task 538 (owner: "Change the label from NEW CATALOGUE to NEW CATEGORY. For our stream
            badge sections for creating new category." + "add option for paste category below of
@@ -237,7 +255,15 @@
 
       <div id="gist-box" class="box">
         <label class="lbl" for="gist-token">GitHub token</label>
-        <input id="gist-token" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_…">
+        <!-- Task 558 (owner: "also show an option of eye logo same as in login password in GitHub
+             token to check the token visibility, so user can check their token when the eye is
+             taped"): the same eye affordance the dashboard's login/password fields have — tap
+             to reveal, tap again to mask. Type-only toggle: the value never leaves the input
+             and nothing is stored either way. -->
+        <div class="tokwrap">
+          <input id="gist-token" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_…">
+          <button type="button" class="eye" id="gist-eye" aria-label="Show token" aria-pressed="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
+        </div>
         <div class="row" style="margin-top:10px">
           <a class="btn" href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Stream%20Badge" target="_blank" rel="noopener noreferrer">Create a token</a>
           <label class="row" style="gap:8px" id="gist-remember-row"><input type="checkbox" id="gist-remember"> Remember on my account</label>
@@ -315,7 +341,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=45"></script>
-<script src="app.js?v=45"></script>
+<script src="catalog.js?v=46"></script>
+<script src="app.js?v=46"></script>
 </body>
 </html>

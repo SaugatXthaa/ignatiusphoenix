@@ -56,7 +56,7 @@ let S;
 function fresh(preset = 'ash') {
   const p = PRESETS[preset];
   return {
-    v: 1, mode: 'text', theme: p.theme, preset, base: '', sel: null, q: '', tab: 'start', deletedIds: [], embed: true, urlMode: 'gist', nround: true, corners: 'round', fillStyle: 'default', colorBy: 'group', tone: 'color', mono: '#8fb4ff', accent: '#8fb4ff', design: seedDesign('clean'),
+    v: 1, mode: 'text', theme: p.theme, preset, base: '', sel: null, q: '', tab: 'start', deletedIds: [], embed: true, urlMode: 'gist', nround: true, corners: 'round', fillStyle: 'default', colorBy: 'group', tone: 'color', mono: '#8fb4ff', accent: '#8fb4ff', design: seedDesign('clean'), pack: null,
     titles: C.samples.join('\n'),
     groups: C.groups.map((g, i) => ({ id: g.id, name: g.name, ...presetFor(p, g.id, 'default'), open: i === 0 })),
     badges: C.badges.map(b => ({ ...b, base: true })),
@@ -73,6 +73,9 @@ function normalize(s) {
   if (typeof s.nround !== 'boolean') s.nround = true;
   if (s.corners !== 'sharp') s.corners = 'round';
   if (!FILL_STYLES.some(f => f[0] === s.fillStyle)) s.fillStyle = 'default';
+  /* Task 558: the applied starter pack rides the state (unknown/hand-edited values land on
+     null — no card marked, the exact pre-558 presentation). */
+  if (!C.packs.some(pk => pk.key === s.pack)) s.pack = null;
   /* upstream chip (Tone + Color by importance) — additive state, old packs land on the defaults */
   if (s.colorBy !== 'tier') s.colorBy = 'group';
   if (s.tone !== 'mono' && s.tone !== 'bw') s.tone = 'color';
@@ -315,7 +318,19 @@ function build() {
     groups.push({ borderColor: hex(toneColor(g.border)), color: hex(toneColor(g.fill)), id: g.id, isExpanded: true, name: g.name });
     for (const b of items) {
       const r = resolve(b), f = { borderColor: hex(r.border), groupId: g.id, id: b.id };
-      const u = exportImg(b); if (u) f.imageURL = u;
+      /* Task 558 (owner: "when past that gist url to nuvio it says 60 or 70 badges but doesnt
+         shows the newly added badges or configured badges … it doesnt shows that newly added
+         either 8k, hdr other which we dont have but configured"): the key was OMITTED for
+         text badges (exportImg '') and Nuvio DROPS every filter without the imageURL key —
+         measured on the owner's own pack: 241 exported, Nuvio's Fusion preview showed
+         exactly 217 = 241 − 24 (every dropped badge was one of the 24 without the key: 8K,
+         VC-1, MPEG-2, 12BIT, 8BIT, DVD, SCREENER, TELECINE, TELESYNC …). The known-good
+         PhoenixX pack the owner imports carries the key on ALL 221 filters (two as "").
+         The key is ALWAYS emitted now — '' when the badge has no image — so Nuvio keeps
+         every configured badge. Task 535's imgOff law is untouched: the URL stays in the
+         editor field and the pack carries '' (a text badge), exactly like the owner's
+         working pack. */
+      f.imageURL = exportImg(b);
       Object.assign(f, { isEnabled: true, name: b.n, pattern: b.p, tagColor: hex(r.fill), tagStyle: r.style, textColor: hex(r.text), type: 'filter' });
       filters.push(f);
     }
@@ -701,7 +716,13 @@ function scheduleCatalog() {
 }
 function renderPacks() {
   const box = $('#packs'); if (!box) return; box.replaceChildren();
-  for (const pk of C.packs) box.append(el('button', { type: 'button', className: 'preset pack', onclick: () => applyPack(pk) },
+  /* Task 558 (owner: "when user presses any of this preset it glows the blue box and auto
+     removes or disappears fix this issue"): the starter-pack cards had NO persistent
+     selected state — the tap glow was the browser's transient :focus/:active styling and
+     it vanished the moment focus moved, so no card ever stayed marked. The applied pack
+     now rides the state (S.pack, normalized) and each card carries the same .preset.on
+     law the palette cards already have. */
+  for (const pk of C.packs) box.append(el('button', { type: 'button', className: 'preset pack' + (S.pack === pk.key ? ' on' : ''), onclick: () => applyPack(pk) },
     el('span', { className: 'pname', textContent: pk.label }), el('span', { className: 'pdesc', textContent: pk.desc })));
 }
 function applyPack(pk) {
@@ -712,6 +733,8 @@ function applyPack(pk) {
     b.on = pk.all ? true : pk.rec ? !!def.get(b.id) : (ids.has(b.id) || gs.has(b.g));
     if (b.on) n++;
   }
+  S.pack = pk.key;
+  renderPacks(); // the 'on' marker moves NOW — afterToggle's renders never touch the packs grid
   afterToggle(); msg(`${pk.label}: ${n} badges on. Your own badges were not changed.`);
 }
 function afterToggle() { renderCatalog(); renderPreview(); renderExport(); save(); }
@@ -2014,6 +2037,7 @@ function importPack(data) {
   const orderSet = new Set(order);
   S.badges.forEach(b => { if (!orderSet.has(b)) b.on = false; });
   S.badges = [...order, ...S.badges.filter(b => !orderSet.has(b))]; // every ordered badge is already here first — the old re-push loop was dead (Task 519)
+  S.pack = null; // Task 558: an import IS the badge state — the starter-pack marking no longer describes it
   /* ⑦ the cleanup: a NON-catalog category that HELD badges before the import and holds none
      after (every member re-homed by the mapping above) is the debris of the old mis-imports —
      it goes. Hand-made empty categories, hand-stocked categories and catalog groups never do. */
@@ -2043,7 +2067,14 @@ async function tfetch(url, opts = {}, ms = NET_MS) {
 }
 const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* ignore */ } };
-const gistInfo = () => { try { return JSON.parse(lsGet('chip:gist') || 'null'); } catch (e) { return null; } };
+/* Task 558 (owner: "save that gist only in server database … without catching or saving
+   local browser or device"): the gist bookkeeping lives in SESSION MEMORY only now — the
+   old 'chip:gist' localStorage key is GONE. The id + login ride the server remember
+   (gist_gist_id / gist_login columns, restored by the credential-gated status call on
+   login) or the publishes of this visit; a logged-out visit that published earlier
+   sessions starts a fresh Gist — the honest cost of holding nothing in the browser. */
+let gistSession = null; // { id, login } — memory only, never persisted
+const gistInfo = () => gistSession;
 
 /* ---------- Task 516: the GitHub token NEVER lives in this browser ----------
    Old builds kept a remembered token in localStorage ('chip:token') — a plaintext
@@ -2103,12 +2134,17 @@ addEventListener('message', e => {
 });
 async function tokenStatus() {
   const res = await tokenRpc({ action: 'status' });
-  // Cross-device bonus of the server-side bookkeeping: the gist this account's
-  // badges live in is remembered WITH the hashed token, so a fresh browser can
-  // keep updating the same Gist. chip:gist holds only a gist id + login — never
-  // a secret — so keeping it in localStorage stays within the old envelope.
-  if (res && !res.error && res.remembered && res.gistId && !gistInfo()) {
-    lsSet('chip:gist', JSON.stringify({ id: res.gistId, login: res.login || '' }));
+  /* Task 558: a credential-verified status now restores the remembered token itself —
+     the chip pre-fills the input (memory only, never stored) and re-aims the gist
+     target, so a logged-in visit publishes WITHOUT re-pasting and keeps updating the
+     SAME gist. Zero browser bytes: nothing here touches localStorage. */
+  if (res && !res.error) {
+    let touched = false;
+    if (typeof res.token === 'string' && res.token) {
+      const inp = $('#gist-token'); if (inp) inp.value = res.token;
+    }
+    if (res.gistId) { gistSession = { id: res.gistId, login: res.login || '' }; touched = true; }
+    if (touched) updateUrlUI(); // the boot-time label ran BEFORE this async answer — re-aim it ("Update Gist")
   }
   return res;
 }
@@ -2121,10 +2157,15 @@ function renderRemembered(res) {
     line.hidden = false;
     // Task 517 (owner: "want the remembered-token fingerprint wording tweaked"): leads with
     // the token state, the fingerprint reads GitHub-style (····abcd) without the doubled
-    // word "token", and the sentence states plainly what a hash can and cannot do.
-    line.textContent = 'Token remembered on your account' + (res.fp ? ' (····' + res.fp + ')' : '') +
-      '. Only the salted hash is stored — the token itself cannot be recovered from it. Paste the token again to publish in a new visit.' +
-      (gi && gi.id ? ' Your pack lives in Gist ' + gi.id + '.' : '');
+    // word "token". Task 558: a restored visit says plainly that publishing needs no
+    // re-paste; a hash-only (pre-558) remember still asks for one re-paste to upgrade.
+    line.textContent = res.token
+      ? 'Token remembered on your account' + (res.fp ? ' (····' + res.fp + ')' : '') +
+        ' and restored for this visit — publish without pasting it again.' +
+        (gi && gi.id ? ' Your pack lives in Gist ' + gi.id + '.' : '')
+      : 'Token remembered on your account' + (res.fp ? ' (····' + res.fp + ')' : '') +
+        '. Only an encrypted copy is stored on the server — paste the token once to re-remember it here.' +
+        (gi && gi.id ? ' Your pack lives in Gist ' + gi.id + '.' : '');
   } else line.hidden = true;
 }
 
@@ -2137,7 +2178,7 @@ function updateUrlUI() {
   const gist = S.urlMode === 'gist';
   document.querySelectorAll('#urlmode button').forEach(b => b.classList.toggle('on', b.dataset.m === S.urlMode));
   $('#gist-box').hidden = !gist; $('#manual-box').hidden = gist;
-  $('#btn-url').textContent = gist ? (gistInfo() ? 'Update Gist (new link)' : 'Publish to Gist') : 'Copy JSON & open Gist';
+  $('#btn-url').textContent = gist ? (gistInfo() ? 'Update Gist' : 'Publish to Gist') : 'Copy JSON & open Gist'; // Task 558 (owner: rename "UPDATE GIST(New Link)" → "UPDATE GIST")
 }
 function readyToUpload() {
   if (!ordered().length) { msg('Turn on at least one badge first.', true); return false; }
@@ -2158,15 +2199,21 @@ async function publishGist() {
      server-side keys on the file name (measured: zero repo references outside this push).
      Task 557: the content rides exportFull — the FULL pack, never the bounded preview. */
   const files = { 'PhoeniX-badges.json': { content: exportFull } };
+  /* Task 558: the rename must be ATOMIC — a PATCH that only adds PhoeniX-badges.json
+     would leave the legacy chip-badges.json behind, and Nuvio URLs pinned to the old
+     file would serve a pack that never updates again (the exact "newly added badges
+     never show" class the owner reported). GitHub's files:null idiom deletes it; a
+     no-op on gists that never carried the old name. */
+  files['chip-badges.json'] = null;
   let g = gistInfo(), r;
   msg('Publishing to GitHub…');
   try {
-    if (g) { r = await tfetch('https://api.github.com/gists/' + g.id, { method: 'PATCH', headers: hdr, body: JSON.stringify({ files }) }); if (r.status === 404) g = null; }
+    if (g) { r = await tfetch('https://api.github.com/gists/' + g.id, { method: 'PATCH', headers: hdr, body: JSON.stringify({ files, description: 'PhoeniX Stream Badge pack for Nuvio' }) }); if (r.status === 404) g = null; }
     if (!g) r = await tfetch('https://api.github.com/gists', { method: 'POST', headers: hdr, body: JSON.stringify({ description: 'PhoeniX Stream Badge pack for Nuvio', public: true, files }) });
     if (!r.ok) throw new Error(r.status === 401 ? 'GitHub rejected the token' : (r.status === 403 || r.status === 404) ? 'the token needs the "gist" permission (or GitHub is rate limiting you)' : 'GitHub replied ' + r.status);
     const j = await r.json(), login = j.owner && j.owner.login;
     if (!j.id || !login) throw new Error('unexpected reply from GitHub');
-    lsSet('chip:gist', JSON.stringify({ id: j.id, login }));
+    gistSession = { id: j.id, login }; // Task 558: session memory — the browser keeps nothing
     updateUrlUI(); msg('');
     if ($('#gist-remember').checked) {
       const res = await tokenRpc({ action: 'save', token, gistId: j.id, login });
@@ -2380,6 +2427,7 @@ function wire() {
         S.groups = C.groups.map((g, i) => ({ id: g.id, name: g.name, ...presetFor(p, g.id), open: i === 0 }));
         S.badges = C.badges.map(b => ({ ...b, base: true }));
         S.deletedIds = []; S.deletedGroups = []; delete S.borrow;
+        S.pack = null; // Task 558: the reset restores the factory state — no starter pack is applied
         S.sel = null; S.q = ''; renameId = null; // Task 537: a rename in progress does not survive the reset
         $('#search').value = '';
         reCache.clear();
@@ -2432,10 +2480,27 @@ function wire() {
     // non-secret gist bookkeeping. The browser holds no token to clear — it never did
     // under the new law.
     const res = await tokenRpc({ action: 'forget' });
-    lsSet('chip:gist', null); $('#gist-token').value = ''; $('#gist-remember').checked = false;
+    gistSession = null; $('#gist-token').value = ''; $('#gist-remember').checked = false;
     renderRemembered(res && res.error ? res : { remembered: false });
     updateUrlUI(); msg('Token forgotten. The next publish creates a new Gist.');
   });
+  /* Task 558 (owner: "show an option of eye logo same as in login password in GitHub token to
+     check the token visibility, so user can check their token when the eye is taped"): the
+     login-password eye, mirrored — tap reveals the token, tap again masks it. Type-only
+     toggle: nothing is stored, nothing leaves the input, and the label/aria-pressed track
+     the state for screen readers. */
+  {
+    const eye = $('#gist-eye'), tok = $('#gist-token');
+    if (eye && tok) eye.addEventListener('click', () => {
+      const show = tok.type === 'password';
+      tok.type = show ? 'text' : 'password';
+      eye.setAttribute('aria-pressed', String(show));
+      eye.setAttribute('aria-label', show ? 'Hide token' : 'Show token');
+      eye.innerHTML = show
+        ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>'
+        : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+    });
+  }
   $('#btn-url-copy').addEventListener('click', async () => { const i = $('#url-out'); i.select(); let ok = false; try { await navigator.clipboard.writeText(i.value); ok = true; } catch (e) { try { ok = document.execCommand('copy'); } catch (e2) { /* ignore */ } } msg(ok ? 'Copied the import URL.' : 'Copy failed. Select the link and copy it manually.', !ok); });
   $('#btn-raw-copy').addEventListener('click', async () => { const i = $('#raw-out'); if (!i.value) return msg('Get the link first.', true); i.select(); let ok = false; try { await navigator.clipboard.writeText(i.value); ok = true; } catch (e) { try { ok = document.execCommand('copy'); } catch (e2) { /* ignore */ } } msg(ok ? 'Copied the import link.' : 'Copy failed. Select the link and copy it manually.', !ok); });
   $('#btn-raw').addEventListener('click', () => {
@@ -2473,6 +2538,10 @@ applyTab(); // Task 514: honor the persisted tab before the first render
 // this browser under the new law. The embed asks the parent for the server-side
 // remembered state (a hash fingerprint + gist bookkeeping, never the token itself).
 if (EMBED) tokenStatus().then(renderRemembered).catch(() => {});
+/* Task 558: the legacy 'chip:gist' localStorage key is dead — the gist bookkeeping lives
+   on the server (credential-gated) and in this session's memory. One removal here retires
+   the key from every browser that ever carried it (zero-local law). */
+try { localStorage.removeItem('chip:gist'); } catch (e) { /* storage unavailable */ }
 updateUrlUI();
 renderAll();
 applyHash();

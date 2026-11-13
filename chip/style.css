@@ -221,7 +221,22 @@ input[type=range]{accent-color:var(--white);width:100%;margin:0;height:18px}
    and the storage hint live INSIDE the box. */
 .tools-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
 .tools-grid .btn{width:100%;text-align:center;justify-content:center}
+.tools-grid .btn:nth-child(3){grid-column:1/-1} /* Task 558: three tools after Reset moved out — Load setup spans the row */
 .tools-box>.hint{margin:10px 0 0}
+/* Task 558 (owner: "create its own box same like other options for reset everything with same
+   visible text so user can find that option"): the reset box rides the same .box surface;
+   only the top margin separates it from the Tools box above. */
+.reset-box{margin-top:0}
+.reset-box .btn{width:100%;justify-content:center}
+/* Task 558 (owner: "show an option of eye logo same as in login password in GitHub token"):
+   the token input wraps in a relative row so the eye button sits INSIDE the field, exactly
+   like the dashboard's login/password eye (absolute right, vertically centred). */
+.tokwrap{position:relative;margin-top:2px}
+.tokwrap input{width:100%;padding-right:40px}
+.tokwrap .eye{position:absolute;right:8px;top:50%;transform:translateY(-50%);background:none;border:none;color:var(--dim-e);cursor:pointer;display:flex;align-items:center;padding:4px;border-radius:6px}
+.tokwrap .eye:hover{color:var(--text)}
+.tokwrap .eye:focus-visible{outline:1px solid var(--white);outline-offset:1px}
+.tokwrap .eye svg{display:block}
 
 /* Task 514: delete-with-confirmation dialog — the SAME remove-with-confirmation option the
    formatter's saved formats use (backdrop + alertdialog, Delete first, Cancel last, backdrop

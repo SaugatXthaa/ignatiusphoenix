@@ -20,7 +20,7 @@ const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
 
-await page.goto(BASE + '/chip/?v=45', { waitUntil: 'load' });
+await page.goto(BASE + '/chip/?v=46', { waitUntil: 'load' });
 await sleep(2500);
 const boot = await page.evaluate(() => ({
   dataV: document.documentElement.dataset.v,
@@ -29,7 +29,7 @@ const boot = await page.evaluate(() => ({
   outLen: document.querySelector('#out').value.length,
   outHead: document.querySelector('#out').value.slice(0, 40),
 }));
-t('P1 the production chip rides v=45 and boots', boot.dataV === '45' && boot.rows > 0, JSON.stringify(boot).slice(0, 120));
+t('P1 the production chip rides v=46 and boots', boot.dataV === '45' && boot.rows > 0, JSON.stringify(boot).slice(0, 120));
 t('P2 the export textarea is bounded under the cap law (default catalog export ≈ 23KB renders in full)',
   boot.outLen <= 52000, boot.outLen);
 

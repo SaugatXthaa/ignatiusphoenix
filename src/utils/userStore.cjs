@@ -344,6 +344,15 @@ async function createTables() {
   } catch (error) {
     if (/duplicate column/i.test(String(error?.message || error))) gistColumnsOk = true;
   }
+  // Task 558 — gist_token_enc: the REMEMBERED TOKEN ITSELF, AES-256-GCM ciphertext
+  // ('PHX1.' + base64url(iv||tag||ct) — the SAME codec the account config blob and the
+  // compact install-URL credential already ride). Nullable TEXT, ~90 bytes per account.
+  // Fresh tables get nothing extra; 'duplicate column' = a previous boot migrated = success.
+  try {
+    await runQuery(`ALTER TABLE user_configs ADD COLUMN gist_token_enc TEXT`);
+  } catch (error) {
+    if (!/duplicate column/i.test(String(error?.message || error))) console.warn(`[userStore] gist_token_enc column: ${String(error?.message || error).slice(0, 120)}`);
+  }
   // Task 555 — the badge_pack column (same idempotent pattern as the gist columns above:
   // fresh tables already carry it, 'duplicate column' = a previous boot migrated = success).
   try {
@@ -586,12 +595,24 @@ async function saveUserConfig(userUUID, passwordHash, configData, securityEmail,
   // keeps the unconditional upsert (byte-identical for non-gated callers).
   const casCol = expectedHash ? ' WHERE user_configs.password_hash = ?' : '';
   const casParams = expectedHash ? [expectedHash] : [];
+  // Task 558: a PASSWORD CHANGE (the caller verified the OLD hash and writes a NEW one)
+  // kills the gist-token remember's ciphertext leg — the token stays recoverable only
+  // while the credential that encrypted it is current. The digest/fp die with it; the
+  // non-secret gist id + login survive so the next remember patches the SAME gist.
+  const hashIsBuffer = (v) => Buffer.isBuffer(v);
+  const sameHash = (a, b) => {
+    if (!a || !b) return false;
+    if (hashIsBuffer(a) && hashIsBuffer(b)) return a.equals(b);
+    return String(a) === String(b);
+  };
+  const pwChanged = Boolean(expectedHash && passwordHash && !sameHash(passwordHash, expectedHash));
+  const gistKill = pwChanged ? ', gist_token_enc = NULL, gist_token_hash = NULL, gist_token_fp = NULL' : '';
   if (emailCol) {
     const r = await runQuery(
       `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at${emailCol})
        VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (user_uuid)
-       DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?, security_email = ?${casCol}`,
+       DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?, security_email = ?${gistKill}${casCol}`,
       [userUUID, passwordHash, blob, ts, ts, emailNorm, passwordHash, blob, ts, emailNorm, ...casParams]
     );
     assertCasApplied(r, expectedHash);
@@ -600,7 +621,7 @@ async function saveUserConfig(userUUID, passwordHash, configData, securityEmail,
       `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (user_uuid)
-       DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?${casCol}`,
+       DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?${gistKill}${casCol}`,
       [userUUID, passwordHash, blob, ts, ts, passwordHash, blob, ts, ...casParams]
     );
     assertCasApplied(r, expectedHash);
@@ -1338,20 +1359,31 @@ async function setSecurityEmail(userUUID, emailOrNull) {
 // account already has) at password-store speed (hash/verify ~0.05ms + one indexed
 // PK lookup — no bcrypt ladder, no new table). hashPassword()/verifyPasswordHash()
 // are REUSED verbatim, so the token rides the same v2 salted+peppered 49-byte
-// format and the same SECRET_KEY-pepper hardening. A hash can never be turned back
-// into the token — the browser pastes it again to publish, exactly like a password
-// is re-entered to log in. The token value NEVER reaches a log line, a response
-// body, or any other column than the digest.
+// format and the same SECRET_KEY-pepper hardening.
+// Task 558 (owner: "make sure to save that gist only in server database with hash password
+// and safety and security without catching or saving local browser or device, make sure to
+// use extremely less storage in database without affecting the gist token and usability,
+// and sync with main uuid … when login uuid and password"): the remember now carries the
+// token ITSELF as AES-256-GCM ciphertext (encryptText — the exact codec the account
+// config blob and the compact install-URL credential already use; only this deployment's
+// SECRET_KEY can read it back, and the DB alone is inert). The hash stays ONLY as the
+// legacy signal for rows remembered before this task; new saves NULL it. A credential-
+// verified status call decrypts and hands the token back over HTTPS, so a logged-in visit
+// publishes WITHOUT re-pasting — usable, still zero browser bytes, still ~90 stored bytes
+// (enc string + 4-char fingerprint + gist id + login). The token value NEVER reaches a
+// log line or any other column than the ciphertext.
 async function gistTokenSave(userUUID, password, token, gistId, login) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!isUuid(userUUID) || !token) return null;
   const rowHash = await verifyPasswordGetHash(userUUID, password); // one indexed read
   if (!rowHash) return null;
-  const digest = hashPassword(token); // 49B [v2][salt16][sha256(salt||HMAC(pepper,token))]
+  let enc = null;
+  try { enc = encryptText(String(token)); } catch (e) { enc = null; } // no SECRET_KEY → hash-only legacy behaviour
+  const digest = enc ? null : hashPassword(token); // 49B legacy digest only when encryption is unavailable
   const fp = String(token).slice(-4); // the GitHub-UI convention: display LAST 4 only
   await runQuery(
-    'UPDATE user_configs SET gist_token_hash = $1, gist_token_fp = $2, gist_gist_id = $3, gist_login = $4, updated_at = $5 WHERE user_uuid = $6',
-    [digest, fp, gistId ? String(gistId).slice(0, 64) : null, login ? String(login).slice(0, 64) : null, sqlPool.nowStr(), userUUID]
+    'UPDATE user_configs SET gist_token_enc = $1, gist_token_hash = $2, gist_token_fp = $3, gist_gist_id = $4, gist_login = $5, updated_at = $6 WHERE user_uuid = $7',
+    [enc, digest, fp, gistId ? String(gistId).slice(0, 64) : null, login ? String(login).slice(0, 64) : null, sqlPool.nowStr(), userUUID]
   );
   cacheDel(userUUID);
   return { remembered: true, fp };
@@ -1362,14 +1394,22 @@ async function gistTokenSave(userUUID, password, token, gistId, login) {
 async function gistTokenStatus(userUUID, password) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!isUuid(userUUID)) return null;
-  const row = await getQuery('SELECT password_hash, gist_token_hash, gist_token_fp, gist_gist_id, gist_login FROM user_configs WHERE user_uuid = $1', [userUUID]);
+  const row = await getQuery('SELECT password_hash, gist_token_hash, gist_token_enc, gist_token_fp, gist_gist_id, gist_login FROM user_configs WHERE user_uuid = $1', [userUUID]);
   if (!row) return null;
   if (!verifyPasswordHash(password, row.password_hash)) return null;
+  // Task 558: a verified caller gets the remembered token back (decrypted in memory,
+  // returned once over HTTPS — the same trust level as /api/config/load returning the
+  // configuration). A pre-558 row (hash-only) or an undecryptable blob (SECRET_KEY
+  // rotated) answers remembered WITHOUT the token — the client asks for one re-paste
+  // and the next save re-encrypts. Nothing decrypts without the credential gate.
+  let token = null;
+  if (row.gist_token_enc) { try { token = decryptText(row.gist_token_enc); } catch (e) { token = null; } }
   return {
-    remembered: row.gist_token_hash != null,
+    remembered: row.gist_token_enc != null || row.gist_token_hash != null,
     fp: row.gist_token_fp || null,
     gistId: row.gist_gist_id || null,
     login: row.gist_login || null,
+    token: token || null,
   };
 }
 async function gistTokenForget(userUUID, password) {
@@ -1378,7 +1418,7 @@ async function gistTokenForget(userUUID, password) {
   const rowHash = await verifyPasswordGetHash(userUUID, password);
   if (!rowHash) return null;
   await runQuery(
-    'UPDATE user_configs SET gist_token_hash = NULL, gist_token_fp = NULL, gist_gist_id = NULL, gist_login = NULL, updated_at = $1 WHERE user_uuid = $2',
+    'UPDATE user_configs SET gist_token_enc = NULL, gist_token_hash = NULL, gist_token_fp = NULL, gist_gist_id = NULL, gist_login = NULL, updated_at = $1 WHERE user_uuid = $2',
     [sqlPool.nowStr(), userUUID]
   );
   cacheDel(userUUID);

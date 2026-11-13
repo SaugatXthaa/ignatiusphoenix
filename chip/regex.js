@@ -45,9 +45,9 @@
 
   /* --------------------------------------------------------------- state */
   function blank(name) { return { name: name, sel: {}, avsel: {}, avoid: [], words: '', mode: 'any', avwords: '', raw: null }; }
-  var state = { profiles: [blank('A')], active: 0, src: 'fmt', custom: '', order: [], playable: {} };
+  var state = { profiles: [blank('A')], active: 0, src: 'fmt', custom: '', order: [], playable: {}, preset: '' };
   function P() { return state.profiles[state.active]; }
-  function save() { lsSet('chip:rx', JSON.stringify({ profiles: state.profiles, active: state.active, src: state.src, custom: state.custom, tab: state.tab })); }
+  function save() { lsSet('chip:rx', JSON.stringify({ profiles: state.profiles, active: state.active, src: state.src, custom: state.custom, tab: state.tab, preset: state.preset || '' })); }
   function sane(profiles) {
     return Array.isArray(profiles) && profiles.length && profiles.length <= 3 && profiles.every(function (p) { return p && typeof p === 'object' && p.sel && typeof p.sel === 'object'; });
   }
@@ -66,6 +66,7 @@
         state.profiles = s.profiles.map(norm); state.active = Math.min(Math.max(+s.active || 0, 0), state.profiles.length - 1);
         state.src = s.src === 'custom' ? 'custom' : 'fmt'; state.custom = typeof s.custom === 'string' ? s.custom : '';
         state.tab = typeof s.tab === 'string' ? s.tab : 'rx-start'; // Task 516: the tab follows the same store
+        state.preset = typeof s.preset === 'string' ? s.preset : ''; // Task 558: the applied preset's marker rides the store
       }
     } catch (e) {}
     return '';
@@ -252,10 +253,15 @@
   }
   function renderPresets() {
     var box = $('#rx-presets'); box.replaceChildren();
+    /* Task 558 (owner: "fix this same issue in regex sections preset tabs also it has same
+       issue" — the tap glow disappeared): the applied preset now carries the same .on
+       marker the badges page's cards have, via state.preset (persisted with the rest of
+       the state; '' = none applied). */
     PRESETS.forEach(function (pr) {
-      box.append(el('button', { type: 'button', className: 'preset pack', onclick: function () {
+      box.append(el('button', { type: 'button', className: 'preset pack' + (state.preset === pr[0] ? ' on' : ''), onclick: function () {
         var p = P(); p.sel = {}; CATS.forEach(function (c) { p.sel[c[0]] = (pr[2].sel[c[0]] || []).slice(); });
-        p.avoid = pr[2].avoid.slice(); p.avsel = {}; CATS.forEach(function (c) { p.avsel[c[0]] = (pr[2].avsel && pr[2].avsel[c[0]] || []).slice(); }); p.words = ''; p.avwords = ''; p.raw = null; renderBuild(); update();
+        p.avoid = pr[2].avoid.slice(); p.avsel = {}; CATS.forEach(function (c) { p.avsel[c[0]] = (pr[2].avsel && pr[2].avsel[c[0]] || []).slice(); }); p.words = ''; p.avwords = ''; p.raw = null;
+        state.preset = pr[0]; renderPresets(); renderBuild(); update();
       } }, el('span', { className: 'pname', textContent: pr[0] }), el('span', { className: 'pdesc', textContent: pr[1] })));
     });
   }

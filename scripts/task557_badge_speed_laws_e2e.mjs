@@ -1,6 +1,6 @@
 // Task 557 — the laws verifier for the owner's three speed/label orders + the completed
 // Task-555 login law. Every check rides a REAL browser against the REAL server.
-//   §A served-bytes pins (cache family v=45, configure ?v=298, VERSION 1.9.353, markers)
+//   §A served-bytes pins (cache family v=46, configure ?v=298, VERSION 1.9.354, markers)
 //   §B EXPORT opens fast at phone-class CPU (4x) with a real 221-filter/550KB pack —
 //      the pre-fix long task was ~600ms; the law: the tab-switch long task < 200ms
 //      AND the preview is bounded while Download carries the FULL pack (byte-checked)
@@ -94,22 +94,22 @@ const PACK = JSON.stringify({
   const [chipHtml, regex, cat, manifest, confHtml, appJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=45').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=46').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
-    fetch(BASE + '/chip/app.js?v=45').then((r) => r.text()),
+    fetch(BASE + '/chip/app.js?v=46').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="45"', chipHtml.includes('data-v="45"'));
-  t('A2 /chip/ asset tags ?v=45 ×4', (chipHtml.match(/\?v=45/g) || []).length === 4, (chipHtml.match(/\?v=45/g) || []).length);
-  t('A3 regex.html data-v="45" + style?v=45 + bridge?v=45 (regex.js?v=26 stands)',
-    regex.includes('data-v="45"') && regex.includes('style.css?v=45') && regex.includes('embed-bridge.js?v=45') && regex.includes('regex.js?v=26'));
-  t('A4 catalog.js CHIP_V "45"', cat.includes('window.CHIP_V = "45"'));
-  t('A5 manifest 1.9.353', manifest.version === '1.9.353', manifest.version);
+  t('A1 /chip/ rides data-v="46"', chipHtml.includes('data-v="46"'));
+  t('A2 /chip/ asset tags ?v=46 ×4', (chipHtml.match(/\?v=46/g) || []).length === 4, (chipHtml.match(/\?v=46/g) || []).length);
+  t('A3 regex.html data-v="46" + style?v=46 + bridge?v=46 (regex.js?v=27 stands)',
+    regex.includes('data-v="46"') && regex.includes('style.css?v=46') && regex.includes('embed-bridge.js?v=46') && regex.includes('regex.js?v=27'));
+  t('A4 catalog.js CHIP_V "45"', cat.includes('window.CHIP_V = "46"'));
+  t('A5 manifest 1.9.354', manifest.version === '1.9.354', manifest.version);
   t('A6 /configure serves the ?v=298 configure.js pin', /configure\.js\?v=[0-9a-f]{8,}|configure\.js\?v=298/.test(confHtml), (confHtml.match(/configure\.js\?v=[^"]+/) || [])[0]);
   t('A7 app.js: the bounded-preview law + exportFull consumers are live',
     appJs.includes('EXPORT_PREVIEW_CAP') && appJs.includes('exportFull') && !/copyText\(\$\('#out'\)\.value\)/.test(appJs) && !/Blob\(\[\$\('#out'\)\.value\]/.test(appJs) && !/content: \$\('#out'\)\.value/.test(appJs));
-  t('A8 app.js: the PhoeniX gist label is live (file + description + raw URL), chip-badges.json gone',
-    appJs.includes("'PhoeniX-badges.json'") && appJs.includes('PhoeniX Stream Badge pack for Nuvio') && !appJs.includes('chip-badges.json'));
+  t('A8 app.js: the PhoeniX gist label is live (file + description + raw URL) and the legacy chip-badges.json name survives ONLY as the atomic-rename delete idiom (Task 558)',
+    appJs.includes("'PhoeniX-badges.json'") && appJs.includes('PhoeniX Stream Badge pack for Nuvio') && /files\['chip-badges\.json'\] = null/.test(appJs) && !/['"]chip-badges\.json['"]\s*:\s*\{/.test(appJs));
   t('A9 app.js: buildGroupBody extraction + the partial toggle + the reset listener are live',
     (appJs.match(/function buildGroupBody/g) || []).length === 1 && appJs.includes("phoenix-badge-pack-reset") && /if \(open\) inner\.append\(buildGroupBody\(g, all, list, q\)\)/.test(appJs));
   t('A10 the served /configure document is the current build (Task-354 sha buster present)', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml) || confHtml.includes('configure.js?v=298'));
