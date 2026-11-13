@@ -1,0 +1,169 @@
+[
+  {
+    "verdict": "confirmed",
+    "fingerprint": "cf-fetch-curl-url-globbing",
+    "title": "cf-fetch runs curl without --globoff: upstream URLs with { } [ ] are glob-expanded after the entry policy",
+    "description": "curlArgsFor assembles the shared curl argv for every cf-fetch consumer without -g/--globoff. curl (8.14.1 measured) treats {} and [] in the URL as range/alternation globs and expands them AFTER the entry/final-hop policy validated the pre-expansion spelling: one policy-checked URL can dial multiple upstream requests and the fetched spelling can differ from the checked one. Upstream-derived URLs (scraper pages, manifests) are the helper's normal input, so a semi-trusted upstream page can turn one guarded fetch into an unbounded set of egress dials or a wrong-target fetch inside the already-allowed host/protocol space.",
+    "root_cause": "The Task-265 hardening pinned --proto/--proto-redir and added the -- terminator, but no -g/--globoff was ever added, leaving curl's default URL-globbing active on the one argv element the policy treats as an opaque URL.",
+    "intended_behavior": "The URL is opaque data: exactly one dial to the exact policy-checked spelling, whatever characters it carries.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "src/nuvio/katdrama.cjs",
+        "line": 52,
+        "scope": "curl fallback rungs over upstream-derived URLs",
+        "description": "fetchWithCurl*/fetchWithCurlGuarded consumers pass upstream-derived URLs (scraper pages/manifests) as opaque strings."
+      },
+      {
+        "kind": "propagation",
+        "file": "src/utils/cf-fetch.cjs",
+        "line": 65,
+        "scope": "curlArgsFor argv assembly",
+        "description": "base args -sL --max-time --compressed --proto --proto-redir -H UA — no -g/--globoff; the URL rides last after --."
+      },
+      {
+        "kind": "sink",
+        "file": "src/utils/cf-fetch.cjs",
+        "line": 101,
+        "scope": "execFile(\"curl\", curlArgsFor(url, ...))",
+        "description": "curl performs glob expansion on the URL at dial time, after the entry policy validated the raw spelling."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "src/utils/cf-fetch.cjs",
+        "line": 65,
+        "description": "args list lacks -g/--globoff (only -sL --max-time --compressed --proto =http,https --proto-redir =http,https -H UA)."
+      },
+      {
+        "file": "src/utils/cf-fetch.cjs",
+        "line": 80,
+        "description": "args.push(\"--\"); args.push(url) — the URL is always the last argv element, so it is parsed as a glob pattern by default."
+      },
+      {
+        "file": "agents/hunter-1/artifacts/curl-glob-poc.txt",
+        "line": 1,
+        "description": "Measured 2026-11-13 (curl 8.14.1): one argv \"http://127.0.0.1:9911/file[1-2].mkv\" produced TWO dials (file1.mkv, file2.mkv); \"{a,b}.mkv\" produced two dials; with -g/--globoff the literal URL rode unchanged. See agents/hunter-1/artifacts/curl-glob-poc.txt."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "third_party_dependency",
+        "description": "an upstream page/manifest must supply a URL containing curl glob metacharacters ([ ] { }) that survives scraping into a cf-fetch call."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "A semi-trusted upstream page publishes a link whose path carries []/{}; the addon's scraper adopts it and hands it to cf-fetch; each guarded fetch then dials N upstream requests the policy never enumerated.",
+      "payloads": [
+        "http://127.0.0.1:9911/file[1-2].mkv",
+        "http://127.0.0.1:9911/{a,b}.mkv"
+      ],
+      "instructions": [
+        "Serve any directory with python3 -m http.server 9911.",
+        "Run: curl -s -o /dev/null -w \"%{http_code} %{url_effective}\" \"http://127.0.0.1:9911/file[1-2].mkv\"",
+        "Observe two dials (file1.mkv, file2.mkv); re-run with -sg and observe one literal dial."
+      ],
+      "observed_result": "Measured 2026-11-13 (curl 8.14.1): one argv \"http://127.0.0.1:9911/file[1-2].mkv\" produced TWO dials (file1.mkv, file2.mkv); \"{a,b}.mkv\" produced two dials; with -g/--globoff the literal URL rode unchanged. See agents/hunter-1/artifacts/curl-glob-poc.txt."
+    },
+    "remediation": {
+      "strategy": "Add -g (equivalent to --globoff) to the curlArgsFor base args so every cf-fetch consumer dials the URL literally.",
+      "code_changes": [
+        {
+          "file_name": "src/utils/cf-fetch.cjs",
+          "fixed_code": "const args = ['-sgL', '--max-time', String(maxTimeSec), '--compressed', '--proto', '=http,https', '--proto-redir', '=http,https', '-H', `User-Agent: ${userAgent}`];"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Requires an upstream-supplied URL with glob metacharacters reaching a cf-fetch rung; sources are semi-trusted and the entry/final-hop policies still bound hosts and protocols."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "Wrong-target or N-times egress inside the already-allowed http(s) public space; no private-space or protocol bypass (proto pins + DNS/final-hop re-checks hold)."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Behavior measured live on the shipping curl 8.14.1 with the exact argv shape the helper assembles."
+    }
+  },
+  {
+    "verdict": "confirmed",
+    "fingerprint": "hubextractor-curl-peek-url-globbing",
+    "title": "HubExtractor instant-token curl peek runs without --globoff (same glob class, independent sink)",
+    "description": "_curlRedirectTarget builds its own execFile curl argv (-s -o /dev/null -w %{redirect_url} -I --proto =http,https) without -g/--globoff. The instant-token URL is upstream-derived (Task 209 gdflix 302-unwrap); glob metacharacters in it are expanded at dial time after assertPublicProbeHop validated the pre-expansion spelling, so the peek can dial multiple targets and %{redirect_url} reports the last expansion rather than the policy-checked spelling.",
+    "root_cause": "The Task-390 hardening added the entry policy and the adopted-location re-check but not the glob-off flag on its own argv (independent of cf-fetch's argv builder).",
+    "intended_behavior": "One literal HEAD peek at the exact policy-checked URL; the adopted Location re-checked as today.",
+    "trace": [
+      {
+        "kind": "entrypoint",
+        "file": "src/extractor/HubExtractor.js",
+        "line": 20,
+        "scope": "_curlRedirectTarget(u) with the upstream instant-token URL",
+        "description": "Entry policy assertPublicProbeHop(u) runs before any socket."
+      },
+      {
+        "kind": "sink",
+        "file": "src/extractor/HubExtractor.js",
+        "line": 27,
+        "scope": "execFile('curl', ['-s','-o','/dev/null','-w','%{redirect_url}','-I','--max-time','12','--proto','=http,https','-A',UA,'--',parsed.href])",
+        "description": "curl argv lacks -g; glob expansion happens at dial time on the post-policy spelling."
+      }
+    ],
+    "evidence": [
+      {
+        "file": "src/extractor/HubExtractor.js",
+        "line": 27,
+        "description": "argv has no -g/--globoff element."
+      },
+      {
+        "file": "agents/hunter-1/artifacts/curl-glob-poc.txt",
+        "line": 1,
+        "description": "Measured 2026-11-13 (curl 8.14.1): one argv \"http://127.0.0.1:9911/file[1-2].mkv\" produced TWO dials (file1.mkv, file2.mkv); \"{a,b}.mkv\" produced two dials; with -g/--globoff the literal URL rode unchanged. See agents/hunter-1/artifacts/curl-glob-poc.txt."
+      }
+    ],
+    "conditions": [
+      {
+        "kind": "third_party_dependency",
+        "description": "the upstream page must carry an instant-token URL containing [ ] { } metacharacters."
+      }
+    ],
+    "execution": {
+      "attacker_perspective": "Same as cf-fetch-curl-url-globbing, on the independent HubExtractor peek path.",
+      "payloads": [
+        "http://127.0.0.1:9911/file[1-2].mkv"
+      ],
+      "instructions": [
+        "Identical to the cf-fetch reproduction — the sink argv shape is the same class."
+      ],
+      "observed_result": "Measured 2026-11-13 (curl 8.14.1): one argv \"http://127.0.0.1:9911/file[1-2].mkv\" produced TWO dials (file1.mkv, file2.mkv); \"{a,b}.mkv\" produced two dials; with -g/--globoff the literal URL rode unchanged. See agents/hunter-1/artifacts/curl-glob-poc.txt."
+    },
+    "remediation": {
+      "strategy": "Add \"-g\" as the first flag of the execFile argv in _curlRedirectTarget.",
+      "code_changes": [
+        {
+          "file_name": "src/extractor/HubExtractor.js",
+          "fixed_code": "execFile('curl', ['-g', '-s', '-o', '/dev/null', '-w', '%{redirect_url}', '-I', '--max-time', '12', '--proto', '=http,https', '-A', ...]"
+        }
+      ]
+    },
+    "severity": {
+      "likelihood": {
+        "score": "low",
+        "reason": "Instant-token URLs are gdflix-signed googleusercontent shapes; a metacharacter-bearing URL is rare but upstream-controlled."
+      },
+      "impact": {
+        "score": "low",
+        "reason": "Same bounded egress class as F1; entry + adopted-location policies still hold."
+      },
+      "overall_severity": "low"
+    },
+    "confidence": {
+      "score": "high",
+      "reason": "Same measured curl behavior; the argv shape is read directly from the source line."
+    }
+  }
+]

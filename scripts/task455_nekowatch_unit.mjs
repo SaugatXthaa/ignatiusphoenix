@@ -88,7 +88,10 @@ function tskip(name) { skip += 1; console.log(`  SKIP ${name}`); }
   // '80 sources' literal was left behind and failed IDENTICALLY on pristine
   // origin/main (02115d1, 58/1) before this re-pin. The nekowatch RESTORE
   // pin itself is unchanged (the roster line stays pinned).
-  t('A44 task408 re-pinned (Task 465 era: 79 sources, nekowatch rostered)', s408.includes('79 sources') && s408.includes('nekowatch in boot roster'), 'pin');
+  // Task 552 (audit-cf-run15 F4 stale-needle re-aim): the roster pin moved to
+  // 82 when antarctica joined (Task 489) — task408's own health line is the
+  // truthful needle now; the nekowatch-roster half keeps guarding the restore.
+  t('A44 task408 re-pinned (Task 489 era: 82 sources, nekowatch rostered)', s408.includes('82 sources') && s408.includes('nekowatch in boot roster'), 'pin');
 }
 
 // ── Part B: pure-function vectors (measured shapes) ──────────────────────────

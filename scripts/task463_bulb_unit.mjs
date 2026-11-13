@@ -139,7 +139,7 @@ t('A7 helper tone math mirrors the applier: bgTone || presetTone || baseTheme',
     /\{ \.\.\.remembered, \.\.\.geo, uiTheme: target \}/.test(js),
     'remembered shape wrong');
   t('A11 the dirty compares keep look/theme deps — a REAL themes edit still dirties (Task-396 law)',
-    /committedFormatter, sourcesReady, look, theme, febboxToken\]\);/.test(js),
+    /committedFormatter, committedPreviewInput, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken\]\);/.test(js),
     'configDirty deps lost look/theme');
   t('A12 the volatile quickTone layer is fully GONE (Task-475 revert is complete)',
     !js.includes('setQuickTone') && !js.includes('viewLook') && !js.includes('viewTheme') && !js.includes('viewRef'),
