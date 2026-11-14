@@ -2123,7 +2123,14 @@ const gistInfo = () => gistSession;
       live, without republishing (never clobbers a URL this session produced).
    Every in-flight check is seq-guarded: a publish or a newer check invalidates the old
    one's writes, so verdicts can never land stale over fresh state. */
-let gistVerify = null; // { token, tokenLogin, tokenMsg, tokenMs, gist, gistMsg, gistMs, at }
+let gistVerify = null; // { token, tokenLogin, tokenMsg, tokenMs, gist, gistMsg, gistMs, legacyFile, at }
+/* Task 562: the pre-557 pack filename. A gist that still carries it gets it deleted in the
+   SAME update (the Task-558 atomic rename) — but ONLY when a verdict actually SAW it there:
+   GitHub's own Update-a-gist contract reads "Each key must match the current filename
+   (including extension) of the targeted gist file", so a null delete entry keyed on a file
+   the gist does NOT have is a Validation Failed 422 (the owner's fresh pack gist, measured
+   live 2026-11-14: files=[PhoeniX-badges.json only], update pressed → 422). */
+const LEGACY_GIST_FILE = 'chip-badges.json';
 let verifySeq = 0;
 let lastStatusRes = null;
 let verifyTimer = 0;
@@ -2258,8 +2265,15 @@ async function verifyGistState() {
       gistMsg = 'Gist ' + g2.id + ' carries no PhoeniX-badges.json pack file — the next publish creates a new one.';
     }
   }
+  /* Task 562: does the live gist still carry the legacy chip-badges.json? publishGist keys
+     its null DELETE entry on THIS flag — a null entry for an ABSENT file breaks GitHub's
+     "each key must match the current filename" contract and 422s the whole update (the
+     owner's fresh pack gist carries only PhoeniX-badges.json). A raw-probe verdict has no
+     file list: null = unknown → publish rides the always-valid content-only PATCH with the
+     422 belt as the net. */
+  const legacyFile = gistJson ? Object.prototype.hasOwnProperty.call(gistJson.files || {}, LEGACY_GIST_FILE) : null;
   if (seq !== verifySeq) return;
-  gistVerify = { ...(gistVerify || { tokenMs: 0 }), token: (gistVerify && gistVerify.token) || hasTokStateNone(g2), tokenLogin: (gistVerify && gistVerify.tokenLogin) || tokLogin, tokenMsg: (gistVerify && gistVerify.tokenMsg) || tokMsg, gist: gistState, gistMsg, gistMs, at: Date.now() };
+  gistVerify = { ...(gistVerify || { tokenMs: 0 }), token: (gistVerify && gistVerify.token) || hasTokStateNone(g2), tokenLogin: (gistVerify && gistVerify.tokenLogin) || tokLogin, tokenMsg: (gistVerify && gistVerify.tokenMsg) || tokMsg, gist: gistState, gistMsg, gistMs, legacyFile, at: Date.now() };
   if (gistVerify.gist === 'exists') showVerifiedUrl(gistJson); // the verified URL (version-less when the body was the raw probe)
   /* the owner's dead-gist law: a VERIFIED-dead bookkeeping stops being the update
      target — the label flips to "Publish to Gist" and the next press creates anew. */
@@ -2451,7 +2465,21 @@ async function publishGist() {
      a 422 on the public create retries once as a secret gist (the raw link still works for
      Nuvio; only listing/search hides it), and GitHub's validation text is surfaced instead
      of the opaque status code so any future 422 is diagnosable from the toast. */
-  const patchFiles = { ...files, 'chip-badges.json': null };
+  /* Task 562 (owner: "after i published the gist and i tried to update the gist now it shows
+     this 422 error again while updating, while it already says live and i havent remove the
+     published gist, fix it to update if the gist is not removed"): the Task-559 shape keyed
+     'chip-badges.json': null on EVERY PATCH, but GitHub's Update-a-gist contract requires
+     "each key must match the current filename of the targeted gist file" — the owner's fresh
+     pack gist carries ONLY PhoeniX-badges.json (measured live: files=[PhoeniX-badges.json
+     832129B], history=1), so every update 422'd Validation Failed before it could rename
+     anything. The delete entry now rides the PATCH ONLY when the verify verdict actually saw
+     the legacy file on the gist (gistVerify.legacyFile === true); any other state (never
+     verified, raw-probe verdict, fresh pack gist) patches CONTENT-ONLY, which is always
+     valid. Belt: a 422 on the delete-bearing PATCH retries ONCE content-only, so a stale or
+     unknown verdict can never wedge the update. The atomic-rename law stands for every gist
+     that still carries the legacy file. */
+  const legacySeen = !!(gistVerify && gistVerify.legacyFile === true);
+  const patchFiles = legacySeen ? { ...files, [LEGACY_GIST_FILE]: null } : { ...files };
   /* Task 560: a publish is the freshest writer of the verdict state — invalidate any
      in-flight verify so its stale answer can never overwrite what this publish proves. */
   verifySeq++;
@@ -2462,9 +2490,23 @@ async function publishGist() {
   if (g && gistVerify && (gistVerify.gist === 'missing' || gistVerify.gist === 'mismatch')) { g = null; gistSession = null; updateUrlUI(); }
   msg('Publishing to GitHub…');
   /* Task 559: GitHub's error bodies carry the real reason — read them for the toast. */
+  /* Task 562: GitHub's validation errors[] ride per-field OBJECTS that usually carry no
+     .message (e.g. {resource:'Gist', code:'unprocessable', field:'data.<file>'}) — the old
+     x.message || x mapping rendered them to the owner as "Validation Failed: [object
+     Object]". Flatten the useful parts, JSON the rest; no opaque blobs in the toast. */
   const ghErr = async (status) => {
     let d = '';
-    try { const j = await r.json(); d = [j.message, ...(Array.isArray(j.errors) ? j.errors.map(x => (x && x.message) || x) : [])].filter(Boolean).join(': '); } catch (e) { /* body unreadable */ }
+    try {
+      const j = await r.json();
+      const fmt = (x) => {
+        if (x == null) return '';
+        if (typeof x === 'string') return x;
+        if (typeof x.message === 'string' && x.message) return x.message;
+        const parts = [x.resource, x.code, x.field].filter(Boolean).join(' ');
+        return parts || JSON.stringify(x);
+      };
+      d = [j.message, ...(Array.isArray(j.errors) ? j.errors.map(fmt).filter(Boolean) : [])].filter(Boolean).join(': ');
+    } catch (e) { /* body unreadable */ }
     if (status === 401) return 'GitHub rejected the token' + (d ? ' — ' + d : '');
     if (status === 403 || status === 404) return 'the token needs the "gist" permission (or GitHub is rate limiting you)' + (d ? ' — ' + d : '');
     return 'GitHub replied ' + status + (d ? ' — ' + d : '');
@@ -2472,6 +2514,13 @@ async function publishGist() {
   try {
     if (g) {
       r = await tfetch('https://api.github.com/gists/' + g.id, { method: 'PATCH', headers: hdr, body: JSON.stringify({ files: patchFiles, description: 'PhoeniX Stream Badge pack for Nuvio' }) });
+      /* Task 562 belt: if the delete-bearing PATCH somehow 422s (a stale legacyFile verdict),
+         retry ONCE with the always-valid content-only body — the owner's update still lands
+         on the SAME gist. A content-only retry 422 would mean the pack body itself is
+         invalid, and that must surface, not loop. */
+      if (r.status === 422 && legacySeen) {
+        r = await tfetch('https://api.github.com/gists/' + g.id, { method: 'PATCH', headers: hdr, body: JSON.stringify({ files, description: 'PhoeniX Stream Badge pack for Nuvio' }) });
+      }
       /* Task 559 (owner: "don't show update when the user creates a new gist"): a 404 means
          the remembered gist is GONE — this publish is a CREATE. The session gist is cleared
          and the label flips to "Publish to Gist" BEFORE the create fires, so the button

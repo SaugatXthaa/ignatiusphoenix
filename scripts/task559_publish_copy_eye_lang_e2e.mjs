@@ -1,6 +1,6 @@
 // Task 559 — the laws verifier for the owner's publish-422 / copy-json / eye-visibility /
 // invalid-pattern batch. Every check rides a REAL browser against the REAL server (local build).
-//   §A served-bytes pins (cache family v=48, VERSION 1.9.357, code markers)
+//   §A served-bytes pins (cache family v=48, VERSION 1.9.358, code markers)
 //   §B the standalone chip: the FIXED language/subtitle pack imports → the health check is
 //      CLEAN (zero invalid patterns) → the real preview engine proves language-only vs
 //      subtitles-only on every common title order → Copy JSON copies the FULL pack →
@@ -29,7 +29,7 @@ function t(name, ok, got) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-/* ── the FIXED pack (Task 559: 220 filters, every pattern JS-valid, language≠subtitle) ── */
+/* ── the FIXED pack (Task 559 + the owner's later edits: the language/subtitle filters ARE the fixed ones — every pattern JS-valid, language≠subtitle; the count is read from the file) ── */
 const FIXED_PACK_PATH = '/home/z/my-project/download/PhoeniX_badge_language_subtitle_fixed_task559.json';
 const FIXED_PACK = JSON.parse(readFileSync(FIXED_PACK_PATH, 'utf8'));
 const FIXED_PACK_TEXT = JSON.stringify(FIXED_PACK);
@@ -49,20 +49,20 @@ try {
 const [chipHtml, regexHtml, cat, manifest, appJs, styleCss, indexSrc] = await Promise.all([
   fetch(BASE + '/chip/').then((r) => r.text()),
   fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=49').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=50').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/chip/app.js?v=49').then((r) => r.text()),
-  fetch(BASE + '/chip/style.css?v=49').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=50').then((r) => r.text()),
+  fetch(BASE + '/chip/style.css?v=50').then((r) => r.text()),
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="49"', chipHtml.includes('data-v="49"'));
-t('A2 /chip/ asset tags ?v=49 ×4', (chipHtml.match(/\?v=49/g) || []).length === 4, (chipHtml.match(/\?v=49/g) || []).length);
-t('A3 regex.html data-v="49" + style/bridge ?v=49 + regex.js?v=27 stands',
-  regexHtml.includes('data-v="49"') && regexHtml.includes('style.css?v=49') && regexHtml.includes('embed-bridge.js?v=49') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "49"', cat.includes('window.CHIP_V = "49"'));
-t('A5 manifest 1.9.357', manifest.version === '1.9.357', manifest.version);
-t('A6 app.js: the CREATE body carries NO null file entry (the 422 root cause is gone)',
-  /const patchFiles = \{ \.\.\.files, 'chip-badges\.json': null \};/.test(appJs) && /public: true, files \}\)/.test(appJs));
+t('A1 /chip/ rides data-v="50"', chipHtml.includes('data-v="50"'));
+t('A2 /chip/ asset tags ?v=50 ×4', (chipHtml.match(/\?v=50/g) || []).length === 4, (chipHtml.match(/\?v=50/g) || []).length);
+t('A3 regex.html data-v="50" + style/bridge ?v=50 + regex.js?v=27 stands',
+  regexHtml.includes('data-v="50"') && regexHtml.includes('style.css?v=50') && regexHtml.includes('embed-bridge.js?v=50') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "49"', cat.includes('window.CHIP_V = "50"'));
+t('A5 manifest 1.9.358', manifest.version === '1.9.358', manifest.version);
+t('A6 app.js: the CREATE body carries NO null file entry + the PATCH delete entry is VERDICT-KEYED (Task-559 create law + the Task-562 update law)',
+  /const patchFiles = legacySeen \? \{ \.\.\.files, \[LEGACY_GIST_FILE\]: null \} : \{ \.\.\.files \};/.test(appJs) && /public: true, files \}\)/.test(appJs));
 t('A7 app.js: GitHub validation text is surfaced + the 422 secret-gist fallback exists',
   appJs.includes('const ghErr = async (status)') && /r\.status === 422[\s\S]{0,200}public: false, files \}\)/.test(appJs));
 t('A8 app.js: a PATCH 404 clears the session gist and flips the label BEFORE the create (Task 560: + the Gone verdict)',
@@ -95,8 +95,8 @@ t('A12 index.js carries the Task-559 record', (indexSrc.match(/Task 559/g) || []
   await page.click('#btn-import-paste');
   await sleep(1500);
   const toast1 = await page.evaluate(() => document.querySelector('#toast')?.textContent || '');
-  t('B1 the FIXED pack imports into the existing categories (220 badges, no new categories)',
-    /Imported 220 badges into your existing categories .*No new categories were created/.test(toast1), toast1.slice(0, 120));
+  t(`B1 the FIXED pack imports into the existing categories (${FIXED_PACK.filters.length} badges, no new categories)`,
+    new RegExp('Imported ' + FIXED_PACK.filters.length + ' badges into your existing categories .*No new categories were created').test(toast1), toast1.slice(0, 120));
 
   /* B2 the health check is CLEAN — zero invalid patterns (the 123 (?is)/(?-i:) failures are gone) */
   await page.evaluate(() => document.querySelector('.sub.tabs button[data-tab="export"]')?.click());
@@ -145,7 +145,7 @@ t('A12 index.js carries the Task-559 record', (indexSrc.match(/Task 559/g) || []
   const clip = await page.evaluate(() => navigator.clipboard.readText());
   const outShown = await page.evaluate(() => document.querySelector('#out')?.value || '');
   t('B4 Copy JSON puts the FULL pack on the clipboard (every filter, byte-complete)',
-    clip.length > 100000 && (() => { try { return JSON.parse(clip).filters.length === 220; } catch { return false; } })(),
+    clip.length > 100000 && (() => { try { return JSON.parse(clip).filters.length === FIXED_PACK.filters.length; } catch { return false; } })(),
     `clipboard=${clip.length}B filters=?`);
   t('B5 the #out preview is restored after the copy (bounded, honest note intact)',
     outShown.length <= 51000 && outShown.length < clip.length, `out=${outShown.length} clip=${clip.length}`);

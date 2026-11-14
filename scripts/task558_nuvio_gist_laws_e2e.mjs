@@ -1,6 +1,6 @@
 // Task 558 — the laws verifier for the owner's Nuvio-export / gist-remember / preset-glow
 // batch. Every check rides a REAL browser against the REAL server (local build).
-//   §A served-bytes pins (cache family v=48, regex.js v=27, VERSION 1.9.357, code markers)
+//   §A served-bytes pins (cache family v=50, regex.js v=27, VERSION 1.9.358, code markers)
 //   §B the owner's exact flow on the standalone chip: legacy chip:gist removal, the REAL
 //      PhoenixX pack import (the "n.standardSelectors" crash repro) → all 7 starter packs,
 //      the .preset.on persistence, the Nuvio law (EVERY exported filter carries imageURL),
@@ -49,25 +49,25 @@ try {
 const [chipHtml, regexHtml, cat, manifest, appJs, styleCss, indexSrc, storeSrc] = await Promise.all([
   fetch(BASE + '/chip/').then((r) => r.text()),
   fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=49').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=50').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/chip/app.js?v=49').then((r) => r.text()),
-  fetch(BASE + '/chip/style.css?v=49').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=50').then((r) => r.text()),
+  fetch(BASE + '/chip/style.css?v=50').then((r) => r.text()),
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
   readFileSync(new URL('../src/utils/userStore.cjs', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="49"', chipHtml.includes('data-v="49"'));
-t('A2 /chip/ asset tags ?v=49 ×4', (chipHtml.match(/\?v=49/g) || []).length === 4, (chipHtml.match(/\?v=49/g) || []).length);
-t('A3 regex.html data-v="49" + style/bridge ?v=49 + regex.js?v=27',
-  regexHtml.includes('data-v="49"') && regexHtml.includes('style.css?v=49') && regexHtml.includes('embed-bridge.js?v=49') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "49"'));
-t('A5 manifest 1.9.357', manifest.version === '1.9.357', manifest.version);
+t('A1 /chip/ rides data-v="50"', chipHtml.includes('data-v="50"'));
+t('A2 /chip/ asset tags ?v=50 ×4', (chipHtml.match(/\?v=50/g) || []).length === 4, (chipHtml.match(/\?v=50/g) || []).length);
+t('A3 regex.html data-v="50" + style/bridge ?v=50 + regex.js?v=27',
+  regexHtml.includes('data-v="50"') && regexHtml.includes('style.css?v=50') && regexHtml.includes('embed-bridge.js?v=50') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "50"'));
+t('A5 manifest 1.9.358', manifest.version === '1.9.358', manifest.version);
 t('A6 app.js: the Nuvio law — imageURL is ALWAYS emitted (the no-key drop is gone)',
   appJs.includes('f.imageURL = exportImg(b);') && !/if \(u\) f\.imageURL/.test(appJs));
 t('A7 app.js: the gist bookkeeping is session memory (no chip:gist writes, legacy key removed at boot)',
   appJs.includes('let gistSession = null') && appJs.includes("localStorage.removeItem('chip:gist')") && !appJs.includes("lsSet('chip:gist'"));
-t('A8 app.js: the label is "Update Gist" and the rename is PATCH-only (the Task-559 law: the CREATE body must NOT carry the null entry — GitHub 422s it on POST)',
-  appJs.includes("'Update Gist'") && !appJs.includes('(new link)') && /const patchFiles = \{ \.\.\.files, 'chip-badges\.json': null \};/.test(appJs) && /public: true, files \}\)/.test(appJs));
+t('A8 app.js: the label is "Update Gist" and the rename is PATCH-only AND verdict-keyed (the Task-559/562 laws: the CREATE body must NOT carry the null entry — GitHub 422s it on POST; and a null entry for an ABSENT file 422s the PATCH itself, so the delete rides only when the verify verdict saw the legacy file, with a 422 content-only retry belt)',
+  appJs.includes("'Update Gist'") && !appJs.includes('(new link)') && /const patchFiles = legacySeen \? \{ \.\.\.files, \[LEGACY_GIST_FILE\]: null \} : \{ \.\.\.files \};/.test(appJs) && /if \(r\.status === 422 && legacySeen\) \{/.test(appJs) && /public: true, files \}\)/.test(appJs));
 t('A9 app.js: the starter-pack .on law (render + apply + normalize + honest clears)',
   appJs.includes("'preset pack' + (S.pack === pk.key ? ' on' : '')") && appJs.includes('S.pack = pk.key') &&
   appJs.includes('C.packs.some(pk => pk.key === s.pack)') && appJs.includes('S.pack = null; // Task 558'));

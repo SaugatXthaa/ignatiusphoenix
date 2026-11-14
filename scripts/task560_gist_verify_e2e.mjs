@@ -1,6 +1,6 @@
 // Task 560 — the laws verifier for the real-time GitHub-token + published-gist verification.
 // Every check rides a REAL browser against the REAL server (local build).
-//   §A served-bytes pins (cache family v=49, VERSION 1.9.357, code markers)
+//   §A served-bytes pins (cache family v=50, VERSION 1.9.358, code markers)
 //   §B the standalone chip: the FULL verdict state machine —
 //      paste → auto Valid chip; bad token → Invalid chip; publish → Update Gist + Live chip
 //      + the pinned URL; verified-dead gist (404) → Gone chip + label flips BEFORE any press;
@@ -46,18 +46,18 @@ try {
 const [chipHtml, regexHtml, cat, manifest, appJs, styleCss, indexSrc] = await Promise.all([
   fetch(BASE + '/chip/').then((r) => r.text()),
   fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=49').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=50').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/chip/app.js?v=49').then((r) => r.text()),
-  fetch(BASE + '/chip/style.css?v=49').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=50').then((r) => r.text()),
+  fetch(BASE + '/chip/style.css?v=50').then((r) => r.text()),
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="49"', chipHtml.includes('data-v="49"'));
-t('A2 /chip/ asset tags ?v=49 ×4', (chipHtml.match(/\?v=49/g) || []).length === 4, (chipHtml.match(/\?v=49/g) || []).length);
-t('A3 regex.html data-v="49" + style/bridge ?v=49 + regex.js?v=27 stands',
-  regexHtml.includes('data-v="49"') && regexHtml.includes('style.css?v=49') && regexHtml.includes('embed-bridge.js?v=49') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "49"', cat.includes('window.CHIP_V = "49"'));
-t('A5 manifest 1.9.357', manifest.version === '1.9.357', manifest.version);
+t('A1 /chip/ rides data-v="50"', chipHtml.includes('data-v="50"'));
+t('A2 /chip/ asset tags ?v=50 ×4', (chipHtml.match(/\?v=50/g) || []).length === 4, (chipHtml.match(/\?v=50/g) || []).length);
+t('A3 regex.html data-v="50" + style/bridge ?v=50 + regex.js?v=27 stands',
+  regexHtml.includes('data-v="50"') && regexHtml.includes('style.css?v=50') && regexHtml.includes('embed-bridge.js?v=50') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "50"'));
+t('A5 manifest 1.9.358', manifest.version === '1.9.358', manifest.version);
 t('A6 app.js: the live verifier exists (GET /user + GET /gists/<id>, seq-guarded)',
   appJs.includes('async function verifyGistState()') && appJs.includes("tfetch('https://api.github.com/user'") &&
   appJs.includes("tfetch('https://api.github.com/gists/'") && appJs.includes('const seq = ++verifySeq;'));

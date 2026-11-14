@@ -26,3 +26,4 @@
 {"at":"2026-11-12T20:23:34.533Z","gate":{"reachable":false,"status":400,"ms":394,"checkedAt":"2026-11-12T20:23:35.115Z"},"verdict":"BLOCKED"}
 {"at":"2026-11-13T16:23:15.213Z","gate":{"reachable":false,"status":400,"ms":3801,"checkedAt":"2026-11-13T16:23:19.616Z"},"verdict":"BLOCKED"}
 {"at":"2026-11-14T04:48:22.861Z","gate":{"reachable":false,"status":400,"ms":125,"checkedAt":"2026-11-14T04:48:23.162Z"},"verdict":"BLOCKED"}
+{"at":"2026-11-14T08:12:44.988Z","gate":{"reachable":false,"status":400,"ms":126,"checkedAt":"2026-11-14T08:12:45.306Z"},"verdict":"BLOCKED"}
