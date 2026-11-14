@@ -1,6 +1,6 @@
 // Task 557 — the laws verifier for the owner's three speed/label orders + the completed
 // Task-555 login law. Every check rides a REAL browser against the REAL server.
-//   §A served-bytes pins (cache family v=47, configure ?v=298, VERSION 1.9.355, markers)
+//   §A served-bytes pins (cache family v=48, configure ?v=298, VERSION 1.9.356, markers)
 //   §B EXPORT opens fast at phone-class CPU (4x) with a real 221-filter/550KB pack —
 //      the pre-fix long task was ~600ms; the law: the tab-switch long task < 200ms
 //      AND the preview is bounded while Download carries the FULL pack (byte-checked)
@@ -12,7 +12,7 @@
 // Run: node scripts/task557_badge_speed_laws_e2e.mjs
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import zlib from 'node:zlib';
 
 const THROTTLE = 4;
@@ -85,31 +85,33 @@ const PACK = JSON.stringify({
 
 /* ════ §A served-bytes pins ════ */
 {
+  mkdirSync('/tmp/task557', { recursive: true }); // the SQLite file needs its directory — a fresh sandbox has none (the B0 CANTOPEN-14 root cause)
   const srv0 = spawn('node', ['src/index.js'], { cwd: process.cwd(), env: { ...process.env, PORT: String(PORT), DATABASE_URL: 'file:///tmp/task557/laws.db', SECRET_KEY: 'task557-secret' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let up = false, bootLog = '';
   srv0.stdout.on('data', (d) => { bootLog += d; });
   srv0.stderr.on('data', (d) => { bootLog += d; });
   for (let i = 0; i < 120 && !up; i++) { try { const r = await fetch(BASE + '/health'); up = r.ok; } catch { await sleep(500); } }
+  for (let i = 0; i < 60 && !/userStore ready/.test(bootLog); i++) await sleep(500); // the store must be ready before the first save (the boot-race law)
   t('A0 the server boots', up, bootLog.slice(-200));
   const [chipHtml, regex, cat, manifest, confHtml, appJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=47').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=48').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
-    fetch(BASE + '/chip/app.js?v=47').then((r) => r.text()),
+    fetch(BASE + '/chip/app.js?v=48').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="47"', chipHtml.includes('data-v="47"'));
-  t('A2 /chip/ asset tags ?v=47 ×4', (chipHtml.match(/\?v=47/g) || []).length === 4, (chipHtml.match(/\?v=47/g) || []).length);
-  t('A3 regex.html data-v="47" + style?v=47 + bridge?v=47 (regex.js?v=27 stands)',
-    regex.includes('data-v="47"') && regex.includes('style.css?v=47') && regex.includes('embed-bridge.js?v=47') && regex.includes('regex.js?v=27'));
-  t('A4 catalog.js CHIP_V "45"', cat.includes('window.CHIP_V = "47"'));
-  t('A5 manifest 1.9.355', manifest.version === '1.9.355', manifest.version);
+  t('A1 /chip/ rides data-v="48"', chipHtml.includes('data-v="48"'));
+  t('A2 /chip/ asset tags ?v=48 ×4', (chipHtml.match(/\?v=48/g) || []).length === 4, (chipHtml.match(/\?v=48/g) || []).length);
+  t('A3 regex.html data-v="48" + style?v=48 + bridge?v=48 (regex.js?v=27 stands)',
+    regex.includes('data-v="48"') && regex.includes('style.css?v=48') && regex.includes('embed-bridge.js?v=48') && regex.includes('regex.js?v=27'));
+  t('A4 catalog.js CHIP_V "48"', cat.includes('window.CHIP_V = "48"'));
+  t('A5 manifest 1.9.356', manifest.version === '1.9.356', manifest.version);
   t('A6 /configure serves the ?v=298 configure.js pin', /configure\.js\?v=[0-9a-f]{8,}|configure\.js\?v=298/.test(confHtml), (confHtml.match(/configure\.js\?v=[^"]+/) || [])[0]);
   t('A7 app.js: the bounded-preview law + exportFull consumers are live',
     appJs.includes('EXPORT_PREVIEW_CAP') && appJs.includes('exportFull') && !/copyText\(\$\('#out'\)\.value\)/.test(appJs) && !/Blob\(\[\$\('#out'\)\.value\]/.test(appJs) && !/content: \$\('#out'\)\.value/.test(appJs));
-  t('A8 app.js: the PhoeniX gist label is live (file + description + raw URL) and the legacy chip-badges.json name survives ONLY as the atomic-rename delete idiom (Task 558)',
-    appJs.includes("'PhoeniX-badges.json'") && appJs.includes('PhoeniX Stream Badge pack for Nuvio') && /files\['chip-badges\.json'\] = null/.test(appJs) && !/['"]chip-badges\.json['"]\s*:\s*\{/.test(appJs));
+  t('A8 app.js: the PhoeniX gist label is live (file + description + raw URL) and the legacy chip-badges.json name survives ONLY as the atomic-rename delete idiom (Task 558/559 spread law)',
+    appJs.includes("'PhoeniX-badges.json'") && appJs.includes('PhoeniX Stream Badge pack for Nuvio') && /\{ \.\.\.files, 'chip-badges\.json': null \}/.test(appJs) && !/['"]chip-badges\.json['"]\s*:\s*\{/.test(appJs));
   t('A9 app.js: buildGroupBody extraction + the partial toggle + the reset listener are live',
     (appJs.match(/function buildGroupBody/g) || []).length === 1 && appJs.includes("phoenix-badge-pack-reset") && /if \(open\) inner\.append\(buildGroupBody\(g, all, list, q\)\)/.test(appJs));
   t('A10 the served /configure document is the current build (Task-354 sha buster present)', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml) || confHtml.includes('configure.js?v=298'));
@@ -119,9 +121,11 @@ const PACK = JSON.stringify({
   /* ════ §B/§C/§D/§F: the heavy-pack real browser at 4× CPU ════ */
   const acct = await (async () => {
     const r = await fetch(BASE + '/api/config/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config: { sync_id: 'task557law', max_timeout: 20, badge_pack: PACK }, password: PW }) });
-    return r.json();
+    const j = await r.json();
+    if (!j.userUUID) { try { writeFileSync('/tmp/task557-server.log', bootLog); } catch { /* diagnostics only */ } }
+    return j;
   })();
-  t('B0 the account carries the heavy pack', !!acct.userUUID, JSON.stringify(acct).slice(0, 120));
+  t('B0 the account carries the heavy pack', !!acct.userUUID, JSON.stringify(acct).slice(0, 120) + (acct.userUUID ? '' : ' — server log: /tmp/task557-server.log'));
 
   const browser = await chromium.launch();
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });

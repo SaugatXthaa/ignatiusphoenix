@@ -71,6 +71,13 @@ h2 i{font-style:normal;color:var(--mut);margin-right:10px;font-weight:500}
 @media(min-width:1000px){.side{position:sticky;top:75px;max-height:calc(100vh - 75px);overflow:auto}}
 .lead{color:var(--mut);margin:0 0 16px;max-width:60ch}
 .hint{color:var(--mut);font-size:12px;margin:8px 0 12px}
+/* Task 560: the real-time GitHub token / published-gist verdict chips — the dashboard's
+   API-key Valid/Invalid chip law, mirrored on the Stream Badge export. Fixed hues (not
+   theme vars) so the verdict reads identically on the glacier and oled themes. */
+.vchip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:10.5px;font-weight:600;letter-spacing:.02em;vertical-align:1px;border:1px solid transparent}
+.vchip.is-ok{color:#3ecf6f;border-color:rgba(62,207,111,.45);background:rgba(62,207,111,.12)}
+.vchip.is-bad{color:#ff6b6b;border-color:rgba(255,107,107,.5);background:rgba(255,107,107,.12)}
+.vchip.is-wait{color:var(--mut);border-color:rgba(148,148,156,.4);background:rgba(148,148,156,.1)}
 .lbl{display:block;margin:18px 0 6px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .row.nowrap{flex-wrap:nowrap}

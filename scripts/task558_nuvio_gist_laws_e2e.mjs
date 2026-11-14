@@ -1,6 +1,6 @@
 // Task 558 — the laws verifier for the owner's Nuvio-export / gist-remember / preset-glow
 // batch. Every check rides a REAL browser against the REAL server (local build).
-//   §A served-bytes pins (cache family v=47, regex.js v=27, VERSION 1.9.355, code markers)
+//   §A served-bytes pins (cache family v=48, regex.js v=27, VERSION 1.9.356, code markers)
 //   §B the owner's exact flow on the standalone chip: legacy chip:gist removal, the REAL
 //      PhoenixX pack import (the "n.standardSelectors" crash repro) → all 7 starter packs,
 //      the .preset.on persistence, the Nuvio law (EVERY exported filter carries imageURL),
@@ -49,19 +49,19 @@ try {
 const [chipHtml, regexHtml, cat, manifest, appJs, styleCss, indexSrc, storeSrc] = await Promise.all([
   fetch(BASE + '/chip/').then((r) => r.text()),
   fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=47').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=48').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/chip/app.js?v=47').then((r) => r.text()),
-  fetch(BASE + '/chip/style.css?v=47').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=48').then((r) => r.text()),
+  fetch(BASE + '/chip/style.css?v=48').then((r) => r.text()),
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
   readFileSync(new URL('../src/utils/userStore.cjs', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="47"', chipHtml.includes('data-v="47"'));
-t('A2 /chip/ asset tags ?v=47 ×4', (chipHtml.match(/\?v=47/g) || []).length === 4, (chipHtml.match(/\?v=47/g) || []).length);
-t('A3 regex.html data-v="47" + style/bridge ?v=47 + regex.js?v=27',
-  regexHtml.includes('data-v="47"') && regexHtml.includes('style.css?v=47') && regexHtml.includes('embed-bridge.js?v=47') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "47"'));
-t('A5 manifest 1.9.355', manifest.version === '1.9.355', manifest.version);
+t('A1 /chip/ rides data-v="48"', chipHtml.includes('data-v="48"'));
+t('A2 /chip/ asset tags ?v=48 ×4', (chipHtml.match(/\?v=48/g) || []).length === 4, (chipHtml.match(/\?v=48/g) || []).length);
+t('A3 regex.html data-v="48" + style/bridge ?v=48 + regex.js?v=27',
+  regexHtml.includes('data-v="48"') && regexHtml.includes('style.css?v=48') && regexHtml.includes('embed-bridge.js?v=48') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "48"'));
+t('A5 manifest 1.9.356', manifest.version === '1.9.356', manifest.version);
 t('A6 app.js: the Nuvio law — imageURL is ALWAYS emitted (the no-key drop is gone)',
   appJs.includes('f.imageURL = exportImg(b);') && !/if \(u\) f\.imageURL/.test(appJs));
 t('A7 app.js: the gist bookkeeping is session memory (no chip:gist writes, legacy key removed at boot)',

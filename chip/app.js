@@ -2088,6 +2088,163 @@ const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else 
 let gistSession = null; // { id, login } — memory only, never persisted
 const gistInfo = () => gistSession;
 
+/* ---------- Task 560 (owner: "Check if first if the user has already published and if
+   there is already published gist url or not which shows the gist url in export section
+   after published the gist … Do check first before showing publish to gist and update the
+   gist, if user still has the published gist … verify first if still exists the published
+   gist url in website and in github gist after verifying then show update gist and always
+   update on the published gist by stream badge not other gists … doesn't match the gist
+   url we have in the export section then only show publish to gist and create a new gist,
+   after that do update on the newly created gist every time user updates. Do verify …
+   after user logins the uuid and credentials for all main addon and all config versions
+   automatically without needing to verify manually … Also show real time valid or invalid
+   for GitHub token same like api key real time valid or invalid checking, do automatically
+   on every login.") ----------
+   The button label no longer TRUSTS the remembered bookkeeping — it reflects a LIVE
+   GitHub verdict, the dashboard's API-key Valid/Invalid chip law mirrored here:
+   ① TOKEN verdict — GET /user with the pasted/restored token: 200 → "Valid" chip (+ the
+      account name + latency), 401 → "Invalid" chip, network fail → an honest "couldn't
+      check". Runs AUTOMATICALLY on every login (the credential-gated status restore)
+      and debounced on every paste — zero manual presses anywhere.
+   ② GIST verdict — GET /gists/<id> on the remembered gist: 200 with OUR owner login AND
+      our pack file ('PhoeniX-badges.json', or the legacy 'chip-badges.json' a pre-557
+      gist still carries — the first update renames it) → "exists"; 404 → "missing";
+      any other owner / neither file → "mismatch" (that gist is not our Stream Badge
+      gist anymore — "always update on the published gist by stream badge not other
+      gists").
+   ③ LABEL LAW — verified "exists" → "Update Gist" (every press PATCHes THAT id, never
+      another gist); verified "missing"/"mismatch" → the dead bookkeeping is cleared and
+      the button reads "Publish to Gist" BEFORE any press (the owner's create-new law);
+      "unknown" (offline / no token) keeps the bookkeeping label — a publish there still
+      self-corrects on the PATCH 404 (Task 559), so a network hiccup can never fork a
+      duplicate gist.
+   ④ On "exists" the export section shows the gist's CURRENT pinned import URL straight
+      from the GET reply's own history version — the already-published URL, verified
+      live, without republishing (never clobbers a URL this session produced).
+   Every in-flight check is seq-guarded: a publish or a newer check invalidates the old
+   one's writes, so verdicts can never land stale over fresh state. */
+let gistVerify = null; // { token, tokenLogin, tokenMsg, tokenMs, gist, gistMsg, gistMs, at }
+let verifySeq = 0;
+let lastStatusRes = null;
+let verifyTimer = 0;
+const nowMs = () => (window.performance && performance.now) ? performance.now() : Date.now();
+function hintChip(el, chipText, chipCls, detail) {
+  el.hidden = false; el.textContent = '';
+  if (chipText) {
+    const s = document.createElement('span');
+    s.className = 'vchip ' + chipCls; s.textContent = chipText;
+    el.appendChild(s); el.appendChild(document.createTextNode(' '));
+  }
+  if (detail) el.appendChild(document.createTextNode(detail));
+}
+function renderTokenStatus() {
+  const el = $('#gist-token-status'); if (!el) return;
+  const v = gistVerify;
+  const hasToken = !!($('#gist-token') && $('#gist-token').value.trim());
+  if (!v || (!hasToken && v.token !== 'invalid')) { el.hidden = true; el.textContent = ''; return; }
+  if (v.token === 'valid') hintChip(el, 'Valid', 'is-ok', 'GitHub token' + (v.tokenLogin ? ' — signed in as ' + v.tokenLogin : '') + (v.tokenMs ? ' (' + v.tokenMs + 'ms)' : '') + '.');
+  else if (v.token === 'invalid') hintChip(el, 'Invalid', 'is-bad', v.tokenMsg || 'GitHub rejected this token — create a new one and paste it again.');
+  else if (v.token === 'checking') hintChip(el, 'Checking…', 'is-wait', 'Checking the token with GitHub…');
+  else hintChip(el, '', '', v.tokenMsg || "Couldn't check the token (offline or GitHub busy).");
+}
+function renderGistVerify() {
+  const el = $('#gist-verify'); if (!el) return;
+  const v = gistVerify, gi = gistInfo();
+  if (!v || v.gist == null) { el.hidden = true; el.textContent = ''; return; }
+  if (v.gist === 'checking') return hintChip(el, 'Checking…', 'is-wait', 'Verifying your published gist on GitHub…');
+  if (v.gist === 'exists') return hintChip(el, 'Live', 'is-ok', 'Gist ' + (gi && gi.id ? gi.id : '') + ' verified on GitHub' + (v.gistMs ? ' (' + v.gistMs + 'ms)' : '') + ' — updates go to THIS gist, never another.');
+  if (v.gist === 'missing') return hintChip(el, 'Gone', 'is-bad', v.gistMsg || 'The published gist is gone — the next publish creates a new one.');
+  if (v.gist === 'mismatch') return hintChip(el, 'Not ours', 'is-bad', v.gistMsg || "That gist is not your Stream Badge gist anymore — the next publish creates a new one.");
+  return hintChip(el, '', '', v.gistMsg || "Couldn't verify the gist right now — the next publish still self-corrects on GitHub's answer.");
+}
+function showVerifiedUrl(j) {
+  const box = $('#url-box');
+  if (!box || !box.hidden) return; // never clobber a URL this session already produced
+  const gi = gistInfo(); if (!gi) return;
+  const files = (j && j.files) || {};
+  const name = files['PhoeniX-badges.json'] ? 'PhoeniX-badges.json' : (files['chip-badges.json'] ? 'chip-badges.json' : 'PhoeniX-badges.json');
+  const ver = j && j.history && j.history[0] && j.history[0].version;
+  showUrl(`https://gist.githubusercontent.com/${gi.login || (j && j.owner && j.owner.login) || 'github'}/${gi.id}/raw/${ver ? ver + '/' : ''}${name}`,
+    'Your published gist, verified live on GitHub just now. This link serves the pack as of your last update — after every Update Gist the pinned link changes: copy the new one into Nuvio.');
+}
+async function verifyGistState() {
+  const seq = ++verifySeq;
+  const token = ($('#gist-token') && $('#gist-token').value.trim()) || '';
+  const gi = gistInfo();
+  if (!token) {
+    gistVerify = { token: hasTokStateNone(gi), tokenLogin: '', tokenMsg: '', tokenMs: 0, gist: gi ? 'unknown' : null, gistMsg: gi ? 'Paste the token to verify the gist.' : '', gistMs: 0, at: Date.now() };
+    renderTokenStatus(); renderGistVerify(); updateUrlUI();
+    return;
+  }
+  gistVerify = { ...(gistVerify || { tokenMs: 0, gistMs: 0 }), token: 'checking', gist: gi ? 'checking' : ((gistVerify && gistVerify.gist) || null) };
+  renderTokenStatus(); renderGistVerify();
+  const hdr = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
+  const t0 = nowMs();
+  let tokState = 'unknown', tokLogin = '', tokMsg = '';
+  try {
+    const r = await tfetch('https://api.github.com/user', { headers: hdr });
+    const ms = Math.round(nowMs() - t0);
+    if (r.status === 200) { tokState = 'valid'; try { const j = await r.json(); tokLogin = (j && j.login) || ''; } catch (e) { /* body unreadable — the 200 still stands */ } }
+    else if (r.status === 401) { tokState = 'invalid'; tokMsg = 'GitHub rejected this token (401) — create a new one and paste it again.'; }
+    else tokMsg = 'GitHub replied ' + r.status + ' while checking the token.';
+  } catch (e) { tokMsg = "Couldn't check the token (" + ((e && e.message) || e) + ').'; }
+  if (seq !== verifySeq) return; // superseded by a newer check or a publish
+  gistVerify = { ...(gistVerify || { gist: null, gistMsg: '', gistMs: 0 }), token: tokState, tokenLogin: tokLogin, tokenMsg: tokMsg, tokenMs: tokState === 'valid' ? Math.round(nowMs() - t0) : 0, at: Date.now() };
+  renderTokenStatus();
+  const g2 = gistInfo();
+  if (!g2 || tokState !== 'valid') {
+    if (g2) { gistVerify.gist = 'unknown'; gistVerify.gistMsg = tokState === 'invalid' ? 'Fix the token first — GitHub cannot read the gist with it.' : "Couldn't verify the gist with this token right now."; }
+    renderGistVerify(); updateUrlUI();
+    return;
+  }
+  const gt0 = nowMs();
+  try {
+    const r = await tfetch('https://api.github.com/gists/' + encodeURIComponent(g2.id), { headers: hdr });
+    const ms = Math.round(nowMs() - gt0);
+    if (seq !== verifySeq) return;
+    if (r.status === 200) {
+      const j = await r.json().catch(() => null);
+      const owner = j && j.owner && j.owner.login;
+      const files = (j && j.files) || {};
+      const ourFile = Object.prototype.hasOwnProperty.call(files, 'PhoeniX-badges.json') || Object.prototype.hasOwnProperty.call(files, 'chip-badges.json');
+      if (owner && g2.login && String(owner).toLowerCase() !== String(g2.login).toLowerCase()) {
+        gistVerify.gist = 'mismatch';
+        gistVerify.gistMsg = 'Gist ' + g2.id + ' belongs to ' + owner + ' — the next publish creates a new one for your Stream Badge pack.';
+      } else if (!ourFile) {
+        gistVerify.gist = 'mismatch';
+        gistVerify.gistMsg = 'Gist ' + g2.id + ' carries no Stream Badge pack file — the next publish creates a new one.';
+      } else {
+        gistVerify.gist = 'exists';
+        gistVerify.gistMsg = '';
+        showVerifiedUrl(j);
+      }
+      gistVerify.gistMs = ms;
+    } else if (r.status === 404) {
+      gistVerify.gist = 'missing';
+      gistVerify.gistMsg = 'The published gist is gone from GitHub (deleted) — the next publish creates a new one.';
+      gistVerify.gistMs = ms;
+    } else {
+      gistVerify.gist = 'unknown';
+      gistVerify.gistMsg = 'GitHub replied ' + r.status + ' while checking the gist.';
+      gistVerify.gistMs = ms;
+    }
+  } catch (e) {
+    if (seq !== verifySeq) return;
+    gistVerify.gist = 'unknown';
+    gistVerify.gistMsg = "Couldn't reach GitHub (" + ((e && e.message) || e) + ") — the next publish still self-corrects on GitHub's answer.";
+    gistVerify.gistMs = 0;
+  }
+  if (seq !== verifySeq) return;
+  /* the owner's dead-gist law: a VERIFIED-dead bookkeeping stops being the update
+     target — the label flips to "Publish to Gist" and the next press creates anew. */
+  if (gistVerify.gist === 'missing' || gistVerify.gist === 'mismatch') {
+    gistSession = null;
+    renderRemembered(lastStatusRes);
+  }
+  renderGistVerify(); updateUrlUI();
+}
+function hasTokStateNone(gi) { return gi ? 'unknown' : null; }
+
 /* ---------- Task 516: the GitHub token NEVER lives in this browser ----------
    Old builds kept a remembered token in localStorage ('chip:token') — a plaintext
    secret at rest. The owner's law now mirrors the account password exactly: the
@@ -2146,6 +2303,7 @@ addEventListener('message', e => {
 });
 async function tokenStatus() {
   const res = await tokenRpc({ action: 'status' });
+  lastStatusRes = res; // Task 560: kept for the dead-gist re-render of the remembered line
   /* Task 558: a credential-verified status now restores the remembered token itself —
      the chip pre-fills the input (memory only, never stored) and re-aims the gist
      target, so a logged-in visit publishes WITHOUT re-pasting and keeps updating the
@@ -2157,6 +2315,12 @@ async function tokenStatus() {
     }
     if (res.gistId) { gistSession = { id: res.gistId, login: res.login || '' }; touched = true; }
     if (touched) updateUrlUI(); // the boot-time label ran BEFORE this async answer — re-aim it ("Update Gist")
+    /* Task 560 (owner: "do automatically on every login"): the credential-verified restore
+       immediately verifies BOTH secrets live — the token (GET /user) and the remembered
+       gist (GET /gists/<id>) — so the button's label is a GitHub verdict, not a memory.
+       Fire-and-forget: the restore itself must never wait on GitHub. */
+    if (typeof res.token === 'string' && res.token) verifyGistState().catch(() => {});
+    else if (res.gistId) verifyGistState().catch(() => {}); // hash-only legacy row: the no-token branch explains it
   }
   return res;
 }
@@ -2190,7 +2354,12 @@ function updateUrlUI() {
   const gist = S.urlMode === 'gist';
   document.querySelectorAll('#urlmode button').forEach(b => b.classList.toggle('on', b.dataset.m === S.urlMode));
   $('#gist-box').hidden = !gist; $('#manual-box').hidden = gist;
-  $('#btn-url').textContent = gist ? (gistInfo() ? 'Update Gist' : 'Publish to Gist') : 'Copy JSON & open Gist'; // Task 558 (owner: rename "UPDATE GIST(New Link)" → "UPDATE GIST")
+  /* Task 560 label law: "Update Gist" only while a gist is remembered AND not verified
+     dead (a verified missing/mismatch clears the bookkeeping in verifyGistState — this
+     dead check is belt); otherwise "Publish to Gist", exactly what the press will do. */
+  const gi = gistInfo();
+  const dead = gi && gistVerify && (gistVerify.gist === 'missing' || gistVerify.gist === 'mismatch');
+  $('#btn-url').textContent = gist ? (gi && !dead ? 'Update Gist' : 'Publish to Gist') : 'Copy JSON & open Gist';
 }
 function readyToUpload() {
   if (!ordered().length) { msg('Turn on at least one badge first.', true); return false; }
@@ -2224,7 +2393,14 @@ async function publishGist() {
      Nuvio; only listing/search hides it), and GitHub's validation text is surfaced instead
      of the opaque status code so any future 422 is diagnosable from the toast. */
   const patchFiles = { ...files, 'chip-badges.json': null };
+  /* Task 560: a publish is the freshest writer of the verdict state — invalidate any
+     in-flight verify so its stale answer can never overwrite what this publish proves. */
+  verifySeq++;
+  /* Task 560 belt (owner: "always update on the published gist by stream badge not other
+     gists"): a gist verified missing/mismatched is not the update target even if the
+     bookkeeping somehow still holds it — this press is a CREATE. */
   let g = gistInfo(), r;
+  if (g && gistVerify && (gistVerify.gist === 'missing' || gistVerify.gist === 'mismatch')) { g = null; gistSession = null; updateUrlUI(); }
   msg('Publishing to GitHub…');
   /* Task 559: GitHub's error bodies carry the real reason — read them for the toast. */
   const ghErr = async (status) => {
@@ -2242,7 +2418,7 @@ async function publishGist() {
          and the label flips to "Publish to Gist" BEFORE the create fires, so the button
          never lies about what the press will do; after the create lands it reads
          "Update Gist" again (the owner's after-published law). */
-      if (r.status === 404) { g = null; gistSession = null; updateUrlUI(); }
+      if (r.status === 404) { g = null; gistSession = null; gistVerify = { ...(gistVerify || { tokenMs: 0, gistMs: 0 }), token: gistVerify && gistVerify.token || 'unknown', gist: 'missing', gistMsg: 'The remembered gist is gone — creating a new one instead.', gistMs: 0, at: Date.now() }; renderGistVerify(); updateUrlUI(); }
     }
     if (!g) {
       r = await tfetch('https://api.github.com/gists', { method: 'POST', headers: hdr, body: JSON.stringify({ description: 'PhoeniX Stream Badge pack for Nuvio', public: true, files }) });
@@ -2253,10 +2429,19 @@ async function publishGist() {
         r = await tfetch('https://api.github.com/gists', { method: 'POST', headers: hdr, body: JSON.stringify({ description: 'PhoeniX Stream Badge pack for Nuvio', public: false, files }) });
       }
     }
-    if (!r.ok) throw new Error(await ghErr(r.status));
+    if (!r.ok) {
+      /* Task 560: a 401 here is GitHub's own word that the token is dead — the real-time
+         chip says Invalid immediately, the same law as the API-key chips. */
+      if (r.status === 401) { gistVerify = { ...(gistVerify || { gistMs: 0 }), token: 'invalid', tokenLogin: '', tokenMsg: 'GitHub rejected this token (401) — create a new one and paste it again.', tokenMs: 0, gist: gistInfo() ? gistVerify && gistVerify.gist || null : null, gistMsg: gistVerify && gistVerify.gistMsg || '', at: Date.now() }; renderTokenStatus(); }
+      throw new Error(await ghErr(r.status));
+    }
     const j = await r.json(), login = j.owner && j.owner.login;
     if (!j.id || !login) throw new Error('unexpected reply from GitHub');
     gistSession = { id: j.id, login }; // Task 558: session memory — the browser keeps nothing
+    /* Task 560: a successful publish IS the live proof of both verdicts — the token just
+       created/updated a gist, the gist exists under our login with our pack file. */
+    gistVerify = { token: 'valid', tokenLogin: login, tokenMsg: '', tokenMs: gistVerify && gistVerify.tokenMs || 0, gist: 'exists', gistMsg: '', gistMs: 0, at: Date.now() };
+    renderTokenStatus(); renderGistVerify();
     updateUrlUI(); msg('');
     if ($('#gist-remember').checked) {
       const res = await tokenRpc({ action: 'save', token, gistId: j.id, login });
@@ -2539,7 +2724,11 @@ function wire() {
     // non-secret gist bookkeeping. The browser holds no token to clear — it never did
     // under the new law.
     const res = await tokenRpc({ action: 'forget' });
-    gistSession = null; $('#gist-token').value = ''; $('#gist-remember').checked = false;
+    verifySeq++; // Task 560: any in-flight verify is now stale — nothing may repopulate the chips
+    gistSession = null; gistVerify = null; $('#gist-token').value = ''; $('#gist-remember').checked = false;
+    const tsEl = $('#gist-token-status'), gvEl = $('#gist-verify');
+    if (tsEl) { tsEl.hidden = true; tsEl.textContent = ''; }
+    if (gvEl) { gvEl.hidden = true; gvEl.textContent = ''; }
     renderRemembered(res && res.error ? res : { remembered: false });
     updateUrlUI(); msg('Token forgotten. The next publish creates a new Gist.');
   });
@@ -2558,6 +2747,17 @@ function wire() {
       eye.innerHTML = show
         ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.88 9.88a3 3 0 1 0 4.24 4.24"/><path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68"/><path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61"/><line x1="2" x2="22" y1="2" y2="22"/></svg>'
         : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+    });
+  }
+  /* Task 560 (owner: "show real time valid or invalid for GitHub token same like api key
+     real time valid or invalid checking"): every paste/keystroke re-checks the token
+     against GitHub (debounced 700ms — one call per pause, never per key) and, while a
+     gist is remembered, re-verifies it too. No manual press anywhere. */
+  {
+    const tok = $('#gist-token');
+    if (tok) tok.addEventListener('input', () => {
+      clearTimeout(verifyTimer);
+      verifyTimer = setTimeout(() => { verifyGistState().catch(() => {}); }, 700);
     });
   }
   $('#btn-url-copy').addEventListener('click', async () => { const i = $('#url-out'); i.select(); let ok = false; try { await navigator.clipboard.writeText(i.value); ok = true; } catch (e) { try { ok = document.execCommand('copy'); } catch (e2) { /* ignore */ } } msg(ok ? 'Copied the import URL.' : 'Copy failed. Select the link and copy it manually.', !ok); });

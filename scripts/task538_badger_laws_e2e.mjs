@@ -1,6 +1,6 @@
 // Task 538 — real-browser E2E for the Badger laws (default :7788; pass a base URL for production).
 // The owner's four orders, each pinned below in the user's own surfaces:
-//   A family tags (data-v=40 / ?v=47 ×4 / CHIP_V 44 / regex 41 / manifest 1.9.355 / configure ?v=542 ×2 / html pin ?v=293)
+//   A family tags (data-v=40 / ?v=48 ×4 / CHIP_V 44 / regex 41 / manifest 1.9.356 / configure ?v=543 ×2 / html pin ?v=293)
 //   B the credits sections are GONE from every tab (footer + credit-list + borrow-credit + the hint's credit promise)
 //   C the NEW CATEGORY label (+ New category button, created name, paste button sits BELOW it)
 //   D COPY/PASTE CATEGORY (the Nintle/Badger law): COPY CATEGORY beside + ADD on every open
@@ -40,21 +40,21 @@ const errs = [];
   const [chip, regex, cat, manifest, confHtml, confJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=47').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=48').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
     fetch(BASE + '/public/configure.js?v=289').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="47"', chip.includes('data-v="47"'));
-  t('A2 /chip/ asset tags ?v=47 ×4', (chip.match(/\?v=47/g) || []).length === 4, (chip.match(/\?v=47/g) || []).length);
-  t('A3 regex.html data-v="47" + style?v=47 (regex.js v=27 / bridge v=47 family-wide)',
-    regex.includes('data-v="47"') && regex.includes('style.css?v=47') && regex.includes('regex.js?v=27') && regex.includes('embed-bridge.js?v=47'));
-  t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "47"'));
-  t('A5 manifest 1.9.355', manifest.version === '1.9.355', manifest.version);
+  t('A1 /chip/ rides data-v="48"', chip.includes('data-v="48"'));
+  t('A2 /chip/ asset tags ?v=48 ×4', (chip.match(/\?v=48/g) || []).length === 4, (chip.match(/\?v=48/g) || []).length);
+  t('A3 regex.html data-v="48" + style?v=48 (regex.js v=27 / bridge v=48 family-wide)',
+    regex.includes('data-v="48"') && regex.includes('style.css?v=48') && regex.includes('regex.js?v=27') && regex.includes('embed-bridge.js?v=48'));
+  t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "48"'));
+  t('A5 manifest 1.9.356', manifest.version === '1.9.356', manifest.version);
   t('A6 the served /chip/ HTML carries no credits markup', !/(?:id="credits"|credit-list|borrow-credit)/.test(chip));
-  t('A7 configure.js rides ?v=542 chip busters ×2', (confJs.match(/\?v=542/g) || []).length === 2, (confJs.match(/\?v=542/g) || []).length);
+  t('A7 configure.js rides ?v=543 chip busters ×2', (confJs.match(/\?v=543/g) || []).length === 2, (confJs.match(/\?v=543/g) || []).length);
   t('A8 the served /configure keeps the Task-354 content-sha tag law', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
-  const appJs = await fetch(BASE + '/chip/app.js?v=47').then((r) => r.text());
+  const appJs = await fetch(BASE + '/chip/app.js?v=48').then((r) => r.text());
   t('A9 app.js serves the Task-538 laws (copy/paste + gallery, credits path gone)',
     appJs.includes("'COPY CATEGORY'") && appJs.includes('streamBadge.categoryClipboard.v1') && appJs.includes('xedRenderGallery') && !/renderCredits|credit-list|borrow-credit/.test(appJs));
 }
