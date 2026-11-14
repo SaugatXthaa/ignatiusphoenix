@@ -1371,6 +1371,54 @@ function stableConfigJson(cfg) {
   } catch { return ""; }
 }
 
+// ── Task 568: the Stream Badge pack compares SEMANTICALLY in the dirty check ──
+// Owner: "when i logged in and open the stream badges section and just check any of the
+// tabs without changing any options and settings, it automatically shows unsaved changes …
+// only show when the settings and options are change than the configured".
+// ROOT CAUSE (measured, not guessed): the chip stages its WHOLE state on pure UI-session
+// actions — setTab() saves on every tab switch (S.tab rides the pack, the Task-514 law),
+// the category open/close toggle saves (g.open), the badge editor's ✎ saves (S.sel) —
+// and buildConfig() emits badge_pack from the STAGED bytes while savedBaseline carries the
+// LAST-SAVED pack bytes. badge_pack is a JSON STRING inside the config, so canonJson's
+// key-sorting never reaches it: any session-only drift lit "Unsaved changes" on the
+// Overview with nothing configured. canonBadgePackForCompare parses the pack and
+// canonicalizes it the same way stableConfigJson canonicalizes the config (sorted keys,
+// undefined dropped) MINUS what carries no setting semantics:
+//   ① session-only fields (tab = which editor tab is open, q = catalog search text,
+//     sel = which badge row is selected, titles = the preview sample textarea, and each
+//     group's open = category expand state) — browsing these is navigation, not a change;
+//   ② heal-default values (measured live: a fresh-chip pack lacks `deletedGroups` and the
+//     embed's Task-516 normalize() adds `deletedGroups: []` at boot — staged ≠ committed
+//     with ZERO user actions; the same additive class covers every normalize() default:
+//     preset 'ash', urlMode 'gist', nround true, corners 'round', fillStyle 'default',
+//     colorBy 'group', tone 'color', mono/accent '#8fb4ff', pack null). A field whose
+//     value EQUALS the chip's heal default carries the same rendering as an absent field,
+//     so both sides drop it — reverting a setting to its default over a SAVED non-default
+//     still dirties (the baseline side keeps its non-default value).
+// Every REAL setting (badge toggles, colors, styles, renames, moves, imports, deletions,
+// url mode, starter pack, tone…) STAYS in the compare, so a real edit still lights the
+// banner — the Task-555/556 DB-sync law is untouched. A pack that fails to parse keeps
+// its raw bytes (the compare stays byte-exact there — never looser than before).
+const BADGE_PACK_SESSION_KEYS = ["tab", "q", "sel", "titles"];
+const BADGE_PACK_HEAL_DEFAULTS = { preset: "ash", urlMode: "gist", nround: true, corners: "round", fillStyle: "default", colorBy: "group", tone: "color", mono: "#8fb4ff", accent: "#8fb4ff", pack: null };
+function canonBadgePackForCompare(packStr) {
+  if (typeof packStr !== "string" || !packStr) return packStr;
+  try {
+    const s = JSON.parse(packStr);
+    if (!s || typeof s !== "object" || Array.isArray(s)) return packStr;
+    const out = canonJson(s);
+    for (const k of BADGE_PACK_SESSION_KEYS) delete out[k];
+    for (const [k, dflt] of Object.entries(BADGE_PACK_HEAL_DEFAULTS)) {
+      if (out[k] === dflt || (k === "pack" && out[k] == null)) delete out[k];
+    }
+    if (Array.isArray(out.deletedGroups) && out.deletedGroups.length === 0) delete out.deletedGroups;
+    if (Array.isArray(out.groups)) {
+      for (const g of out.groups) { if (g && typeof g === "object" && !Array.isArray(g)) delete g.open; }
+    }
+    return JSON.stringify(out);
+  } catch { return packStr; }
+}
+
 // ── Task 226 (img 5089/5090): restore-faithful settings canonicalizer ──
 // "Save this change" lit on version cards the moment a version was activated
 // or a session loaded, with NOTHING edited. Root cause: the compare ran the
@@ -4711,20 +4759,39 @@ function App() {
   // for this session? Drives the Overview Sync card ("Unsaved changes" vs
   // "All changes saved"). Same stable-compare shape as activatedVersionDirty;
   // sync_id/lastModified/configVersion are excluded by stableConfigJson.
+  // Task 568: the baseline side with the badge pack canonicalized exactly like
+  // the live side (canonBadgePackForCompare). savedBaseline is a stableConfigJson
+  // STRING written by many flows (login restore, save, version re-scopes) whose
+  // badge_pack carries raw pack bytes — parsing it back here keeps ONE choke
+  // point for the semantic pack compare without touching any baseline writer.
+  const savedBaselineCompare = useMemo(() => {
+    if (!savedBaseline) return savedBaseline;
+    try {
+      const obj = JSON.parse(savedBaseline);
+      if (obj && typeof obj.badge_pack === "string") obj.badge_pack = canonBadgePackForCompare(obj.badge_pack);
+      return stableConfigJson(obj);
+    } catch { return savedBaseline; }
+  }, [savedBaseline]);
   const configDirty = useMemo(() => {
     // (guard kept off one line — the Task 193 audit keys on the loading-gate
     // signature `if (!sourcesReady || !selectedSources) {`)
     if (!sourcesReady) return false;
     if (!selectedSources) return false;
     if (!savedBaseline) return true;
-    return stableConfigJson(buildConfig()) !== savedBaseline;
+    // Task 568: the badge pack compares SEMANTICALLY — session-only chip actions
+    // (tab switches, category expand/collapse, editor selection) stage pack bytes
+    // that differ ONLY in those fields and must NOT light the Overview banner;
+    // a real badge edit still does (the Task-555/556 DB-sync law untouched).
+    const live = buildConfig();
+    if (typeof live.badge_pack === "string") live.badge_pack = canonBadgePackForCompare(live.badge_pack);
+    return stableConfigJson(live) !== savedBaselineCompare;
   // Task 387 (P3 hunt): activeTemplateId joins the deps — buildConfig emits
   // formatter_active_id from it, so an apply/clear that changes the build
   // MUST recompute the dirty verdict in the same commit.
   // Task 555: badgePackTick joins — buildConfig emits badge_pack from
   // window.__phoenixBadges (outside React), so this tick is what recomputes
   // the verdict when the chip stages a badge edit (or a Save commits it).
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken, badgePackTick]); // Task 537: trModels joins (configDirty — same Task-396 class) + Task 541: committedPreviewInput joins (same law) + Task 555: badgePackTick joins (badge_pack rides buildConfig from outside React)
+  }, [savedBaseline, savedBaselineCompare, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken, badgePackTick]); // Task 537: trModels joins (configDirty — same Task-396 class) + Task 541: committedPreviewInput joins (same law) + Task 555: badgePackTick joins (badge_pack rides buildConfig from outside React) + Task 568: savedBaselineCompare joins (the canon-baseline the compare now runs against)
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).

@@ -98,7 +98,7 @@ ok('regex.html: data-v=53', /data-v="53"/.test(regexHtml));
 ok('index.html: data-v=52 + asset tags ?v=53 ×4', /data-v="53"/.test(indexHtml) && (indexHtml.match(/\?v=53/g) || []).length === 4, (indexHtml.match(/\?v=53/g) || []).length);
 ok('catalog.js: CHIP_V "53"', /window\.CHIP_V = "53";/.test(catalogJs));
 ok('configure.js: chip iframe busters ?v=547 ×2', (confJs.match(/\?v=547/g) || []).length === 2, (confJs.match(/\?v=547/g) || []).length);
-ok('configure.html: js ?v=301', /\/public\/configure\.js\?v=301/.test(confHtml));
+ok('configure.html: js ?v=302 (Task 568)', /\/public\/configure\.js\?v=302/.test(confHtml));
 ok('src/index.js carries the living 1.9.x VERSION line (Task-448 A35 law — a literal needle went stale on every bump)', /const VERSION = '1\.9\.\d+';/.test(indexJs));
 ok('our own aioformatter engine untouched (src/utils/aioformatter present)', existsSync(ROOT + 'src/utils/aioformatter/index.js') && existsSync(ROOT + 'src/utils/aioformatter/adapter.js'));
 

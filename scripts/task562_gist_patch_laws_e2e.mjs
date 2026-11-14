@@ -62,7 +62,7 @@ const [chipHtml, regexHtml, cat, manifest, appJs, cfgJs, cfgHtml, indexSrc] = aw
   fetch(BASE + '/chip/catalog.js?v=53').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
   fetch(BASE + '/chip/app.js?v=53').then((r) => r.text()),
-  fetch(BASE + '/public/configure.js?v=301').then((r) => r.text()),
+  fetch(BASE + '/public/configure.js?v=302').then((r) => r.text()),
   readFileSync(new URL('../public/configure.html', import.meta.url), 'utf8'),
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
 ]);
@@ -74,7 +74,7 @@ t('A4 catalog.js CHIP_V "53"', cat.includes('window.CHIP_V = "53"'));
 /* Task 567: the manifest pin is DURABLE (VERSION-constant equality); the busters ride the 547/301 era. */
 t('A5 manifest.version matches the VERSION constant in src/index.js', manifest.version === ((indexSrc.match(/const VERSION = '([^']+)'/) || [])[1]), manifest.version);
 t('A6 configure.js iframe busters v=547 ×2', (cfgJs.match(/v=547/g) || []).length === 2, (cfgJs.match(/v=547/g) || []).length);
-t('A7 configure.html js pin v=301', cfgHtml.includes('/public/configure.js?v=301'));
+t('A7 configure.html js pin v=302 (Task 568)', cfgHtml.includes('/public/configure.js?v=302'));
 t('A8 app.js: the delete entry is VERDICT-KEYED (Task 562 law — no unconditional legacy null)',
   /const LEGACY_GIST_FILE = 'chip-badges\.json';/.test(appJs) &&
   /const legacySeen = !!\(gistVerify && gistVerify\.legacyFile === true\);/.test(appJs) &&

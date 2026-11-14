@@ -105,7 +105,7 @@ const browser = await chromium.launch();
   t('A4 catalog.js CHIP_V "45"', cat.includes('window.CHIP_V = "53"'));
   t('A5 manifest.version matches the VERSION constant in src/index.js', manifest.version === (readFileSync(new URL('../src/index.js', import.meta.url), 'utf8').match(/const VERSION = '([^']+)'/) || [])[1], manifest.version);
   t('A6 the served /configure keeps the Task-354 content-sha buster + the source pins v=297',
-    /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml) && readFileSync(join(ROOT, 'public/configure.html'), 'utf8').includes('/public/configure.js?v=301'));
+    /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml) && readFileSync(join(ROOT, 'public/configure.html'), 'utf8').includes('/public/configure.js?v=302'));
   t('A7 style.css: .dlg is out of every surface list + the modal-opaque law is in',
     !/data-look-surf="glass"\] \.box,html\[data-look\]\[data-look-surf="glass"\] \.grp,\n?html\[data-look\]\[data-look-surf="glass"\] \.card,html\[data-look\]\[data-look-surf="glass"\] \.dlg/.test(css)
     && /html\[data-look\] \.dlg\{background:var\(--panel\)\}/.test(css)
