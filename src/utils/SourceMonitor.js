@@ -143,6 +143,18 @@ const HISTORY_MAX = 480;
 //   general sources        → 3 movies + 2 series episodes (5 probes)
 //   anime-capable sources  → the 5 above + 2 anime series + 1 anime movie (8)
 //   anime-only sources     → 3 anime series + 2 anime movies (5)
+// Task 566 (user 2026-11-15, screenshots): the anime-CATALOG sources that are
+// NOT in the Task-69 anime-only registry set still rode the general basket —
+// the owner's status page showed AniSnatch (an anime-only site) tested against
+// Shawshank/RRR/Hacksaw Ridge/Stranger Things/The Office (0/8 → down) and
+// AnimeSalt's row full of movie chips. Those sources now ride the anime-only
+// basket too (ANIME_STATUS_SOURCE_IDS below) — STATUS SECTION ONLY: resolver
+// scheduling is deliberately untouched because their general lanes are
+// measured-real (gotaku delivers hardsub live-action catalog entries —
+// Hacksaw Ridge (2016) card inspected 2026-11-15; animesalt's series lane
+// delivers general series — Stranger Things S1E1 card on prod). Flipping
+// animeOnly=true would have cut both (the Task-69 movie skip), so the
+// anime-only status basket is a monitor-internal classification.
 // Probes run in parallel (I/O-bound scrapes — the same weight as one real
 // user resolve, which scrapes every source concurrently). Verdict: UP if ANY
 // title delivers; DOWN only when the WHOLE basket comes back empty (with the
@@ -229,6 +241,30 @@ const ONEPACE_PROBES = [
   { raw: 'tmdb:37854:22:3', label: 'One Pace S22E3', type: 'series', tmdb: 37854 },
 ];
 
+// Task 566: ANIME-CATALOG sources whose status check must test ANIME
+// movie/series ONLY (the anime-only basket above), while their resolver
+// scheduling stays untouched (they are NOT anime-only in the Task-69 sense —
+// measured general-content lanes listed in the Task 566 block above). All
+// five were added in Tasks 120/275/446/448/455 without the anime-only
+// classification, so the Task-316 anime-capable mixed basket tested them
+// against mainstream movies/series they can structurally never deliver —
+// production 2026-11-15: animesalt 0/3 on the movie probes, anisnatch
+// 0/4, nekowatch 0/4, toonworld4all 0/4 (their anime titles delivered:
+// animesalt Frieren+Demon Hunter, gotaku Frieren+Demon Hunter+Suzume,
+// toonworld4all Frieren+Demon Hunter). The general aggregators that merely
+// carry an anime LANE (dexter, nexa, vidly, vidy, tenies, cinecat, castle,
+// onetouchtv) are deliberately NOT here — their general lanes are their
+// primary delivery and the mixed Task-316 basket is the honest probe for
+// them (the Task-416 asiantv / Task-490 OnePace pool-class precedent:
+// per-class pools for per-class catalogs).
+const ANIME_STATUS_SOURCE_IDS = new Set([
+  'animesalt',   // Task 446 — animesalt.cx (anime/toon, Torofilm stack)
+  'anisnatch',   // Task 120 — anisnatch.top (anime-only site, own header)
+  'gotaku',      // Task 448 — gotaku.to (anime site)
+  'nekowatch',   // Task 455 — nekowatch.xyz (anime aggregator)
+  'toonworld4all', // Task 275 — toonworld4all.me (toon/anime multi-audio)
+]);
+
 // Task 316: SERIES probes — the general basket previously tested movies
 // ONLY ("series-capable sources get the movie too" — they are all movie+
 // series scrapers), so a source whose TV catalog works but whose movie
@@ -260,7 +296,11 @@ function basketFor(source, isAnimeOnly, sweepN) {
   const animeCapable = !isAnimeOnly && tags.includes('Anime');
   const pick = (pool, n, off) => Array.from({ length: Math.min(n, pool.length) },
     (_, i) => pool[(off + i) % pool.length]);
-  if (isAnimeOnly) {
+  // Task 566: anime-only registry sources AND the anime-catalog set above
+  // probe the ANIME-ONLY basket (3 anime series + 2 anime movies, rotated —
+  // real-time up/down rides the same verdict rules). STATUS SECTION ONLY:
+  // this branch never touches scheduling (see the Task 566 block above).
+  if (isAnimeOnly || ANIME_STATUS_SOURCE_IDS.has(source.id)) {
     return [
       ...pick(ANIME_PROBES, 3, sweepN),
       ...pick(ANIME_MOVIE_PROBES, 2, sweepN),
