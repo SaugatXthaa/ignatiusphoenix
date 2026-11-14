@@ -1381,9 +1381,23 @@ async function gistTokenSave(userUUID, password, token, gistId, login) {
   try { enc = encryptText(String(token)); } catch (e) { enc = null; } // no SECRET_KEY → hash-only legacy behaviour
   const digest = enc ? null : hashPassword(token); // 49B legacy digest only when encryption is unavailable
   const fp = String(token).slice(-4); // the GitHub-UI convention: display LAST 4 only
+  // Task 561 (owner: "make all the configured settings, options and github tokens and gist url
+  // and everything save it to database and sync after login"): the save-time remember (a Save
+  // Configuration with a token typed, no publish yet) carries NO gist bookkeeping — that must
+  // never WIPE the remembered gist id/login, or the next visit would fork a duplicate Gist.
+  // A publish always sends the fresh id, so only a bookkeeping-less save COALESCES with the
+  // row's current values (one extra indexed read on that path only).
+  let keepId = gistId ? String(gistId).slice(0, 64) : null;
+  let keepLogin = login ? String(login).slice(0, 64) : null;
+  if (!keepId) {
+    try {
+      const prev = await getQuery('SELECT gist_gist_id, gist_login FROM user_configs WHERE user_uuid = $1', [userUUID]);
+      if (prev) { keepId = prev.gist_gist_id || null; keepLogin = keepLogin || prev.gist_login || null; }
+    } catch (e) { /* fresh row — nothing to keep */ }
+  }
   await runQuery(
     'UPDATE user_configs SET gist_token_enc = $1, gist_token_hash = $2, gist_token_fp = $3, gist_gist_id = $4, gist_login = $5, updated_at = $6 WHERE user_uuid = $7',
-    [enc, digest, fp, gistId ? String(gistId).slice(0, 64) : null, login ? String(login).slice(0, 64) : null, sqlPool.nowStr(), userUUID]
+    [enc, digest, fp, keepId, keepLogin, sqlPool.nowStr(), userUUID]
   );
   cacheDel(userUUID);
   return { remembered: true, fp };

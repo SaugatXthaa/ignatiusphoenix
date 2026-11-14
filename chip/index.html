@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="48">
+<html lang="en" data-v="49">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -39,8 +39,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=48"></script>
-<link rel="stylesheet" href="style.css?v=48">
+<script src="embed-bridge.js?v=49"></script>
+<link rel="stylesheet" href="style.css?v=49">
 </head>
 <body>
 
@@ -268,9 +268,12 @@
              chip, checked against GitHub automatically on every login restore and on every
              paste. No manual press anywhere. -->
         <p class="hint" id="gist-token-status" role="status" hidden></p>
+        <!-- Task 561 (owner: "remove the options of remember on my account option and move the
+             forgot token option to the place of removed remember on my account"): the checkbox
+             is GONE — remembering is automatic now (a Save or a publish remembers the token on
+             the logged-in account), so the only remaining control in that slot is Forget token. -->
         <div class="row" style="margin-top:10px">
           <a class="btn" href="https://github.com/settings/tokens/new?scopes=gist&amp;description=Stream%20Badge" target="_blank" rel="noopener noreferrer">Create a token</a>
-          <label class="row" style="gap:8px" id="gist-remember-row"><input type="checkbox" id="gist-remember"> Remember on my account</label>
           <button class="btn ghost" id="btn-forget" type="button">Forget token</button>
         </div>
         <p class="hint" id="gist-remembered" role="status" hidden></p>
@@ -278,7 +281,8 @@
              GitHub (owner + pack file) before the button may say "Update Gist"; a deleted
              or mismatched gist flips the button to "Publish to Gist" on its own. -->
         <p class="hint" id="gist-verify" role="status" hidden></p>
-        <p class="hint">One-time setup: create a token that only has the <em>gist</em> permission, then paste it here. The token is never stored in this browser. Publishing sends it straight to api.github.com. With <em>Remember</em>, the addon's server keeps an encrypted copy bound to your account — never in this browser — so a logged-in visit publishes without pasting it again. Your pack becomes a Gist whose import link is pinned to the exact version: after every update the link changes, so copy the new one into Nuvio.</p>
+        <!-- Task 561 (owner dictated the full replacement text verbatim). -->
+        <p class="hint">One-time setup: Create a token that only has the <em>gist</em> permission, then paste it here. The token is stored in the addon's server keeps safely and secured. The token cannot be recovered if you remove the token and saved the configuration. Publishing sends it straight to your gists. Your pack becomes a public Gist whose link never changes, so you can update the badges later and keep the same URL.</p>
       </div>
       <div id="manual-box" class="box" hidden>
         <ol class="steps" style="margin-top:12px">
@@ -349,7 +353,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=48"></script>
-<script src="app.js?v=48"></script>
+<script src="catalog.js?v=49"></script>
+<script src="app.js?v=49"></script>
 </body>
 </html>

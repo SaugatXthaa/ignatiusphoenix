@@ -1,6 +1,6 @@
 // Task 558 — the laws verifier for the owner's Nuvio-export / gist-remember / preset-glow
 // batch. Every check rides a REAL browser against the REAL server (local build).
-//   §A served-bytes pins (cache family v=48, regex.js v=27, VERSION 1.9.356, code markers)
+//   §A served-bytes pins (cache family v=48, regex.js v=27, VERSION 1.9.357, code markers)
 //   §B the owner's exact flow on the standalone chip: legacy chip:gist removal, the REAL
 //      PhoenixX pack import (the "n.standardSelectors" crash repro) → all 7 starter packs,
 //      the .preset.on persistence, the Nuvio law (EVERY exported filter carries imageURL),
@@ -49,19 +49,19 @@ try {
 const [chipHtml, regexHtml, cat, manifest, appJs, styleCss, indexSrc, storeSrc] = await Promise.all([
   fetch(BASE + '/chip/').then((r) => r.text()),
   fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=48').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=49').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/chip/app.js?v=48').then((r) => r.text()),
-  fetch(BASE + '/chip/style.css?v=48').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=49').then((r) => r.text()),
+  fetch(BASE + '/chip/style.css?v=49').then((r) => r.text()),
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
   readFileSync(new URL('../src/utils/userStore.cjs', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="48"', chipHtml.includes('data-v="48"'));
-t('A2 /chip/ asset tags ?v=48 ×4', (chipHtml.match(/\?v=48/g) || []).length === 4, (chipHtml.match(/\?v=48/g) || []).length);
-t('A3 regex.html data-v="48" + style/bridge ?v=48 + regex.js?v=27',
-  regexHtml.includes('data-v="48"') && regexHtml.includes('style.css?v=48') && regexHtml.includes('embed-bridge.js?v=48') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "48"'));
-t('A5 manifest 1.9.356', manifest.version === '1.9.356', manifest.version);
+t('A1 /chip/ rides data-v="49"', chipHtml.includes('data-v="49"'));
+t('A2 /chip/ asset tags ?v=49 ×4', (chipHtml.match(/\?v=49/g) || []).length === 4, (chipHtml.match(/\?v=49/g) || []).length);
+t('A3 regex.html data-v="49" + style/bridge ?v=49 + regex.js?v=27',
+  regexHtml.includes('data-v="49"') && regexHtml.includes('style.css?v=49') && regexHtml.includes('embed-bridge.js?v=49') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "49"'));
+t('A5 manifest 1.9.357', manifest.version === '1.9.357', manifest.version);
 t('A6 app.js: the Nuvio law — imageURL is ALWAYS emitted (the no-key drop is gone)',
   appJs.includes('f.imageURL = exportImg(b);') && !/if \(u\) f\.imageURL/.test(appJs));
 t('A7 app.js: the gist bookkeeping is session memory (no chip:gist writes, legacy key removed at boot)',
@@ -149,6 +149,12 @@ t('A14 src/index.js carries the Task-558 record in the chain (the head is now Ta
   /* B8 the intercepted publish: atomic rename + label + zero-local */
   let gistReq = null;
   await page.route('**/api.github.com/gists**', async (route) => {
+    // Task 561 re-aim: only the CREATE (POST) is captured — the paste-debounced verify now
+    // also GETs the (just-created) gist id after a publish, which must not clobber the body.
+    if (route.request().method() !== 'POST') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'task558gist', owner: { login: 'PhoeniXOwner' }, files: { 'PhoeniX-badges.json': { content: '{}' } }, history: [{ version: 'abc558' }] }) });
+      return;
+    }
     gistReq = { url: route.request().url(), body: route.request().postData() || '' };
     await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 'task558gist', owner: { login: 'PhoeniXOwner' }, history: [{ version: 'abc558' }] }) });
   });
@@ -291,12 +297,13 @@ t('A14 src/index.js carries the Task-558 record in the chain (the head is now Ta
   const restored = chip ? await chip.evaluate(() => ({
     token: document.querySelector('#gist-token')?.value || '',
     rememberedLine: document.querySelector('#gist-remembered')?.textContent || '',
-    rememberVisible: !document.querySelector('#gist-remember-row')?.hidden,
+    rememberRowGone: document.querySelector('#gist-remember-row') === null && !document.body.textContent.includes('Remember on my account'),
+    forgetPresent: !!document.querySelector('#btn-forget'),
     btnLabel: document.querySelector('#btn-url')?.textContent || '',
     noLocalStorage: localStorage.getItem('chip:gist') === null,
   })) : null;
-  t('D6 the remembered token is RESTORED into the embed (publish without re-pasting, no reload)',
-    restored && restored.token === TOKEN && /restored for this visit/.test(restored.rememberedLine) && restored.rememberVisible, JSON.stringify({ ...restored, token: restored ? restored.token.slice(0, 8) + '…' : null }));
+  t('D6 the remembered token is RESTORED into the embed (publish without re-pasting, no reload) + the Task-561 UI (checkbox gone, Forget present)',
+    restored && restored.token === TOKEN && /restored for this visit/.test(restored.rememberedLine) && restored.rememberRowGone && restored.forgetPresent, JSON.stringify({ ...restored, token: restored ? restored.token.slice(0, 8) + '…' : null }));
   t('D7 the embed button reads "Update Gist" (the server gist id restored)', restored && restored.btnLabel === 'Update Gist', restored && restored.btnLabel);
   t('D8 the embed keeps ZERO gist bytes in localStorage', restored && restored.noLocalStorage);
   t('D9 ZERO console/page errors on the logged-in embed path', errors3.length === 0, JSON.stringify(errors3));

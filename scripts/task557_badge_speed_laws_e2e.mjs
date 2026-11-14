@@ -1,6 +1,6 @@
 // Task 557 — the laws verifier for the owner's three speed/label orders + the completed
 // Task-555 login law. Every check rides a REAL browser against the REAL server.
-//   §A served-bytes pins (cache family v=48, configure ?v=298, VERSION 1.9.356, markers)
+//   §A served-bytes pins (cache family v=48, configure ?v=298, VERSION 1.9.357, markers)
 //   §B EXPORT opens fast at phone-class CPU (4x) with a real 221-filter/550KB pack —
 //      the pre-fix long task was ~600ms; the law: the tab-switch long task < 200ms
 //      AND the preview is bounded while Download carries the FULL pack (byte-checked)
@@ -96,17 +96,17 @@ const PACK = JSON.stringify({
   const [chipHtml, regex, cat, manifest, confHtml, appJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=48').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=49').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
-    fetch(BASE + '/chip/app.js?v=48').then((r) => r.text()),
+    fetch(BASE + '/chip/app.js?v=49').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="48"', chipHtml.includes('data-v="48"'));
-  t('A2 /chip/ asset tags ?v=48 ×4', (chipHtml.match(/\?v=48/g) || []).length === 4, (chipHtml.match(/\?v=48/g) || []).length);
-  t('A3 regex.html data-v="48" + style?v=48 + bridge?v=48 (regex.js?v=27 stands)',
-    regex.includes('data-v="48"') && regex.includes('style.css?v=48') && regex.includes('embed-bridge.js?v=48') && regex.includes('regex.js?v=27'));
-  t('A4 catalog.js CHIP_V "48"', cat.includes('window.CHIP_V = "48"'));
-  t('A5 manifest 1.9.356', manifest.version === '1.9.356', manifest.version);
+  t('A1 /chip/ rides data-v="49"', chipHtml.includes('data-v="49"'));
+  t('A2 /chip/ asset tags ?v=49 ×4', (chipHtml.match(/\?v=49/g) || []).length === 4, (chipHtml.match(/\?v=49/g) || []).length);
+  t('A3 regex.html data-v="49" + style?v=49 + bridge?v=49 (regex.js?v=27 stands)',
+    regex.includes('data-v="49"') && regex.includes('style.css?v=49') && regex.includes('embed-bridge.js?v=49') && regex.includes('regex.js?v=27'));
+  t('A4 catalog.js CHIP_V "49"', cat.includes('window.CHIP_V = "49"'));
+  t('A5 manifest 1.9.357', manifest.version === '1.9.357', manifest.version);
   t('A6 /configure serves the ?v=298 configure.js pin', /configure\.js\?v=[0-9a-f]{8,}|configure\.js\?v=298/.test(confHtml), (confHtml.match(/configure\.js\?v=[^"]+/) || [])[0]);
   t('A7 app.js: the bounded-preview law + exportFull consumers are live',
     appJs.includes('EXPORT_PREVIEW_CAP') && appJs.includes('exportFull') && !/copyText\(\$\('#out'\)\.value\)/.test(appJs) && !/Blob\(\[\$\('#out'\)\.value\]/.test(appJs) && !/content: \$\('#out'\)\.value/.test(appJs));
@@ -141,6 +141,12 @@ const PACK = JSON.stringify({
   /* gist interception: capture the push, never reach GitHub */
   let gistReq = null;
   await page.route('**/api.github.com/gists**', async (route) => {
+    // Task 561 re-aim: capture only the CREATE (POST) — the paste-debounced verify now also
+    // GETs the (just-created) gist after a publish, which must not clobber the captured body.
+    if (route.request().method() !== 'POST') {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ id: 'task557gist', owner: { login: 'PhoeniXOwner' }, files: { 'PhoeniX-badges.json': { content: '{}' } }, history: [{ version: 'abc123' }] }) });
+      return;
+    }
     gistReq = { url: route.request().url(), body: route.request().postData() || '' };
     await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 'task557gist', owner: { login: 'PhoeniXOwner' }, history: [{ version: 'abc123' }] }) });
   });

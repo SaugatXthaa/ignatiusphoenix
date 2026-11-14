@@ -82,6 +82,17 @@ function commitBadgePack() {
     }
     try { window.localStorage.removeItem("chip:v1"); } catch (e) { /* storage unavailable */ }
     try { window.dispatchEvent(new CustomEvent("phoenix-badge-pack-commit")); } catch (e) { /* diagnostics only */ }
+    // Task 561 (owner: "after user set their github token in export tabs, and after user saved
+    // the configuration ui then keep that github token safe and when user relogin their uuid
+    // and password then make it show"): a Save is the ONE moment edits become saved, so it is
+    // also the moment the typed GitHub token is remembered on the account — the chip receives
+    // this nudge and posts its current token through the credential-gated RPC (an empty input
+    // saves nothing; Forget token remains the only clearer). Publish remembers too.
+    try {
+      for (const fr of document.querySelectorAll(".badges-embed-host iframe")) {
+        try { fr?.contentWindow?.postMessage({ type: "phoenix-badge-token-commit" }, window.location.origin); } catch (e) { /* frame not ready */ }
+      }
+    } catch (e) { /* no embeds mounted */ }
   } catch (e) { /* storage unavailable */ }
 }
 
@@ -11908,14 +11919,14 @@ function App() {
         // matches its own imported pack on the wire candidates).
         h("div", { className: "badges-embed-box", style: badgeTool !== "badges" ? { display: "none" } : null },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=543`),
+            src: (badgesSrcRef.current ||= `/chip/?v=544`),
             title: "Stream Badge editor",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),
         ),
         h("div", { className: "badges-embed-box", style: badgeTool !== "regex" ? { display: "none" } : null },
           h("iframe", {
-            src: (regexSrcRef.current ||= `/chip/regex.html?v=543`),
+            src: (regexSrcRef.current ||= `/chip/regex.html?v=544`),
             title: "Stream Badge regex builder",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),

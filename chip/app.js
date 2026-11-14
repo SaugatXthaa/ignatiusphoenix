@@ -2161,80 +2161,106 @@ function showVerifiedUrl(j) {
   const box = $('#url-box');
   if (!box || !box.hidden) return; // never clobber a URL this session already produced
   const gi = gistInfo(); if (!gi) return;
-  const files = (j && j.files) || {};
-  const name = files['PhoeniX-badges.json'] ? 'PhoeniX-badges.json' : (files['chip-badges.json'] ? 'chip-badges.json' : 'PhoeniX-badges.json');
+  /* Task 561: the exists verdict REQUIRES the PhoeniX-badges.json file now — the name is
+     not a choice anymore. A raw-probe verdict (no API body) builds the version-less link,
+     which serves the latest revision and never changes — the owner's own wording. */
   const ver = j && j.history && j.history[0] && j.history[0].version;
-  showUrl(`https://gist.githubusercontent.com/${gi.login || (j && j.owner && j.owner.login) || 'github'}/${gi.id}/raw/${ver ? ver + '/' : ''}${name}`,
+  showUrl(`https://gist.githubusercontent.com/${gi.login || (j && j.owner && j.owner.login) || 'github'}/${gi.id}/raw/${ver ? ver + '/' : ''}PhoeniX-badges.json`,
     'Your published gist, verified live on GitHub just now. This link serves the pack as of your last update — after every Update Gist the pinned link changes: copy the new one into Nuvio.');
 }
 async function verifyGistState() {
   const seq = ++verifySeq;
   const token = ($('#gist-token') && $('#gist-token').value.trim()) || '';
   const gi = gistInfo();
-  if (!token) {
-    gistVerify = { token: hasTokStateNone(gi), tokenLogin: '', tokenMsg: '', tokenMs: 0, gist: gi ? 'unknown' : null, gistMsg: gi ? 'Paste the token to verify the gist.' : '', gistMs: 0, at: Date.now() };
+  if (!token && !gi) {
+    gistVerify = { token: null, tokenLogin: '', tokenMsg: '', tokenMs: 0, gist: null, gistMsg: '', gistMs: 0, at: Date.now() };
     renderTokenStatus(); renderGistVerify(); updateUrlUI();
     return;
   }
-  gistVerify = { ...(gistVerify || { tokenMs: 0, gistMs: 0 }), token: 'checking', gist: gi ? 'checking' : ((gistVerify && gistVerify.gist) || null) };
+  gistVerify = { ...(gistVerify || { tokenMs: 0, gistMs: 0 }), token: token ? 'checking' : hasTokStateNone(gi), gist: gi ? 'checking' : ((gistVerify && gistVerify.gist) || null) };
   renderTokenStatus(); renderGistVerify();
+  /* ① TOKEN verdict — the Task-560 law stands: 200 → Valid (+account), 401 → Invalid,
+     network → an honest couldn't-check. Runs only when a token is pasted. */
   const hdr = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
   const t0 = nowMs();
   let tokState = 'unknown', tokLogin = '', tokMsg = '';
-  try {
-    const r = await tfetch('https://api.github.com/user', { headers: hdr });
-    const ms = Math.round(nowMs() - t0);
-    if (r.status === 200) { tokState = 'valid'; try { const j = await r.json(); tokLogin = (j && j.login) || ''; } catch (e) { /* body unreadable — the 200 still stands */ } }
-    else if (r.status === 401) { tokState = 'invalid'; tokMsg = 'GitHub rejected this token (401) — create a new one and paste it again.'; }
-    else tokMsg = 'GitHub replied ' + r.status + ' while checking the token.';
-  } catch (e) { tokMsg = "Couldn't check the token (" + ((e && e.message) || e) + ').'; }
-  if (seq !== verifySeq) return; // superseded by a newer check or a publish
-  gistVerify = { ...(gistVerify || { gist: null, gistMsg: '', gistMs: 0 }), token: tokState, tokenLogin: tokLogin, tokenMsg: tokMsg, tokenMs: tokState === 'valid' ? Math.round(nowMs() - t0) : 0, at: Date.now() };
-  renderTokenStatus();
-  const g2 = gistInfo();
-  if (!g2 || tokState !== 'valid') {
-    if (g2) { gistVerify.gist = 'unknown'; gistVerify.gistMsg = tokState === 'invalid' ? 'Fix the token first — GitHub cannot read the gist with it.' : "Couldn't verify the gist with this token right now."; }
-    renderGistVerify(); updateUrlUI();
-    return;
+  if (token) {
+    try {
+      const r = await tfetch('https://api.github.com/user', { headers: hdr });
+      const ms = Math.round(nowMs() - t0);
+      if (r.status === 200) { tokState = 'valid'; try { const j = await r.json(); tokLogin = (j && j.login) || ''; } catch (e) { /* body unreadable — the 200 still stands */ } }
+      else if (r.status === 401) { tokState = 'invalid'; tokMsg = 'GitHub rejected this token (401) — create a new one and paste it again.'; }
+      else tokMsg = 'GitHub replied ' + r.status + ' while checking the token.';
+    } catch (e) { tokMsg = "Couldn't check the token (" + ((e && e.message) || e) + ').'; }
+    if (seq !== verifySeq) return; // superseded by a newer check or a publish
+    gistVerify = { ...(gistVerify || { gist: null, gistMsg: '', gistMs: 0 }), token: tokState, tokenLogin: tokLogin, tokenMsg: tokMsg, tokenMs: tokState === 'valid' ? Math.round(nowMs() - t0) : 0, at: Date.now() };
+    renderTokenStatus();
   }
+  /* ② GIST verdict — Task 561 GIST-FIRST (owner: "If users tokens expires or changes to new
+     token but already has valid and not removed published gists and its still working then
+     direct update to the existing valid published gist, don't create new until the published
+     gist url is invalid or removed or url doesn't match"): the remembered gist is verified
+     EVEN WITHOUT a usable token. An absent/rejected token used to freeze the gist verdict at
+     "unknown", which let a stale bookkeeping keep saying "Update Gist" over a DEAD gist (the
+     owner's own screenshot: empty token input + deleted gist + "Update Gist" shown). Now:
+       - a VALID token rides the GET (it also sees its owner's secret gists);
+       - otherwise the GET runs HEADERLESS (a public gist answers to everyone);
+       - a headerless 404 falls back to the pinned raw import URL probe (serves public AND
+         secret gists — measured: it needs the exact login segment + PhoeniX-badges.json).
+     Only a VERIFIED-dead/mismatched gist flips the label to "Publish to Gist"; a network or
+     rate-limit answer stays "unknown" and can never fork a duplicate gist. */
+  const g2 = gistInfo();
+  if (!g2) { renderGistVerify(); updateUrlUI(); return; }
   const gt0 = nowMs();
+  let gistState = 'unknown', gistMsg = '', gistMs = 0, gistJson = null;
   try {
-    const r = await tfetch('https://api.github.com/gists/' + encodeURIComponent(g2.id), { headers: hdr });
+    const ghHdr = tokState === 'valid' ? hdr : { Accept: 'application/vnd.github+json' }; // an invalid Authorization would 401 the GET
+    const r = await tfetch('https://api.github.com/gists/' + encodeURIComponent(g2.id), { headers: ghHdr });
     const ms = Math.round(nowMs() - gt0);
     if (seq !== verifySeq) return;
+    gistMs = ms;
     if (r.status === 200) {
-      const j = await r.json().catch(() => null);
-      const owner = j && j.owner && j.owner.login;
-      const files = (j && j.files) || {};
-      const ourFile = Object.prototype.hasOwnProperty.call(files, 'PhoeniX-badges.json') || Object.prototype.hasOwnProperty.call(files, 'chip-badges.json');
-      if (owner && g2.login && String(owner).toLowerCase() !== String(g2.login).toLowerCase()) {
-        gistVerify.gist = 'mismatch';
-        gistVerify.gistMsg = 'Gist ' + g2.id + ' belongs to ' + owner + ' — the next publish creates a new one for your Stream Badge pack.';
-      } else if (!ourFile) {
-        gistVerify.gist = 'mismatch';
-        gistVerify.gistMsg = 'Gist ' + g2.id + ' carries no Stream Badge pack file — the next publish creates a new one.';
-      } else {
-        gistVerify.gist = 'exists';
-        gistVerify.gistMsg = '';
-        showVerifiedUrl(j);
-      }
-      gistVerify.gistMs = ms;
+      gistJson = await r.json().catch(() => null);
+      if (gistJson) gistState = 'exists';
+      else gistMsg = 'GitHub replied with an unreadable gist body.';
     } else if (r.status === 404) {
-      gistVerify.gist = 'missing';
-      gistVerify.gistMsg = 'The published gist is gone from GitHub (deleted) — the next publish creates a new one.';
-      gistVerify.gistMs = ms;
-    } else {
-      gistVerify.gist = 'unknown';
-      gistVerify.gistMsg = 'GitHub replied ' + r.status + ' while checking the gist.';
-      gistVerify.gistMs = ms;
-    }
+      if (tokState === 'valid') {
+        gistState = 'missing'; gistMsg = 'The published gist is gone from GitHub (deleted) — the next publish creates a new one.';
+      } else {
+        const rp = await probeRawGist(g2);
+        if (rp === true) gistState = 'exists';
+        else if (rp === false) { gistState = 'missing'; gistMsg = 'The published gist is gone from GitHub (deleted) — the next publish creates a new one.'; }
+        else gistMsg = "Couldn't verify the gist right now — the next publish still self-corrects on GitHub's answer.";
+      }
+    } else gistMsg = 'GitHub replied ' + r.status + ' while checking the gist.';
   } catch (e) {
     if (seq !== verifySeq) return;
-    gistVerify.gist = 'unknown';
-    gistVerify.gistMsg = "Couldn't reach GitHub (" + ((e && e.message) || e) + ") — the next publish still self-corrects on GitHub's answer.";
-    gistVerify.gistMs = 0;
+    gistMsg = "Couldn't reach GitHub (" + ((e && e.message) || e) + ") — the next publish still self-corrects on GitHub's answer.";
+  }
+  /* ③ VERDICT laws on a live gist (Task 561): the owner must match — with a valid token the
+     TOKEN's own account must own the gist (owner: "or check if the tokens anything matches
+     with the published gist" — a different-account token could never PATCH this gist);
+     without a token verdict, the REMEMBERED login must own it. And the pack file must be
+     EXACTLY PhoeniX-badges.json (owner: "only this PhoeniX-badges.json doesn't change …
+     match this before showing publish to gist or update gist") — a legacy chip-badges.json
+     gist no longer counts as ours. */
+  if (gistState === 'exists' && gistJson) {
+    const owner = gistJson.owner && gistJson.owner.login;
+    const files = gistJson.files || {};
+    const ourFile = Object.prototype.hasOwnProperty.call(files, 'PhoeniX-badges.json');
+    const norm = (s) => String(s || '').toLowerCase();
+    const ownerOk = !owner || (tokLogin ? norm(owner) === norm(tokLogin) : !!(g2.login && norm(owner) === norm(g2.login)));
+    if (!ownerOk) {
+      gistState = 'mismatch';
+      gistMsg = 'Gist ' + g2.id + ' belongs to ' + owner + (tokLogin ? ' but your token signs in as ' + tokLogin : '') + ' — the next publish creates a new one for your Stream Badge pack.';
+    } else if (!ourFile) {
+      gistState = 'mismatch';
+      gistMsg = 'Gist ' + g2.id + ' carries no PhoeniX-badges.json pack file — the next publish creates a new one.';
+    }
   }
   if (seq !== verifySeq) return;
+  gistVerify = { ...(gistVerify || { tokenMs: 0 }), token: (gistVerify && gistVerify.token) || hasTokStateNone(g2), tokenLogin: (gistVerify && gistVerify.tokenLogin) || tokLogin, tokenMsg: (gistVerify && gistVerify.tokenMsg) || tokMsg, gist: gistState, gistMsg, gistMs, at: Date.now() };
+  if (gistVerify.gist === 'exists') showVerifiedUrl(gistJson); // the verified URL (version-less when the body was the raw probe)
   /* the owner's dead-gist law: a VERIFIED-dead bookkeeping stops being the update
      target — the label flips to "Publish to Gist" and the next press creates anew. */
   if (gistVerify.gist === 'missing' || gistVerify.gist === 'mismatch') {
@@ -2242,6 +2268,20 @@ async function verifyGistState() {
     renderRemembered(lastStatusRes);
   }
   renderGistVerify(); updateUrlUI();
+}
+/* Task 561: the no-token existence probe — the pinned raw import URL itself, the same URL
+   Nuvio imports. Measured live (2026-11-14): the URL needs the EXACT login segment and the
+   EXACT PhoeniX-badges.json name (wrong login / no login / wrong file all 404), and it
+   serves public AND secret gists alike. true = live, false = gone, null = cannot tell (no
+   remembered login, odd status, network) — "cannot tell" NEVER flips the label. */
+async function probeRawGist(gi) {
+  if (!gi || !gi.id || !gi.login) return null;
+  try {
+    const r = await tfetch('https://gist.githubusercontent.com/' + encodeURIComponent(gi.login) + '/' + encodeURIComponent(gi.id) + '/raw/PhoeniX-badges.json', { redirect: 'follow' });
+    if (r.status === 200) return true;
+    if (r.status === 404) return false;
+    return null;
+  } catch (e) { return null; }
 }
 function hasTokStateNone(gi) { return gi ? 'unknown' : null; }
 
@@ -2284,6 +2324,25 @@ addEventListener('message', e => {
   // (login / sign-out) so the remembered line never goes stale on a live embed.
   if (e.data && e.data.type === 'phoenix-badge-token-status') {
     tokenStatus().then(renderRemembered).catch(() => {});
+  }
+  // Task 561 (owner: "after user set their github token in export tabs, and after user saved
+  // the configuration ui then keep that github token safe and when user relogin their uuid
+  // and password then make it show same like the api keys"): the parent fires this on EVERY
+  // Save Configuration (the one moment edits become saved). If a token is typed in the
+  // export tab, it is remembered on the account RIGHT THEN — publish is no longer the only
+  // path that persists it. An empty input saves nothing (Forget token remains the only
+  // clearer), and a logged-out visit answers {error:'no-account'} which is ignored.
+  if (e.data && e.data.type === 'phoenix-badge-token-commit' && EMBED) {
+    const tok = ($('#gist-token') && $('#gist-token').value.trim()) || '';
+    if (tok) {
+      tokenRpc({ action: 'save', token: tok, gistId: gistSession ? gistSession.id : undefined, login: gistSession ? gistSession.login : undefined })
+        .then((res) => {
+          if (!res || res.error) return; // no-account / standalone / network — nothing to show
+          lastStatusRes = { ...(lastStatusRes || {}), ...res, remembered: true };
+          renderRemembered(lastStatusRes);
+        })
+        .catch(() => {});
+    }
   }
   // Task 557: the parent re-seeded the committed pack (login / restore / activation) AFTER
   // this embed booted. The prewarm law mounts the chip at the dashboard's FIRST tick —
@@ -2443,11 +2502,13 @@ async function publishGist() {
     gistVerify = { token: 'valid', tokenLogin: login, tokenMsg: '', tokenMs: gistVerify && gistVerify.tokenMs || 0, gist: 'exists', gistMsg: '', gistMs: 0, at: Date.now() };
     renderTokenStatus(); renderGistVerify();
     updateUrlUI(); msg('');
-    if ($('#gist-remember').checked) {
-      const res = await tokenRpc({ action: 'save', token, gistId: j.id, login });
-      renderRemembered(res && res.error ? res : { ...res, remembered: true, fp: res && res.fp, gistId: j.id, login });
-      if (res && res.error === 'no-account') msg('Published. Log in to the configuration UI to remember the token on your account.', false);
-    }
+    /* Task 561: the Remember checkbox is GONE — every publish remembers the token on the
+       logged-in account (the owner's persistence law: set the token, save/publish, relogin
+       → it shows and works, the same law as the API keys). Outside the embed the RPC
+       answers {error:'standalone'} and the remembered line stays hidden. */
+    const rem = await tokenRpc({ action: 'save', token, gistId: j.id, login });
+    renderRemembered(rem && rem.error ? rem : { ...rem, remembered: true, fp: rem && rem.fp, gistId: j.id, login });
+    if (rem && rem.error === 'no-account') msg('Published. Log in to the configuration UI to remember the token on your account.', false);
     const ver = j.history && j.history[0] && j.history[0].version;
     showUrl(`https://gist.githubusercontent.com/${login}/${j.id}/raw/${ver ? ver + '/' : ''}PhoeniX-badges.json`,
       'Public Gist. This link is pinned to this exact version, so Nuvio and GitHub cannot serve an older copy. After every Update Gist the link changes: copy the new one and import it (remove the old pack in Nuvio first).');
@@ -2725,7 +2786,7 @@ function wire() {
     // under the new law.
     const res = await tokenRpc({ action: 'forget' });
     verifySeq++; // Task 560: any in-flight verify is now stale — nothing may repopulate the chips
-    gistSession = null; gistVerify = null; $('#gist-token').value = ''; $('#gist-remember').checked = false;
+    gistSession = null; gistVerify = null; $('#gist-token').value = '';
     const tsEl = $('#gist-token-status'), gvEl = $('#gist-verify');
     if (tsEl) { tsEl.hidden = true; tsEl.textContent = ''; }
     if (gvEl) { gvEl.hidden = true; gvEl.textContent = ''; }
@@ -2771,10 +2832,10 @@ function wire() {
     else msg('That does not look like a gist address (gist.github.com/you/…).', true);
   });
   /* Task 516: standalone /chip/ visits have no configuration account to bind a remembered
-     token to — the remember option hides there (the input still works for one publish;
-     nothing is ever persisted). The Themes hover-glow radial rides one passive pointermove
-     delegation, gated by the look engine's data-look-glow attribute the parent writes. */
-  if (!EMBED) { const r = $('#gist-remember-row'); if (r) r.hidden = true; }
+     token to — the server RPC answers {error:'standalone'} there and nothing persists (the
+     Task-561 save-time commit handler no-ops the same way). The Themes hover-glow radial
+     rides one passive pointermove delegation, gated by the look engine's data-look-glow
+     attribute the parent writes. */
   document.addEventListener('pointermove', e => {
     if (document.documentElement.dataset.lookGlow !== 'on') return;
     const t = e.target && e.target.closest && e.target.closest('.grp,.card,.box,.dlg,.lab,.cov,.preset');

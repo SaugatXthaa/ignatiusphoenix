@@ -1,6 +1,6 @@
 // Task 559 — the laws verifier for the owner's publish-422 / copy-json / eye-visibility /
 // invalid-pattern batch. Every check rides a REAL browser against the REAL server (local build).
-//   §A served-bytes pins (cache family v=48, VERSION 1.9.356, code markers)
+//   §A served-bytes pins (cache family v=48, VERSION 1.9.357, code markers)
 //   §B the standalone chip: the FIXED language/subtitle pack imports → the health check is
 //      CLEAN (zero invalid patterns) → the real preview engine proves language-only vs
 //      subtitles-only on every common title order → Copy JSON copies the FULL pack →
@@ -49,18 +49,18 @@ try {
 const [chipHtml, regexHtml, cat, manifest, appJs, styleCss, indexSrc] = await Promise.all([
   fetch(BASE + '/chip/').then((r) => r.text()),
   fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=48').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=49').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/chip/app.js?v=48').then((r) => r.text()),
-  fetch(BASE + '/chip/style.css?v=48').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=49').then((r) => r.text()),
+  fetch(BASE + '/chip/style.css?v=49').then((r) => r.text()),
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="48"', chipHtml.includes('data-v="48"'));
-t('A2 /chip/ asset tags ?v=48 ×4', (chipHtml.match(/\?v=48/g) || []).length === 4, (chipHtml.match(/\?v=48/g) || []).length);
-t('A3 regex.html data-v="48" + style/bridge ?v=48 + regex.js?v=27 stands',
-  regexHtml.includes('data-v="48"') && regexHtml.includes('style.css?v=48') && regexHtml.includes('embed-bridge.js?v=48') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "48"', cat.includes('window.CHIP_V = "48"'));
-t('A5 manifest 1.9.356', manifest.version === '1.9.356', manifest.version);
+t('A1 /chip/ rides data-v="49"', chipHtml.includes('data-v="49"'));
+t('A2 /chip/ asset tags ?v=49 ×4', (chipHtml.match(/\?v=49/g) || []).length === 4, (chipHtml.match(/\?v=49/g) || []).length);
+t('A3 regex.html data-v="49" + style/bridge ?v=49 + regex.js?v=27 stands',
+  regexHtml.includes('data-v="49"') && regexHtml.includes('style.css?v=49') && regexHtml.includes('embed-bridge.js?v=49') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "49"', cat.includes('window.CHIP_V = "49"'));
+t('A5 manifest 1.9.357', manifest.version === '1.9.357', manifest.version);
 t('A6 app.js: the CREATE body carries NO null file entry (the 422 root cause is gone)',
   /const patchFiles = \{ \.\.\.files, 'chip-badges\.json': null \};/.test(appJs) && /public: true, files \}\)/.test(appJs));
 t('A7 app.js: GitHub validation text is surfaced + the 422 secret-gist fallback exists',

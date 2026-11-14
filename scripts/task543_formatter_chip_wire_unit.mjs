@@ -21,7 +21,7 @@
 //      both tester sources + parseCustom + serialize.
 //   C. Surface: the engine/data files are GONE, formatter.css STAYS (load-bearing
 //      for the regex page's own .pgrid/.issues/.plain classes), family v=44,
-//      regex.js?v=27, busters ?v=543 ×2, configure.html js ?v=298, VERSION 1.9.356,
+//      regex.js?v=27, busters ?v=544 ×2, configure.html js ?v=298, VERSION 1.9.357,
 //      our own /public/formatter-engine.js?v=11 bundle untouched.
 //   D. THE WIRE LAW, end-to-end against a LIVE server (the sandbox's own egress to
 //      the upstream sites is blocked, so a local resolve yields 0 cards — the law is
@@ -94,10 +94,10 @@ const regexHtmlDom = regexHtml.replace(/<!--[\s\S]*?-->/g, ''); // the law comme
 ok('regex.html: no engine/data script tags', !/formatter-engine\.js|formatter-data\.js/.test(regexHtmlDom));
 ok('regex.html: formatter.css link stays', /formatter\.css\?v=18/.test(regexHtml));
 ok('regex.html: regex.js?v=27', /regex\.js\?v=27/.test(regexHtml)); // Task 558 re-aim: the body was still pinning v=26
-ok('regex.html: data-v=48', /data-v="48"/.test(regexHtml));
-ok('index.html: data-v=48 + asset tags ?v=48 ×4', /data-v="48"/.test(indexHtml) && (indexHtml.match(/\?v=48/g) || []).length === 4, (indexHtml.match(/\?v=48/g) || []).length);
-ok('catalog.js: CHIP_V "46"', /window\.CHIP_V = "48";/.test(catalogJs));
-ok('configure.js: chip iframe busters ?v=543 ×2', (confJs.match(/\?v=543/g) || []).length === 2, (confJs.match(/\?v=543/g) || []).length);
+ok('regex.html: data-v=49', /data-v="49"/.test(regexHtml));
+ok('index.html: data-v=49 + asset tags ?v=49 ×4', /data-v="49"/.test(indexHtml) && (indexHtml.match(/\?v=49/g) || []).length === 4, (indexHtml.match(/\?v=49/g) || []).length);
+ok('catalog.js: CHIP_V "46"', /window\.CHIP_V = "49";/.test(catalogJs));
+ok('configure.js: chip iframe busters ?v=544 ×2', (confJs.match(/\?v=544/g) || []).length === 2, (confJs.match(/\?v=544/g) || []).length);
 ok('configure.html: js ?v=298', /\/public\/configure\.js\?v=298/.test(confHtml));
 ok('src/index.js carries the living 1.9.x VERSION line (Task-448 A35 law — a literal needle went stale on every bump)', /const VERSION = '1\.9\.\d+';/.test(indexJs));
 ok('our own aioformatter engine untouched (src/utils/aioformatter present)', existsSync(ROOT + 'src/utils/aioformatter/index.js') && existsSync(ROOT + 'src/utils/aioformatter/adapter.js'));

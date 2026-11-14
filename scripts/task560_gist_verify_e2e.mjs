@@ -1,6 +1,6 @@
 // Task 560 — the laws verifier for the real-time GitHub-token + published-gist verification.
 // Every check rides a REAL browser against the REAL server (local build).
-//   §A served-bytes pins (cache family v=48, VERSION 1.9.356, code markers)
+//   §A served-bytes pins (cache family v=49, VERSION 1.9.357, code markers)
 //   §B the standalone chip: the FULL verdict state machine —
 //      paste → auto Valid chip; bad token → Invalid chip; publish → Update Gist + Live chip
 //      + the pinned URL; verified-dead gist (404) → Gone chip + label flips BEFORE any press;
@@ -46,18 +46,18 @@ try {
 const [chipHtml, regexHtml, cat, manifest, appJs, styleCss, indexSrc] = await Promise.all([
   fetch(BASE + '/chip/').then((r) => r.text()),
   fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=48').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=49').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/chip/app.js?v=48').then((r) => r.text()),
-  fetch(BASE + '/chip/style.css?v=48').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=49').then((r) => r.text()),
+  fetch(BASE + '/chip/style.css?v=49').then((r) => r.text()),
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="48"', chipHtml.includes('data-v="48"'));
-t('A2 /chip/ asset tags ?v=48 ×4', (chipHtml.match(/\?v=48/g) || []).length === 4, (chipHtml.match(/\?v=48/g) || []).length);
-t('A3 regex.html data-v="48" + style/bridge ?v=48 + regex.js?v=27 stands',
-  regexHtml.includes('data-v="48"') && regexHtml.includes('style.css?v=48') && regexHtml.includes('embed-bridge.js?v=48') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "48"', cat.includes('window.CHIP_V = "48"'));
-t('A5 manifest 1.9.356', manifest.version === '1.9.356', manifest.version);
+t('A1 /chip/ rides data-v="49"', chipHtml.includes('data-v="49"'));
+t('A2 /chip/ asset tags ?v=49 ×4', (chipHtml.match(/\?v=49/g) || []).length === 4, (chipHtml.match(/\?v=49/g) || []).length);
+t('A3 regex.html data-v="49" + style/bridge ?v=49 + regex.js?v=27 stands',
+  regexHtml.includes('data-v="49"') && regexHtml.includes('style.css?v=49') && regexHtml.includes('embed-bridge.js?v=49') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "49"', cat.includes('window.CHIP_V = "49"'));
+t('A5 manifest 1.9.357', manifest.version === '1.9.357', manifest.version);
 t('A6 app.js: the live verifier exists (GET /user + GET /gists/<id>, seq-guarded)',
   appJs.includes('async function verifyGistState()') && appJs.includes("tfetch('https://api.github.com/user'") &&
   appJs.includes("tfetch('https://api.github.com/gists/'") && appJs.includes('const seq = ++verifySeq;'));
@@ -73,8 +73,11 @@ t('A10 style.css: the verdict chips are real pills (ok/bad/wait)', styleCss.incl
 t('A11 index.html: the two status lines exist (#gist-token-status + #gist-verify)',
   chipHtml.includes('id="gist-token-status"') && chipHtml.includes('id="gist-verify"'));
 t('A12 index.js carries the Task-560 record', (indexSrc.match(/Task 560/g) || []).length >= 1);
-t('A13 the stale hint sentences are corrected (pinned link changes; encrypted remember)',
-  chipHtml.includes('after every update the link changes') && chipHtml.includes('keeps an encrypted copy bound to your account'));
+t('A13 the dictated description text rides verbatim + the Remember checkbox is gone + Forget token present (Task 561)',
+  chipHtml.includes("The token is stored in the addon's server keeps safely and secured") &&
+  chipHtml.includes('Your pack becomes a public Gist whose link never changes') &&
+  !chipHtml.includes('gist-remember-row') && !chipHtml.includes('Remember on my account') &&
+  chipHtml.includes('Forget token') && chipHtml.includes('One-time setup: Create a token that only has the'));
 
 /* ════ §B the standalone chip — the verdict state machine ════ */
 {
@@ -187,15 +190,19 @@ t('A13 the stale hint sentences are corrected (pinned link changes; encrypted re
     (await gistLine()).text.includes('Not ours') && (await page.evaluate(() => document.querySelector('#btn-url')?.textContent)) === 'Publish to Gist',
     JSON.stringify(await gistLine()));
 
-  /* B11 the legacy chip-badges.json gist is still OURS (the first update renames it) → Live */
+  /* B11 FLIPPED BY TASK 561 (owner: "only this PhoeniX-badges.json doesn't changes, so match
+     this before showing publish to gist or update gist"): a legacy chip-badges.json-only gist
+     no longer counts as ours — the strict filename law flips it to Publish. */
   await republish();
   gh.gist = { id: 'task560gist1', status: 200, owner: 'PhoeniXOwner', files: { 'chip-badges.json': { content: '{}' } } };
   await reverify();
-  t('B11 a legacy-named pack gist stays Live (Update Gist) — the update renames it',
-    (await gistLine()).text.includes('Live') && (await page.evaluate(() => document.querySelector('#btn-url')?.textContent)) === 'Update Gist',
+  t('B11 a legacy-named pack gist is NOT ours anymore (strict PhoeniX-badges.json law) → Publish',
+    (await gistLine()).text.includes('Not ours') && (await page.evaluate(() => document.querySelector('#btn-url')?.textContent)) === 'Publish to Gist',
     JSON.stringify(await gistLine()));
 
-  /* B12 GitHub unreachable → the label NEVER flips (a hiccup can not fork a duplicate gist) */
+  /* B12 GitHub unreachable → the label NEVER flips (a hiccup can not fork a duplicate gist).
+     (The Task-561 strict B11 flip cleared the bookkeeping by design — re-seed a live one.) */
+  await republish();
   gh.gist = null; // no matching route → route.fallback → real network → refused/offline
   await page.unroute('**/api.github.com/gists/**');
   await page.route('**/api.github.com/gists/**', async (route) => { await route.abort('connectionrefused'); });
