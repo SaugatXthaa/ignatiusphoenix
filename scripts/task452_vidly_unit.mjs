@@ -71,7 +71,8 @@ function tskip(name) { skip += 1; console.log(`  SKIP ${name}`); }
   // the vidly roster assertion below stays — vidly remains.
   // Task 465 re-aim: 79 (Task-462 vegamovies removal) — Task 489 re-pinned to 82
   // (antarctica joined; production health == 82 measured at the Task-546 audit).
-  t('A31 task408 re-pinned to 82 (Task 489: antarctica join; 546 audit re-aim from 79), vidly roster kept', s408.includes("length === 82") && s408.includes('vidly in boot roster'), 'pin');
+  // Task 565 re-aim: 83 (anivibe join) — forward-only roster pin (79→82→83).
+  t('A31 task408 re-pinned to 83 (Task 565: anivibe join; Task-489 era 82 before it), vidly roster kept', s408.includes("length === 83") && s408.includes('vidly in boot roster'), 'pin');
 }
 
 // ── Part B: crypto vectors (measured) ────────────────────────────────────────

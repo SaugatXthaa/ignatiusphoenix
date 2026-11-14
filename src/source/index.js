@@ -153,6 +153,7 @@ import { HiAnime } from './HiAnime.js';
 import { AnimeKai } from './AnimeKai.js';
 import { AniChan } from './AniChan.js';
 import { AnimeSuge } from './AnimeSuge.js';
+import { AniVibe } from './AniVibe.js';
 import { AniMoTVSlash } from './AniMoTVSlash.js';
 // BollyFlix — movies/TV download links via bollyflix.photo (up to 4K)
 import { BollyFlix } from './BollyFlix.js';
@@ -485,6 +486,10 @@ export const createSources = (fetcher) => {
     new AniChan(fetcher),
     // animesuge.at — anime sub+dub HLS via megaplay.buzz (1080p)
     new AnimeSuge(fetcher),
+    // anivibe.me — Task 565: AniList-keyed anime (sub+dub 1080p) via the
+    // megua direct-HLS family (API-free — the site's own discovery API is
+    // measured IP-fenced from the Render egress; see src/nuvio/anivibe.cjs)
+    new AniVibe(fetcher),
     new AniMoTVSlash(fetcher),
     // bollyflix.photo — movies/TV download links (up to 4K, Hindi-English)
     // (2026-10-12 Task 254: domain moved bollyflix.free → bollyflix.photo)

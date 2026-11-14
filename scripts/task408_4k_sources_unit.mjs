@@ -182,17 +182,20 @@ try {
     // is 79 since that session; this suite's Task-459-era 80-pin was never
     // re-aimed (dropped silently from the floor listings) and failed
     // IDENTICALLY on pristine HEAD before this re-pin.
-    t('health: 82 sources (antarctica joined Task 489)', (health.sources || []).length === 82, (health.sources || []).length);
+    t('health: 83 sources (anivibe joined Task 565)', (health.sources || []).length === 83, (health.sources || []).length);
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
     t('health: animesalt in boot roster (Task 446)', (health.sources || []).includes('animesalt'), 'roster');
     t('health: gotaku in boot roster (Task 448)', (health.sources || []).includes('gotaku'), 'roster');
     t('health: vidly in boot roster (Task 452)', (health.sources || []).includes('vidly'), 'roster');
+    t('health: anivibe in boot roster (Task 565)', (health.sources || []).includes('anivibe'), 'roster');
     t('health: nekowatch in boot roster (Task 459 restore)', (health.sources || []).includes('nekowatch'), 'roster');
 
     const sj = await (await fetch(`${BASE}/sources.json`)).json();
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
-    t('/sources.json: 82 rows (antarctica row auto-synced Task 489)', arr.length === 82, arr.length);
+    t('/sources.json: 83 rows (anivibe row auto-synced Task 565)', arr.length === 83, arr.length);
+    const anv = arr.find((s) => s.id === 'anivibe');
+    t('/sources.json: anivibe row present (Task 565)', !!anv, 'row');
     const antx = arr.find((s) => s.id === 'antarctica');
     t('/sources.json: antarctica row present (Task 489)', !!antx, 'row');
     t('/sources.json: movieshuntv2 row present', arr.some((s) => s.id === 'movieshuntv2'), 'row');

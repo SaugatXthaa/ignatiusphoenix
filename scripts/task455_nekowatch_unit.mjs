@@ -91,7 +91,8 @@ function tskip(name) { skip += 1; console.log(`  SKIP ${name}`); }
   // Task 552 (audit-cf-run15 F4 stale-needle re-aim): the roster pin moved to
   // 82 when antarctica joined (Task 489) — task408's own health line is the
   // truthful needle now; the nekowatch-roster half keeps guarding the restore.
-  t('A44 task408 re-pinned (Task 489 era: 82 sources, nekowatch rostered)', s408.includes('82 sources') && s408.includes('nekowatch in boot roster'), 'pin');
+  // Task 565 re-aim: 83 (anivibe join) — forward-only roster pin.
+  t('A44 task408 re-pinned (Task 565 era: 83 sources, nekowatch rostered)', s408.includes('83 sources') && s408.includes('nekowatch in boot roster'), 'pin');
 }
 
 // ── Part B: pure-function vectors (measured shapes) ──────────────────────────
