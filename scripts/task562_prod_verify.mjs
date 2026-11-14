@@ -39,9 +39,16 @@ t('P6 app.js flattens GitHub errors[] (no [object Object] formatter left)',
 t('P7 configure.js rides iframe busters v=545', (cfgJs.match(/v=545/g) || []).length === 2, (cfgJs.match(/v=545/g) || []).length);
 t('P8 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "50"'));
 
-/* §2 the REAL gist — READ-ONLY (the exact gist whose update 422'd before the fix) */
+/* §2 the REAL gist — READ-ONLY (the exact gist whose update 422'd before the fix).
+ * The GET rides the repo PAT when present (authenticated 5,000/h) and falls back to the
+ * headerless GET; either way NOTHING is written and the token itself is never printed. */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
 {
-  const r = await fetch(`https://api.github.com/gists/${REAL_GIST}`, { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'phoenix-task562-prod-verify' } });
+  const headers = { Accept: 'application/vnd.github+json', 'User-Agent': 'phoenix-task562-prod-verify' };
+  try { headers.Authorization = 'Bearer ' + readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.secrets', 'gh-token'), 'utf8').trim(); } catch { /* headerless fallback */ }
+  const r = await fetch(`https://api.github.com/gists/${REAL_GIST}`, { headers });
   t('P9 the real remembered gist is live on GitHub (HTTP 200)', r.status === 200, r.status);
   if (r.status === 200) {
     const j = await r.json();
