@@ -1,6 +1,11 @@
 :root{
   --bg:#121213; --panel:#1a1a1c; --panel2:#222225; --line:#34343a; --line2:#55555d;
-  --text:#ececee; --mut:#9a9aa2; --white:#f4f4f5; --ink:#121213; --bad:#e5e5e8;
+  --text:#ececee; --mut:#9a9aa2; --white:#f4f4f5; --ink:#121213;
+  /* Task 567: --bad was a dead token (defined, never consumed). It is now the STATUS-DANGER
+     carrier the themed verdict chips and the regex checks list read: the bridge forwards the
+     parent's --danger onto it; the default reproduces the dashboard's dark-tone danger so
+     standalone visits wear the same bytes as the embedded themed ones. */
+  --bad:#ff6262;
   /* Task 513: the remaining hardcoded grays become variables so the dashboard's theme bridge
      (chip/embed-bridge.js + the parent effect) can re-skin EVERY surface, not just the base
      tokens. Defaults are the previous bytes, so standalone chip visits look unchanged. */
@@ -72,12 +77,26 @@ h2 i{font-style:normal;color:var(--mut);margin-right:10px;font-weight:500}
 .lead{color:var(--mut);margin:0 0 16px;max-width:60ch}
 .hint{color:var(--mut);font-size:12px;margin:8px 0 12px}
 /* Task 560: the real-time GitHub token / published-gist verdict chips — the dashboard's
-   API-key Valid/Invalid chip law, mirrored on the Stream Badge export. Fixed hues (not
-   theme vars) so the verdict reads identically on the glacier and oled themes. */
+   API-key Valid/Invalid chip law, mirrored on the Stream Badge export.
+   Task 567 (owner: "…stream badge section adopt our own themes … Also fix valid and invalid
+   status tags color as well"): the Task-560 fixed hues are RETIRED — the chips now wear the
+   SAME themed verdict law the dashboard's own .subkey-chip uses (configure.css): Valid = the
+   accent ink on a 12% accent tint, Invalid = the theme danger on a 12% danger tint,
+   Checking/Retry = muted on a 12% muted tint, and no border (the dashboard chips have none).
+   The bridge forwards --accentInk (parent --accent-ink) and --bad (parent --danger); the
+   :root defaults reproduce the dashboard's dark-tone bytes for standalone visits. */
 .vchip{display:inline-block;padding:1px 8px;border-radius:999px;font-size:10.5px;font-weight:600;letter-spacing:.02em;vertical-align:1px;border:1px solid transparent}
-.vchip.is-ok{color:#3ecf6f;border-color:rgba(62,207,111,.45);background:rgba(62,207,111,.12)}
-.vchip.is-bad{color:#ff6b6b;border-color:rgba(255,107,107,.5);background:rgba(255,107,107,.12)}
-.vchip.is-wait{color:var(--mut);border-color:rgba(148,148,156,.4);background:rgba(148,148,156,.1)}
+.vchip.is-ok{color:var(--accentInk,var(--white));background:color-mix(in srgb,var(--white) 12%,transparent)}
+.vchip.is-bad{color:var(--bad);background:color-mix(in srgb,var(--bad) 12%,transparent)}
+.vchip.is-wait{color:var(--mut);background:color-mix(in srgb,var(--mut) 12%,transparent)}
+/* Task 567 (owner: "Move the valid status for GitHub token beside of the text, same way like
+   in our subtitles providers valid an invalid"): the provider-card label row — label left,
+   verdict chip right (configure.js Task 268/474 law mirrored). The relocated
+   #gist-token-status loses the hint-paragraph margins so the chip alone sits at the row's
+   right edge exactly like the dashboard's provider cards. */
+.lblrow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:18px 0 6px;min-width:0}
+.lblrow .lbl{margin:0}
+#gist-token-status{margin:0;flex:none}
 .lbl{display:block;margin:18px 0 6px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mut)}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .row.nowrap{flex-wrap:nowrap}
@@ -360,8 +379,32 @@ html[data-look][data-look-surf="liquid"] .card{
 /* the belt-and-suspenders modal law: whatever a future rule tries, the dialog box itself
    stays opaque (the radius rule above still rounds it, the border still outlines it). */
 html[data-look] .dlg{background:var(--panel)}
-/* the theme CANVAS (backgrounds incl. custom gradients) reaches into the iframe */
-html[data-look] body{background:var(--chipBgC,var(--bg));background-image:var(--chipBgI,none)}
+/* the theme CANVAS (backgrounds incl. custom gradients) reaches into the iframe.
+   Task 567: the readability VEIL rides the same stack — the dashboard composes
+   --lk-bgscrim OVER the background image (.look-bg law, configure.css); the mirror layers
+   it first (top layer) exactly the same way. Default none = the old bytes. */
+html[data-look] body{background:var(--chipBgC,var(--bg));background-image:var(--chipBgScrim,none),var(--chipBgI,none)}
+/* Task 567: the canvas-wash ink halo — the dashboard's own [data-look-scrim] text-shadow
+   laws, mirrored byte-for-byte (the light-tone variant keys on the forwarded data-theme).
+   The quarantined xperience editor box paints its own opaque surface and explicit colors —
+   the halo must not reach into it. */
+html[data-look-scrim="on"] body{text-shadow:0 1px 3px rgba(8,12,20,.35),0 0 2px rgba(8,12,20,.22)}
+html[data-look-scrim="on"][data-theme="light"] body{text-shadow:0 1px 3px rgba(255,255,255,.42),0 0 2px rgba(255,255,255,.28)}
+html[data-look-scrim="on"] .xed,html[data-look-scrim="on"] .xed *{text-shadow:none}
+/* Task 567: the AURORA GLOW slider rides too — the dashboard's .look-aur layer (configure.js
+   renders the same 3-orb element; embed-bridge.js appends it chip-side at boot) with the SAME
+   ungated base law (display:none by default, exactly like configure.css) and the same
+   display-gating on [data-look-aur="on"] (Task 472: aurora-off carries zero orb layers —
+   display:none paints nothing). Opacity = the forwarded --lk-aur; orb 2 wears the forwarded
+   accent-2. Standalone visits have no data-look-aur attribute, so the layer never displays. */
+.look-aur{position:fixed;inset:0;z-index:-2;overflow:hidden;pointer-events:none;opacity:var(--chipAur,0);transition:opacity .6s ease;display:none}
+html[data-look][data-look-aur="on"] .look-aur{display:block}
+.look-aur i{position:absolute;width:70vmax;height:70vmax;border-radius:50%;will-change:transform;animation:lookDrift 22s ease-in-out infinite alternate}
+html[data-look] .look-aur i:nth-child(1){background:radial-gradient(circle,var(--white),transparent 62%);top:-28vmax;left:-18vmax}
+html[data-look] .look-aur i:nth-child(2){background:radial-gradient(circle,var(--chipA2,#c8d6f5),transparent 62%);bottom:-34vmax;right:-18vmax;animation-delay:-7s}
+html[data-look] .look-aur i:nth-child(3){background:radial-gradient(circle,var(--white),transparent 62%);top:30%;left:45%;width:34vmax;height:34vmax;opacity:.5;animation-delay:-12s}
+@keyframes lookDrift{to{transform:translate(9vmax,7vmax) scale(1.22)}}
+@media(prefers-reduced-motion:reduce){.look-aur i{animation:none!important}}
 /* hover glow — the same radial law as the dashboard's cards (app.js paints --mx/--my) */
 html[data-look-glow="on"] .grp,html[data-look-glow="on"] .card,html[data-look-glow="on"] .box{
   position:relative}

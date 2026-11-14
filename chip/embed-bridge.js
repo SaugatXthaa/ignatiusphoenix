@@ -55,12 +55,16 @@
       } catch (e) { return null; }
     })();
     const inkTok = accentLum != null && accentLum < 0.35 ? '#EBEBEE' : '#111827';
+    /* Task 567: the look engine's OWN on-accent ink (--lk-on, computed with the same
+       luminance law the dashboard publishes) is authoritative under a look — prefer it,
+       fall back to the Task-541 computation for plain themes (which have no --lk-on). */
+    const onTok = parentTok('--lk-on');
     if (bg) {
       const map = {
         '--bg': bg, '--panel': parentTok('--surface'), '--panel2': parentTok('--surface-2'),
         '--line': parentTok('--line'), '--line2': parentTok('--line-strong'),
         '--text': parentTok('--text'), '--mut': sub,
-        '--white': accentTok, '--ink': inkTok,
+        '--white': accentTok, '--ink': onTok || inkTok,
         '--dim-a': sub, '--dim-b': sub, '--dim-c': '#111827', '--dim-d': sub, '--dim-e': sub, '--dim-f': parentTok('--muted'),
         /* Task 516: the REST of the Themes engine — corner roundness (--lk-radius → the
            OUTER-box radius law in style.css), text size (--lk-fs), spacing (--lk-pad /
@@ -75,16 +79,32 @@
            the body font, so a Sora/Manrope/Fredoka pick looked different
            inside the editor than everywhere else. Same-to-same parity. */
         '--chipHead': parentTok('--lk-font-head'),
+        /* Task 567 (owner: "all themes/looks/styles/background/colors … and every settings
+           from themes sections setting"): the LAST missing look tokens ride too — the
+           readability veil (--lk-bgscrim → the canvas stack law), the aurora slider
+           (--lk-aur) and its accent-2 orb, the look-corrected accent-as-text ink
+           (--accent-ink → the themed Valid-chip law) and the theme danger (--danger → the
+           themed Invalid-chip law + the regex checks list). Defaults reproduce the old
+           bytes, so a missed forward changes nothing. */
+        '--chipBgScrim': parentTok('--lk-bgscrim'),
+        '--chipAur': parentTok('--lk-aur'), '--chipA2': parentTok('--lk-accent-2'),
+        '--accentInk': parentTok('--accent-ink'), '--bad': parentTok('--danger'),
       };
       for (const [k, v] of Object.entries(map)) if (v) document.documentElement.style.setProperty(k, v);
       try {
         const pd = window.parent.document.documentElement;
         /* Task 516: the surface style / motion / glow ride the same data-attributes the
-           dashboard's own look CSS keys on. */
+           dashboard's own look CSS keys on.
+           Task 567: the aurora + readability-scrim attributes and the theme TONE ride too —
+           the scrim's light-tone halo law keys on [data-theme="light"] and the aurora layer
+           displays on [data-look-aur="on"], exactly like the dashboard's own CSS. */
         if (pd.dataset.look) document.documentElement.dataset.look = 'on';
         if (pd.dataset.lookSurf) document.documentElement.dataset.lookSurf = pd.dataset.lookSurf;
         if (pd.dataset.lookAnim) document.documentElement.dataset.lookAnim = pd.dataset.lookAnim;
         if (pd.dataset.lookGlow) document.documentElement.dataset.lookGlow = pd.dataset.lookGlow;
+        if (pd.dataset.lookAur) document.documentElement.dataset.lookAur = pd.dataset.lookAur;
+        if (pd.dataset.lookScrim) document.documentElement.dataset.lookScrim = pd.dataset.lookScrim;
+        if (pd.dataset.theme) document.documentElement.dataset.theme = pd.dataset.theme;
         const bf = getComputedStyle(window.parent.document.body).fontFamily;
         if (bf) document.documentElement.style.setProperty('--sans', bf);
       } catch (e) { /* parent unreachable — chip defaults stay */ }
@@ -198,6 +218,19 @@
     window.addEventListener('resize', queue);
     window.addEventListener('load', queue);
     setTimeout(post, 400); setTimeout(post, 1500); /* late font swaps / image decodes */
+    /* Task 567: the aurora layer — the same 3-orb element the dashboard renders
+       (configure.js h("div",{className:"look-aur"},h("i"),h("i"),h("i"))), appended once at
+       boot. The style.css law display-gates it on html[data-look][data-look-aur="on"] and
+       sizes its opacity from the forwarded --chipAur, so an aurora-off theme carries zero
+       painted orbs (the Task-472 law) and a standalone visit never shows it at all. */
+    try {
+      if (!document.querySelector('.look-aur') && document.body) {
+        const aur = document.createElement('div');
+        aur.className = 'look-aur'; aur.setAttribute('aria-hidden', 'true');
+        for (let i = 0; i < 3; i++) aur.appendChild(document.createElement('i'));
+        document.body.appendChild(aur);
+      }
+    } catch (e) { /* layer optional — the theme canvas still applies */ }
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();

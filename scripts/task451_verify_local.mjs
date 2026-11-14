@@ -12,6 +12,7 @@
 //      Task-285 iframe, security.txt serves on both RFC paths.
 // Usage: node scripts/task451_verify_local.mjs [baseUrl]
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:7331';
 let pass = 0; let fail = 0;
@@ -83,7 +84,10 @@ t('NO COOP/COEP/CORP (contract untouched)', !rm.headers.get('cross-origin-opener
 t('CORS * kept', rm.headers.get('access-control-allow-origin') === '*');
 t('HSTS still global', (rm.headers.get('strict-transport-security') || '').includes('31536000'));
 let man = {}; try { man = await rm.json(); } catch { /* reported below */ }
-t('manifest version 1.9.360 (Task 565 re-aim; was 1.9.359)', man.version === '1.9.360', String(man.version));
+/* Task 567: the manifest pin is DURABLE — it compares /manifest.json against the VERSION
+   constant in src/index.js instead of a hard-coded number that every task bump staled. */
+t('manifest version matches the VERSION constant in src/index.js',
+  man.version === ((readFileSync(new URL('../src/index.js', import.meta.url), 'utf8').match(/const VERSION = '([^']+)'/) || [])[1]), String(man.version));
 
 console.log('— security.txt —');
 for (const p of ['/security.txt', '/.well-known/security.txt']) {

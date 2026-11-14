@@ -2144,15 +2144,28 @@ function hintChip(el, chipText, chipCls, detail) {
   }
   if (detail) el.appendChild(document.createTextNode(detail));
 }
+/* Task 567 (owner: "Move the valid status for GitHub token beside of the text, same way
+   like in our subtitles providers valid an invalid"): the verdict renders the PROVIDER-CARD
+   law — the chip ALONE beside the label, the long reason rides the chip's hover title
+   (configure.js Task 268/474: "Don't show below of api key"; Task 474: "the long reason
+   survives as the chip's hover title"). The could-not-complete case reads the dashboard's
+   own honest Retry law (Task 450/474: muted non-verdict, never a red lie). The realtime
+   verdict law itself (auto-check on login restore + every paste, Task 560) is untouched. */
 function renderTokenStatus() {
   const el = $('#gist-token-status'); if (!el) return;
   const v = gistVerify;
   const hasToken = !!($('#gist-token') && $('#gist-token').value.trim());
   if (!v || (!hasToken && v.token !== 'invalid')) { el.hidden = true; el.textContent = ''; return; }
-  if (v.token === 'valid') hintChip(el, 'Valid', 'is-ok', 'GitHub token' + (v.tokenLogin ? ' — signed in as ' + v.tokenLogin : '') + (v.tokenMs ? ' (' + v.tokenMs + 'ms)' : '') + '.');
-  else if (v.token === 'invalid') hintChip(el, 'Invalid', 'is-bad', v.tokenMsg || 'GitHub rejected this token — create a new one and paste it again.');
-  else if (v.token === 'checking') hintChip(el, 'Checking…', 'is-wait', 'Checking the token with GitHub…');
-  else hintChip(el, '', '', v.tokenMsg || "Couldn't check the token (offline or GitHub busy).");
+  el.hidden = false; el.textContent = '';
+  const chip = (text, cls, detail) => {
+    const s = document.createElement('span');
+    s.className = 'vchip ' + cls; s.textContent = text; s.title = detail;
+    el.appendChild(s);
+  };
+  if (v.token === 'valid') chip('Valid', 'is-ok', 'GitHub token' + (v.tokenLogin ? ' — signed in as ' + v.tokenLogin : '') + (v.tokenMs ? ' (' + v.tokenMs + 'ms)' : '') + '.');
+  else if (v.token === 'invalid') chip('Invalid', 'is-bad', v.tokenMsg || 'GitHub rejected this token — create a new one and paste it again.');
+  else if (v.token === 'checking') chip('Checking…', 'is-wait', 'Checking the token with GitHub…');
+  else chip('Retry', 'is-wait', v.tokenMsg || "Couldn't check the token (offline or GitHub busy).");
 }
 function renderGistVerify() {
   const el = $('#gist-verify'); if (!el) return;

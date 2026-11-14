@@ -56,23 +56,25 @@ t('A0 the server boots (store ready)', up && /userStore ready/.test(bootLog), bo
 
 try {
 /* ════ §A served-bytes pins ════ */
-const [chipHtml, regexHtml, cat, manifest, appJs, cfgJs, cfgHtml] = await Promise.all([
+const [chipHtml, regexHtml, cat, manifest, appJs, cfgJs, cfgHtml, indexSrc] = await Promise.all([
   fetch(BASE + '/chip/').then((r) => r.text()),
   fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=51').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=53').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/chip/app.js?v=51').then((r) => r.text()),
-  fetch(BASE + '/public/configure.js?v=300').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=53').then((r) => r.text()),
+  fetch(BASE + '/public/configure.js?v=301').then((r) => r.text()),
   readFileSync(new URL('../public/configure.html', import.meta.url), 'utf8'),
+  readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="51"', chipHtml.includes('data-v="51"'));
-t('A2 /chip/ asset tags ?v=51 ×4', (chipHtml.match(/\?v=51/g) || []).length === 4, (chipHtml.match(/\?v=51/g) || []).length);
-t('A3 regex.html data-v="51" + style/bridge ?v=51 + regex.js?v=27 stands',
-  regexHtml.includes('data-v="51"') && regexHtml.includes('style.css?v=51') && regexHtml.includes('embed-bridge.js?v=51') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "51"'));
-t('A5 manifest 1.9.359', manifest.version === '1.9.359', manifest.version);
-t('A6 configure.js iframe busters v=546 ×2', (cfgJs.match(/v=546/g) || []).length === 2, (cfgJs.match(/v=546/g) || []).length);
-t('A7 configure.html js pin v=300', cfgHtml.includes('/public/configure.js?v=300'));
+t('A1 /chip/ rides data-v="53"', chipHtml.includes('data-v="53"'));
+t('A2 /chip/ asset tags ?v=53 ×4', (chipHtml.match(/\?v=53/g) || []).length === 4, (chipHtml.match(/\?v=53/g) || []).length);
+t('A3 regex.html data-v="53" + style/bridge ?v=53 + regex.js?v=27 stands',
+  regexHtml.includes('data-v="53"') && regexHtml.includes('style.css?v=53') && regexHtml.includes('embed-bridge.js?v=53') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "53"', cat.includes('window.CHIP_V = "53"'));
+/* Task 567: the manifest pin is DURABLE (VERSION-constant equality); the busters ride the 547/301 era. */
+t('A5 manifest.version matches the VERSION constant in src/index.js', manifest.version === ((indexSrc.match(/const VERSION = '([^']+)'/) || [])[1]), manifest.version);
+t('A6 configure.js iframe busters v=547 ×2', (cfgJs.match(/v=547/g) || []).length === 2, (cfgJs.match(/v=547/g) || []).length);
+t('A7 configure.html js pin v=301', cfgHtml.includes('/public/configure.js?v=301'));
 t('A8 app.js: the delete entry is VERDICT-KEYED (Task 562 law — no unconditional legacy null)',
   /const LEGACY_GIST_FILE = 'chip-badges\.json';/.test(appJs) &&
   /const legacySeen = !!\(gistVerify && gistVerify\.legacyFile === true\);/.test(appJs) &&

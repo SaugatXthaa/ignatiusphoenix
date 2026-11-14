@@ -5083,7 +5083,12 @@ function App() {
       set("--bg", tok("--bg")); set("--panel", tok("--surface")); set("--panel2", tok("--surface-2"));
       set("--line", tok("--line")); set("--line2", tok("--line-strong"));
       set("--text", tok("--text")); set("--mut", tok("--subtle"));
-      set("--white", tok("--accent")); set("--ink", "#111827");
+      // Task 567: --ink prefers the look engine's OWN on-accent ink (--lk-on) — the old
+      // hard-coded #111827 re-broke the Task-541 dark-accent contrast fix on EVERY parent
+      // re-push (theme/look flips re-run this effect, overwriting the embed-bridge's
+      // computed ink with the light-accent bytes). Plain themes have no --lk-on and keep
+      // the old fallback byte-for-byte.
+      set("--white", tok("--accent")); set("--ink", tok("--lk-on") || "#111827");
       set("--dim-a", tok("--subtle")); set("--dim-b", tok("--subtle")); set("--dim-c", "#111827");
       set("--dim-d", tok("--subtle")); set("--dim-e", tok("--subtle")); set("--dim-f", tok("--muted"));
       // Task 516 (owner: "Also make it work all the themes options and settings in stream badge
@@ -5096,6 +5101,14 @@ function App() {
       set("--chipPadV", tok("--lk-pad")); set("--chipGap", tok("--lk-gap"));
       set("--chipSpd", tok("--lk-anim-spd"));
       set("--chipBgC", tok("--lk-bgc")); set("--chipBgI", tok("--lk-bgimg"));
+      // Task 567 (owner: "all themes/looks/styles/background/colors/cornerroundness/and every
+      // settings from themes sections setting … Also fix valid and invalid status tags color"):
+      // the LAST missing look tokens — the readability veil, the aurora slider + its accent-2
+      // orb, the look-corrected accent-as-text ink (the themed Valid-chip law) and the theme
+      // danger (the themed Invalid-chip law). Empty outside a look → chip defaults stay.
+      set("--chipBgScrim", tok("--lk-bgscrim"));
+      set("--chipAur", tok("--lk-aur")); set("--chipA2", tok("--lk-accent-2"));
+      set("--accentInk", tok("--accent-ink")); set("--bad", tok("--danger"));
       const bodyFont = getComputedStyle(document.body).fontFamily;
       if (bodyFont) doc.documentElement.style.setProperty("--sans", bodyFont);
       // Task 516: surface style / motion / hover glow ride the SAME data-attributes the
@@ -5105,6 +5118,22 @@ function App() {
       if (de.dataset.lookSurf) chipDe.dataset.lookSurf = de.dataset.lookSurf; else delete chipDe.dataset.lookSurf;
       if (de.dataset.lookAnim) chipDe.dataset.lookAnim = de.dataset.lookAnim; else delete chipDe.dataset.lookAnim;
       if (de.dataset.lookGlow) chipDe.dataset.lookGlow = de.dataset.lookGlow; else delete chipDe.dataset.lookGlow;
+      // Task 567: the aurora + scrim attributes and the theme TONE ride too (the scrim's
+      // light-tone halo law keys on [data-theme="light"]; the aurora layer displays on
+      // [data-look-aur="on"]).
+      if (de.dataset.lookAur) chipDe.dataset.lookAur = de.dataset.lookAur; else delete chipDe.dataset.lookAur;
+      if (de.dataset.lookScrim) chipDe.dataset.lookScrim = de.dataset.lookScrim; else delete chipDe.dataset.lookScrim;
+      if (de.dataset.theme) chipDe.dataset.theme = de.dataset.theme; else delete chipDe.dataset.theme;
+      // Task 567 belt: the aurora orb layer exists exactly once (embed-bridge boot normally
+      // created it; a pre-bridge embed doc gets it here). Display is attribute-gated in CSS.
+      try {
+        if (!doc.querySelector(".look-aur") && doc.body) {
+          const aur = doc.createElement("div");
+          aur.className = "look-aur"; aur.setAttribute("aria-hidden", "true");
+          for (let i = 0; i < 3; i++) aur.appendChild(doc.createElement("i"));
+          doc.body.appendChild(aur);
+        }
+      } catch { /* detached doc — the bridge owns it */ }
     };
     const applyChipTheme = () => {
       for (const fr of document.querySelectorAll(".badges-embed-host iframe")) {
@@ -11919,14 +11948,14 @@ function App() {
         // matches its own imported pack on the wire candidates).
         h("div", { className: "badges-embed-box", style: badgeTool !== "badges" ? { display: "none" } : null },
           h("iframe", {
-            src: (badgesSrcRef.current ||= `/chip/?v=546`),
+            src: (badgesSrcRef.current ||= `/chip/?v=547`),
             title: "Stream Badge editor",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),
         ),
         h("div", { className: "badges-embed-box", style: badgeTool !== "regex" ? { display: "none" } : null },
           h("iframe", {
-            src: (regexSrcRef.current ||= `/chip/regex.html?v=546`),
+            src: (regexSrcRef.current ||= `/chip/regex.html?v=547`),
             title: "Stream Badge regex builder",
             style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--bg)" },
           }),

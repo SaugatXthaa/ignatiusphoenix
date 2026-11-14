@@ -46,18 +46,22 @@ try {
 const [chipHtml, regexHtml, cat, manifest, appJs, styleCss, indexSrc] = await Promise.all([
   fetch(BASE + '/chip/').then((r) => r.text()),
   fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=51').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=53').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/chip/app.js?v=51').then((r) => r.text()),
-  fetch(BASE + '/chip/style.css?v=51').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=53').then((r) => r.text()),
+  fetch(BASE + '/chip/style.css?v=53').then((r) => r.text()),
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="51"', chipHtml.includes('data-v="51"'));
-t('A2 /chip/ asset tags ?v=51 ×4', (chipHtml.match(/\?v=51/g) || []).length === 4, (chipHtml.match(/\?v=51/g) || []).length);
-t('A3 regex.html data-v="51" + style/bridge ?v=51 + regex.js?v=27 stands',
-  regexHtml.includes('data-v="51"') && regexHtml.includes('style.css?v=51') && regexHtml.includes('embed-bridge.js?v=51') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "51"'));
-t('A5 manifest 1.9.359', manifest.version === '1.9.359', manifest.version);
+/* Task 567: the pins ride the CURRENT era (data-v/CHIP_V 52; the ?v=51→52 bump) — and the
+   manifest pin is DURABLE now: it compares /manifest.json against the VERSION constant in
+   src/index.js instead of a hard-coded number that every task bump staled (A5 has been
+   failing since the 1.9.360 bump for exactly that reason). */
+t('A1 /chip/ rides data-v="53"', chipHtml.includes('data-v="53"'));
+t('A2 /chip/ asset tags ?v=53 ×4', (chipHtml.match(/\?v=53/g) || []).length === 4, (chipHtml.match(/\?v=53/g) || []).length);
+t('A3 regex.html data-v="53" + style/bridge ?v=53 + regex.js?v=27 stands',
+  regexHtml.includes('data-v="53"') && regexHtml.includes('style.css?v=53') && regexHtml.includes('embed-bridge.js?v=53') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "53"', cat.includes('window.CHIP_V = "53"'));
+t('A5 manifest.version matches the VERSION constant in src/index.js', manifest.version === ((indexSrc.match(/const VERSION = '([^']+)'/) || [])[1]), manifest.version);
 t('A6 app.js: the live verifier exists (GET /user + GET /gists/<id>, seq-guarded)',
   appJs.includes('async function verifyGistState()') && appJs.includes("tfetch('https://api.github.com/user'") &&
   appJs.includes("tfetch('https://api.github.com/gists/'") && appJs.includes('const seq = ++verifySeq;'));
@@ -116,7 +120,9 @@ t('A13 the dictated description text rides verbatim + the Remember checkbox is g
     await route.fallback();
   });
 
-  const tokenLine = () => page.evaluate(() => ({ hidden: document.querySelector('#gist-token-status')?.hidden, text: document.querySelector('#gist-token-status')?.textContent || '' }));
+  /* Task 567: the verdict renders the provider-card law — chip alone, the long reason on the
+     chip's hover title (the account name / the 401 guidance are TITLE bytes now). */
+  const tokenLine = () => page.evaluate(() => { const el = document.querySelector('#gist-token-status'); return { hidden: el?.hidden, text: el?.textContent || '', title: el?.querySelector('.vchip')?.title || '' }; });
   const gistLine = () => page.evaluate(() => ({ hidden: document.querySelector('#gist-verify')?.hidden, text: document.querySelector('#gist-verify')?.textContent || '' }));
   const reverify = async () => { // the debounced paste path — exactly what a user keystroke fires
     await page.evaluate(() => document.querySelector('#gist-token')?.dispatchEvent(new Event('input', { bubbles: true })));
@@ -127,8 +133,8 @@ t('A13 the dictated description text rides verbatim + the Remember checkbox is g
   await page.fill('#gist-token', TOKEN);
   await sleep(1500);
   let tl = await tokenLine();
-  t('B1 a pasted token auto-checks: green Valid chip + the GitHub account name (zero presses)',
-    !tl.hidden && tl.text.includes('Valid') && tl.text.includes('PhoeniXOwner'), JSON.stringify(tl));
+  t('B1 a pasted token auto-checks: green Valid chip + the GitHub account name on the hover title (zero presses)',
+    !tl.hidden && tl.text.includes('Valid') && tl.title.includes('PhoeniXOwner'), JSON.stringify(tl));
   let gv = await gistLine();
   t('B2 with no gist published yet there is no gist verdict line (honest silence)', gv.hidden, JSON.stringify(gv));
 
@@ -136,8 +142,8 @@ t('A13 the dictated description text rides verbatim + the Remember checkbox is g
   gh.user = { status: 401, login: '' };
   await reverify();
   tl = await tokenLine();
-  t('B3 a rejected token shows the red Invalid chip + the 401 guidance',
-    !tl.hidden && tl.text.includes('Invalid') && /401/.test(tl.text), JSON.stringify(tl));
+  t('B3 a rejected token shows the red Invalid chip + the 401 guidance on the hover title',
+    !tl.hidden && tl.text.includes('Invalid') && /401/.test(tl.title), JSON.stringify(tl));
 
   /* B4 a live publish → Update Gist + Live chip + the pinned URL, verdicts proven by the publish itself */
   gh.user = { status: 200, login: 'PhoeniXOwner' };

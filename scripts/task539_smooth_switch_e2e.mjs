@@ -14,7 +14,7 @@
 //   E zero console errors through every phase
 // Run: node scripts/task539_smooth_switch_e2e.mjs [BASE] [SHOTDIR]
 import { chromium } from 'playwright';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 
 const BASE = process.argv[2] || 'http://127.0.0.1:7788';
 const SHOTS = process.argv[3] || '/tmp/task539_shots';
@@ -44,20 +44,20 @@ const errs = [];
   const [chip, regex, cat, manifest, confHtml, confJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=51').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=53').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
-    fetch(BASE + '/public/configure.js?v=293').then((r) => r.text()),
+    fetch(BASE + '/public/configure.js?v=301').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="51"', chip.includes('data-v="51"'));
-  t('A2 /chip/ asset tags ?v=51 ×4', (chip.match(/\?v=51/g) || []).length === 4, (chip.match(/\?v=51/g) || []).length);
-  t('A3 regex.html data-v="51" + style?v=51 (regex.js v=27 / bridge v=48 family-wide)',
-    regex.includes('data-v="51"') && regex.includes('style.css?v=51') && regex.includes('regex.js?v=27') && regex.includes('embed-bridge.js?v=51'));
-  t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "51"'));
-  t('A5 manifest 1.9.359', manifest.version === '1.9.359', manifest.version);
-  t('A6 configure.js rides ?v=546 chip busters ×2', (confJs.match(/\?v=546/g) || []).length === 2, (confJs.match(/\?v=546/g) || []).length);
+  t('A1 /chip/ rides data-v="53"', chip.includes('data-v="53"'));
+  t('A2 /chip/ asset tags ?v=53 ×4', (chip.match(/\?v=53/g) || []).length === 4, (chip.match(/\?v=53/g) || []).length);
+  t('A3 regex.html data-v="53" + style?v=53 (regex.js v=27 / bridge v=48 family-wide)',
+    regex.includes('data-v="53"') && regex.includes('style.css?v=53') && regex.includes('regex.js?v=27') && regex.includes('embed-bridge.js?v=53'));
+  t('A4 catalog.js CHIP_V "46"', cat.includes('window.CHIP_V = "53"'));
+  t('A5 manifest.version matches the VERSION constant in src/index.js', manifest.version === (readFileSync(new URL('../src/index.js', import.meta.url), 'utf8').match(/const VERSION = '([^']+)'/) || [])[1], manifest.version);
+  t('A6 configure.js rides ?v=547 chip busters ×2', (confJs.match(/\?v=547/g) || []).length === 2, (confJs.match(/\?v=547/g) || []).length);
   t('A7 the served /configure keeps the content-sha tag law + the ?v=290 pin', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
-  const appJs = await fetch(BASE + '/chip/app.js?v=51').then((r) => r.text());
+  const appJs = await fetch(BASE + '/chip/app.js?v=53').then((r) => r.text());
   t('A8 app.js serves the Task-539 laws (exact toasts + rename law + in-place switch)',
     appJs.includes('COPIED CATEGORY "') && appJs.includes('PASTED CATEGORY "') && appJs.includes('base + \' copy\'') && appJs.includes('replaceChildren(built.box)'));
   const borderSites = (appJs.match(/colorCtl\('Border'/g) || []).length;

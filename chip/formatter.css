@@ -16,7 +16,7 @@
 .issues,.plain{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .plain{list-style:disc;padding-left:20px;color:var(--mut)}
 .issues li{padding:7px 10px;border:1px solid var(--line);background:var(--panel);font-size:13px}
-.issues li.bad{border-color:#e5e5e8}
+.issues li.bad{border-color:var(--bad)} /* Task 567: the themed danger (was a literal near-white #e5e5e8 — the invalid checks rows now wear the same danger the verdict chips do) */
 .issues li.bad::before{content:"! ";font-weight:700}
 .issues li.ok{color:var(--mut)}
 .issues code,.plain code,.hint code{font-family:var(--mono);font-size:12px}

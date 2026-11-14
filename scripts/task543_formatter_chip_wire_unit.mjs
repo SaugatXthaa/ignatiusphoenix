@@ -92,13 +92,13 @@ const confHtml = readFileSync(ROOT + 'public/configure.html', 'utf8');
 const indexJs = readFileSync(ROOT + 'src/index.js', 'utf8');
 const regexHtmlDom = regexHtml.replace(/<!--[\s\S]*?-->/g, ''); // the law comment names the removed files — test the DOM only
 ok('regex.html: no engine/data script tags', !/formatter-engine\.js|formatter-data\.js/.test(regexHtmlDom));
-ok('regex.html: formatter.css link stays', /formatter\.css\?v=18/.test(regexHtml));
+ok('regex.html: formatter.css link stays', /formatter\.css\?v=19/.test(regexHtml));
 ok('regex.html: regex.js?v=27', /regex\.js\?v=27/.test(regexHtml)); // Task 558 re-aim: the body was still pinning v=26
-ok('regex.html: data-v=51', /data-v="51"/.test(regexHtml));
-ok('index.html: data-v=51 + asset tags ?v=51 ×4', /data-v="51"/.test(indexHtml) && (indexHtml.match(/\?v=51/g) || []).length === 4, (indexHtml.match(/\?v=51/g) || []).length);
-ok('catalog.js: CHIP_V "50"', /window\.CHIP_V = "51";/.test(catalogJs));
-ok('configure.js: chip iframe busters ?v=546 ×2', (confJs.match(/\?v=546/g) || []).length === 2, (confJs.match(/\?v=546/g) || []).length);
-ok('configure.html: js ?v=300', /\/public\/configure\.js\?v=300/.test(confHtml));
+ok('regex.html: data-v=53', /data-v="53"/.test(regexHtml));
+ok('index.html: data-v=52 + asset tags ?v=53 ×4', /data-v="53"/.test(indexHtml) && (indexHtml.match(/\?v=53/g) || []).length === 4, (indexHtml.match(/\?v=53/g) || []).length);
+ok('catalog.js: CHIP_V "53"', /window\.CHIP_V = "53";/.test(catalogJs));
+ok('configure.js: chip iframe busters ?v=547 ×2', (confJs.match(/\?v=547/g) || []).length === 2, (confJs.match(/\?v=547/g) || []).length);
+ok('configure.html: js ?v=301', /\/public\/configure\.js\?v=301/.test(confHtml));
 ok('src/index.js carries the living 1.9.x VERSION line (Task-448 A35 law — a literal needle went stale on every bump)', /const VERSION = '1\.9\.\d+';/.test(indexJs));
 ok('our own aioformatter engine untouched (src/utils/aioformatter present)', existsSync(ROOT + 'src/utils/aioformatter/index.js') && existsSync(ROOT + 'src/utils/aioformatter/adapter.js'));
 

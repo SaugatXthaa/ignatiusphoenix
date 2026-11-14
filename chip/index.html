@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="51">
+<html lang="en" data-v="53">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -39,8 +39,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=51"></script>
-<link rel="stylesheet" href="style.css?v=51">
+<script src="embed-bridge.js?v=53"></script>
+<link rel="stylesheet" href="style.css?v=53">
 </head>
 <body>
 
@@ -254,7 +254,18 @@
       </div>
 
       <div id="gist-box" class="box">
-        <label class="lbl" for="gist-token">GitHub token</label>
+        <!-- Task 567 (owner: "Move the valid status for GitHub token beside of the text, same
+             way like in our subtitles providers valid an invalid"): the verdict chip sits
+             BESIDE the "GitHub token" label on ONE row — the dashboard's provider-card law
+             (configure.js Task 268/474: name left, verdict chip right, the long reason rides
+             the chip's hover title; "Don't show below of api key"). The old hint line below
+             the input is gone; #gist-token-status is the SAME element, relocated — the
+             real-time verdict law (checked on every login restore and every paste) is
+             untouched. -->
+        <div class="lblrow">
+          <label class="lbl" for="gist-token">GitHub token</label>
+          <p class="hint" id="gist-token-status" role="status" hidden></p>
+        </div>
         <!-- Task 558 (owner: "also show an option of eye logo same as in login password in GitHub
              token to check the token visibility, so user can check their token when the eye is
              taped"): the same eye affordance the dashboard's login/password fields have — tap
@@ -264,10 +275,6 @@
           <input id="gist-token" type="password" autocomplete="off" spellcheck="false" placeholder="ghp_…">
           <button type="button" class="eye" id="gist-eye" aria-label="Show token" aria-pressed="false"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></button>
         </div>
-        <!-- Task 560: the real-time token verdict — the dashboard's API-key Valid/Invalid
-             chip, checked against GitHub automatically on every login restore and on every
-             paste. No manual press anywhere. -->
-        <p class="hint" id="gist-token-status" role="status" hidden></p>
         <!-- Task 561 (owner: "remove the options of remember on my account option and move the
              forgot token option to the place of removed remember on my account"): the checkbox
              is GONE — remembering is automatic now (a Save or a publish remembers the token on
@@ -353,7 +360,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=51"></script>
-<script src="app.js?v=51"></script>
+<script src="catalog.js?v=53"></script>
+<script src="app.js?v=53"></script>
 </body>
 </html>

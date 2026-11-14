@@ -54,12 +54,13 @@ const [chipHtml, regexHtml, cat, manifest, appJs, cfgJs, userStoreSrc, indexSrc]
   readFileSync(new URL('../src/utils/userStore.cjs', import.meta.url), 'utf8'),
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="51"', chipHtml.includes('data-v="51"'));
-t('A2 /chip/ asset tags ?v=51 ×4', (chipHtml.match(/\?v=51/g) || []).length === 4, (chipHtml.match(/\?v=51/g) || []).length);
-t('A3 regex.html data-v="51" + style/bridge ?v=51 + regex.js?v=27 stands',
-  regexHtml.includes('data-v="51"') && regexHtml.includes('style.css?v=51') && regexHtml.includes('embed-bridge.js?v=51') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "51"'));
-t('A5 manifest 1.9.359', manifest.version === '1.9.359', manifest.version);
+t('A1 /chip/ rides data-v="53"', chipHtml.includes('data-v="53"'));
+t('A2 /chip/ asset tags ?v=53 ×4', (chipHtml.match(/\?v=53/g) || []).length === 4, (chipHtml.match(/\?v=53/g) || []).length);
+t('A3 regex.html data-v="53" + style/bridge ?v=53 + regex.js?v=27 stands',
+  regexHtml.includes('data-v="53"') && regexHtml.includes('style.css?v=53') && regexHtml.includes('embed-bridge.js?v=53') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "53"', cat.includes('window.CHIP_V = "53"'));
+/* Task 567: the manifest pin is DURABLE (VERSION-constant equality, not a hard-coded number). */
+t('A5 manifest.version matches the VERSION constant in src/index.js', manifest.version === ((indexSrc.match(/const VERSION = '([^']+)'/) || [])[1]), manifest.version);
 t('A6 the Remember checkbox is GONE and Forget token sits in the row (the owner slot law)',
   !chipHtml.includes('gist-remember-row') && !chipHtml.includes('Remember on my account') && !chipHtml.includes('id="gist-remember"') &&
   /Create a token<\/a>\s*<button class="btn ghost" id="btn-forget"/.test(chipHtml.replace(/\n\s+/g, '')));
@@ -74,9 +75,9 @@ t('A9 app.js: the save-time commit handler + remember-always on publish + no che
   appJs.includes("e.data.type === 'phoenix-badge-token-commit'") &&
   /const rem = await tokenRpc\(\{ action: 'save', token, gistId: j\.id, login \}\);/.test(appJs) &&
   !appJs.includes("$('#gist-remember')"));
-t('A10 configure.js: the commit nudge rides commitBadgePack (both save paths) + iframe busters v=546',
+t('A10 configure.js: the commit nudge rides commitBadgePack (both save paths) + iframe busters v=547',
   cfgJs.includes('type: "phoenix-badge-token-commit"') && /for \(const fr of document\.querySelectorAll\("\.badges-embed-host iframe"\)\)/.test(cfgJs) &&
-  (cfgJs.match(/\/chip\/\?v=546/g) || []).length === 1 && (cfgJs.match(/\/chip\/regex\.html\?v=546/g) || []).length === 1);
+  (cfgJs.match(/\/chip\/\?v=547/g) || []).length === 1 && (cfgJs.match(/\/chip\/regex\.html\?v=547/g) || []).length === 1);
 t('A11 userStore: the bookkeeping coalesce (a bookkeeping-less save keeps the remembered gist)',
   userStoreSrc.includes('Task 561') && /let keepId = gistId \? String\(gistId\)\.slice\(0, 64\) : null;/.test(userStoreSrc) &&
   /SELECT gist_gist_id, gist_login FROM user_configs WHERE user_uuid = \$1/.test(userStoreSrc));

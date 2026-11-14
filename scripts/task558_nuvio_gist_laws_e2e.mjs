@@ -56,12 +56,13 @@ const [chipHtml, regexHtml, cat, manifest, appJs, styleCss, indexSrc, storeSrc] 
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
   readFileSync(new URL('../src/utils/userStore.cjs', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="51"', chipHtml.includes('data-v="51"'));
-t('A2 /chip/ asset tags ?v=51 ×4', (chipHtml.match(/\?v=51/g) || []).length === 4, (chipHtml.match(/\?v=51/g) || []).length);
-t('A3 regex.html data-v="51" + style/bridge ?v=51 + regex.js?v=27',
-  regexHtml.includes('data-v="51"') && regexHtml.includes('style.css?v=51') && regexHtml.includes('embed-bridge.js?v=51') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "51"'));
-t('A5 manifest 1.9.359', manifest.version === '1.9.359', manifest.version);
+t('A1 /chip/ rides data-v="53"', chipHtml.includes('data-v="53"'));
+t('A2 /chip/ asset tags ?v=53 ×4', (chipHtml.match(/\?v=53/g) || []).length === 4, (chipHtml.match(/\?v=53/g) || []).length);
+t('A3 regex.html data-v="53" + style/bridge ?v=53 + regex.js?v=27',
+  regexHtml.includes('data-v="53"') && regexHtml.includes('style.css?v=53') && regexHtml.includes('embed-bridge.js?v=53') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "53"', cat.includes('window.CHIP_V = "53"'));
+/* Task 567: the manifest pin is DURABLE (VERSION-constant equality, not a hard-coded number). */
+t('A5 manifest.version matches the VERSION constant in src/index.js', manifest.version === ((indexSrc.match(/const VERSION = '([^']+)'/) || [])[1]), manifest.version);
 t('A6 app.js: the Nuvio law — imageURL is ALWAYS emitted (the no-key drop is gone)',
   appJs.includes('f.imageURL = exportImg(b);') && !/if \(u\) f\.imageURL/.test(appJs));
 t('A7 app.js: the gist bookkeeping is session memory (no chip:gist writes, legacy key removed at boot)',
