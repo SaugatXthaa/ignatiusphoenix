@@ -7,7 +7,7 @@
 // keyed 'chip-badges.json': null on EVERY PATCH; the owner's fresh pack gist carries ONLY
 // PhoeniX-badges.json (measured live: files=[PhoeniX-badges.json 832129B], history=1), so the
 // delete entry keyed an ABSENT file and GitHub 422'd before the update could land.
-//   §A served-bytes pins (cache family v=50, VERSION 1.9.358, the new PATCH laws in the bytes)
+//   §A served-bytes pins (cache family v=51, VERSION 1.9.359, the new PATCH laws in the bytes)
 //   §B the standalone chip, route-intercepted GitHub:
 //      B1 the owner's case — a verified live gist with ONLY PhoeniX-badges.json → Update press
 //         fires exactly ONE content-only PATCH (NO chip-badges.json key) → 200 → label stays
@@ -17,6 +17,12 @@
 //      B3 the belt — a delete-bearing PATCH 422s → exactly ONE content-only retry → 200;
 //      B4 a double-422 surfaces GitHub's per-field errors[] flattened (NO "[object Object]");
 //      B5 PATCH 404 → the label flips to Publish → the create POST (the Task-559 law intact).
+//   §C the Task-563 feedback law (owner: "after the gist is updated show updated message like
+//      this publishing, so user can know same way"): DURING an update the button reads
+//      "Updating…" + the toast "Updating to GitHub…" (publish-grade in-flight feedback); AFTER
+//      it lands the toast NAMES the outcome ("Gist updated — copy the new import URL below."),
+//      never the old silent msg('') wipe; the create path toasts "Published to GitHub — copy
+//      the import URL below." and the 404 flip keeps the Task-559 button-honesty law.
 // Run: node scripts/task562_gist_patch_laws_e2e.mjs
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
@@ -53,20 +59,20 @@ try {
 const [chipHtml, regexHtml, cat, manifest, appJs, cfgJs, cfgHtml] = await Promise.all([
   fetch(BASE + '/chip/').then((r) => r.text()),
   fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=50').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=51').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/chip/app.js?v=50').then((r) => r.text()),
-  fetch(BASE + '/public/configure.js?v=299').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=51').then((r) => r.text()),
+  fetch(BASE + '/public/configure.js?v=300').then((r) => r.text()),
   readFileSync(new URL('../public/configure.html', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="50"', chipHtml.includes('data-v="50"'));
-t('A2 /chip/ asset tags ?v=50 ×4', (chipHtml.match(/\?v=50/g) || []).length === 4, (chipHtml.match(/\?v=50/g) || []).length);
-t('A3 regex.html data-v="50" + style/bridge ?v=50 + regex.js?v=27 stands',
-  regexHtml.includes('data-v="50"') && regexHtml.includes('style.css?v=50') && regexHtml.includes('embed-bridge.js?v=50') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "50"'));
-t('A5 manifest 1.9.358', manifest.version === '1.9.358', manifest.version);
-t('A6 configure.js iframe busters v=545 ×2', (cfgJs.match(/v=545/g) || []).length === 2, (cfgJs.match(/v=545/g) || []).length);
-t('A7 configure.html js pin v=299', cfgHtml.includes('/public/configure.js?v=299'));
+t('A1 /chip/ rides data-v="51"', chipHtml.includes('data-v="51"'));
+t('A2 /chip/ asset tags ?v=51 ×4', (chipHtml.match(/\?v=51/g) || []).length === 4, (chipHtml.match(/\?v=51/g) || []).length);
+t('A3 regex.html data-v="51" + style/bridge ?v=51 + regex.js?v=27 stands',
+  regexHtml.includes('data-v="51"') && regexHtml.includes('style.css?v=51') && regexHtml.includes('embed-bridge.js?v=51') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "51"'));
+t('A5 manifest 1.9.359', manifest.version === '1.9.359', manifest.version);
+t('A6 configure.js iframe busters v=546 ×2', (cfgJs.match(/v=546/g) || []).length === 2, (cfgJs.match(/v=546/g) || []).length);
+t('A7 configure.html js pin v=300', cfgHtml.includes('/public/configure.js?v=300'));
 t('A8 app.js: the delete entry is VERDICT-KEYED (Task 562 law — no unconditional legacy null)',
   /const LEGACY_GIST_FILE = 'chip-badges\.json';/.test(appJs) &&
   /const legacySeen = !!\(gistVerify && gistVerify\.legacyFile === true\);/.test(appJs) &&
@@ -98,7 +104,7 @@ t('A12 the create path still carries the pack file ALONE (Task-559 POST law inta
   await sleep(1200);
 
   // GitHub API mocking — mutable per scenario. patchQueue feeds the status per PATCH in order.
-  const gh = { user: { status: 200, login: 'PhoeniXOwner' }, gist: null, posts: [], patches: [], patchQueue: null };
+  const gh = { user: { status: 200, login: 'PhoeniXOwner' }, gist: null, posts: [], patches: [], patchQueue: null, patchUi: null };
   const patchLog = () => gh.patches.map((p) => ({ keys: Object.keys(p.body.files || {}), legacy: 'chip-badges.json' in (p.body.files || {}) }));
   await page.route('**/api.github.com/user', async (route) => {
     await route.fulfill({ status: gh.user.status, contentType: 'application/json', body: JSON.stringify({ login: gh.user.login }) });
@@ -109,6 +115,7 @@ t('A12 the create path still carries the pack file ALONE (Task-559 POST law inta
     if (gh.gist && gh.gist.id && url.endsWith('/' + gh.gist.id)) {
       if (m === 'PATCH') {
         gh.patches.push({ body: JSON.parse(route.request().postData() || '{}') });
+        if (!gh.patchUi) gh.patchUi = { btn: await page.evaluate(() => document.querySelector('#btn-url')?.textContent), toast: await page.evaluate(() => document.querySelector('#toast')?.textContent || '') };
         const st = gh.patchQueue && gh.patchQueue.length ? gh.patchQueue.shift() : 200;
         if (st === 200) {
           // the patched gist loses the legacy file when the body deleted it
@@ -152,7 +159,7 @@ t('A12 the create path still carries the pack file ALONE (Task-559 POST law inta
 
   /* B1 THE OWNER'S CASE: the verified live gist carries ONLY PhoeniX-badges.json */
   gh.gist = { id: 'task562gist1', status: 200, owner: 'PhoeniXOwner', files: { 'PhoeniX-badges.json': { content: '{}' } }, ver: 'v562' };
-  gh.patches.length = 0; gh.patchQueue = null;
+  gh.patches.length = 0; gh.patchQueue = null; gh.patchUi = null;
   await reverify();
   t('B1a the verify says the gist is Live with our pack file',
     (await page.evaluate(() => document.querySelector('#gist-verify')?.textContent || '')).includes('Live'),
@@ -164,6 +171,10 @@ t('A12 the create path still carries the pack file ALONE (Task-559 POST law inta
     JSON.stringify(patchLog()));
   t('B1c the SAME gist still reads "Update Gist" (no fork, no error toast)',
     (await btn()) === 'Update Gist' && !(await toast()).includes('Could not publish'), JSON.stringify({ btn: await btn(), toast: await toast() }));
+  t('B1d Task 563: DURING the update the button reads "Updating…" + the toast "Updating to GitHub…" (publish-grade feedback)',
+    !!gh.patchUi && gh.patchUi.btn === 'Updating…' && gh.patchUi.toast === 'Updating to GitHub…', JSON.stringify(gh.patchUi));
+  t('B1e Task 563: AFTER the update lands the toast NAMES the outcome (never the old silent wipe)',
+    (await toast()).startsWith('Gist updated — copy the new import URL below.'), await toast());
 
   /* B2 a gist that STILL carries the legacy file → the atomic rename rides the SAME PATCH */
   gh.gist = { id: 'task562gist1', status: 200, owner: 'PhoeniXOwner', files: { 'PhoeniX-badges.json': { content: '{}' }, 'chip-badges.json': { content: '{}' } }, ver: 'v562' };
@@ -207,6 +218,8 @@ t('A12 the create path still carries the pack file ALONE (Task-559 POST law inta
   t('B5b publish-after-dead: exactly one content-only POST, zero legacy PATCH lands',
     gh.posts.length === 1 && !('chip-badges.json' in gh.posts[0].files) && gh.patches.length === 0,
     JSON.stringify({ posts: gh.posts.length, patches: gh.patches.length }));
+  t('B5c Task 563: after the create lands the toast says "Published to GitHub — copy the import URL below."',
+    (await toast()).startsWith('Published to GitHub — copy the import URL below.'), await toast());
 
   t('B6 zero console/page errors through every scenario', errors.length === 0, JSON.stringify(errors));
   await browser.close();

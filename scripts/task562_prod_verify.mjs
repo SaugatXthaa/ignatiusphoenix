@@ -1,7 +1,7 @@
 // Task 562 — production verifier (owner: "fix it to update if the gist is not removed").
 //   §1 served bytes: the live deploy carries the Task-562 update laws (verdict-keyed delete
-//      entry + the 422 content-only belt + the flattened GitHub errors) and the v=50 family
-//      + VERSION 1.9.358;
+//      entry + the 422 content-only belt + the flattened GitHub errors) and the v=51 family
+//      + VERSION 1.9.359;
 //   §2 the REAL remembered gist (read-only): 97ae62e… still live on GitHub with our pack file
 //      (the exact state that 422'd every update before the fix);
 //   §3 no real gist is created, patched, or deleted here — the only GitHub touch is a GET.
@@ -17,14 +17,14 @@ const t = (name, ok, got) => {
 
 /* §1 served bytes */
 const [chipHtml, appJs, manifest, cfgJs, cat] = await Promise.all([
-  fetch(BASE + '/chip/?v=50').then((r) => r.text()),
-  fetch(BASE + '/chip/app.js?v=50').then((r) => r.text()),
+  fetch(BASE + '/chip/?v=51').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=51').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/public/configure.js?v=299').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=50').then((r) => r.text()),
+  fetch(BASE + '/public/configure.js?v=300').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=51').then((r) => r.text()),
 ]);
-t('P1 manifest 1.9.358', manifest.version === '1.9.358', manifest.version);
-t('P2 /chip/ data-v="50"', chipHtml.includes('data-v="50"'));
+t('P1 manifest 1.9.359', manifest.version === '1.9.359', manifest.version);
+t('P2 /chip/ data-v="51"', chipHtml.includes('data-v="51"'));
 t('P3 app.js serves the verdict-keyed delete law',
   /const legacySeen = !!\(gistVerify && gistVerify\.legacyFile === true\);/.test(appJs) &&
   /const patchFiles = legacySeen \? \{ \.\.\.files, \[LEGACY_GIST_FILE\]: null \} : \{ \.\.\.files \};/.test(appJs) &&
@@ -36,8 +36,8 @@ t('P5 app.js serves the legacyFile verdict record',
   /const legacyFile = gistJson \? Object\.prototype\.hasOwnProperty\.call\(gistJson\.files \|\| \{\}, LEGACY_GIST_FILE\) : null;/.test(appJs));
 t('P6 app.js flattens GitHub errors[] (no [object Object] formatter left)',
   /const fmt = \(x\) => \{/.test(appJs) && !/x\.message\) \|\| x/.test(appJs));
-t('P7 configure.js rides iframe busters v=545', (cfgJs.match(/v=545/g) || []).length === 2, (cfgJs.match(/v=545/g) || []).length);
-t('P8 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "50"'));
+t('P7 configure.js rides iframe busters v=546', (cfgJs.match(/v=546/g) || []).length === 2, (cfgJs.match(/v=546/g) || []).length);
+t('P8 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "51"'));
 
 /* §2 the REAL gist — READ-ONLY (the exact gist whose update 422'd before the fix).
  * The GET rides the repo PAT when present (authenticated 5,000/h) and falls back to the

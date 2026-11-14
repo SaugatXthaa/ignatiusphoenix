@@ -92,20 +92,20 @@ const browser = await chromium.launch();
   const [chip, regex, cat, manifest, confHtml, appJs, css] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=50').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=51').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
-    fetch(BASE + '/chip/app.js?v=50').then((r) => r.text()),
-    fetch(BASE + '/chip/style.css?v=50').then((r) => r.text()),
+    fetch(BASE + '/chip/app.js?v=51').then((r) => r.text()),
+    fetch(BASE + '/chip/style.css?v=51').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="50"', chip.includes('data-v="50"'));
-  t('A2 /chip/ asset tags ?v=50 ×4', (chip.match(/\?v=50/g) || []).length === 4, (chip.match(/\?v=50/g) || []).length);
-  t('A3 regex.html data-v="50" + style?v=50 + bridge?v=50 + regex.js?v=27',
-    regex.includes('data-v="50"') && regex.includes('style.css?v=50') && regex.includes('embed-bridge.js?v=50') && regex.includes('regex.js?v=27'));
-  t('A4 catalog.js CHIP_V "45"', cat.includes('window.CHIP_V = "50"'));
-  t('A5 manifest 1.9.358', manifest.version === '1.9.358', manifest.version);
+  t('A1 /chip/ rides data-v="51"', chip.includes('data-v="51"'));
+  t('A2 /chip/ asset tags ?v=51 ×4', (chip.match(/\?v=51/g) || []).length === 4, (chip.match(/\?v=51/g) || []).length);
+  t('A3 regex.html data-v="51" + style?v=51 + bridge?v=51 + regex.js?v=27',
+    regex.includes('data-v="51"') && regex.includes('style.css?v=51') && regex.includes('embed-bridge.js?v=51') && regex.includes('regex.js?v=27'));
+  t('A4 catalog.js CHIP_V "45"', cat.includes('window.CHIP_V = "51"'));
+  t('A5 manifest 1.9.359', manifest.version === '1.9.359', manifest.version);
   t('A6 the served /configure keeps the Task-354 content-sha buster + the source pins v=297',
-    /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml) && readFileSync(join(ROOT, 'public/configure.html'), 'utf8').includes('/public/configure.js?v=299'));
+    /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml) && readFileSync(join(ROOT, 'public/configure.html'), 'utf8').includes('/public/configure.js?v=300'));
   t('A7 style.css: .dlg is out of every surface list + the modal-opaque law is in',
     !/data-look-surf="glass"\] \.box,html\[data-look\]\[data-look-surf="glass"\] \.grp,\n?html\[data-look\]\[data-look-surf="glass"\] \.card,html\[data-look\]\[data-look-surf="glass"\] \.dlg/.test(css)
     && /html\[data-look\] \.dlg\{background:var\(--panel\)\}/.test(css)

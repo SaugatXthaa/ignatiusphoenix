@@ -1,6 +1,6 @@
 // Task 559 — the laws verifier for the owner's publish-422 / copy-json / eye-visibility /
 // invalid-pattern batch. Every check rides a REAL browser against the REAL server (local build).
-//   §A served-bytes pins (cache family v=48, VERSION 1.9.358, code markers)
+//   §A served-bytes pins (cache family v=48, VERSION 1.9.359, code markers)
 //   §B the standalone chip: the FIXED language/subtitle pack imports → the health check is
 //      CLEAN (zero invalid patterns) → the real preview engine proves language-only vs
 //      subtitles-only on every common title order → Copy JSON copies the FULL pack →
@@ -49,18 +49,18 @@ try {
 const [chipHtml, regexHtml, cat, manifest, appJs, styleCss, indexSrc] = await Promise.all([
   fetch(BASE + '/chip/').then((r) => r.text()),
   fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-  fetch(BASE + '/chip/catalog.js?v=50').then((r) => r.text()),
+  fetch(BASE + '/chip/catalog.js?v=51').then((r) => r.text()),
   fetch(BASE + '/manifest.json').then((r) => r.json()),
-  fetch(BASE + '/chip/app.js?v=50').then((r) => r.text()),
-  fetch(BASE + '/chip/style.css?v=50').then((r) => r.text()),
+  fetch(BASE + '/chip/app.js?v=51').then((r) => r.text()),
+  fetch(BASE + '/chip/style.css?v=51').then((r) => r.text()),
   readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'),
 ]);
-t('A1 /chip/ rides data-v="50"', chipHtml.includes('data-v="50"'));
-t('A2 /chip/ asset tags ?v=50 ×4', (chipHtml.match(/\?v=50/g) || []).length === 4, (chipHtml.match(/\?v=50/g) || []).length);
-t('A3 regex.html data-v="50" + style/bridge ?v=50 + regex.js?v=27 stands',
-  regexHtml.includes('data-v="50"') && regexHtml.includes('style.css?v=50') && regexHtml.includes('embed-bridge.js?v=50') && regexHtml.includes('regex.js?v=27'));
-t('A4 catalog.js CHIP_V "49"', cat.includes('window.CHIP_V = "50"'));
-t('A5 manifest 1.9.358', manifest.version === '1.9.358', manifest.version);
+t('A1 /chip/ rides data-v="51"', chipHtml.includes('data-v="51"'));
+t('A2 /chip/ asset tags ?v=51 ×4', (chipHtml.match(/\?v=51/g) || []).length === 4, (chipHtml.match(/\?v=51/g) || []).length);
+t('A3 regex.html data-v="51" + style/bridge ?v=51 + regex.js?v=27 stands',
+  regexHtml.includes('data-v="51"') && regexHtml.includes('style.css?v=51') && regexHtml.includes('embed-bridge.js?v=51') && regexHtml.includes('regex.js?v=27'));
+t('A4 catalog.js CHIP_V "49"', cat.includes('window.CHIP_V = "51"'));
+t('A5 manifest 1.9.359', manifest.version === '1.9.359', manifest.version);
 t('A6 app.js: the CREATE body carries NO null file entry + the PATCH delete entry is VERDICT-KEYED (Task-559 create law + the Task-562 update law)',
   /const patchFiles = legacySeen \? \{ \.\.\.files, \[LEGACY_GIST_FILE\]: null \} : \{ \.\.\.files \};/.test(appJs) && /public: true, files \}\)/.test(appJs));
 t('A7 app.js: GitHub validation text is surfaced + the 422 secret-gist fallback exists',

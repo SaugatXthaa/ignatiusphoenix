@@ -1,6 +1,6 @@
 // Task 557 — the laws verifier for the owner's three speed/label orders + the completed
 // Task-555 login law. Every check rides a REAL browser against the REAL server.
-//   §A served-bytes pins (cache family v=48, configure ?v=299, VERSION 1.9.358, markers)
+//   §A served-bytes pins (cache family v=48, configure ?v=300, VERSION 1.9.359, markers)
 //   §B EXPORT opens fast at phone-class CPU (4x) with a real 221-filter/550KB pack —
 //      the pre-fix long task was ~600ms; the law: the tab-switch long task < 200ms
 //      AND the preview is bounded while Download carries the FULL pack (byte-checked)
@@ -96,25 +96,25 @@ const PACK = JSON.stringify({
   const [chipHtml, regex, cat, manifest, confHtml, appJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=50').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=51').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
-    fetch(BASE + '/chip/app.js?v=50').then((r) => r.text()),
+    fetch(BASE + '/chip/app.js?v=51').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="50"', chipHtml.includes('data-v="50"'));
-  t('A2 /chip/ asset tags ?v=50 ×4', (chipHtml.match(/\?v=50/g) || []).length === 4, (chipHtml.match(/\?v=50/g) || []).length);
-  t('A3 regex.html data-v="50" + style?v=50 + bridge?v=50 (regex.js?v=27 stands)',
-    regex.includes('data-v="50"') && regex.includes('style.css?v=50') && regex.includes('embed-bridge.js?v=50') && regex.includes('regex.js?v=27'));
-  t('A4 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "50"'));
-  t('A5 manifest 1.9.358', manifest.version === '1.9.358', manifest.version);
-  t('A6 /configure serves the ?v=299 configure.js pin', /configure\.js\?v=[0-9a-f]{8,}|configure\.js\?v=299/.test(confHtml), (confHtml.match(/configure\.js\?v=[^"]+/) || [])[0]);
+  t('A1 /chip/ rides data-v="51"', chipHtml.includes('data-v="51"'));
+  t('A2 /chip/ asset tags ?v=51 ×4', (chipHtml.match(/\?v=51/g) || []).length === 4, (chipHtml.match(/\?v=51/g) || []).length);
+  t('A3 regex.html data-v="51" + style?v=51 + bridge?v=51 (regex.js?v=27 stands)',
+    regex.includes('data-v="51"') && regex.includes('style.css?v=51') && regex.includes('embed-bridge.js?v=51') && regex.includes('regex.js?v=27'));
+  t('A4 catalog.js CHIP_V "50"', cat.includes('window.CHIP_V = "51"'));
+  t('A5 manifest 1.9.359', manifest.version === '1.9.359', manifest.version);
+  t('A6 /configure serves the ?v=300 configure.js pin', /configure\.js\?v=[0-9a-f]{8,}|configure\.js\?v=300/.test(confHtml), (confHtml.match(/configure\.js\?v=[^"]+/) || [])[0]);
   t('A7 app.js: the bounded-preview law + exportFull consumers are live',
     appJs.includes('EXPORT_PREVIEW_CAP') && appJs.includes('exportFull') && !/copyText\(\$\('#out'\)\.value\)/.test(appJs) && !/Blob\(\[\$\('#out'\)\.value\]/.test(appJs) && !/content: \$\('#out'\)\.value/.test(appJs));
-  t('A8 app.js: the PhoeniX gist label is live (file + description + raw URL) and the legacy chip-badges.json name survives ONLY as the atomic-rename delete idiom (Task 558/559 spread law)',
-    appJs.includes("'PhoeniX-badges.json'") && appJs.includes('PhoeniX Stream Badge pack for Nuvio') && /\{ \.\.\.files, 'chip-badges\.json': null \}/.test(appJs) && !/['"]chip-badges\.json['"]\s*:\s*\{/.test(appJs));
+  t('A8 app.js: the PhoeniX gist label is live (file + description + raw URL) and the legacy chip-badges.json name survives ONLY as the Task-562 verdict-keyed atomic-rename delete idiom',
+    appJs.includes("'PhoeniX-badges.json'") && appJs.includes('PhoeniX Stream Badge pack for Nuvio') && /const LEGACY_GIST_FILE = 'chip-badges\.json';/.test(appJs) && /const patchFiles = legacySeen \? \{ \.\.\.files, \[LEGACY_GIST_FILE\]: null \} : \{ \.\.\.files \};/.test(appJs) && !/['"]chip-badges\.json['"]\s*:\s*\{/.test(appJs));
   t('A9 app.js: buildGroupBody extraction + the partial toggle + the reset listener are live',
     (appJs.match(/function buildGroupBody/g) || []).length === 1 && appJs.includes("phoenix-badge-pack-reset") && /if \(open\) inner\.append\(buildGroupBody\(g, all, list, q\)\)/.test(appJs));
-  t('A10 the served /configure document is the current build (Task-354 sha buster present)', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml) || confHtml.includes('configure.js?v=299'));
+  t('A10 the served /configure document is the current build (Task-354 sha buster present)', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml) || confHtml.includes('configure.js?v=300'));
   t('A11 the configure.js source carries the reset push (file bytes)',
     readFileSync(new URL('../public/configure.js', import.meta.url), 'utf8').includes('phoenix-badge-pack-reset'));
 

@@ -27,8 +27,8 @@ await page.route('**/api.github.com/gists**', async (route) => {
 
 await page.goto(BASE + '/chip/', { waitUntil: 'domcontentloaded' });
 await sleep(2500);
-t('P1 the live chip boots on v=50 with no banner', await page.evaluate(() => document.documentElement.dataset.v === '49' && !document.querySelector('.chip-banner')), await page.evaluate(() => document.documentElement.dataset.v));
-t('P2 the live manifest rides 1.9.358', (await (await fetch(BASE + '/manifest.json')).json()).version === '1.9.358');
+t('P1 the live chip boots on v=51 with no banner', await page.evaluate(() => document.documentElement.dataset.v === '51' && !document.querySelector('.chip-banner')), await page.evaluate(() => document.documentElement.dataset.v));
+t('P2 the live manifest rides 1.9.359', (await (await fetch(BASE + '/manifest.json')).json()).version === '1.9.359');
 
 await page.click('#btn-import-toggle');
 await page.fill('#import-text', FIXED_PACK);

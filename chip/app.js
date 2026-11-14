@@ -2488,7 +2488,13 @@ async function publishGist() {
      bookkeeping somehow still holds it — this press is a CREATE. */
   let g = gistInfo(), r;
   if (g && gistVerify && (gistVerify.gist === 'missing' || gistVerify.gist === 'mismatch')) { g = null; gistSession = null; updateUrlUI(); }
-  msg('Publishing to GitHub…');
+  /* Task 563 (owner: "after the gist is updated show updated message like this publishing, so
+     user can know same way"): the in-progress feedback must NAME what this press actually is,
+     the same way publishing does — the button carries the matching progress word and the toast
+     says Updating on the PATCH path, Publishing on the create path (the Task-559 404 flip below
+     re-labels mid-flight when a remembered-gone gist turns the update into a create). */
+  $('#btn-url').textContent = g ? 'Updating…' : 'Publishing…';
+  msg(g ? 'Updating to GitHub…' : 'Publishing to GitHub…');
   /* Task 559: GitHub's error bodies carry the real reason — read them for the toast. */
   /* Task 562: GitHub's validation errors[] ride per-field OBJECTS that usually carry no
      .message (e.g. {resource:'Gist', code:'unprocessable', field:'data.<file>'}) — the old
@@ -2526,7 +2532,7 @@ async function publishGist() {
          and the label flips to "Publish to Gist" BEFORE the create fires, so the button
          never lies about what the press will do; after the create lands it reads
          "Update Gist" again (the owner's after-published law). */
-      if (r.status === 404) { g = null; gistSession = null; gistVerify = { ...(gistVerify || { tokenMs: 0, gistMs: 0 }), token: gistVerify && gistVerify.token || 'unknown', gist: 'missing', gistMsg: 'The remembered gist is gone — creating a new one instead.', gistMs: 0, at: Date.now() }; renderGistVerify(); updateUrlUI(); }
+      if (r.status === 404) { g = null; gistSession = null; gistVerify = { ...(gistVerify || { tokenMs: 0, gistMs: 0 }), token: gistVerify && gistVerify.token || 'unknown', gist: 'missing', gistMsg: 'The remembered gist is gone — creating a new one instead.', gistMs: 0, at: Date.now() }; renderGistVerify(); updateUrlUI(); msg('Publishing to GitHub…'); } /* Task 563: this press became a CREATE — the TOAST follows. The BUTTON keeps the Task-559 law (it must read "Publish to Gist" while the create is in flight — the label never lies about a create; updateUrlUI in this branch already restored it). */
     }
     if (!g) {
       r = await tfetch('https://api.github.com/gists', { method: 'POST', headers: hdr, body: JSON.stringify({ description: 'PhoeniX Stream Badge pack for Nuvio', public: true, files }) });
@@ -2550,14 +2556,19 @@ async function publishGist() {
        created/updated a gist, the gist exists under our login with our pack file. */
     gistVerify = { token: 'valid', tokenLogin: login, tokenMsg: '', tokenMs: gistVerify && gistVerify.tokenMs || 0, gist: 'exists', gistMsg: '', gistMs: 0, at: Date.now() };
     renderTokenStatus(); renderGistVerify();
-    updateUrlUI(); msg('');
+    updateUrlUI();
+    /* Task 563: success must be VISIBLE the same way the in-progress toast is — the old code
+       wiped the toast with msg(''), so an update that landed looked identical to a press that
+       did nothing. Name the outcome: the PATCH path says Gist updated, the create path says
+       Published; both point at the pinned import URL that showUrl reveals just below. */
+    msg(g ? 'Gist updated — copy the new import URL below.' : 'Published to GitHub — copy the import URL below.');
     /* Task 561: the Remember checkbox is GONE — every publish remembers the token on the
        logged-in account (the owner's persistence law: set the token, save/publish, relogin
        → it shows and works, the same law as the API keys). Outside the embed the RPC
        answers {error:'standalone'} and the remembered line stays hidden. */
     const rem = await tokenRpc({ action: 'save', token, gistId: j.id, login });
     renderRemembered(rem && rem.error ? rem : { ...rem, remembered: true, fp: rem && rem.fp, gistId: j.id, login });
-    if (rem && rem.error === 'no-account') msg('Published. Log in to the configuration UI to remember the token on your account.', false);
+    if (rem && rem.error === 'no-account') msg((g ? 'Gist updated. ' : 'Published. ') + 'Log in to the configuration UI to remember the token on your account.', false);
     const ver = j.history && j.history[0] && j.history[0].version;
     showUrl(`https://gist.githubusercontent.com/${login}/${j.id}/raw/${ver ? ver + '/' : ''}PhoeniX-badges.json`,
       'Public Gist. This link is pinned to this exact version, so Nuvio and GitHub cannot serve an older copy. After every Update Gist the link changes: copy the new one and import it (remove the old pack in Nuvio first).');
