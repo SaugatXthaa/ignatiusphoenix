@@ -198,6 +198,17 @@ const ANIME_PROBES = [
   { raw: 'tmdb:134667:2:2', label: 'Sword S2E2', type: 'series', tmdb: 134667 },
   { raw: 'tmdb:127532:1:1', label: 'Solo Leveling S1E1', type: 'series', tmdb: 127532 },
   { raw: 'tmdb:209867:2:1', label: 'Frieren S2E1', type: 'series', tmdb: 209867 },
+  // Task 569b (measured 2026-11-15): gogoanime.by re-branded its series
+  // slugs (…-gogoanime-online) + AJAX-episode-list theme and PRUNED its
+  // S1-era pages — Solo Leveling S1E1 / Sword S2E2 / Frieren S2E1 all
+  // honestly zero on gogo (the domain did NOT change; the adapter fix rides
+  // in Gogo.js). The S2 page (Arise from the Shadow) is live and DELIVERY-
+  // PROVEN through the full fixed chain: tmdb:127532:2:1 → 3 direct cards
+  // (:7331 e2e, search → new slug → category bridge → episode page →
+  // blogger 720p). Pin follows the Task-174 doctrine (delivery-proven only)
+  // and the Task-301 per-class precedent — the anime-only basket regains a
+  // title the rebranded gogo catalog actually carries.
+  { raw: 'tmdb:127532:2:1', label: 'Solo Leveling S2E1', type: 'series', tmdb: 127532 },
   // Task 301: the rotation above is ALL Japanese anime — donghua sources
   // (animecube.live: 59-title Chinese catalog) could NEVER deliver on any of
   // them, so the monitor structurally painted animecube "down" regardless of

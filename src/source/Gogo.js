@@ -190,7 +190,17 @@ function seasonTokenFor(seasonName) {
 // checks what FOLLOWS the base prefix in slug/title: allowed suffixes are
 // the season signal itself (arc token, ordinals, roman) plus the site's
 // standard edition words; any other ≥3-char leftover is a different show.
-const REST_ALLOWED = ['online', 'eng', 'english', 'dubbed', 'subbed', 'series', 'arc', 'the', 'season', 'episode', 'movie', 'part', 'special', 'ova', 'recap', 'watch', 'prologue'];
+// Task 569b (measured 2026-11-15): gogoanime.by re-branded its series slugs
+// with the site's own SEO suffix — series/solo-leveling-season-2-gogoanime-
+// online/ (title attr "… GoGoanime"). 'gogo'/'gogoanime' are SITE-BRAND
+// tokens, not show-name tokens: an article must still START with the request
+// base to be scored at all, so whitelisting them cannot open a wrong-show
+// door — it only stops the leftover guard from rejecting the site's own
+// canonical naming. Order matters: 'gogoanime' MUST strip before 'gogo'
+// (longest-first) — 'gogo' first would leave 'anime' as a ≥3 leftover and
+// the article stays guarded (measured: the first ship attempt zeroed on
+// exactly this ordering).
+const REST_ALLOWED = ['online', 'eng', 'english', 'dubbed', 'subbed', 'series', 'arc', 'the', 'season', 'episode', 'movie', 'part', 'special', 'ova', 'recap', 'watch', 'prologue', 'gogoanime', 'gogo'];
 function scoreArticle(slug, title, baseNorm, seasonNum, seasonToken) {
   const s = normalize(slug);
   const t = normalize(decodeEntities(title));
@@ -211,7 +221,13 @@ function scoreArticle(slug, title, baseNorm, seasonNum, seasonToken) {
     const marks = seasonMarkerStrings(k);
     const hit = marks.some((m) => s.includes(m) || t.includes(m));
     if (hit && k === seasonNum) score += 4;
-    else if (hit) score -= 4; // wrong-season ordinal
+    else if (hit) {
+      // Task 569b (measured): a WRONG-SEASON ordinal is a different ship, not
+      // a point deduction — Solo Leveling S1's TMDB season name normalizes to
+      // a token the S2 slug contains, so the +5 outscored the −4 and an S1
+      // request shipped S2E1 cards. Guard it like a different show.
+      return { score: -99, guarded: true };
+    }
   }
   const roman = ROMAN[seasonNum];
   if (roman && (s.endsWith(roman) || s.includes(`${roman}season`))) score += 2;
@@ -232,6 +248,62 @@ const FILM_PART_TOKENS = ['zenpen', 'kouhen', 'kanketsu', 'gekijouban', 'movie']
 function resolvedSlugIsFilmPart(slug) {
   const n = normalize(slug);
   return FILM_PART_TOKENS.some((tok) => n.includes(tok));
+}
+
+// Task 569b: season agreement between an elected prefix/category slug and
+// the REQUEST (new-theme vote gate). pN is normalized. A prefix may ride a
+// request only when it starts with one of the request's base names AND its
+// season signal matches: a numeric/ordinal marker for k === seasonNum, or
+// the arc seasonToken; a WRONG-season marker always rejects; a markerless
+// prefix rides S1 requests only (a bare gogo series legitimately holds S1 —
+// the Task-285 law: bare's episode-N page is S1 content, never a sequel's).
+function prefixMatchesRequest(pN, baseNorms, seasonNum, seasonToken) {
+  if (!pN) return false;
+  const base = (baseNorms || []).find((b) => b && pN.startsWith(b));
+  if (!base) return false;
+  // Wrong-season ordinal FIRST — the arc token must never outvote it (the
+  // Task-569b measured wrong-ship: an S1 request whose season-name token is
+  // contained in the S2 prefix).
+  for (let k = 2; k <= 12; k++) {
+    const hit = seasonMarkerStrings(k).some((m) => pN.includes(m));
+    if (hit) return k === seasonNum;
+  }
+  if (seasonToken && pN.includes(seasonToken)) return true;
+  return seasonNum === 1;
+}
+
+// Task 569b: new-theme vote bridge (measured 2026-11-15, sandbox + prod
+// egress). gogoanime.by re-branded its series slugs (series/solo-leveling →
+// series/solo-leveling-season-2-gogoanime-online/) and the rebranded SERIES
+// pages load their own episode rows via AJAX (dramastream theme) — the
+// server HTML carries only the latest-episodes SIDEBAR (other shows'). The
+// page still emits its canonical old-style /category/… link (measured:
+// series/solo-leveling-season-2-gogoanime-online/ → category/solo-leveling-
+// season-2-anime-online/), and THAT page keeps the own-episode rows server-
+// side (prefix solo-leveling-season-2-arise-from-the-shadow, 4 own votes vs
+// 8 sidebar singles — own prefix wins the majority). When the fetched page
+// yields no slug-related votes, harvest its category links that pass the
+// request's base+season gate (≤2 bounded fetches) and merge THEIR votes.
+// The episode-page existence check stays the ground truth, and the season
+// gate keeps an S1 request off an S2 prefix (wrong-ship law).
+async function bridgeCategoryVotes(body, reqCtx) {
+  const seen = new Set();
+  const picks = [];
+  for (const m of body.matchAll(/\/category\/([a-z0-9-]+)\//g)) {
+    const c = m[1];
+    if (seen.has(c)) continue;
+    seen.add(c);
+    if (prefixMatchesRequest(normalize(c), reqCtx.baseNorms, reqCtx.seasonNum, reqCtx.seasonToken)) {
+      picks.push(c);
+      if (picks.length >= 2) break;
+    }
+  }
+  const out = [];
+  for (const c of picks) {
+    const cr = await fetchTextFollow(`${BASE}/category/${c}/`, { Referer: `${BASE}/` });
+    if (cr && cr.body) out.push(...prefixVotes(cr.body));
+  }
+  return out;
 }
 
 function extractSearchArticles(html) {
@@ -257,7 +329,7 @@ function prefixVotes(seriesHtml) {
   return [...votes.entries()];
 }
 
-async function seriesBySlug(slug, episodeForCheck = null) {
+async function seriesBySlug(slug, episodeForCheck = null, reqCtx = null) {
   const r = await fetchTextFollow(`${BASE}/series/${slug}/`, { Referer: `${BASE}/` })
     || await fetchTextFollow(`${BASE}/category/${slug}/`, { Referer: `${BASE}/` });
   if (!r || !r.body) return null;
@@ -275,12 +347,26 @@ async function seriesBySlug(slug, episodeForCheck = null) {
   // Frieren page carries eps 25-28 + a latest-episodes sidebar of OTHER
   // shows), so prefer a voted prefix that is slug-RELATED over the raw
   // majority; the sidebar noise can out-vote a thin own-episode list.
+  // Task 569b: when the page carries NO slug-related votes (the rebranded
+  // series pages AJAX their own rows away), bridge to the page's own
+  // /category/ page and vote there under the base+season gate.
   const sN = normalize(finalSlug);
-  const votes = prefixVotes(r.body);
-  const related = votes.filter(([p]) => {
+  let votes = prefixVotes(r.body);
+  let related = votes.filter(([p]) => {
     const pN = normalize(p);
     return pN && (pN.startsWith(sN) || sN.startsWith(pN));
   });
+  if (!related.length && reqCtx && Array.isArray(reqCtx.baseNorms) && reqCtx.baseNorms.length) {
+    const bridged = await bridgeCategoryVotes(r.body, reqCtx);
+    if (bridged.length) {
+      votes = votes.concat(bridged);
+      related = votes.filter(([p]) => {
+        const pN = normalize(p);
+        return pN && (pN.startsWith(sN) || sN.startsWith(pN)
+          || prefixMatchesRequest(pN, reqCtx.baseNorms, reqCtx.seasonNum, reqCtx.seasonToken));
+      });
+    }
+  }
   const pool = related.length ? related : votes;
   if (!pool.length) return null;
   const prefix = pool.sort((a, b) => b[1] - a[1])[0][0];
@@ -869,11 +955,18 @@ export class Gogo extends Source {
     // redirect + episode-prefix votes) -> episode page existence (sub leg is
     // the existence probe; dub resolves identically). Episode pages are the
     // ground truth - aggressive slug fallbacks can never ship wrong content.
+    // Task 569b: request context for the series vote gate (base names +
+    // season signal) — same scorer inputs resolveSeriesUncached uses.
+    const reqCtx = {
+      baseNorms: [...new Set(nameChain.map((n) => normalize(n)).filter((n) => n.length >= 3))],
+      seasonNum: Number(season) > 1 ? Number(season) : 1,
+      seasonToken: seasonTokenFor(seasonName),
+    };
     let epPageForSub = null;
     let dubPrimaryFromSub = null;
     for (let candIdx = 0; candIdx < Math.min(legs.length, 10); candIdx++) {
       const { slug, episode: legEp } = legs[candIdx];
-      const series = await seriesBySlug(slug);
+      const series = await seriesBySlug(slug, null, reqCtx);
       if (!series) continue;
       if (resolvedSlugIsFilmPart(series.slug)) {
         console.log(`[gogoanime] candidate ${slug} → resolved "${series.slug}" is a film-part/compilation series — wrong ship, next candidate`);
