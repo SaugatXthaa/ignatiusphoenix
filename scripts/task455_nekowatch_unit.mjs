@@ -92,7 +92,10 @@ function tskip(name) { skip += 1; console.log(`  SKIP ${name}`); }
   // 82 when antarctica joined (Task 489) — task408's own health line is the
   // truthful needle now; the nekowatch-roster half keeps guarding the restore.
   // Task 565 re-aim: 83 (anivibe join) — forward-only roster pin.
-  t('A44 task408 re-pinned (Task 565 era: 83 sources, nekowatch rostered)', s408.includes('83 sources') && s408.includes('nekowatch in boot roster'), 'pin');
+  // Task 570 re-aim: 79 (the vidly/vidy/cineby/hdfilme removal wave — the
+  // needle tracks task408's own health line; the nekowatch-roster half keeps
+  // guarding the restore).
+  t('A44 task408 re-pinned (Task 570 era: 79 sources, nekowatch rostered)', s408.includes('79 sources') && s408.includes('nekowatch in boot roster'), 'pin');
 }
 
 // ── Part B: pure-function vectors (measured shapes) ──────────────────────────
