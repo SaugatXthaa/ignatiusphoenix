@@ -38,6 +38,29 @@ const { guardedProbeFetch } = require('../utils/guardedProbe.cjs'); // Task 390 
 //     api/loadSVs {id, ep, token}         → servers per category:
 //                                           sub / dub / soft-sub, each
 //                                           {priority, title, server, source}
+// Task 573 (v1.4.8 wire bump, measured live on anisnatch.cz 2026-11-15):
+// the site moved .top→.cz (301; POSTs do NOT survive the redirect hop — the
+// guarded walk degrades them to GETs per browser semantics — so BASE is
+// seeded to the canonical home) and added a rotating browser-verification
+// challenge in front of every /video/<source> player page:
+//   GET /video/<source> → 'Wait a moment…' page (8.6–9KB) + session.js build
+//   session.js publishes a ~84-field browser fingerprint at
+//     window[window.__snatch]  (__snatch = the property NAME, a per-build
+//     constant — measured '2c5cd8891913bb56' on build v111601)
+//   the page's own inline script then POSTs /video/<Date.now()> with
+//     {challenge: <page-issued GUID>, snatch: <fingerprint>,
+//      extra: {userAgent, webdriver, token: parent.snatchToken (api/init),
+//              language, isMobile, languages, animeID: parent.getAnimeId(),
+//              timezone, referrer, screen, viewport, isFullscreen,
+//              frame: {isTop, isSelf, parentIsTop, tokenExists,
+//                      functionExists}, nonce}}
+//   on {"success":true} the verification binds SERVER-SIDE to the client
+//   (no cookies, no set-cookie anywhere; survived across separate processes
+//   for minutes) and /video/ then serves the real player page directly.
+// The request wire below (configToken decode, substitution cipher,
+// strSMCconvert chunking, token/authenticator, PNG+marker+XOR+gzip response)
+// is UNCHANGED from v1.4.5 — the challenge is the only new gate.
+//
 //   PLAYER — GET /video/<source> → HTML embedding either
 //     a) inline `const source = {src:{type,url} | srcs:[…], subtitles:[…],
 //        skips:[…]}`  (most families: wixmp direct HLS, z0r0.top HLS,
@@ -68,6 +91,7 @@ const { guardedProbeFetch } = require('../utils/guardedProbe.cjs'); // Task 390 
 
 const { execFile } = require('child_process');
 const zlib = require('zlib');
+const nodeVM = require('vm'); // Task 573: isolated-VM runner for the site's own /video/ challenge scripts
 // got-scraping is ESM-only in this repo — use the shared lazy loader
 const { loadGotScraping } = require('./got_scraping_helper.cjs');
 // Task 210: centralized CF-challenge detection (current managed page has no
@@ -155,7 +179,12 @@ async function guardedGsFetch(gs, url, opts = {}) {
   throw err;
 }
 
-const BASE = process.env.ANISNATCH_BASE || 'https://anisnatch.top';
+// Task 573: BASE seeded to the canonical .cz home. anisnatch.top 301s every
+// path to anisnatch.cz; the page rungs follow redirects fine, but postOnce's
+// guarded walk honors browser semantics (301 → GET, body dropped) — an API
+// POST to .top would land as a GET on .cz and decrypt garbage (the Task-572
+// census "PNG decoy" class). Seeding the canonical domain removes the hop.
+const BASE = process.env.ANISNATCH_BASE || 'https://anisnatch.cz';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const PAGE_TTL_MS = 30 * 60 * 1000;       // config `e` field is 1h; refresh early
 const SESSION_TTL_MS = Number(process.env.ANISNATCH_SESSION_TTL_MS || PAGE_TTL_MS);
@@ -374,6 +403,126 @@ async function curlRawWithStatus(url, args) {
   if (status === null) return { status: 0, body: Buffer.alloc(0) };
   const mark = Buffer.from('\n' + CURL_STATUS_MARK);
   return { status, body: buf.slice(0, buf.lastIndexOf(mark)) };
+}
+
+// ─── /video/ browser-verification challenge (v1.4.8, Task 573) ───────────────
+// The solver runs the site's OWN session.js + challenge script in an isolated
+// VM (rules r39: self-heal from the live bundle — the fingerprint contract
+// rotates with every session.js build, pinned constants would rot). Security
+// posture: contextified sandbox with browser-shaped stubs ONLY (no
+// require/process/Buffer), 5s CPU budget per script, scripts come solely from
+// our own BASE origin's challenge page, and the fetch() the challenge script
+// calls is a capture stub — the real POST replays OUTSIDE the VM on the
+// guarded got-scraping chain (Chrome JA3 measured REQUIRED: the sandbox A/B
+// had a payload fail on curl TLS and pass on got's Chrome class). One-shot
+// per GUID: the first POST consumes the challenge, retries always answer
+// "Verification failed".
+const VIDEO_CHALLENGE_COOLDOWN_MS = 30 * 1000; // parallel workers share one solve
+const VIDEO_CHALLENGE_FAIL_MS = 90 * 1000; // 429/reject backoff — the POST is rate-limit-scored, hammering digs the hole
+let _challengeLastOk = 0;
+let _challengeLastFail = 0;
+let _challengeInflight = null;
+function isVideoChallenge(body) {
+  const s = Buffer.isBuffer(body) ? body.toString('utf8') : String(body || '');
+  return s.length > 0 && s.length < 65536 && /Wait a moment/.test(s) && /session\.js\?/.test(s);
+}
+// Pure (offline) VM runner — exported for the fixture unit. Returns the
+// captured {url, opts} the site's own challenge script wanted to POST.
+function runChallengeInVM(sjBody, inlineScript, { snatchToken = null, animeId = 0, pageUrl = BASE + '/video/', referrer = BASE + '/home' } = {}) {
+  const elStub = () => ({ innerHTML: '', textContent: '', hidden: true, classList: { add() { }, remove() { } }, addEventListener() { }, setAttribute() { } });
+  const navProps = {
+    userAgent: UA,
+    appVersion: '5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+    platform: 'Win32', vendor: 'Google Inc.', vendorSub: '', productSub: '20030107',
+    product: 'Gecko', appName: 'Netscape', appCodeName: 'Mozilla',
+    language: 'en-US', languages: ['en-US', 'en'],
+    hardwareConcurrency: 8, deviceMemory: 8, maxTouchPoints: 0,
+    cookieEnabled: true, pdfViewerEnabled: true, onLine: true, webdriver: false,
+    mediaDevices: {}, serviceWorker: {}, geolocation: {}, sendBeacon: () => true,
+    // globalPrivacyControl deliberately ABSENT — Chrome does not set it, so
+    // typeof 'undefined' is the real-browser answer here, not a bot hole.
+  };
+  const screenProps = { width: 1920, height: 1080, availWidth: 1920, availHeight: 1040, screenX: 0, screenY: 0, colorDepth: 24, pixelDepth: 24, orientation: { type: 'landscape-primary', angle: 0 } };
+  const winTarget = {
+    innerWidth: 772, innerHeight: 432, outerWidth: 1550, outerHeight: 830,
+    screenX: 0, screenY: 0, devicePixelRatio: 1, onLine: true,
+    fetch: () => { }, WebSocket: function () { }, Worker: function () { }, WebAssembly: {},
+    ResizeObserver: function () { }, MutationObserver: function () { }, Promise,
+    indexedDB: {}, crypto: require('crypto').webcrypto,
+    location: { href: pageUrl, pathname: '/video/', reload() { } },
+  };
+  const docProps = { doctype: { name: 'html' }, characterSet: 'UTF-8', compatMode: 'CSS1Compat', visibilityState: 'visible', hidden: false, name: '', contentType: 'text/html', referrer, getElementById: elStub, querySelector: elStub };
+  const sandbox = {
+    navigator: new Proxy(navProps, { has: () => true, get: (t, k) => (k in t ? t[k] : undefined) }),
+    screen: new Proxy(screenProps, { has: () => true, get: (t, k) => (k in t ? t[k] : undefined) }),
+    document: new Proxy(docProps, { has: () => true, get: (t, k) => (k in t ? t[k] : undefined) }),
+    matchMedia: (q) => {
+      if (!/^[()\s:a-z-:#]+$/.test(q) || !/\(/.test(q)) throw new TypeError('invalid media query');
+      return { matches: /hover: hover|pointer: fine/.test(q) ? true : /pointer: coarse|reduced-motion/.test(q) ? false : /dark/.test(q) ? true : false, media: q };
+    },
+    Intl, Date, Math, JSON, Object, Array, String, Number, parseInt, Uint8Array, setTimeout, clearTimeout,
+    location: winTarget.location,
+  };
+  sandbox.window = new Proxy(winTarget, {
+    has: (t, k) => (k in t) || (k in sandbox),
+    get: (t, k) => { if (k in t) return t[k]; if (k in sandbox) return sandbox[k]; return undefined; },
+    set: (t, k, v) => { t[k] = v; return true; },
+  });
+  sandbox.self = sandbox.window;
+  // iframe semantics: the challenge runs inside the site's player iframe, so
+  // parent === top === the watch page — a DIFFERENT object from window
+  const parentStub = { snatchToken, getAnimeId: () => animeId, isMobile: () => false, getFullscreenData: () => false };
+  sandbox.parent = parentStub;
+  sandbox.top = parentStub;
+  sandbox.globalThis = sandbox.window;
+  nodeVM.createContext(sandbox);
+  nodeVM.runInContext(sjBody, sandbox, { timeout: 5000 }); // publishes window.__snatch (+fp under that name)
+  const snatchName = winTarget.__snatch;
+  const snatch = (typeof snatchName === 'string' && winTarget[snatchName]) ? winTarget[snatchName] : snatchName;
+  if (!snatch || typeof snatch !== 'object' || !Object.keys(snatch).length) throw new Error('challenge VM: no snatch fingerprint');
+  let captured = null;
+  sandbox.fetch = async (url, opts) => { captured = { url: String(url), opts: JSON.parse(JSON.stringify(opts)) }; return { ok: true, status: 200, json: async () => ({ success: true }) }; };
+  nodeVM.runInContext(inlineScript, sandbox, { timeout: 5000 });
+  return new Promise((resolve, reject) => {
+    let n = 0;
+    const tick = () => {
+      if (captured) return resolve(captured);
+      if (++n > 30) return reject(new Error('challenge VM: no verification fetch captured'));
+      setTimeout(tick, 100);
+    };
+    tick();
+  });
+}
+async function solveVideoChallenge(challengeHtml, { snatchToken = null, animeId = 0, referer = '' } = {}) {
+  if (Date.now() - _challengeLastOk < VIDEO_CHALLENGE_COOLDOWN_MS) return true; // just verified — re-fetch will pass
+  if (Date.now() - _challengeLastFail < VIDEO_CHALLENGE_FAIL_MS) return false; // recent 429/reject — back off
+  if (_challengeInflight) return _challengeInflight; // one solve for all parallel workers
+  _challengeInflight = (async () => {
+    try {
+      const sjRef = (challengeHtml.match(/session\.js\?[^"']*/) || [''])[0];
+      const scripts = [...challengeHtml.matchAll(/<script(?![^>]*src)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+      const inline = scripts.map((s) => s.trim()).sort((a, b) => b.length - a.length)[0];
+      if (!sjRef || !inline) { warnAlways('challenge page missing session.js/inline script'); return false; }
+      const gs = await gotFn();
+      if (!gs) { warnAlways('challenge solve skipped: got-scraping unavailable'); return false; }
+      const sjRes = await guardedGsFetch(gs, BASE + '/assets/script/' + sjRef, { headers: { 'User-Agent': UA, 'Referer': referer || BASE + '/home' }, timeout: { request: 12000 } });
+      if (sjRes.statusCode !== 200) { warnAlways('session.js fetch failed: ' + sjRes.statusCode); return false; }
+      const sjBody = Buffer.from(sjRes.rawBody).toString('utf8');
+      const captured = await runChallengeInVM(sjBody, inline, { snatchToken, animeId, pageUrl: BASE + '/video/', referrer: referer || BASE + '/home' });
+      if (!captured.opts || typeof captured.opts.body !== 'string' || captured.url.indexOf('/video/') !== 0) { warnAlways('challenge payload malformed'); return false; }
+      const res = await guardedGsFetch(gs, BASE + captured.url, {
+        method: 'POST', body: captured.opts.body,
+        headers: { 'Content-Type': 'application/json', 'Referer': referer || BASE + '/home', 'Origin': BASE },
+        timeout: { request: 20000 },
+        headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] },
+      });
+      const ok = res.statusCode === 200 && /"success"\s*:\s*true/.test(Buffer.from(res.rawBody).toString('utf8'));
+      if (ok) { _challengeLastOk = Date.now(); warnAlways('video challenge verified'); }
+      else { _challengeLastFail = Date.now(); warnAlways('challenge POST rejected: ' + res.statusCode + ' ' + Buffer.from(res.rawBody).toString('utf8').slice(0, 120)); }
+      return ok;
+    } catch (e) { _challengeLastFail = Date.now(); warnAlways('challenge solve failed: ' + e.message); return false; }
+  })().finally(() => { _challengeInflight = null; });
+  return _challengeInflight;
 }
 
 async function refreshSession() {
@@ -717,10 +866,10 @@ async function fetchWithReferer(url, referer) {
 
 // Resolve one server `source` path → {sources:[{url,type,label}], subtitles, skips, referer}
 const _resolveCache = new Map(); // sourcePath → {result, at}
-async function resolveServerSource(sourcePath) {
+async function resolveServerSource(sourcePath, ctx) {
   const hit = _resolveCache.get(sourcePath);
   if (hit && Date.now() - hit.at < RESOLVE_CACHE_TTL_MS) return hit.result;
-  const result = await resolveServerSourceFresh(sourcePath);
+  const result = await resolveServerSourceFresh(sourcePath, ctx || {});
   if (result) {
     // Task 189: cap — read-side TTL only left distinct sourcePaths resident
     // forever (entries hold full resolved result objects).
@@ -730,9 +879,16 @@ async function resolveServerSource(sourcePath) {
   return result;
 }
 
-async function resolveServerSourceFresh(sourcePath) {
+async function resolveServerSourceFresh(sourcePath, ctx = {}) {
   const pageRef = BASE + '/home';
-  const page = await fetchWithReferer(BASE + '/video/' + sourcePath, pageRef);
+  let page = await fetchWithReferer(BASE + '/video/' + sourcePath, pageRef);
+  // Task 573: the v1.4.8 gate — a challenge shell instead of the player page.
+  // Solve it with the site's own scripts (isolated VM) and re-fetch once; a
+  // failed solve leaves the honest zero (never a dead card shipped).
+  if (page.status === 200 && isVideoChallenge(page.body)) {
+    const solved = await solveVideoChallenge(page.body.toString('utf8'), { snatchToken: ctx.snatchToken, animeId: ctx.animeId, referer: pageRef });
+    if (solved) page = await fetchWithReferer(BASE + '/video/' + sourcePath, pageRef);
+  }
   if (!page.status || page.status >= 400 || !page.body.length) return null;
   let html = page.body.toString('utf8');
   let blob = parseSourceBlob(html);
@@ -960,7 +1116,7 @@ async function getStreams(descriptor, _type, season, episode) {
     while (cursor < jobs.length && remaining() > 3000 && results.length < CARD_CAP * 2) {
       const job = jobs[cursor++];
       try {
-        const r = await resolveServerSource(job.source);
+        const r = await resolveServerSource(job.source, { snatchToken, animeId: anime.id });
         if (!r) { recordServerProbe(job.serverId, false); continue; }
         let anyOk = false;
         for (const src of r.sources) {
@@ -1050,5 +1206,5 @@ module.exports = {
   getSession,
   // Task 342: additive _internals seam (task340 hub_extractor pattern) —
   // fixture battery needs fetchWithReferer + the status-split helpers.
-  _internals: { decryptResponse, encryptPayload, subst, buildWireBody, parseSourceBlob, probeStream, decodeConfig, fetchWithReferer, curlRawWithStatus, curlStatusFromBuf, CURL_STATUS_MARK },
+  _internals: { decryptResponse, encryptPayload, subst, buildWireBody, parseSourceBlob, probeStream, decodeConfig, fetchWithReferer, curlRawWithStatus, curlStatusFromBuf, CURL_STATUS_MARK, isVideoChallenge, runChallengeInVM },
 };

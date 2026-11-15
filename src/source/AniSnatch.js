@@ -1,9 +1,12 @@
-// src/source/AniSnatch.js — AniSnatch (anisnatch.top) anime hub — sub + dub + soft-sub
+// src/source/AniSnatch.js — AniSnatch (anisnatch.cz, ex .top) anime hub — sub + dub + soft-sub
 //
-// anisnatch.top is an anime-only streaming aggregator exposing ~20 servers
+// anisnatch.cz (the .top apex 301s here since the v1.4.8 wire bump — POSTs do
+// not survive that hop, so the canonical home is seeded in both layers) is an
+// anime-only streaming aggregator exposing ~20 servers
 // per episode across three audio categories (sub / dub / soft-sub) behind a
 // fully encrypted JSON API and per-server player pages. Full protocol RE +
-// end-to-end validation evidence in src/nuvio/anisnatch.cjs (Task 120):
+// end-to-end validation evidence in src/nuvio/anisnatch.cjs (Task 120 wire;
+// Task 573 /video/ challenge):
 // the wire cipher was re-implemented clean and byte-verified against the
 // site's own ajax.min.js; player pages resolve to direct HLS/TS URLs with
 // per-family Referer headers and multi-language VTT subtitle tracks.
@@ -94,7 +97,7 @@ export class AniSnatch extends Source {
     // filtered downstream, but it also made the static face length 3). ja is
     // the correct code for the Japanese-audio profile.
     this.countryCodes = [CountryCode.multi, CountryCode.en, CountryCode.ja];
-    this.baseUrl = 'https://anisnatch.top';
+    this.baseUrl = 'https://anisnatch.cz'; // Task 573: canonical home (.top 301s; POSTs die on the hop)
     this.fetcher = fetcher;
     this.ttl = 30 * 60 * 1000;
     // Task 110/120 auto-sync flags (read by createSources → sourceRegistry):

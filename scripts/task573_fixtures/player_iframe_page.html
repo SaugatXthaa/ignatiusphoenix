@@ -1,0 +1,44 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8"/>
+	<title>AniPlayer</title>
+	<meta property="og:type" content="article">
+	<meta name="theme-color" content="#000000">
+	<link rel="shortcut icon" href="/favicon.ico">
+	<meta property="og:title" content="AniPlayer">
+	<script src="/files/hls.min.js?v1.7.3"></script>
+	<meta property="og:image" content="/favicon.ico">
+	<meta property="og:site_name" content="AniPlayer">
+	<script src="/files/aniplayer.min.js?v1.4.3"></script>
+	<meta name="msapplication-TileColor" content="#000000">
+	<meta property="og:image:secure_url" content="/favicon.ico">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
+	<style>
+    	* {
+    		margin: 0;
+    		padding: 0;
+    		box-sizing: border-box;
+    	}
+		
+		body{
+    		margin: 0;
+    		padding: 0;
+    		box-sizing: border-box;	
+		}
+    	
+        #player {
+            width: 100%;
+            height: 100vh;
+    		background: #000;
+        }
+	</style>
+</head>
+<body>
+    <div id="player"></div>
+	<script>
+		const source = {src: {"type":"hls","url":"https://c1.z0r0.top/5bb222fd2e11d7045f93c7d2f5ecfcad/master.m3u8"}, thumbnails: 'https://thumbnails.p1y.top/static/JWW2VL7lh_JkjbjQmmqQMA.vtt', poster: '/files/icon.png', subtitles: [], skips: [{"label":"Intro","start":3,"end":93},{"label":"Outro","start":1417,"end":1507}] };
+	</script>
+    <script src="/files/video.min.js?v1.3.4"></script>
+</body>
+</html>
