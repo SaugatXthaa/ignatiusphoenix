@@ -1,6 +1,12 @@
 // src/source/AnimeLover.js
-// animelover.site — anime sub+dub via the site's own /api/live + /api/stream
-// resolvers (Task 220 reverse engineering, verified end-to-end from sandbox).
+// anime.hideout.rip — anime sub+dub via the site's own /api/live + /api/stream
+// resolvers (Task 220 reverse engineering, verified end-to-end from sandbox;
+// Task 570 DOMAIN MOVE per the owner: "Animelover moved to their domain to
+// https://anime.hideout.rip/home" — re-measured live 2026-11-15: same
+// platform, same /api/stream contract, the middleware cookie renamed
+// al_v → ho_v; stream rung verified end-to-end: s1/151807 sub+dub → type hls,
+// master 200 / variant 293 segs / segment 206, subs = English Speech/Signs/Both,
+// intro+outro present).
 //
 // ─── What the site offers ────────────────────────────────────────────────────
 // AniList-keyed catalog (no TMDB anywhere on the site). Per-episode, per-server,
@@ -44,20 +50,23 @@ import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-1
 // answers; an EGRESS_PRIVATE refusal propagates to the honest-zero path).
 import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
-const BASE = 'https://animelover.site';
+const BASE = 'https://anime.hideout.rip';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const TIMEOUT_MS = 20000;
 
 // Task 483 (owner: "Animelover.site and animelover.in both are working
-// perfectly"): measured — the API middleware requires the al_v cookie the
-// /watch page middleware sets (bogus /watch/anime/episode-1 sets it; any
-// page path under /watch works). Without it every /api/stream* rung answers
-// 403 {"error":"reload"} (their own gate, not Cloudflare); with it the SAME
-// rungs answer 200 from the same egress (verified end-to-end: check +
-// /api/stream/s1/151807/sub|dub/1?provider=HD-1 → type:hls + url).
-let alCookie = null;   // "al_v=…" flat cookie
+// perfectly"; domain moved to anime.hideout.rip per the owner, Task 570):
+// measured — the API middleware requires the session cookie the /watch page
+// middleware sets (al_v on animelover.site; RENAMED ho_v on anime.hideout.rip,
+// measured 2026-11-15 — the matcher below accepts BOTH so a future rename
+// back or a mirror domain keeps working). Bogus /watch/anime/episode-1 sets
+// it; any page path under /watch works. Without it every /api/stream* rung
+// answers 403 {"error":"reload"} (their own gate, not Cloudflare); with it the
+// SAME rungs answer 200 from the same egress.
+let alCookie = null;   // "al_v=…" / "ho_v=…" flat cookie (Task 570: ho_v on hideout)
 let alCookieAt = 0;
 const AL_COOKIE_TTL_MS = 24 * 60 * 60 * 1000;
+const AL_COOKIE_RE = /^(?:al_v|ho_v)=/;
 
 async function refreshAlCookie(force = false) {
   if (!force && alCookie && Date.now() - alCookieAt < AL_COOKIE_TTL_MS) return alCookie;
@@ -74,7 +83,7 @@ async function refreshAlCookie(force = false) {
   const sc = r.headers['set-cookie'];
   const flat = (Array.isArray(sc) ? sc : sc ? [sc] : [])
     .map((c) => String(c).split(';')[0])
-    .find((c) => c.startsWith('al_v='));
+    .find((c) => AL_COOKIE_RE.test(c));
   if (flat) { alCookie = flat; alCookieAt = Date.now(); }
   return alCookie;
 }
@@ -99,6 +108,10 @@ const ANILIST_CACHE_TTL_MISS = 10 * 60 * 1000;
 const anilistCache = new Map(); // `${name}|${season}` → { hit, id, ts }
 // r19 audit fix: TTL-on-read but never evicted — cap on set (Task-189 doctrine).
 const anilistCache_MAX = 400;
+
+function normalizeTitle(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
 
 async function apiGet(path) {
   assertPublicProbeEntry(BASE + path); // Task 394: policy before the socket
@@ -126,7 +139,16 @@ async function apiGet(path) {
   try { return JSON.parse(String(r.body)); } catch { return null; }
 }
 
-// TMDB name → AniList id (GraphQL, season-aware fallback chain, cached).
+// TMDB name → AniList id (GraphQL, season-aware, cached).
+// Task 570 SEASON LAW (measured: hideout's Solo Leveling S2 lives on AniList
+// 176496 "Solo Leveling Season 2 -Arise from the Shadow-", a SEPARATE entry
+// from 151807; the old matcher's exact-equality can never match a rung like
+// "Solo Leveling Season 2" against that title and fell through to the BASE
+// entry 151807 — the wrong-season ship, Task-447 class): for S≥2 the match
+// anchors to the RUNG — exact normalized equality first, then a PREFIX match
+// (normalized title startswith the normalized rung) — and NEVER falls back to
+// the base entry (honest zero instead of a wrong season). S1 keeps the base
+// exact-match behavior. Episode-count guard on every rung.
 async function resolveAniListId(name, season) {
   const { gotScraping } = await import('got-scraping');
   const query = `
@@ -139,7 +161,8 @@ async function resolveAniListId(name, season) {
     }`;
   const candidates = [];
   const baseName = String(name || '').replace(/\s*\((?:\d{4}|Anime|TV).*\)\s*$/i, '').trim();
-  if (Number(season) > 1) candidates.push(`${baseName} Season ${season}`, `${baseName} Season ${String(season).padStart(2, '0')}`, baseName);
+  const seasonNum = Number(season) || 1;
+  if (seasonNum > 1) candidates.push(`${baseName} Season ${seasonNum}`, `${baseName} Season ${String(seasonNum).padStart(2, '0')}`);
   else candidates.push(baseName);
   const cacheKey = `${baseName}|${season || 1}`;
   const cached = anilistCache.get(cacheKey);
@@ -160,7 +183,21 @@ async function resolveAniListId(name, season) {
       assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
       if (r.statusCode !== 200) continue;
       const media = JSON.parse(String(r.body))?.data?.Page?.media || [];
-      const hit = media.find((m) => m.format === 'TV') || media[0];
+      // Task 570 season law: S≥2 rungs anchor to the rung string (exact, then
+      // prefix — AniList sequel titles carry subtitle tails like
+      // "-Arise from the Shadow-"); S1 keeps the simple pick.
+      const rungNorm = normalizeTitle(search);
+      const hit = seasonNum > 1
+        ? (media.find((m) => {
+            if (!m?.id) return false;
+            if (m.format && !['TV', 'TV_SHORT', 'ONA', 'OVA'].includes(m.format)) return false;
+            const titles = [m.title?.romaji, m.title?.english, m.title?.native].map(normalizeTitle);
+            const exact = titles.some((t) => t === rungNorm);
+            const prefix = titles.some((t) => t.startsWith(rungNorm));
+            return (exact || prefix);
+          })
+          || null)
+        : (media.find((m) => m.format === 'TV') || media[0]);
       if (hit?.id) {
         while (anilistCache.size >= anilistCache_MAX) anilistCache.delete(anilistCache.keys().next().value);
       anilistCache.set(cacheKey, { hit: true, id: hit.id, ts: Date.now() });
@@ -237,7 +274,6 @@ export class AnimeLover extends Source {
     const rungServers = replySources.length
       ? replySources.map((s) => ({ id: s.id, providers: (s.providers && typeof s.providers === 'object') ? s.providers : null }))
       : SERVERS.map((s) => ({ id: s.id, providers: null }));
-
     const results = [];
     let streamCalls = 0;
     outer:
@@ -246,7 +282,14 @@ export class AnimeLover extends Source {
         if (streamCalls >= 6) break outer;
         const a = byId.get(srv.id);
         if (a && a[lang] === false) continue;
-        const provList = (srv.providers && Array.isArray(srv.providers[lang])) ? srv.providers[lang] : [null];
+        // Task 570 (hideout): the check reply's provider lists can be EMPTY
+        // arrays (measured: providers:{sub:[],dub:[]} — "no provider param
+        // needed"), which the old `.slice(0,1)` loop read literally and
+        // iterated NOTHING → 0 stream calls on a healthy reply. An empty
+        // list now means [null] (call without ?provider=), exactly like an
+        // absent list.
+        const provListRaw = (srv.providers && Array.isArray(srv.providers[lang])) ? srv.providers[lang] : [null];
+        const provList = provListRaw.length ? provListRaw : [null];
         for (const prov of provList.slice(0, 1)) {
           if (streamCalls >= 6) break outer;
           streamCalls++;

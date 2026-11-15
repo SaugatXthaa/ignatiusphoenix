@@ -39,7 +39,9 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   // 'zinkmovies', 'oneembed', 'moviesdrive' — ids matching NO registered
   // source (grep: zero this.id hits). Harmless but defeated the registry's
   // audit purpose; pruned.
-  'cineby', 'hindmoviez', 'playimdb',
+  // (cineby REMOVED Task 570 — NuvioExtractor routing seed entry dropped with
+  // the source; the filmu.cjs transport stays for VidEasy + hub extractor.)
+  'hindmoviez', 'playimdb',
   'videasy', 'anikototv', 'animesdigital',
   'anichan',
   'uhdmovies', 'framextv', 'cinejoyaio',
@@ -199,9 +201,8 @@ const SOURCE_ADDED_AT = {
   // Task 448 (2026-11-04): gotaku.to integration — anime via the encrypted
   // gotakudl.top player stack (addon-served signed /gotaku HLS routes).
   gotaku: '2026-11-04T00:00:00Z',
-  // Task 452 (2026-11-04): vidly.pro integration — sealed multi-server
-  // aggregator (7 movie/TV + 6 anime servers; /proxy referer split measured).
-  vidly: '2026-11-04T00:00:00Z',
+  // (vidly REMOVED Task 570 — source removed per user order after production
+  //  verification; the Task-452 added-at entry dropped with it.)
   // Task 565 (2026-11-15): anivibe.me integration — anime sub+dub over the
   // site's own server-discovery API (direct HLS lanes + megaplay RAW rows).
   anivibe: '2026-11-15T00:00:00Z',

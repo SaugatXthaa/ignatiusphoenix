@@ -69,10 +69,9 @@ stage5)
   run "task448_gotaku_unit" 300 node scripts/task448_gotaku_unit.mjs
   run "task426_translation_unit" 300 node scripts/task426_translation_unit.mjs
   run "task466_subs_models_unit" 300 node scripts/task466_subs_models_unit.mjs
-  run "task452_vidly_unit" 300 node scripts/task452_vidly_unit.mjs
   fin ;;
 stage6)
-  run "battery(24)" 580 bash scripts/task397_battery.sh
+  run "battery(23)" 580 bash scripts/task397_battery.sh
   ;;
 *) echo "unknown stage"; exit 1 ;;
 esac

@@ -5,7 +5,7 @@
 // IP-fenced from the Render egress, 404 via /proxy while pages serve 200;
 // an API-keyed adapter resolves ZERO cards in production), the
 // media-playlist validation gate, the honest 1080p family label (5/5
-// ffprobe 1920x1080 sweep, no 4K invention), the vidly resolveAnilistId
+// ffprobe 1920x1080 sweep, no 4K invention), the shared resolveAnilistId
 // reuse (one conservative matcher, Task-447 class), and the source/registry
 // wiring. Parts A/B offline; Part C live SKIP-guarded.
 //   node scripts/task565_anivibe_unit.mjs
@@ -32,7 +32,7 @@ if (process.env.ANIVIBE_SKIP_LIVE) console.log('(live probes disabled via ANIVIB
   t('A2 the lane NEVER dials the site API (production-fence law)', !src.includes('anivibe.me/api') && !src.includes('SITE_BASE'), 'no-api');
   t('A3 the fence evidence is recorded in the file', /FENCED FROM/i.test(src) && src.includes('/proxy'), 'fence');
   t('A4 megua URL shape <anilistId>/<sub|dub>/<ep>', src.includes('/lib/${') && src.includes("/index.m3u8`"), 'shape');
-  t('A5 AniList mapping rides vidly\'s exported resolver (one matcher)', src.includes("require('./vidly.cjs')") && src.includes('resolveAnilistId'), 'vidly');
+  t('A5 AniList mapping rides the shared anilistResolve module (one matcher)', src.includes("require('./anilistResolve.cjs')") && src.includes('resolveAnilistId'), 'anilistResolve'); // Task 570: vidly.cjs deleted, resolver extracted verbatim
   t('A6 validation gate = 200 + #EXTM3U + #EXTINF (MEDIA playlist)', src.includes('#EXTM3U') && src.includes('#EXTINF'), 'gate');
   t('A6b S≥2 rounds take the season-qualified resolver (never the base entry)', src.includes('resolveSeasonQualifiedId') && src.includes('Number(season) >= 2'), 'season-law');
   t('A7 headerless-direct lane (no referer injection anywhere)', !src.includes("headers['Referer']"), 'headerless');
@@ -66,7 +66,7 @@ if (process.env.ANIVIBE_SKIP_LIVE) console.log('(live probes disabled via ANIVIB
   t('A27 SOURCE_TAGS anivibe row', cfg.includes("'anivibe':"), 'tags');
 
   const s408 = fs.readFileSync(`${ROOT}/scripts/task408_4k_sources_unit.mjs`, 'utf8');
-  t('A28 task408 re-pinned to 83 (anivibe join) + roster kept', s408.includes('length === 83') && s408.includes('anivibe in boot roster'), 'pin');
+  t('A28 task408 re-pinned to 79 (Task 570 wave; anivibe row kept)', s408.includes('length === 79') && s408.includes('anivibe in boot roster'), 'pin');
 
   // Zero-blast-radius law: shared helpers byte-identical (no behavioral
   // change for AniMoTVSlash / AnimeSuge / Megaplay).

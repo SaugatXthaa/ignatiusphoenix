@@ -13,15 +13,14 @@ import { FrameX } from './FrameX.js';
 import { CineJoyAllInOne } from './CineJoyAllInOne.js';
 // nikastream.blog — anime sub+dub via Anivexa API (multi-language subtitles)
 import { NikaStream } from './NikaStream.js';
-// vidy.st — movies/TV/anime via the wecollege.net city-server API
-// (Task 248: miami/boise 4K ffprobe-verified, austin multi-audio, language
-// dubs, anikoto anime sub+dub leg wired; Referer-gated hosts → /proxy)
-import { Vidy } from './Vidy.js';
+// (vidy REMOVED Task 570 — user order, verified dead in production: the
+// wecollege city-server API IP-gates the Render egress; vidy.st pages ride
+// CF. File + engine deleted.)
 // tenies.space — TMDB-native Vercel SPA (Task 419, user: "only add if it
 // works"). Server2 videodb.cloud: direct MP4 files on cdn3-videodb.online,
 // upstream verified live BEFORE the code landed (player.php inline file
 // lists, splayer.php whole-season lists, 206-verified CDN bytes, anime
-// measured). Server1 = vidy.st (the 'vidy' source above); server3
+// measured). Server1 was vidy.st (removed Task 570); server3
 // (allarknow.online) measured browser-attestation terminal — trail in
 // src/nuvio/tenies.cjs + worklog Task 419.
 import { Tenies } from './Tenies.js';
@@ -71,12 +70,11 @@ import { AnimeSalt } from './AnimeSalt.js';
 // Gotaku — gotaku.to (Task 448): anime via the gotakudl.top encrypted player
 // stack — addon-served signed HLS (see src/nuvio/gotaku.cjs header)
 import { Gotaku } from './Gotaku.js';
-// Vidly — vidly.pro (Task 452): movies/TV/anime via the sealed multi-server
-// embed stack — unsealed flight payloads + the player's own provider-switch
-// API fan out 7 movie/TV + 6 anime servers; rousav trees ride /proxy Referer
-// injection, streamrip hosts ship headerless-direct (see src/nuvio/vidly.cjs
-// header for the full measured trail)
-import { Vidly } from './Vidly.js';
+// (Vidly REMOVED Task 570 — user order, verified dead in production: vidly.pro
+// 403s every surface from Render's egress while the sandbox passes (measured
+// Task 465/569 — egress-reputation class, no working transport). File +
+// engine deleted; the AniList resolver AniVibe shared now lives in
+// src/nuvio/anilistResolve.cjs.)
 // Antarctica — direct-file aggregator (Task 489): pixeldrain direct files —
 // the vendored One Pace seed (192/192 lists verified live) + the self-grown
 // index of our own resolved pixeldrain files + env remote-index/R2 lanes
@@ -89,7 +87,8 @@ import { Antarctica } from './Antarctica.js';
 // subs ride /proxy+subsan (see src/nuvio/nekowatch.cjs header)
 import { Nekowatch } from './Nekowatch.js';
 import { AnimeCube } from './AnimeCube.js';
-// Task 220 — animelover.site: anime sub+dub via the site's own /api/stream
+// Task 220 — animelover (now anime.hideout.rip per the owner, Task 570): anime
+// sub+dub via the site's own /api/stream
 // resolvers (tsuki HLS + gigi MP4 + rai megaplay), AniList-keyed with
 // multi-language subtitle files on the HLS server.
 import { AnimeLover } from './AnimeLover.js';
@@ -168,8 +167,10 @@ import { MoviesMod } from './MoviesMod.js';
 // 4KHDHub — movies/TV via 4khdhub.one (Task 186: label renamed from '4KHDHub.one'
 // after Task 185 removed the duplicate '4khdhub' registration — same scraper/site)
 import { FourKHDHubOne } from './FourKHDHubOne.js';
-// Nuvio provider sources (additive — each has its own dedicated source file)
-import { Cineby } from './Cineby.js';
+// (Cineby REMOVED Task 570 — user order, verified dead in production: the
+// filmu singularity API 301s to vidly.pro and CF-hostiles the Render egress
+// (Task 569 measurement); the filmu.cjs transport STAYS — VidEasy + the hub
+// extractor chain still ride it. File deleted.)
 // hindmoviez — movies/TV MKV (hshare.ink → workers.dev, 4K/1080p)
 import { HindMoviez } from './HindMoviez.js';
 import { PlayImdb } from './PlayImdb.js';
@@ -299,8 +300,10 @@ import { DeVideoSRC } from './DeVideoSRC.js';
 //                data-player-url + STREAMING_HOSTS href filter
 //   MegaKino     megakino20.com    movies, DLE search → nested player pages,
 //                yg=token interstitial answered in-source
-//   HDFilme      hd-filme.lat      movies+series, origin auto-resolve
-//                (15min cache) + known-current candidate probe
+//   (HDFilme REMOVED Task 570 — user order, verified dead in production:
+//   hd-filme.lat 301s to .skin = a DLE CMS rebuild with the old ?s= search
+//   dead and CF on do=search — a site replacement needing a port, measured
+//   Task 569. File deleted.)
 //   VavooVod     vavoo.to family   movies+series, MediaHubMX JSON POST keyed
 //                by TMDB id — direct playable entries, 4-mirror failover
 //   Moflix       moflix-stream.xyz movies+series, window.bootstrapData
@@ -308,7 +311,6 @@ import { DeVideoSRC } from './DeVideoSRC.js';
 import { KinoGer } from './KinoGer.js';
 import { FilmpalastTO } from './FilmpalastTO.js';
 import { MegaKino } from './MegaKino.js';
-import { HDFilme } from './HDFilme.js';
 import { VavooVod } from './VavooVod.js';
 // (SerienStream import REMOVED Task 380 — terminal browser-attestation
 //   class: every link-box data-play-url is a /r?t=<encrypted> frameBridge
@@ -404,7 +406,8 @@ export const createSources = (fetcher) => {
     //  measured 2026-10-01, zero prod deliveries; file deleted.)
     // 2dhive.com — MAL-ID-keyed anime archive via megaplay.buzz (sub/dub)
     new TwoDhive(fetcher),
-    // all-wish.me — Animesuge clone with Laravel AJAX → megaplay.buzz (sub/dub)
+    // allwish → anirex.to (Task 570 port — the old all-wish.me Laravel/AJAX
+    // platform is gone; anirex is AniList-keyed with its own watch API)
     // anidoor.me — public sources.json templates + AniList GraphQL (sub/dub)
     new AniDoor(fetcher),
     // nowhdtime REMOVED 2026-09 (Task 96) — nhdapi.com gates Render egress.
@@ -427,8 +430,7 @@ export const createSources = (fetcher) => {
     // provider module from src/nuvio/*.cjs and returns URL results with proper
     // meta for enriched metadata (quality, codec, sourceType, audioCodec, etc.)
     // Routing: HLS+Referer → /proxy, MP4+Referer → requestHeaders, direct → direct
-    // cineby.at — movies/TV HLS (4K, speedracelight API + XOR encryption)
-    new Cineby(fetcher),
+    // (cineby REMOVED Task 570 — see the import-block note above.)
     // hindmoviez — movies/TV MKV (hshare.ink → workers.dev, 4K/1080p)
     new HindMoviez(fetcher),
     // playimdb — movies/TV HLS (scalableimpactgroup.site, 1080p)
@@ -509,11 +511,7 @@ export const createSources = (fetcher) => {
     new CineJoyAllInOne(fetcher),
     // nikastream.blog — anime sub+dub HLS via Anivexa API (multi-language subtitles)
     new NikaStream(fetcher),
-    // vidy.st — movies/TV/anime via the wecollege.net city-server API
-    // (Task 248: enc=2 cipher RE'd byte-for-byte; miami/boise 4K verified
-    // with ffprobe; austin multi-audio; language dubs; anikoto sub+dub leg
-    // wired — upstream honest-zero as of 2026-10-11, self-heals)
-    new Vidy(fetcher),
+    // (vidy REMOVED Task 570 — see the import-block note above.)
     // tenies.space — videodb.cloud direct-MP4 server (Task 419; multi-audio
     // GEO/RU/EN cards, whole-season serial lists, anime covered; quality
     // labels filename-first with the measured 4K-bucket rule)
@@ -550,11 +548,7 @@ export const createSources = (fetcher) => {
     // the decrypted tree via signed /gotaku routes; JA/EN servers measured,
     // Task 448)
     new Gotaku(fetcher),
-    // Vidly — vidly.pro (Task 452): sealed multi-server aggregator — 7
-    // movie/TV + 6 anime servers measured live, multi-audio Edge trees,
-    // soft-sub sidecars + dub anime leg; direct playable + /proxy split by
-    // measured host header policy
-    new Vidly(fetcher),
+    // (Vidly REMOVED Task 570 — see the import-block note above.)
     // Antarctica — Task 489: direct-file lanes (pixeldrain 206-seekable, no
     //   Referer → NuvioExtractor direct pass-through). Seed = One Pace recut
     //   catalog (sub+dub packs, per-episode original-episode bindings);
@@ -567,8 +561,8 @@ export const createSources = (fetcher) => {
     // AnimeCube — anime via animecube.live (Dailymotion/Rumble, 4K + goodSub,
     // Task 209) — ANIME_ONLY: skipped on non-anime movie requests
     new AnimeCube(fetcher),
-    // AnimeLover — anime sub+dub via animelover.site /api/stream resolvers
-    // (Task 220) — ANIME_ONLY, series-only
+    // AnimeLover — anime sub+dub via anime.hideout.rip /api/stream resolvers
+    // (Task 220; domain moved from animelover.site, Task 570) — ANIME_ONLY, series-only
     new AnimeLover(fetcher),
     // CineLite — anime via the cinelite.wtf embed player's ungated chain
     // (Task 222): vidnest direct HLS + megaplay embeds, sub+dub, multi-subs
@@ -588,7 +582,8 @@ export const createSources = (fetcher) => {
     new Vidzee(fetcher),
     // vixsrc — VixSrc embed (requires MediaFlowProxy)
     new VixSrc(fetcher),
-    // allwish — anime via all-wish.me (AnimeSuge-like, megaplay.buzz backend)
+    // allwish — anirex.to (Task 570 port): AniList-keyed search/episodes/watch
+    // APIs → flixcloud embed cards (sub+dub dual player)
     new AllWish(fetcher),
     // kmmovies REMOVED 2026-09 (Task 96) — magiclinks.lol CF-gates Render egress.
     // atlantic.st — movies/TV/anime via Aphrodite (4K, signed) + Artemis
@@ -627,9 +622,7 @@ export const createSources = (fetcher) => {
     // megakino — megakino20.com movies (DLE search → nested player pages,
     //   yg=token interstitial handled in-source)
     new MegaKino(fetcher),
-    // hdfilme — hd-filme.lat movies+series (origin auto-resolve with 15min
-    //   cache + candidate probe)
-    new HDFilme(fetcher),
+    // (hdfilme REMOVED Task 570 — see the import-block note above.)
     // vavoovod — vavoo.to mirror family movies+series (MediaHubMX JSON POST
     //   keyed by TMDB id → direct playable entries, 4-mirror failover)
     new VavooVod(fetcher),

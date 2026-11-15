@@ -31,6 +31,11 @@ import { GotakuExtractor } from './GotakuExtractor.js';
 // VidHawk — vidhawk.buzz embed pages (Itachi source) — REST API → HLS + subs
 import { VidHawk } from './VidHawk.js';
 // (ReAnime extractor REMOVED Task 264 with the source — /reanime-proxy URLs no longer exist.)
+// AnirexEmbed — Task 570: the allwish (anirex.to) player-card claimer —
+// ships the episode's flixcloud.cc dual-audio player as an externalUrl card
+// (server-side resolution is the Task-264 terminal CF class; the page plays
+// in the client's web view). Claims ONLY sourceId 'allwish'.
+import { AnirexEmbed } from './AnirexEmbed.js';
 // Pantyflix extractor REMOVED 2026-10-26 (Task 360, user request) — the
 // source (and its direct-MP4 passthrough extractor) is deleted.
 // AnimeGG — routes animegg.org MP4 through /proxy with Referer
@@ -179,6 +184,9 @@ export const createExtractors = (fetcher, logger) => {
     // delivery). AES-CBC envelope decrypt; upstream-dead ids ship honest
     // zero (see file header).
     new Coflix(fetcher, logger),
+    // AnirexEmbed — Task 570: allwish's flixcloud.cc player → externalUrl
+    // card (claims sourceId 'allwish' only; before the generic fallbacks).
+    new AnirexEmbed(fetcher, logger),
     // EmbedResolver — generic fallback for embed pages (vidsrc.to, vidzee, voe, etc.)
     new EmbedResolver(fetcher, logger),
 

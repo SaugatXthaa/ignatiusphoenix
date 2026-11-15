@@ -11,7 +11,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 FIRST="${1:-1}"
-LAST="${2:-24}"  # 24 SUITES entries — a 25 defaulted LAST past the array end (SUITES[24] unbound, seen live this session)
+LAST="${2:-23}"  # 23 SUITES entries after Task 570 (task416_vidy_note_unit deleted with the vidy source) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
 LOG=/tmp/task397_battery_c${FIRST}-${LAST}.log
 : > "$LOG"
 
@@ -33,7 +33,6 @@ SUITES=(
   task426_translation_unit.mjs
   task419_tenies_unit.mjs
   task416_size_unit.mjs
-  task416_vidy_note_unit.mjs
   task416_status_truth_unit.mjs
   task394_cf_hardening_unit.mjs
   task394_egress_closure_unit.mjs

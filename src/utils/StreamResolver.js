@@ -1548,7 +1548,8 @@ const WAVE1_SOURCE_ORDER = [
   // renamed '4KHDHub.one' → '4KHDHub' per user request — A/B probe confirmed
   // the removed and surviving registrations served IDENTICAL URL sets.)
   'playimdb',      // 3 @1.6s local fresh
-  'cineby',        // 11 @7.2s local fresh
+  // (cineby wave entry REMOVED Task 570 — source removed per user order;
+  //  the Task-569 measurement: filmu API 301s to vidly.pro, CF-hostile to Render.)
   'hindmovie',     // 1 @4.4s
   // (cinefreak wave-0 entry REMOVED Task 264 — source removed: OAuth+Turnstile mint gate.)
   // Task 53: user-reported missing sources — promoted from wave-2 to the

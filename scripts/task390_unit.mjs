@@ -117,7 +117,7 @@ const read = (p) => fs.readFile(new URL(p, import.meta.url), 'utf8');
     'src/extractor/Veev.js', 'src/extractor/Waaw.js', 'src/extractor/Wishonly.js',
     'src/extractor/Vidmoly.js', 'src/extractor/VidHawk.js',
     // residuals
-    'src/nuvio/framextv.cjs', 'src/nuvio/streamxtv.cjs', 'src/nuvio/vidy.cjs',
+    'src/nuvio/framextv.cjs', 'src/nuvio/streamxtv.cjs', 'src/nuvio/anilistResolve.cjs', // (vidy.cjs REMOVED Task 570 — the shared AniList resolver took its roster slot)
   ];
   let missing = [];
   for (const f of families) {

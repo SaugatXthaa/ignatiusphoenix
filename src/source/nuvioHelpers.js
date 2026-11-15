@@ -299,8 +299,8 @@ export function releaseChannelFilename(url) {
  * @param {Object} params
  * @param {Array}  params.streams      — Raw provider stream objects
  * @param {string} params.title        — Base title (movie name + year/season-ep)
- * @param {string} params.sourceId     — Source ID (e.g. 'cineby')
- * @param {string} params.sourceLabel  — Source label (e.g. 'Cineby')
+ * @param {string} params.sourceId     — Source ID (e.g. 'hindmoviez')
+ * @param {string} params.sourceLabel  — Source label (e.g. 'HindMoviez')
  * @param {Array}  params.countryCodes — Default country codes for the source
  * @param {Object} params.ctx          — Request context (unused but kept for consistency)
  * @returns {Array} — Source result objects { url, format, meta }

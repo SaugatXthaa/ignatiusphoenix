@@ -10,7 +10,6 @@ echo "=== task466_subs_models_unit:"; timeout 120 node scripts/task466_subs_mode
 echo "=== task426_translation_unit:"; timeout 180 node scripts/task426_translation_unit.mjs 2>&1 | tail -1
 echo "=== task448_gotaku_unit:"; timeout 180 node scripts/task448_gotaku_unit.mjs 2>&1 | tail -1
 echo "=== task408:"; timeout 120 node scripts/task408_4k_sources_unit.mjs 2>&1 | tail -1
-echo "=== task452_vidly:"; timeout 120 node scripts/task452_vidly_unit.mjs 2>&1 | tail -1
 echo "=== task455_nekowatch:"; timeout 120 node scripts/task455_nekowatch_unit.mjs 2>&1 | tail -1
 echo "=== task459_relay:"; timeout 120 node scripts/task459_nekowatch_relay_unit.mjs 2>&1 | tail -1
 echo "=== task462_mdv2:"; timeout 120 node scripts/task462_mdv2_pagecard_unit.mjs 2>&1 | tail -1

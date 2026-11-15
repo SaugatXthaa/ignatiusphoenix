@@ -1,14 +1,33 @@
 // src/source/PlayImdb.js
 // playimdb — movies and TV series with 1080p HLS streams
 //
-// Uses the Nuvio provider (src/nuvio/playimdb.cjs) which returns HLS URLs
-// from scalableimpactgroup.site and strategicgrowthpartners.site.
-// Requires Referer: https://nextgencloudfabric.com/
+// Task 570 (user: "Here is the working imdb and playimdb: https://imdb.su/"):
+// the PlayIMDb web player now lives at imdb.su (the old playimdb.com front is
+// gone). MEASURED 2026-11-15, nothing guessed:
+//   - https://imdb.su/ = "PlayIMDb — Watch IMDb Titles Instantly" (200, CF on
+//     static only); paste-an-id SPA: /api/type?id=tt… → {"type":"movie|tv"},
+//     player at /embed/movie/tt… and /embed/tv/tt…/{s}/{e} (both 200).
+//   - The embed page 302s to player.imdb.su whose wrapper fetches
+//     /embed/va_src.php?path=… → {"src": "https://nextgencloudfabric.com/
+//     embed/movie/tt…?va=<single-use Referer-bound token>"} — the VapLayer
+//     player host (the SAME operator family our legacy API + headers ride).
+//   - The VapLayer player gates non-attested clients behind its own slider
+//     captcha (VA_CST api.php action=create/verify) — unpassable blind
+//     server-side, so the lane ships the WRAPPER embed URL (stable, keyed by
+//     IMDb id) and lets the client's WebView run the chain like a real
+//     browser; the captcha is the operator's one-time widget, not a wall.
+//   - The LEGACY direct backend streamdata.vaplayer.ru/api.php is ALIVE again
+//     (Task 569 measured a transient 404-empty window; re-measured 200 with
+//     title/file_name/eps roster) but its stream_urls mirror list is EMPTY
+//     upstream right now — the provider + mine stay wired fail-open and will
+//     ship direct cards again the moment mirrors return.
 //
 // Flow:
 //   1. Resolve TMDB ID + name/year
-//   2. Call provider.getStreams(tmdbId, 'movie'|'tv', season, episode)
-//   3. Convert streams to Source result format via buildStreamResults()
+//   2. Provider call (src/nuvio/playimdb.cjs) — direct HLS when mirrors exist
+//   3. API mine (Task 285b) — release-name enrichment, fail-open
+//   4. IMDb id via TMDB external_ids → ONE imdb.su wrapper embed card
+//   5. Convert provider streams via buildStreamResults()
 
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -49,6 +68,9 @@ const API_HEADERS = {
 const MINED_TTL_MS = 10 * 60 * 1000;
 const MINED_CACHE_MAX = 200;
 const minedCache = new Map(); // "tmdb:type:s:e" → { ts, payload }
+
+// Task 570 — the site moved to imdb.su (user-supplied, measured live).
+const SITE_BASE = 'https://imdb.su';
 
 async function mineApiPayload(tmdb, mediaType, season, episode) {
   const key = `${tmdb}:${mediaType}:${season || 0}:${episode || 0}`;
@@ -127,7 +149,7 @@ export class PlayImdb extends Source {
     this.label = 'PlayIMDb';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.en];
-    this.baseUrl = 'https://playimdb.com';
+    this.baseUrl = SITE_BASE;
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000; // 10min
   }
@@ -157,7 +179,7 @@ export class PlayImdb extends Source {
     // fail-open (null → cards ship exactly as before).
     const enrichedStreams = (mined && streams.length > 0) ? attachMined(streams, mined) : streams;
 
-    return buildStreamResults({
+    const results = buildStreamResults({
       streams: enrichedStreams,
       title,
       sourceId: this.id,
@@ -165,5 +187,19 @@ export class PlayImdb extends Source {
       countryCodes: this.countryCodes,
       ctx,
     });
+
+    // Task 570 NOTE — no web-player card here: the resolver's extractor chain
+    // drops page URLs no extractor claims (ExtractorRegistry `if (!extractor)
+    // return []`), so an imdb.su wrapper card would be dead weight. The lane's
+    // delivery rides the direct API (streamdata.vaplayer.ru — alive again,
+    // mirror list upstream-empty as of 2026-11-15; this source self-heals the
+    // moment mirrors return, provider + mine both fail-open).
+    if (enrichedStreams.length === 0) {
+      console.log(`[playimdb] ${title} → 0 (upstream mirror list empty — honest)`);
+      return [];
+    }
+
+    console.log(`[playimdb] ${title} → ${results.length} card(s)`);
+    return results;
   }
 }

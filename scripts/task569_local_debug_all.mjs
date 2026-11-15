@@ -7,7 +7,6 @@ import fs from 'fs';
 const BASE = 'http://localhost:7331';
 const SOURCES = [
   // [id, type, tmdbId, s, e]
-  ['cineby', 'movie', 27205],
   ['playimdb', 'movie', 27205],
   ['videasy', 'movie', 27205],
   ['imdbplay', 'movie', 27205],
@@ -16,15 +15,12 @@ const SOURCES = [
   ['nexa', 'movie', 27205],
   ['persianstremio', 'movie', 27205],
   ['rogmovies', 'movie', 27205],
-  ['vidy', 'movie', 27205],
-  ['vidly', 'movie', 27205],
   ['nekowatch', 'series', '209867:2:1'],   // Frieren S2E1
   ['animecube', 'series', '209867:2:1'],
   ['animelover', 'series', '209867:2:1'],
   ['allwish', 'series', '209867:2:1'],
   ['anisnatch', 'series', '209867:2:1'],
   ['kinoger', 'movie', 27205],
-  ['hdfilme', 'movie', 27205],
 ];
 
 const out = [];

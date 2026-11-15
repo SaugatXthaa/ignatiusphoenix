@@ -7,7 +7,8 @@
 //   ② basketFor routes them to the ANIME-ONLY basket (3 anime series + 2
 //     anime movies), same as the Task-69 anime-only registry set.
 //   ③ The general aggregators that merely carry an anime lane (dexter, nexa,
-//     vidly, vidy, tenies, cinecat, castle, onetouchtv) are NOT in the set —
+//     tenies, cinecat, castle, onetouchtv) are NOT in the set — (vidly/vidy
+//     REMOVED Task 570 — sources deleted with the removal wave)
 //     their general lanes are their primary delivery.
 //   ④ STATUS SECTION ONLY: resolver scheduling untouched — the 5 ids stay
 //     OUT of ANIME_ONLY_SOURCE_IDS (measured general lanes: gotaku's
@@ -43,7 +44,7 @@ check('branch sits BEFORE the general basket build', MON.indexOf('ANIME_STATUS_S
 check('anime-only basket unchanged (3 series + 2 movies per sweep)', /\.\.\.pick\(ANIME_PROBES, 3, sweepN\),\s*\.\.\.pick\(ANIME_MOVIE_PROBES, 2, sweepN\)/.test(MON));
 
 // ③ general aggregators deliberately NOT in the set
-for (const g of ['dexter', 'nexa', 'vidly', 'vidy', 'tenies', 'cinecat', 'castle', 'onetouchtv']) {
+for (const g of ['dexter', 'nexa', 'tenies', 'cinecat', 'castle', 'onetouchtv']) { // (vidly/vidy removed Task 570)
   check(`general aggregator '${g}' NOT in ANIME_STATUS_SOURCE_IDS`, !ids.includes(g));
 }
 

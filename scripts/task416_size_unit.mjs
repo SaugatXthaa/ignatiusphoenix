@@ -1,4 +1,4 @@
-// Task 416c unit — sizes + bitrates on every source, and vidy's alternate
+// Task 416c unit — sizes + bitrates on every source (vidy's alternate-egress
 // egress. All live-network parts are stubbed at globalThis.fetch / fetcher —
 // fully offline-runnable, same convention as task298.
 //
@@ -18,14 +18,13 @@
 //      fallback, negative caching, in-flight dedup — against a stub fetcher.
 //   ⑥ enrichMeta §10c bitrate math still honest (bytes+durationMinutes);
 //      native card renders "~7.5 Mbps" and "💾 ~X (est)" lines.
-//   ⑦ vidy alternate egress: env read/validate/mask (unset → direct egress,
+//   section removed Task 570 with the vidy source: env read/validate/mask
 //      junk/socks refused, credentials never logged raw).
 import { readFileSync } from 'node:fs';
 import { probeMissingMeta, __internals } from '../src/utils/metaProbe.js';
 import { enrichMeta } from '../src/utils/StreamResolver.js';
 import { buildNativeTitle } from '../src/utils/nativeCardBuilders.js';
 import { getRuntimeMinutes } from '../src/utils/tmdb.js';
-import vidy from '../src/nuvio/vidy.cjs';
 
 let pass = 0, fail = 0;
 const ok = (cond, name, extra = '') => {
@@ -218,68 +217,9 @@ async function runtimeCases() {
   ok(/await probeMissingMeta\(urlResults/.test(resolverSrc) && resolverSrc.indexOf('m.sizeEstimate = Math.round') > resolverSrc.indexOf('await probeMissingMeta(urlResults'), 'finalize runs AFTER the probe phase (probe-fed bytes get bitrates)');
 }
 
-// ── ⑦ vidy alternate egress ─────────────────────────────────────────────────
-{
-  console.log('\n== 7. vidy alternate egress (env wiring) ==');
-  const { vidyProxyUrl, vidyProxyLogTag } = vidy._proxyInternals;
-  const KEYS = ['VIDY_PROXY_URL', 'EGRESS_PROXY_URL'];
-  const saved = KEYS.map((k) => process.env[k]);
-  const setEnv = (k, v) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; };
-  try {
-    KEYS.forEach((k) => setEnv(k, undefined));
-    ok(vidyProxyUrl() === null, 'unset env → null (direct egress, today\'s behavior)');
-    setEnv('VIDY_PROXY_URL', 'not a url');
-    ok(vidyProxyUrl() === null, 'malformed → null (fail-open)');
-    setEnv('VIDY_PROXY_URL', 'socks5://u:p@h:1080');
-    ok(vidyProxyUrl() === null, 'socks refused (hpagent is http/https only)');
-    setEnv('VIDY_PROXY_URL', 'http://user:secretpw@proxy.example:8080');
-    const p = vidyProxyUrl();
-    ok(/^http:\/\/user:secretpw@proxy\.example:8080\/$/.test(p || ''), 'valid http proxy → passed to got-scraping intact');
-    const tag = vidyProxyLogTag();
-    ok(tag === 'http://proxy.example:8080 (auth)', 'log tag is host-only — credentials NEVER logged', tag);
-    ok(!String(tag).includes('secretpw'), 'tag contains no credential material');
-    setEnv('VIDY_PROXY_URL', undefined);
-    setEnv('EGRESS_PROXY_URL', 'https://generic.example:3128');
-    ok(vidyProxyUrl() === 'https://generic.example:3128/', 'generic EGRESS_PROXY_URL fallback works');
-    const src = readFileSync(new URL('../src/nuvio/vidy.cjs', import.meta.url), 'utf8');
-    // Task 476 re-aim: the chain runs one hop through runGs — proxyUrl rides
-    // only non-relayed hops; relay hops never carry it (417 law preserved).
-    ok(/\.\.\.\(relayed \|\| !proxyUrl \? \{\} : \{ proxyUrl \}\)/.test(src), 'fetchText passes proxyUrl into got-scraping on direct hops only (relay hops bare)');
-    ok(/isCfBlockResponse\(direct\.status, direct\.body\)/.test(src), 'Task 476: builtin relay chain flips only on a real CF block page');
-    ok(/BUILTIN_RELAY_PREFIX = 'https:\/\/cors\.eu\.org\/'/.test(src), 'Task 476: measured builtin relay constant');
-    ok(/refuses this egress|IP-gates this egress/.test(src), 'sweep note names the egress in use (armed names it, direct says IP-gates)');
-    // Task 417: VIDY_RELAY_URL prefix-relay mode (free CF-Worker shape)
-    const { vidyRelayPrefix, vidyEgressMode } = vidy._proxyInternals;
-    const RKEYS = ['VIDY_RELAY_URL', 'EGRESS_RELAY_URL', 'VIDY_PROXY_URL', 'EGRESS_PROXY_URL'];
-    const rsaved = RKEYS.map((k) => process.env[k]);
-    try {
-      RKEYS.forEach((k) => setEnv(k, undefined));
-      ok(vidyRelayPrefix() === null && vidyEgressMode() === 'direct', 'no relay env → direct mode');
-      setEnv('VIDY_RELAY_URL', 'https://my-worker.example.workers.dev/?url=');
-      ok(vidyRelayPrefix() === 'https://my-worker.example.workers.dev/?url=', 'relay prefix preserved verbatim (bare ?url= survives)');
-      ok(vidyEgressMode() === 'relay', 'relay mode detected');
-      ok(vidyProxyLogTag() === 'https://my-worker.example.workers.dev', 'relay log tag is host-only');
-      setEnv('VIDY_RELAY_URL', 'javascript:alert(1)');
-      ok(vidyEgressMode() === 'direct', 'non-http relay scheme refused (fail-open)');
-      setEnv('VIDY_RELAY_URL', 'not a url');
-      ok(vidyRelayPrefix() === null, 'malformed relay → null (fail-open)');
-      setEnv('VIDY_RELAY_URL', undefined);
-      setEnv('EGRESS_RELAY_URL', 'https://generic-relay.example/relay?u=');
-      ok(vidyRelayPrefix() === 'https://generic-relay.example/relay?u=', 'generic EGRESS_RELAY_URL fallback works');
-      setEnv('EGRESS_RELAY_URL', undefined);
-      setEnv('VIDY_RELAY_URL', 'https://relay.example/?url=');
-      setEnv('VIDY_PROXY_URL', 'http://p.example:8080');
-      ok(vidyEgressMode() === 'relay', 'precedence: relay wins over proxy when both armed');
-      ok(/viaRelay = \(prefix\) => runGs\(prefix \+ encodeURIComponent\(url\.href\), true\)/.test(src), 'fetchText appends the encoded target to the relay prefix (Task 476 chain shape)');
-      ok(/assertPublicProbeEntry\(requestUrl\)/.test(src), 'entry assert guards the CONNECT host — relay prefix or target (Task 390 parity, Task 476 chain)');
-    } finally {
-      RKEYS.forEach((k, i) => setEnv(k, rsaved[i] === undefined ? undefined : rsaved[i]));
-    }
-  } finally {
-    setEnv('VIDY_PROXY_URL', saved[0]);
-    setEnv('EGRESS_PROXY_URL', saved[1]);
-  }
-}
+// ── ⑦ vidy alternate egress REMOVED Task 570 — src/nuvio/vidy.cjs deleted
+// with the source (user order, verified dead). The env-wiring assertions
+// (proxy/relay read-validate-mask + credential-safe log tags) rode the module.
 
 console.log(`\n${pass} pass / ${fail} fail`);
 process.on('exit', () => process.exit(fail ? 1 : 0));

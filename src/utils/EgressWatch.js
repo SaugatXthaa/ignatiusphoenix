@@ -14,6 +14,9 @@
 // (acermovies canary REMOVED — source removed by user request; the canary rode
 // the source's own handleInternal, so it went with it. kmmovies canary stays
 // null-guarded for its absent source per the Task 96 precedent.)
+// (vidly canary REMOVED Task 570 — the source was removed per user order after
+// production verification; the canary rode the source's handleInternal and
+// went with it, Task-89-removal precedent.)
 //
 // HARD SAFETY RULES (cacheKeeper discipline — must never degrade a request):
 //   1. ADDITIVE ONLY — touches nothing on user paths; probes go through each
@@ -42,20 +45,12 @@ import { assertPublicProbeEntry } from './guardedProbe.cjs';
 
 const IP_MS = Math.max(15_000, parseInt(process.env.EGRESS_WATCH_IP_MS, 10) || 30 * 60_000);
 const KM_MS = Math.max(30_000, parseInt(process.env.EGRESS_WATCH_KM_MS, 10) || 90 * 60_000);
-// Task 465: vidly canary — the measured Render-egress WAF-lock class (the
-// Cloudflare edge 403s every vidly.pro surface from Render while the sandbox
-// delivers; full matrix in src/nuvio/vidly.cjs). Same contract as the km
-// canary: probe through the source's PUBLIC handleInternal so a WAF lift or
-// a VIDLY_PROXY_URL heal is OBSERVED without anyone running manual rounds.
-const VL_MS = Math.max(60_000, parseInt(process.env.EGRESS_WATCH_VL_MS, 10) || 120 * 60_000);
 const FIRST_DELAY_MS = Math.max(5_000, parseInt(process.env.EGRESS_WATCH_FIRST_MS, 10) || 90_000);
 const TEST_MODE = process.env.EGRESS_WATCH_TEST === '1';
 const MEMORY_CEILING_MB = 440; // cacheKeeper parity: skip while tight on memory
 
 const KM_CANARY = 'tmdb:27205';  // Inception
 const KM_TIMEOUT_MS = 50_000;    // km's own internal race is 45s
-const VL_CANARY = 'tmdb:27205';  // Inception — the sealed-envelope SSR rows alone satisfy the canary
-const VL_TIMEOUT_MS = 50_000;    // vidly's Source race is 30s
 const MAX_CYCLES = 40;
 const MAX_IP_CHANGES = 10;
 
@@ -66,18 +61,17 @@ const state = {
   lastTickAt: 0,
   running: false,
   timer: null,
-  sources: { km: null, vl: null },
+  sources: { km: null },
   parseId: null,
   lastKmAt: 0,
-  lastVlAt: 0,
   ip: { current: null, since: 0, changes: [] },
   cycles: [],
-  stats: { ticks: 0, skippedBusy: 0, skippedMemory: 0, ipChecks: 0, ipErrors: 0, kmProbes: 0, vlProbes: 0, errors: 0 },
+  stats: { ticks: 0, skippedBusy: 0, skippedMemory: 0, ipChecks: 0, ipErrors: 0, kmProbes: 0, errors: 0 },
 };
 
 function cadence() {
-  if (!TEST_MODE) return { ip: IP_MS, km: KM_MS, vl: VL_MS, first: FIRST_DELAY_MS };
-  return { ip: 15_000, km: 30_000, vl: 45_000, first: 3_000 };
+  if (!TEST_MODE) return { ip: IP_MS, km: KM_MS, first: FIRST_DELAY_MS };
+  return { ip: 15_000, km: 30_000, first: 3_000 };
 }
 
 function log(...a) { console.log('[egresswatch]', ...a); }
@@ -148,15 +142,6 @@ async function tick() {
       log(`kmmovies probe: ${entry.km.verdict} @${entry.km.ms}ms`);
     }
 
-    // Task 465: the vidly canary rides the SAME contract — never two canary
-    // dials overlap because tick() itself is non-reentrant.
-    if (state.sources.vl && now - state.lastVlAt >= cad.vl) {
-      state.lastVlAt = now;
-      state.stats.vlProbes++;
-      entry.vl = await probeWithTimeout(state.sources.vl, makeCtx(), 'movie', VL_CANARY, VL_TIMEOUT_MS);
-      log(`vidly probe: ${entry.vl.verdict} @${entry.vl.ms}ms`);
-    }
-
     state.cycles.push(entry);
     if (state.cycles.length > MAX_CYCLES) state.cycles.shift();
     state.lastTickAt = Date.now();
@@ -185,9 +170,8 @@ export function startEgressWatch({ sources, parseId, logger } = {}) {
   state.startedAt = Date.now();
   state.parseId = parseId;
   state.sources.km = sources?.find?.(s => s.id === 'kmmovies') || null;
-  state.sources.vl = sources?.find?.(s => s.id === 'vidly') || null;
   const cad = cadence();
-  log(`started (test=${TEST_MODE}) — ip every ${cad.ip / 1000}s, kmmovies every ${cad.km / 1000}s${state.sources.km ? '' : ' (source absent)'}, vidly every ${cad.vl / 1000}s${state.sources.vl ? '' : ' (source absent)'}, first tick in ${cad.first / 1000}s`);
+  log(`started (test=${TEST_MODE}) — ip every ${cad.ip / 1000}s, kmmovies every ${cad.km / 1000}s${state.sources.km ? '' : ' (source absent)'}, first tick in ${cad.first / 1000}s`);
   state.timer = setTimeout(() => {
     tick();
     state.timer = setInterval(tick, cad.ip);
@@ -199,7 +183,6 @@ export function startEgressWatch({ sources, parseId, logger } = {}) {
 export function getEgressWatchSummary() {
   if (!state.enabled) return { enabled: false };
   const lastKm = [...state.cycles].reverse().find(c => c.km)?.km || null;
-  const lastVl = [...state.cycles].reverse().find(c => c.vl)?.vl || null;
   // run-5 security-audit fix (confirmed low egresswatch-egress-ip-health-debug-disclosure):
   // the r22 policy ('infrastructure telemetry stripped; operational booleans stay')
   // was applied to /status/data only — /health kept serving the raw shared egress IP.
@@ -212,7 +195,6 @@ export function getEgressWatchSummary() {
     ipChanges: state.ip.changes.length,
     lastTickAt: state.lastTickAt ? new Date(state.lastTickAt).toISOString() : null,
     kmmovies: lastKm ? { verdict: lastKm.verdict, ms: lastKm.ms } : null,
-    vidly: lastVl ? { verdict: lastVl.verdict, ms: lastVl.ms } : null,
   };
 }
 
@@ -230,7 +212,7 @@ export function getEgressWatchInfo() {
   };
   return {
     enabled: state.enabled, started: state.started, test: TEST_MODE,
-    cadence: cadence(), canaries: { kmmovies: KM_CANARY, vidly: VL_CANARY },
+    cadence: cadence(), canaries: { kmmovies: KM_CANARY },
     startedAt: state.startedAt ? new Date(state.startedAt).toISOString() : null,
     lastTickAt: state.lastTickAt ? new Date(state.lastTickAt).toISOString() : null,
     running: state.running,

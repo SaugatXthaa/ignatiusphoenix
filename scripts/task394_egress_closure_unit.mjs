@@ -14,7 +14,8 @@
 //     nuvio/animesdigital.cjs       — both central helpers: entry + final-hop,
 //                                     refusal → {status:-1} shape
 //     nuvio/persianstremio.cjs      — fetchJson: entry + final-hop → null
-//     nuvio/vidly.cjs               — ONE entry assert above BOTH rungs
+//     nuvio/vidly.cjs               — REMOVED Task 570 (source removed; the
+//                                       assertions below went with it)
 //                                     (refusal never falls through) + final-hop
 //                                     on each adopted response
 //     source/AnimeLover.js          — apiGet + AniList GQL + TMDB: entry + final-hop
@@ -72,10 +73,9 @@ console.log('§1 per-file guard pins');
   t('persianstremio fetchJson entry-asserts', /assertPublicProbeEntry\(url\)/.test(ps));
   t('persianstremio fetchJson final-hop-checks', /assertPublicFinalHopUrl\(res && res\.url\)/.test(ps));
 
-  const vl = read('src/nuvio/vidly.cjs');
-  t('vidly entry-assert sits ABOVE both rungs', vl.indexOf('assertPublicProbeEntry(url);') < vl.indexOf('if (plainFirst) {') && vl.indexOf('assertPublicProbeEntry(url);') > 0);
-  t('vidly plain rung final-hop-checks', /assertPublicFinalHopUrl\(r && r\.url\)/.test(vl));
-  t('vidly got rung final-hop-checks the bounded url', /assertPublicFinalHopUrl\(finalUrl\)/.test(vl));
+  // (vidly assertions REMOVED Task 570 — src/nuvio/vidly.cjs deleted with the
+  // source; the AniList resolver it shared lives in anilistResolve.cjs, which
+  // rides the SAME guardedProbe policy, asserted in the task565 suite.)
 
   for (const [f, dials] of [['src/source/AnimeLover.js', 3], ['src/source/CineLite.js', 4]]) {
     const s = read(f);

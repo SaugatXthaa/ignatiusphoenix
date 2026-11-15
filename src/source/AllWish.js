@@ -1,92 +1,84 @@
 // src/source/AllWish.js
-// all-wish.me — Animesuge/hianime clone with Laravel AJAX backend
+// allwish → anirex.to (Task 570; owner: "Allwish.me to https://anirex.to/home
+// (check its working)"). MEASURED 2026-11-15, nothing guessed:
 //
-// Flow (all JSON, no VRF/token validation needed):
-//   1. Search: GET /filter?keyword={title} → HTML cards with /watch/{slug}-{5charId}/ep-N
-//   2. Detail page: GET /watch/{slug}-{5charId} → extract data-id (numeric anime ID)
-//   3. Episode list: GET /ajax/episode/list/{animeId}
-//      Headers: X-Requested-With: XMLHttpRequest
-//      → {status:200, result:"<html>"} with <a data-ids=... data-slug=... data-sub=... data-dub=...>
-//   4. Server list: GET /ajax/server/list?servers={data-ids}
-//      Headers: X-Requested-With: XMLHttpRequest
-//      → {status:200, result:"<html>"} with .server-type[data-type=sub|dub] .server[data-link-id=...]
-//   5. Embed URL: GET /ajax/server?get={data-link-id}
-//      Headers: X-Requested-With: XMLHttpRequest
-//      → {status:200, result:{url:"https://megaplay.buzz/stream/s-1/{token}"}}
+// ── What the old lane was ────────────────────────────────────────────────────
+// all-wish.me (Animesuge clone, Laravel /ajax) is GONE — the domain 301s to
+// anirex.to which is a DIFFERENT platform (Task 569 verdict: /filter 404,
+// /ajax gone, anilist-keyed slugs — a port, not a domain swap).
 //
-// The Megaplay extractor handles resolving to direct m3u8 via getSourcesNew.
-// Both SUB and DUB streams are returned when available (data-sub/data-dub flags).
+// ── What anirex.to is (measured) ────────────────────────────────────────────
+// A SvelteKit anime catalog keyed by AniList id (slug = "{title}-{anilistId}"),
+// server-side friendly APIs (all 200 from the sandbox egress):
+//   GET /api/search?q={name}
+//     → {success, data:[{id, anilist_id, slug, title_romaji, title_english,
+//        title_native, format:"TV|MOVIE|…", episodes_count, sub_count,
+//        dub_count, …}]}
+//   GET /api/anime/{slug}/episodes?per_page=2500
+//     → {success, data:[{id, anime_id, episode_number, has_sub, has_dub,
+//        has_chinese, …}]}
+//   GET /api/v1/watch/{anilistId}/{ep}
+//     → {anime_id, episode, audio:"dual", duration_seconds,
+//        servers:[{id, player_url:"https://flixcloud.cc/e/{token}?v=2", audio}]}
+// The player hop is a flixcloud.cc embed — Cloudflare-manage-challenged for
+// DATACENTER transports (the Task-264 ReAnime terminal class — headless AND
+// got-scraping both land on "Just a moment"), but the WATCH API itself is
+// open, so the lane ships the flixcloud embed as an externalUrl-class card
+// (the VixSrc/VidLink precedent): the client's WebView/real-browser context
+// is exactly the traffic class that plays it (the site works in browsers —
+// the owner confirmed the move). audio:"dual" means the embed carries both
+// sub and dub tracks in one player.
+//
+// Flow:
+//   1. TMDB id + name/year (+ the anime gate — the catalog is anime-only)
+//   2. /api/search?q={name} → exact-normalized title match (season-qualified
+//      rungs first; AniList models sequels as separate entries)
+//   3. /api/anime/{slug}/episodes → the requested episode exists + has_sub/has_dub
+//   4. /api/v1/watch/{anilistId}/{ep} → one embed card per server (dual audio)
 
-import * as cheerio from 'cheerio';
 import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
-// Task 390 (audit-cf-run1: got-tier AllWish.js): entry+final-hop egress policy on scraper rungs
-import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
-import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
+import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
+import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 class: bounded upstream body reads
+// Task 390/394 class: entry+final-hop egress policy on every scraper rung
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
-const BASE_URL = 'https://all-wish.me';
+const BASE_URL = 'https://anirex.to';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const TIMEOUT_MS = 15000;
 
-// Normalize for fuzzy title matching
+// Normalize for fuzzy title matching (the Task-221 all-wish matcher shape).
 const normalize = (s) => (s || '').toLowerCase()
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
 
-async function fetchPage(url, referer) {
-  const { gotScraping } = await import('got-scraping');
-  let res;
+// Bounded, policy-guarded GET (JSON APIs only — the watch flow is pure JSON).
+async function apiJson(path, referer) {
   try {
-    assertPublicProbeEntry(url); // refusal → null → page unavailable (honest skip)
-    res = await gotScraping.get(url, {
+    assertPublicProbeEntry(BASE_URL + path); // refusal → null → honest skip
+    const r = await fetch(BASE_URL + path, {
       headers: {
         'User-Agent': UA,
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': 'en-US,en;q=0.9',
-        ...(referer && { Referer: referer }),
+        Accept: 'application/json,text/plain,*/*',
+        ...(referer ? { Referer: referer } : {}),
       },
-      timeout: { request: 15000 },
-      throwHttpErrors: false,
-      followRedirect: true,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    assertPublicFinalHopUrl(res && res.url);
+    assertPublicFinalHopUrl(r && r.url);
+    if (!r.ok) return null;
+    return await boundedFetchJson(r);
   } catch (e) {
-    if (e?.code === 'EGRESS_PRIVATE') return null; // refusal is FINAL — never re-dial
-    throw e;
+    if (e && String(e.code || e.message || '').startsWith('EGRESS_')) throw e; // refusal is FINAL
+    return null;
   }
-  return res.statusCode === 200 ? res.body : null;
-}
-
-async function fetchJson(url, referer) {
-  const { gotScraping } = await import('got-scraping');
-  let res;
-  try {
-    assertPublicProbeEntry(url); // refusal → null → ajax candidate skipped (honest zero)
-    res = await gotScraping.get(url, {
-      headers: {
-        'User-Agent': UA,
-        'Accept': 'application/json,text/plain,*/*',
-        'Accept-Language': 'en-US,en;q=0.9',
-        'X-Requested-With': 'XMLHttpRequest',
-        ...(referer && { Referer: referer }),
-      },
-      timeout: { request: 15000 },
-      throwHttpErrors: false,
-    });
-    assertPublicFinalHopUrl(res && res.url);
-  } catch (e) {
-    if (e?.code === 'EGRESS_PRIVATE') return null; // refusal is FINAL — never re-dial
-    throw e;
-  }
-  if (res.statusCode !== 200) return null;
-  try { return JSON.parse(res.body); } catch { return null; }
 }
 
 export class AllWish extends Source {
   constructor(fetcher) {
     super();
     this.id = 'allwish';
-    this.label = 'AllWish';
+    this.label = 'Anirex';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.ja];
     this.baseUrl = BASE_URL;
@@ -95,211 +87,136 @@ export class AllWish extends Source {
 
   async handleInternal(ctx, _type, id) {
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
-    const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
+    const [name] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
 
-    const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
+    const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : '');
 
-    // Step 1: Search for the anime
-    const watchSlug = await this.findAnime(name);
-    if (!watchSlug) return [];
-
-    // Step 2: Fetch detail page to get the numeric anime ID
-    const detailUrl = new URL(watchSlug, BASE_URL);
-    const detailHtml = await fetchPage(detailUrl.href, `${BASE_URL}/`);
-    if (!detailHtml) return [];
-
-    const $detail = cheerio.load(detailHtml);
-    const animeId = $detail('.favourite[data-id]').attr('data-id') ||
-      $detail('[data-id]').first().attr('data-id');
-    if (!animeId) return [];
-
-    // Step 3: Fetch episode list via AJAX (no vrf needed — all-wish doesn't validate it)
-    const epListUrl = `${BASE_URL}/ajax/episode/list/${animeId}`;
-    const epData = await fetchJson(epListUrl, detailUrl.href);
-    if (!epData || epData.status !== 200 || !epData.result) return [];
-
-    // Step 4: Find the right episode's data-ids + sub/dub availability
-    const targetEp = tmdbId.season ? (tmdbId.episode || 1) : 1;
-    const episode = this.findEpisodeInHtml(epData.result, targetEp);
-    if (!episode) return [];
-
-    // Step 5: Fetch server list for this episode
-    // Send data-ids RAW (not URL-encoded) — all-wish's jQuery sends it raw
-    const serverListUrl = `${BASE_URL}/ajax/server/list?servers=${episode.ids}`;
-    const slData = await fetchJson(serverListUrl, `${detailUrl.href}/ep-${targetEp}`);
-    if (!slData || slData.status !== 200 || !slData.result) return [];
-
-    // Step 6: Parse server groups (sub/dub) and resolve each link-id
-    const servers = this.parseServers(slData.result);
-    if (servers.length === 0) return [];
-
-    // Step 7: Resolve embed URLs — prefer sub then dub, dedupe by server name
-    const results = [];
-    const seenUrls = new Set();
-    const seenLabels = new Set();
-
-    // Group by type and dedupe by server name within each type
-    const dedupedServers = [];
-    for (const type of ['sub', 'dub']) {
-      // Only include if the episode has this language (data-sub/data-dub flags)
-      const hasLang = type === 'sub' ? episode.hasSub : episode.hasDub;
-      if (!hasLang && !servers.some(s => s.type === type)) continue;
-
-      const byType = servers.filter(s => s.type === type);
-      const seenNames = new Set();
-      for (const s of byType) {
-        if (seenNames.has(s.name)) continue;
-        seenNames.add(s.name);
-        dedupedServers.push(s);
-        if (dedupedServers.filter(x => x.type === type).length >= 2) break;
+    // Anime gate — anirex indexes anime only (AniList catalog). Without it a
+    // live-action title can false-match a name lookalike (the catalog also
+    // carries live-action-adjacent entries like compilation movies).
+    const mediaType = tmdbId.season ? 'tv' : 'movie';
+    let isAnime = false;
+    try {
+      const url = `https://api.themoviedb.org/3/${mediaType}/${tmdbId.id}?api_key=${TMDB_PRIMARY}&language=en-US`;
+      assertPublicProbeEntry(url);
+      const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      assertPublicFinalHopUrl(r && r.url);
+      if (r.ok) {
+        const meta = await boundedFetchJson(r);
+        isAnime = Boolean(meta) && (meta.original_language === 'ja' ||
+          (meta.genres || []).some((g) => g.id === 16));
       }
+    } catch { /* best effort — a failed TMDB gate zeroes honestly below */ }
+    if (!isAnime) {
+      console.log(`[allwish] tmdb ${tmdbId.id} not anime — honest zero`);
+      return [];
     }
 
-    for (const server of dedupedServers) {
-      const embedUrl = await this.resolveEmbedUrl(server.linkId, `${detailUrl.href}/ep-${targetEp}`);
-      if (!embedUrl) continue;
-      if (seenUrls.has(embedUrl)) continue;
-      seenUrls.add(embedUrl);
+    // Step 1: search (season-qualified rungs first — AniList sequels are
+    // separate entries, e.g. Solo Leveling S2 = anilist 176496; then a
+    // token-truncation ladder on the base name). MEASURED 2026-11-15: anirex's
+    // search engine rejects punctuated multi-token phrases — q="Frieren:
+    // Beyond Journey's End" → 0 rows while q="Frieren" → 6 rows — and season
+    // rungs only answer in the site's own vocabulary ("Solo Leveling Season
+    // 2" → the S2 row). The ladder only widens the net; the matcher below
+    // still guards identity exactly.
+    const season = tmdbId.season || 0;
+    const queries = [];
+    if (season > 1) queries.push(`${name} Season ${season}`, `${name} Season ${String(season).padStart(2, '0')}`);
+    queries.push(name);
+    const tokens = String(name || '').replace(/[^\w\s]/g, ' ').split(/\s+/).filter(Boolean);
+    for (let n = tokens.length - 1; n >= 1; n--) queries.push(tokens.slice(0, n).join(' '));
 
-      const audioLabel = server.type === 'dub' ? 'Dub' : 'Sub';
-      const countryCodes = server.type === 'dub'
-        ? [CountryCode.multi, CountryCode.en]
-        : [CountryCode.multi, CountryCode.ja];
+    const nameNorm = normalize(name);
+    // Season-aware matcher (Task-447 wrong-season class — the same law the
+    // AnimeLover port carries). S≥2 anchors to the RUNG in either measured
+    // catalog shape — "…Season N" (Frieren S2 title_english) or "…Nnd Season"
+    // (Jujutsu Kaisen S2 title_english "2nd Season") — as exact equality or a
+    // digit-guarded prefix ("Solo Leveling Season 2 -Arise from the Shadow-"
+    // prefixes "…Season 2"; a "-Season 20" must not). Rows whose slug carries
+    // the season marker but whose titles omit it are accepted only with a
+    // base-name identity prefix on a title. The base entry NEVER wins an S≥2
+    // round (honest zero instead of a wrong season). S1 keeps exact equality.
+    const ordinal = `${season}${season === 1 ? 'st' : season === 2 ? 'nd' : season === 3 ? 'rd' : 'th'}`;
+    const rungs = season > 1
+      ? [normalize(`${name} season ${season}`), normalize(`${name} ${ordinal} season`)]
+      : [];
+    // Measured slug shapes: "…-season-2-…" (Solo Leveling S2, AoT S2) and
+    // "…-2nd-season-…" (Frieren S2, JJK S2). Both boundary-guarded so season
+    // 2 never matches a "-season-21-" or "-12nd-season-" slug.
+    const slugSeason2 = new RegExp(`-season-${season}(?:-|$)`);
+    const slugOrdinal2 = new RegExp(`-${season}(?:nd|rd|th)-season(?:-|$)`);
+    let hit = null;
+    for (const q of queries) {
+      const data = await apiJson(`/api/search?q=${encodeURIComponent(q)}`, `${BASE_URL}/home`);
+      const rows = Array.isArray(data?.data) ? data.data : [];
+      // exact normalized match on any title field; format must agree with the
+      // request (TV vs MOVIE) — MOVIE format also matches a series episode of
+      // a single-episode special, so keep it permissive on the series side.
+      const wantFormat = mediaType === 'movie' ? 'MOVIE' : null;
+      for (const row of rows) {
+        if (!row?.anilist_id || !row?.slug) continue;
+        if (wantFormat && String(row.format || '').toUpperCase() !== wantFormat) continue;
+        const titles = [row.title_english, row.title_romaji, row.title_native].map((t) => normalize(t));
+        if (season > 1) {
+          const onRung = titles.some((t) => rungs.some((rg) =>
+            t === rg || (t.startsWith(rg) && !/^\d/.test(t.slice(rg.length)))));
+          const onSlug = (slugSeason2.test(String(row.slug)) || slugOrdinal2.test(String(row.slug)))
+            && titles.some((t) => t.startsWith(nameNorm));
+          if (!onRung && !onSlug) continue;
+        } else if (!titles.some((t) => t === nameNorm)) continue;
+        hit = row; break;
+      }
+      if (hit) break;
+    }
+    if (!hit) {
+      console.log(`[allwish] no anirex match for "${name}" — honest zero`);
+      return [];
+    }
 
-      const labelKey = `${audioLabel}_${server.name}`;
-      if (seenLabels.has(labelKey)) continue;
-      seenLabels.add(labelKey);
+    // Step 2: episode existence + language flags
+    const epTarget = tmdbId.season ? (tmdbId.episode || 1) : 1;
+    const eps = await apiJson(`/api/anime/${hit.slug}/episodes?per_page=2500`, `${BASE_URL}/anime/${hit.slug}`);
+    const epRows = Array.isArray(eps?.data) ? eps.data : [];
+    const epRow = epRows.find((e) => Number(e?.episode_number) === epTarget);
+    if (!epRow) {
+      console.log(`[allwish] ${title} ep ${epTarget} not on anirex (${epRows.length} eps) — honest zero`);
+      return [];
+    }
+    if (epRow.has_sub === false && epRow.has_dub === false && epRow.has_chinese === false) {
+      console.log(`[allwish] ${title} ep ${epTarget} has no playable audio flags — honest zero`);
+      return [];
+    }
 
+    // Step 3: watch API → flixcloud embed cards (audio:"dual" = sub+dub in one)
+    const watch = await apiJson(`/api/v1/watch/${hit.anilist_id}/${epTarget}`, `${BASE_URL}/watch/${hit.slug}/${epTarget}`);
+    const servers = Array.isArray(watch?.servers) ? watch.servers : [];
+    if (!servers.length) {
+      console.log(`[allwish] ${title} ep ${epTarget} — watch API returned no servers (honest zero)`);
+      return [];
+    }
+
+    const results = [];
+    const seen = new Set();
+    for (const srv of servers.slice(0, 3)) {
+      const playerUrl = String(srv?.player_url || '');
+      if (!/^https:\/\//.test(playerUrl) || seen.has(playerUrl)) continue;
+      seen.add(playerUrl);
+      const audio = String(srv?.audio || watch?.audio || 'dual').toLowerCase();
+      const audioLabel = audio.includes('dub') && !audio.includes('dual') ? 'Dub' : audio.includes('sub') && !audio.includes('dual') ? 'Sub' : 'Sub+Dub';
+      const host = (() => { try { return new URL(playerUrl).host; } catch { return 'embed'; } })();
       results.push({
-        url: new URL(embedUrl),
+        url: new URL(playerUrl),
         meta: {
-          countryCodes,
-          title: `${title} (${audioLabel} · ${server.name})`,
+          countryCodes: audioLabel === 'Dub' ? [CountryCode.multi, CountryCode.en] : [CountryCode.multi, CountryCode.ja],
+          title: `${title} (Anirex · ${audioLabel} · ${host})`,
           sourceId: this.id,
           sourceLabel: this.label,
         },
       });
     }
 
+    console.log(`[allwish] ${title} → ${results.length} card(s) (anirex anilist ${hit.anilist_id}, ep ${epTarget})`);
     return results;
-  }
-
-  // Search all-wish by name and return the best matching /watch/{slug} URL
-  async findAnime(name) {
-    const queries = [
-      name,
-      name.normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
-      name.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim(),
-    ].filter((q, i, arr) => q && arr.indexOf(q) === i);
-
-    const nameNorm = normalize(name);
-
-    for (const query of queries) {
-      const searchUrl = `${BASE_URL}/filter?keyword=${encodeURIComponent(query)}`;
-      const html = await fetchPage(searchUrl, `${BASE_URL}/`);
-      if (!html) continue;
-
-      const $ = cheerio.load(html);
-
-      let bestMatch = null;
-      let bestScore = 0;
-
-      $('div.item').each((_i, el) => {
-        if (bestScore >= 100) return;
-        const $a = $(el).find('a.poster').first();
-        const $name = $(el).find('.name a').first();
-        const href = $a.attr('href') || $name.attr('href');
-        if (!href) return;
-
-        const titleText = ($name.text() || '').trim();
-        const jpText = $name.attr('data-jp') || '';
-        const tNorm = normalize(titleText);
-        const jpNorm = normalize(jpText);
-
-        if (!tNorm && !jpNorm) return;
-
-        let score = 0;
-        if (tNorm === nameNorm || jpNorm === nameNorm) score = 100;
-        else if (tNorm.includes(nameNorm) || nameNorm.includes(tNorm)) {
-          score = Math.min(tNorm.length, nameNorm.length) / Math.max(tNorm.length, nameNorm.length) * 90;
-        } else if (jpNorm && (jpNorm.includes(nameNorm) || nameNorm.includes(jpNorm))) {
-          score = Math.min(jpNorm.length, nameNorm.length) / Math.max(jpNorm.length, nameNorm.length) * 90;
-        }
-
-        if (score > bestScore) {
-          bestScore = score;
-          // Strip /ep-N suffix → detail page URL
-          bestMatch = href.replace(/\/ep-\d+\/?$/, '');
-        }
-      });
-
-      if (bestMatch && bestScore >= 60) return bestMatch;
-    }
-
-    return null;
-  }
-
-  // Find episode data-ids + sub/dub flags in the AJAX-returned HTML
-  findEpisodeInHtml(html, episodeNum) {
-    const $ = cheerio.load(html);
-    let result = null;
-
-    $('a[data-ids]').each((_i, el) => {
-      if (result) return;
-      const num = parseInt($(el).attr('data-slug') || '0', 10);
-      const textNum = parseInt($(el).text().trim(), 10);
-      if (num === episodeNum || textNum === episodeNum) {
-        result = {
-          num: num || textNum,
-          slug: $(el).attr('data-slug') || String(episodeNum),
-          ids: $(el).attr('data-ids'),
-          hasSub: $(el).attr('data-sub') === '1',
-          hasDub: $(el).attr('data-dub') === '1',
-        };
-      }
-    });
-
-    // Fallback: first episode (for movies)
-    if (!result) {
-      const first = $('a[data-ids]').first();
-      if (first.length) {
-        result = {
-          num: parseInt(first.attr('data-slug') || '1', 10),
-          slug: first.attr('data-slug') || '1',
-          ids: first.attr('data-ids'),
-          hasSub: first.attr('data-sub') === '1',
-          hasDub: first.attr('data-dub') === '1',
-        };
-      }
-    }
-
-    return result;
-  }
-
-  // Parse server groups from the AJAX-returned HTML
-  parseServers(html) {
-    const $ = cheerio.load(html);
-    const servers = [];
-
-    $('.server-type, .type').each((_i, typeEl) => {
-      const type = $(typeEl).attr('data-type') || 'sub';
-      $(typeEl).find('.server, li').each((_j, li) => {
-        const linkId = $(li).attr('data-link-id');
-        const name = $(li).text().trim();
-        if (linkId && name) {
-          servers.push({ type, name, linkId });
-        }
-      });
-    });
-
-    return servers;
-  }
-
-  // Resolve a link-id to an embed URL via the ajax/server endpoint
-  async resolveEmbedUrl(linkId, referer) {
-    const url = `${BASE_URL}/ajax/server?get=${encodeURIComponent(linkId)}`;
-    const data = await fetchJson(url, referer);
-    if (!data || data.status !== 200 || !data.result?.url) return null;
-    return data.result.url;
   }
 }

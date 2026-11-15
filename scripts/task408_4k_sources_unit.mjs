@@ -38,7 +38,9 @@ function t(name, ok, got) {
   // Task 489 re-pin 32→33: antarctica joined the light batch (pixeldrain
   // direct-file lanes — one index read + ≤2 list calls, the lightest source
   // in the registry; zero merged-round deliveries measured before promotion).
-  t('wave-0 roster: 33 members (post antarctica wave-0 promotion)', ids.length === 33, ids.length);
+  // Task 570 re-pin 33→32: 'cineby' REMOVED from the wave list with the
+  // source (owner order, verified dead — filmu API 301s to vidly.pro).
+  t('wave-0 roster: 32 members (Task 570 removal wave)', ids.length === 32, ids.length);
   // Task 410: movieshuntv2 REVIVED into the measured 4K group (position 16).
   t('wave-0: movieshuntv2 revived', ids.includes('movieshuntv2'), ids.join(','));
   // Task 497 re-pin: atlantic PROMOTED to the first-6 start batch (queueMs
@@ -182,18 +184,21 @@ try {
     // is 79 since that session; this suite's Task-459-era 80-pin was never
     // re-aimed (dropped silently from the floor listings) and failed
     // IDENTICALLY on pristine HEAD before this re-pin.
-    t('health: 83 sources (anivibe joined Task 565)', (health.sources || []).length === 83, (health.sources || []).length);
+    // Task 570 re-pin 83→79: 'vidly' + 'vidy' + 'cineby' + 'hdfilme' REMOVED
+    // per the owner's explicit order after production verification (all four
+    // measured dead — Task-569/570 evidence trails). No source added.
+    t('health: 79 sources (Task 570 removal wave)', (health.sources || []).length === 79, (health.sources || []).length);
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
     t('health: animesalt in boot roster (Task 446)', (health.sources || []).includes('animesalt'), 'roster');
     t('health: gotaku in boot roster (Task 448)', (health.sources || []).includes('gotaku'), 'roster');
-    t('health: vidly in boot roster (Task 452)', (health.sources || []).includes('vidly'), 'roster');
+    t('health: removed sources absent (Task 570)', ['vidly', 'vidy', 'cineby', 'hdfilme'].every((id) => !(health.sources || []).includes(id)), 'roster');
     t('health: anivibe in boot roster (Task 565)', (health.sources || []).includes('anivibe'), 'roster');
     t('health: nekowatch in boot roster (Task 459 restore)', (health.sources || []).includes('nekowatch'), 'roster');
 
     const sj = await (await fetch(`${BASE}/sources.json`)).json();
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
-    t('/sources.json: 83 rows (anivibe row auto-synced Task 565)', arr.length === 83, arr.length);
+    t('/sources.json: 79 rows (Task 570 removal wave)', arr.length === 79, arr.length);
     const anv = arr.find((s) => s.id === 'anivibe');
     t('/sources.json: anivibe row present (Task 565)', !!anv, 'row');
     const antx = arr.find((s) => s.id === 'antarctica');

@@ -67,10 +67,9 @@ const SOURCE_TAGS = {
   // vidking REMOVED Task 148 — www.vidking.net DNS A-records empty globally
   // (check-host.net multi-location evidence); source shipped dead embeds.
   'vidsrcsbs':      ['HLS', '1080p', 'Mainstream'],
-  // Task 248 — vidy.st city servers (miami/boise 4K ffprobe-verified)
-  'vidy':           ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime'],
-  // Task 452 — vidly.pro sealed multi-server aggregator (7+6 servers measured)
-  'vidly':          ['HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime'],
+  // (vidy + vidly tags REMOVED Task 570 — sources removed per user order after
+  //  production verification: vidy's city-server API IP-gates the Render
+  //  egress; vidly.pro 403s every surface from Render (Task 465/569).)
   // Task 565 — AniVibe (anivibe.me): anime sub+dub server-discovery API
   // (1080p masters TS-verified; referer-gated lanes through /proxy)
   'anivibe':        ['HLS', '1080p', 'Multi-Server', 'Subtitles', 'Anime', 'Dub'],
@@ -82,7 +81,8 @@ const SOURCE_TAGS = {
   'watchseries':    ['HLS', '1080p', 'Series', 'Classic TV'],
   'necro':          ['HLS', '1080p', 'Multi-Source', 'Anime'],
   'videasy':        ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles'],
-  'cineby':         ['HLS', '4K', '1080p', 'Multi-Server', 'Anime'],
+  // (cineby tags REMOVED Task 570 — source removed per user order: filmu
+  //  API 301s to vidly.pro, CF-hostile to Render (Task 569 measurement).)
   'vixsrc':         ['HLS', '1080p', 'Regional'],
   'vidzee':         ['HLS', '1080p', 'Multi-Server', 'Subtitles'],
   'streamxtv':      ['HLS', '4K', '1080p', 'Multi-Provider', 'Anime'],
@@ -113,7 +113,7 @@ const SOURCE_TAGS = {
   'animesdigital':  ['Anime', 'Series Only', 'Dub'],
   'itachi':         ['Anime', 'HLS', 'Dub'],
   // (reanime tags REMOVED Task 264 — source removed: CF egress gate.)
-  'allwish':        ['Anime', 'HLS', 'Subtitles'],
+  'allwish':        ['Anime', 'Sub+Dub', 'Embed'],
   'nikastream':     ['Anime', '4K', 'HLS', 'Subtitles', 'Dub'],
   // Task 222 — cinelite.wtf embed chain (vidnest direct HLS + megaplay)
   'cinelite':       ['Anime', '1080p', 'HLS', 'Subtitles', 'Dub'],

@@ -263,11 +263,12 @@ const ONEPACE_PROBES = [
 // 0/4, nekowatch 0/4, toonworld4all 0/4 (their anime titles delivered:
 // animesalt Frieren+Demon Hunter, gotaku Frieren+Demon Hunter+Suzume,
 // toonworld4all Frieren+Demon Hunter). The general aggregators that merely
-// carry an anime LANE (dexter, nexa, vidly, vidy, tenies, cinecat, castle,
+// carry an anime LANE (dexter, nexa, tenies, cinecat, castle,
 // onetouchtv) are deliberately NOT here — their general lanes are their
 // primary delivery and the mixed Task-316 basket is the honest probe for
 // them (the Task-416 asiantv / Task-490 OnePace pool-class precedent:
-// per-class pools for per-class catalogs).
+// per-class pools for per-class catalogs). (vidly/vidy REMOVED Task 570 —
+// sources removed per user order; they rode the mixed basket too.)
 const ANIME_STATUS_SOURCE_IDS = new Set([
   'animesalt',   // Task 446 — animesalt.cx (anime/toon, Torofilm stack)
   'anisnatch',   // Task 120 — anisnatch.top (anime-only site, own header)

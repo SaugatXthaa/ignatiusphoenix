@@ -64,21 +64,21 @@
 'use strict';
 
 const { assertPublicProbeEntry, assertPublicFinalHopUrl, guardedProbeFetch, boundedProbeText } = require('../utils/guardedProbe.cjs');
-// Task 565: the AniList mapping rides vidly's exported resolver for the
+// Task 565: the AniList mapping rides the shared exported resolver for the
 // S1/movie case (one conservative matcher, one cache). Season ≥ 2 rounds
 // take the local season-qualified resolver below — MEASURED: vidly's
-// exported matcher anchors the exact-title check to the BASE title
-// (wantT = normalizeTitle(title)), so its own S≥2 rungs can never match and
-// the base entry wins ("Attack on Titan" S2 → 16498/S1, measured live via
+// exported matcher anchored the exact-title check to the BASE title
+// (wantT = normalizeTitle(title)), so its own S≥2 rungs could never match and
+// the base entry won ("Attack on Titan" S2 → 16498/S1, measured live via
 // resolveAnilistId('Attack on Titan', 2, 1) → 16498 in a fresh process).
 // megua keys on the season's OWN AniList entry (AoT S2 = 20958 measured),
 // so a base-entry answer would light the WRONG SEASON — the Task-447 class.
 // The local resolver anchors the exact-title check to the RUNG and NEVER
 // falls back to a base-entry id for a season round (honest zero instead of
-// a wrong show). vidly itself is untouched (zero blast radius on the owner's
-// existing source); the finding is recorded for its maintainer in the
-// worklog.
-const { resolveAnilistId } = require('./vidly.cjs');
+// a wrong show). Task 570: vidly.cjs was deleted with the vidly source
+// (user order, measured dead) — the resolver now lives verbatim in
+// src/nuvio/anilistResolve.cjs (same query, matcher, caches; zero drift).
+const { resolveAnilistId } = require('./anilistResolve.cjs');
 
 const MEGUA_LIB = 'https://lib.meguanime.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';

@@ -1,4 +1,5 @@
-// Task 476 unit floor — wyzie valid/invalid verdicts + vidy builtin-relay law
+// Task 476 unit floor — wyzie valid/invalid verdicts (the vidy builtin-relay
+// law section was removed Task 570 with the vidy source)
 // + the configure-UI speed pins. Pure units + source pins: no network.
 import assert from 'assert';
 import { createRequire } from 'module';
@@ -97,65 +98,9 @@ await t('T476-W7 (Task 534 re-aim) /api/subtitles/test-keys route probes a key o
   assert.ok(/results\[p\.id\] = key \? await testSubKey/.test(src), 'route: key ⇒ probe, empty ⇒ No key provided');
 });
 
-// ── ③ vidy builtin-relay law ────────────────────────────────────────────────
-const vidy = require(join(ROOT, 'src/nuvio/vidy.cjs'));
-const P = vidy._proxyInternals;
-await t('T476-V1 isCfBlockResponse discriminates the CF block page from API verdicts', () => {
-  const cf = '<!DOCTYPE html>\n<!--[if lt IE 7]> <html class="no-js ie6 oldie" lang="en-US"> <![endif]-->\n<body> cloudflare ';
-  assert.equal(P.isCfBlockResponse(403, cf), true, 'CF block page detected');
-  assert.equal(P.isCfBlockResponse(403, '{"error":"No streams available"}'), false, 'API JSON 403 is NOT a block');
-  assert.equal(P.isCfBlockResponse(401, cf), false, '401 never a block');
-  assert.equal(P.isCfBlockResponse(200, cf), false, '200 never a block');
-  assert.equal(P.isCfBlockResponse(403, ''), false, 'empty body never a block');
-});
-await t('T476-V2 builtin relay prefix + state', () => {
-  assert.equal(P.vidyRelayState().builtinPrefix, 'https://cors.eu.org/');
-  assert.ok(P.vidyRelayState().preferredForMs >= 0);
-});
-await t('T476-V3 env relay keeps absolute precedence (operator law from 416c)', () => {
-  process.env.VIDY_RELAY_URL = 'https://relay.example/';
-  const p = P.vidyRelayPrefix();
-  delete process.env.VIDY_RELAY_URL;
-  assert.equal(p, 'https://relay.example/');
-});
-await t('T476-V4 fetchText chain: direct first, CF block flips to the builtin relay (got rung)', async () => {
-  // Simulate: got-scraping answers CF-block on the direct call, seed JSON on
-  // the relayed call. The chain must return the relayed verdict and arm the
-  // 10-min preference; the NEXT call goes relay-first (direct hop skipped).
-  const calls = [];
-  const realGet = Object.getOwnPropertyDescriptor(P, 'fetchText');
-  // Monkey-patch the module's got rung through the exported fetchText contract:
-  // easiest honest route — patch global got-scraping loader is NOT exported, so
-  // pin the LAW on the source text instead + drive the state machine below.
-  const src = readFileSync(join(ROOT, 'src/nuvio/vidy.cjs'), 'utf8');
-  assert.ok(/if \(Date\.now\(\) >= relayPreferredUntil\)/.test(src), 'relay-first window law present');
-  assert.ok(/isCfBlockResponse\(direct\.status, direct\.body\)/.test(src), 'block-page-only flip present');
-  assert.ok(/relayPreferredUntil = Date\.now\(\) \+ RELAY_RECHECK_MS/.test(src), '10-min re-probe present');
-  assert.ok(/envRelay\) return viaRelay\(envRelay\)/.test(src), 'env relay absolute precedence');
-  assert.ok(realGet && typeof P.fetchText === 'function');
-  void calls;
-});
-await t('T476-V5 movy census: dallas + nashville wired; chicago/oakland (measured dead) stay out', () => {
-  assert.ok(P.EXTENDED_CITIES.includes('dallas'), 'dallas in extended wave');
-  assert.ok(P.EXTENDED_CITIES.includes('nashville'), 'nashville in extended wave');
-  assert.ok(!P.EXTENDED_CITIES.includes('chicago'), 'chicago measured 401 — not added');
-  assert.ok(!P.EXTENDED_CITIES.includes('oakland'), 'oakland measured 500 — not added');
-  assert.ok(P.PRIMARY_CITIES.includes('miami') && P.PRIMARY_CITIES.includes('boise'), '4K primaries intact');
-});
-await t('T476-V6 zero-fallback law: primary-empty sweeps one bonus batch', () => {
-  const src = readFileSync(join(ROOT, 'src/nuvio/vidy.cjs'), 'utf8');
-  assert.ok(/const zeroFallback = primaryRows\.length === 0 && results\.length === 0 && !isRateLimited\(\)/.test(src));
-  assert.ok(/EXTENDED_CITIES\.slice\(0, BATCH_SIZE\)/.test(src), 'one batch cap (throttle protection kept)');
-});
-await t('T476-V7 decrypt law intact (the cipher was NOT touched)', async () => {
-  // Reproduce a known payload deterministically: schedule + keystream + magic.
-  const sched = vidyDecryptPoke('59797417.ROlvtGbXR1L0ktDucFOdLm', 272);
-  assert.ok(sched === true || sched === false);
-  function vidyDecryptPoke(seed, mid) {
-    // light smoke: decrypt of a tampered body must throw the honest error
-    try { vidy.vidyDecrypt(Buffer.from('AAAA'), seed, mid); return false; } catch { return true; }
-  }
-});
+// ── ③ vidy builtin-relay law REMOVED Task 570 — src/nuvio/vidy.cjs deleted
+// with the source (user order, verified dead); the V1-V7 assertions rode
+// the module. The cf-block/relay machinery lives only in git history.
 
 // ── ④ configure-UI pins ─────────────────────────────────────────────────────
 await t('T476-U1 (Task 534 re-aim) configure.js: the wyzie empty-box laws are RETIRED — one chip law for all five', () => {

@@ -18,7 +18,8 @@ done
 if [ "$UP" != "1" ]; then echo "FAIL server boot"; tail -20 "$LOG"; kill $SRV 2>/dev/null; exit 1; fi
 echo "server up"
 
-URL1="http://127.0.0.1:7331/stream/movie/tt0371746.json?source_vidly=on"
+# (source_vidly probe removed Task 570 with the source — vidlink2 rides in its slot)
+URL1="http://127.0.0.1:7331/stream/movie/tt0371746.json?source_vidlink2=on"
 URL2="http://127.0.0.1:7331/stream/movie/tt0371746.json?source_moviebox=on"
 
 T0=$(date +%s%3N)
