@@ -1,6 +1,20 @@
 // src/source/KDramaIn.js
 // k-drama.in — KatDrama's own TMDB-keyed drama/anime/movie site. Task 571.
 //
+// Task 575 (user: "rename this k-drama.in to kdrama only, make sure never
+// show domain names to sources selection list and provider list in
+// configuration ui"): the DISPLAY label is 'kdrama' — no TLD in any UI
+// surface (provider cards, per-source caps, status rows, manifest
+// descriptor). The upstream baseUrl stays https://k-drama.in (wire-only).
+// Same task: instance tags now carry 'Anime' so the status section's
+// monitor rides the Task-316 MIXED basket (5 general + 3 anime probes) —
+// the site carries anime (Frieren S2E1 + Solo Leveling delivery-proven in
+// the Task-571 lane) and the status row must test that lane, not only the
+// mainstream probes. Blast radius measured: SourceMonitor.basketFor is the
+// only reader of source.tags (SourceMonitor.js:307); /sources.json keeps
+// the curated addonConfig.SOURCE_TAGS precedence, so the UI chips are
+// byte-identical.
+//
 // The lane rides the site's server grid (see src/nuvio/kdramain.cjs for the
 // full measured evidence log): the VidSync shard family (the NEW resolvable
 // provider the site embeds) + the FrameX API the site's framextv server
@@ -54,8 +68,12 @@ export class KDramaIn extends Source {
   constructor(fetcher) {
     super();
     this.id = 'kdramain';
-    this.label = 'k-drama.in';
+    this.label = 'kdrama'; // Task 575 — domain-free display label (was 'k-drama.in')
     this.contentTypes = ['movie', 'series'];
+    // Task 575: mirrors the curated SOURCE_TAGS set so the status monitor's
+    // basketFor() sees 'Anime' → the mixed basket (5 general + 3 anime
+    // probes). Only SourceMonitor reads instance tags; UI chips keep the
+    // curated SOURCE_TAGS precedence (byte-identical render).
     // Site profile: the catalog is K/C/J-dramas + anime + their movies.
     // Per-card codes come from the response's real audioTracks (authoritative
     // — buildStreamResults overrides these defaults when audioTracks exist);
@@ -71,6 +89,7 @@ export class KDramaIn extends Source {
     // CDNs measured 200 with no headers) route direct; any headered row rides
     // the meta the scraper attaches.
     this.usesNuvioExtractor = true;
+    this.tags = ['HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Drama', 'Anime'];
   }
 
   async handleInternal(ctx, _type, id) {
@@ -103,12 +122,12 @@ export class KDramaIn extends Source {
       // 720p]") — the per-audio server IS the site's grid; keep it whole.
       const label = String(s.label || '').replace(/[\[\]]/g, '').replace(/\s+/g, ' ').trim() || 'Server';
       const qualityLabel = height ? `${height}p` : (s.quality || 'Auto');
-      const displayTitle = `[k-drama.in ${label}]`;
+      const displayTitle = `[kdrama ${label}]`; // Task 575: domain-free card head
       return {
         url: s.url,
         quality: qualityLabel,
         title: displayTitle,
-        name: `k-drama.in - ${label}`,
+        name: `kdrama - ${label}`, // Task 575: was 'k-drama.in - …'
         headers: s.headers,
         audioTracks: s.audioTracks,
         subtitles: s.subtitles,

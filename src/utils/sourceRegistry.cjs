@@ -115,6 +115,24 @@ const GATED_SOURCE_HOSTS = new Set();
 // instance-declared tags (this map) → derived-from-contentTypes fallback.
 const SOURCE_INSTANCE_TAGS = new Map();
 
+// ── Display-label domain law (Task 575) ─────────────────────────────────────
+// user: "make sure never show domain names to sources selection list and
+// provider list in configuration ui". A source label that IS a bare domain
+// ('k-drama.in' class) must never render as one in ANY UI surface the label
+// feeds: the configure UI's provider cards (/sources.json), the per-source
+// caps list, the status rows (/api/status records) and the native manifest
+// descriptor titles (src/index.js manifestConfigArray). The display label
+// strips every dot-suffix group ('anisnatch.cz' → 'anisnatch',
+// 'k-drama.in' → 'k-drama'); baseUrl/upstream hostnames are untouched
+// (wire-only rename). Labels without a dotted-host shape pass through
+// byte-identical ('Moflix', '2Peckle', 'Castle [Hindi]' — never mangled).
+const BARE_HOST_RE = /^[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)+$/i;
+function sanitizeDisplayLabel(label) {
+  const s = String(label || '').trim();
+  if (!BARE_HOST_RE.test(s)) return s;
+  return s.replace(/\.[a-z0-9-]+/g, '');
+}
+
 function registerSourceCapabilities(source) {
   if (!source || !source.id) return;
   if (source.usesNuvioExtractor === true) NUVIO_ROUTED_SOURCE_IDS.add(source.id);
@@ -245,6 +263,7 @@ module.exports = {
   isGatedSourceHost,
   instanceTagsFor,
   deriveTagsFor,
+  sanitizeDisplayLabel,
   SOURCE_ADDED_AT,
   newSourcesForSnapshot,
 };

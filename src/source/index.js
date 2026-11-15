@@ -651,6 +651,17 @@ export const createSources = (fetcher) => {
     new KDramaIn(fetcher),
   ].filter(source => !disabledSources.includes(source.id));
 
+  // Task 575 (user: "make sure never show domain names to sources selection
+  // list and provider list in configuration ui"): the display-label domain
+  // law runs at BOOT, before any observer — /sources.json (provider cards),
+  // the manifest descriptor titles, /api/status records — so a source whose
+  // label is a bare domain ('k-drama.in' class) can never render one in any
+  // UI surface. Wire bases (baseUrl/upstream hostnames) are untouched.
+  for (const s of sources) {
+    const clean = registry.sanitizeDisplayLabel(s.label);
+    if (clean && clean !== s.label) s.label = clean;
+  }
+
   // Task 110: auto-sync — every source's declared capabilities (Nuvio
   // routing, anime-only, gated hosts, tags) land in the shared registry
   // BEFORE any request/status/manifest can observe the sets. Adding or
