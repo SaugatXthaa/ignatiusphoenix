@@ -350,11 +350,28 @@ async function seriesBySlug(slug, episodeForCheck = null, reqCtx = null) {
   // Task 569b: when the page carries NO slug-related votes (the rebranded
   // series pages AJAX their own rows away), bridge to the page's own
   // /category/ page and vote there under the base+season gate.
+  // Task 572 (measured 2026-11-15, prod + sandbox): the rebranded series
+  // page now ships its OWN episode rows server-side again — but the row
+  // prefix carries the ARC NAME, not the series slug (measured Solo
+  // Leveling S2: series/solo-leveling-season-2-gogoanime-online/ votes
+  // solo-leveling-season-2-arise-from-the-shadow ×5 vs 1-vote sidebar
+  // singles, and the page emits NO solo-leveling /category/ link anymore,
+  // so the 569b bridge has nothing to bridge). Slug startsWith can never
+  // relate the arc prefix, so the correct own prefix was rejected as a
+  // "generic shell". FIX: the relation gate now also accepts a voted
+  // prefix that passes the SAME base+season law the bridge votes must pass
+  // (prefixMatchesRequest — base-name prefix + matching season marker,
+  // wrong-season always rejects). The generic-shell guard survives: a
+  // trending sidebar row of a DIFFERENT show fails the base-name prefix,
+  // and the episode-page existence check stays the ground truth behind
+  // this gate.
   const sN = normalize(finalSlug);
+  const ctxCanRelate = reqCtx && Array.isArray(reqCtx.baseNorms) && reqCtx.baseNorms.length > 0;
   let votes = prefixVotes(r.body);
   let related = votes.filter(([p]) => {
     const pN = normalize(p);
-    return pN && (pN.startsWith(sN) || sN.startsWith(pN));
+    return pN && (pN.startsWith(sN) || sN.startsWith(pN)
+      || (ctxCanRelate && prefixMatchesRequest(pN, reqCtx.baseNorms, reqCtx.seasonNum, reqCtx.seasonToken)));
   });
   if (!related.length && reqCtx && Array.isArray(reqCtx.baseNorms) && reqCtx.baseNorms.length) {
     const bridged = await bridgeCategoryVotes(r.body, reqCtx);

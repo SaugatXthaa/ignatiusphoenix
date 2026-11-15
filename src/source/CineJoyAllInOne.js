@@ -240,6 +240,17 @@ export class CineJoyAllInOne extends Source {
     const liveGateInput = await filterDeadHlsStreams(gateInput, {
       timeoutMs: 3000,
       budgetMs: 34500 - (Date.now() - _t0),
+      // Task 572 (measured 2026-11-15): cinejoy cards are Referer-wrapped
+      // through the addon's own /proxy at playback (Nuvio cannot send
+      // custom HLS headers) — the player rides THE SAME Render egress this
+      // probe runs on. The measured failure: the Nebula master
+      // redirect-loops from Render ("fetch failed" unproven keep) → card
+      // shipped → /proxy 502 → the owner's playback-error screenshots;
+      // Light/Lisbon masters 404 ("Removed"/"Not Found") upstream-wide.
+      // An unprovable playlist is a GUARANTEED playback error for this
+      // lane — drop it (ip-class answers still keep: UA-keyed CF gates
+      // can treat the probe and the proxy differently).
+      unprovenDrops: true,
     });
     if (liveGateInput.length === 0 && gateInput.length > 0) {
       console.log('[cinejoy-aio] all stream(s) failed the segment liveness gate — honest zero');

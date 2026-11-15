@@ -880,12 +880,28 @@ async function readCappedProbeText(res, capBytes) {
  *
  * @param {Array}  streams — raw provider stream objects ({url, headers, ...})
  * @param {Object} opts    — { timeoutMs = 3000 (max per fetch),
- *                           budgetMs = remaining wrapper window, maxProbes = 24 }
+ *                           budgetMs = remaining wrapper window, maxProbes = 24,
+ *                           unprovenDrops = false }
  * @returns {Promise<Array>} — the subset whose playlist AND first video
  *   segment answer with real bytes (or whose death could not be proven
  *   server-side — network errors keep the stream, Task 38 doctrine).
+ *
+ * Task 572 — unprovenDrops (opt-in, cinejoy only): a lane whose cards are
+ * ALWAYS Referer-wrapped through the addon's own /proxy at playback (Nuvio
+ * cannot send custom HLS headers) plays from THE SAME Render egress this
+ * probe runs on — so an "unproven" verdict here (redirect-loop, connection
+ * refused, unreadable body) is not ambiguous for that lane, it is a
+ * GUARANTEED playback error (measured 2026-11-15: the nebula master
+ * redirect-loops from Render, probe 'fetch failed' → card shipped → /proxy
+ * 502 → the owner's playback-error screenshots). Callers that opt in drop
+ * the unproven classes; ip-class answers (401/403/429 — possibly UA-keyed,
+ * genuinely ambiguous) still keep. Default false preserves the Task-38
+ * fail-open contract for every device-direct lane.
  */
-export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs = Infinity, maxProbes = 24 } = {}) {
+export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs = Infinity, maxProbes = 24, unprovenDrops = false } = {}) {
+  // ip-class answers stay ambiguous even under unprovenDrops (UA-keyed CF
+  // gates can block the probe UA while the /proxy UA passes).
+  const unprovenKeeps = (why) => !unprovenDrops || /^ip-class/.test(String(why));
   const list = (streams || []).filter(s => s?.url && typeof s.url === 'string' && s.url.startsWith('http'));
   if (list.length === 0) return streams || [];
   // Task 324: consult the definitive-death memo BEFORE probing — a host with
@@ -929,6 +945,7 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
     const pl = await hlsProbePlaylist(url, headers, timeoutMs);
     if (pl.unproven) {
       if (isUrlMemoDead(url)) { console.log(`[hls-liveness] memo-dead drop (${pl.why}) ${host}${path}`); return [url, { dead: true }]; }
+      if (!unprovenKeeps(pl.why)) { console.log(`[hls-liveness] drop (unproven: ${pl.why}) ${host}${path} [unprovenDrops]`); return [url, { dead: true }]; }
       console.log(`[hls-liveness] keep (${pl.why}) ${host}${path}`);
       return [url, { dead: false }];
     }
@@ -952,12 +969,15 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
       if (!plBody.includes('#EXT-X-STREAM-INF')) { segUrl = next; break; } // media playlist → next IS the segment
       // master → next is a variant playlist; fetch it and descend
       const v = await hlsProbePlaylist(next, headers, timeoutMs);
-      if (v.unproven) { if (isUrlMemoDead(next)) { console.log(`[hls-liveness] memo-dead drop (${v.why}) ${host}${path}`); return [url, { dead: true }]; } console.log(`[hls-liveness] keep (${v.why}) ${host}${path}`); return [url, { dead: false }]; }
+      if (v.unproven) { if (isUrlMemoDead(next)) { console.log(`[hls-liveness] memo-dead drop (${v.why}) ${host}${path}`); return [url, { dead: true }]; } if (!unprovenKeeps(v.why)) { console.log(`[hls-liveness] drop (variant unproven: ${v.why}) ${host}${path} [unprovenDrops]`); return [url, { dead: true }]; } console.log(`[hls-liveness] keep (${v.why}) ${host}${path}`); return [url, { dead: false }]; }
       if (v.dead) { if (v.why !== 'not m3u8') markUrlDead(next); console.log(`[hls-liveness] drop (variant ${v.why}) ${host}${path}`); return [url, { dead: true }]; }
       plBody = v.body; curUrl = next;
     }
     if (!segUrl) {
-      // Live-ish master with no resolvable variant/segment — keep (unproven).
+      // Live-ish master with no resolvable variant/segment — keep (unproven);
+      // under unprovenDrops a segment-less master cannot ride the /proxy
+      // play path either — drop.
+      if (unprovenDrops) { console.log(`[hls-liveness] drop (no segment resolvable) ${host}${path} [unprovenDrops]`); return [url, { dead: true }]; }
       console.log(`[hls-liveness] keep (no segment resolvable) ${host}${path}`);
       return [url, { dead: false }];
     }
@@ -977,6 +997,7 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
         // Task 337: egress refusal = definitive dead (private-shaped segment).
         if (e?.code === 'EGRESS_PRIVATE') { console.log(`ls-liveness] drop (segment egress-refused) ${host}${path}`); return [url, { dead: true }]; }
         if (isUrlMemoDead(segUrl)) { console.log(`[hls-liveness] memo-dead drop (segment probe error) ${host}${path}`); return [url, { dead: true }]; }
+        if (unprovenDrops) { console.log(`[hls-liveness] drop (segment probe error: ${String(e?.message || e).slice(0, 40)}) ${host}${path} [unprovenDrops]`); return [url, { dead: true }]; }
         console.log(`[hls-liveness] keep (segment probe error: ${String(e?.message || e).slice(0, 40)}) ${host}${path}`);
         return [url, { dead: false }];
       }
