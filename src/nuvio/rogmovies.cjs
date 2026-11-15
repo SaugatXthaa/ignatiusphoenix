@@ -3,8 +3,12 @@ const { assertPublicProbeEntry, assertPublicProbeUrl } = require('../utils/guard
 const { assertPublicFinalHopUrl } = require('../utils/egress-guard.cjs');
 // RogMovies Scraper (Task 254 — ported from the user-uploaded draft, 2026-10 chain)
 // ================================================================================
-// Site: rogmovies.im (verified live: root 200, ts-search.php Typesense JSON;
-// was rogmovies.one — 301-rotated to .im, Task 360)
+// Site: rogmovies.autos (verified live 2026-11-15: root 200, ts-search.php
+// Typesense JSON byte-identical to the .im chain; search + post parse proven
+// end-to-end on GodFather 2022). Chain history: rogmovies.one → .im (Task 360)
+// → .asia → .autos (Task 569 — .im now 301s twice; catalog SHRANK in the
+// migration: marquee titles like Inception/Interstellar are no longer indexed,
+// the adapter is unchanged and correct, the upstream library is just smaller).
 //
 // VERIFIED CHAIN (2026-10-12, sandbox probes):
 //   1. Search:  GET /ts-search.php?q={title}  (q — NOT query; query returns all)
@@ -47,7 +51,12 @@ const PROVIDER_NAME = 'RogMovies';
 // Task 360 (2026-10-26): .one 301s every path → rogmovies.im (measured:
 // ts-search.php serves the SAME Typesense JSON contract there; .com is a
 // JS lander). Seed refreshed to .im.
-const ROGMOVIES_BASE = 'https://rogmovies.im';
+// Task 569 (2026-11-15): .im 301s → .asia → .autos (measured: same
+// ts-search.php Typesense contract + same post pages on .autos; requests
+// still worked through the redirect hops — seed refreshed to the final
+// origin to drop both hops and de-risk the chain). Pipeline re-verified
+// end-to-end on GodFather 2022 (tmdb 863931): search → parse → nexdrive.
+const ROGMOVIES_BASE = 'https://rogmovies.autos';
 const TMDB_API_KEY = '439c478a771f35c05022f9feabcca01c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
            '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
