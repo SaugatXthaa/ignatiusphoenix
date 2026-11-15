@@ -197,6 +197,15 @@ const GLOBAL_DEADLINE_MS = Number(process.env.ANISNATCH_DEADLINE_MS || 28000);
 // is RESOLVE_CONCURRENCY. (Constant removed; behavior unchanged — probes ran
 // on this pool before the removal too.)
 const RESOLVE_CONCURRENCY = 14;           // /video/ + player fetches + stream probes in flight
+// Task 574: worker-start STAGGER. MEASURED CONTROL (live, 2026-11-16): a
+// SEQUENTIAL provider walk (task574_embed_census) resolved 4/6 target embed
+// providers with ZERO dead pages, while the lane's simultaneous 14-worker
+// burst tripped CF's GET rate limiter — one round answered 18/18 pageDead
+// with every challenge SOLVED (solved=14, single-flight POST ok). The burst
+// itself is the trigger. A modest ramp spreads the initial /video/ GETs
+// without cutting parallelism (workers still run concurrently after start);
+// env-tunable, deadline-safe (14 × 250ms = 3.5s ramp inside the 28s budget).
+const RESOLVE_STAGGER_MS = Number(process.env.ANISNATCH_STAGGER_MS || 250);
 const SERVER_CAP = Number(process.env.ANISNATCH_SERVER_CAP || 8); // top-priority servers per category family
 const CARD_CAP = 40;
 // Task 124: SERVER PRIORITY TUNING. The site's loadSVs priority stays the
@@ -422,6 +431,15 @@ const VIDEO_CHALLENGE_FAIL_MS = 90 * 1000; // 429/reject backoff — the POST is
 let _challengeLastOk = 0;
 let _challengeLastFail = 0;
 let _challengeInflight = null;
+// Task 574: pure rate-law decision — unit-provable offline. Verdicts:
+//   false    → fail-backoff active (90s): NO solve, not even forced
+//   true     → success-cooldown active (30s) and NOT forced: treat as verified
+//   'solve'  → run a real verification POST
+function challengeGateDecision(now, lastOk, lastFail, force) {
+  if (now - lastFail < VIDEO_CHALLENGE_FAIL_MS) return false;
+  if (!force && now - lastOk < VIDEO_CHALLENGE_COOLDOWN_MS) return true;
+  return 'solve';
+}
 function isVideoChallenge(body) {
   const s = Buffer.isBuffer(body) ? body.toString('utf8') : String(body || '');
   return s.length > 0 && s.length < 65536 && /Wait a moment/.test(s) && /session\.js\?/.test(s);
@@ -493,9 +511,19 @@ function runChallengeInVM(sjBody, inlineScript, { snatchToken = null, animeId = 
     tick();
   });
 }
-async function solveVideoChallenge(challengeHtml, { snatchToken = null, animeId = 0, referer = '' } = {}) {
-  if (Date.now() - _challengeLastOk < VIDEO_CHALLENGE_COOLDOWN_MS) return true; // just verified — re-fetch will pass
-  if (Date.now() - _challengeLastFail < VIDEO_CHALLENGE_FAIL_MS) return false; // recent 429/reject — back off
+async function solveVideoChallenge(challengeHtml, { snatchToken = null, animeId = 0, referer = '', force = false } = {}) {
+  // Task 574: the gate re-challenges STOCHASTICALLY per render — measured
+  // live (binding probe, 2026-11-16): one verified solve held 133s+ across
+  // DIFFERENT provider pages, yet whole soft-sub categories still caught
+  // fresh challenge shells mid-burst; a single post-solve re-fetch then
+  // shipped honest zeros for those providers (the /debug signature
+  // 'video challenge verified' + 0 resolutions). force=true lets the
+  // resolver's re-solve loop bypass ONLY the success-cooldown (whose
+  // cooldown-true answer is wrong when the re-fetch STILL shows a challenge
+  // — that state means this render's binding lapsed); the 90s fail-backoff
+  // and the single-flight dedupe stay in front of every real POST.
+  const decision = challengeGateDecision(Date.now(), _challengeLastOk, _challengeLastFail, force);
+  if (decision !== 'solve') return decision; // false = backoff (even forced) | true = fresh binding, re-fetch will pass
   if (_challengeInflight) return _challengeInflight; // one solve for all parallel workers
   _challengeInflight = (async () => {
     try {
@@ -865,7 +893,15 @@ async function fetchWithReferer(url, referer) {
 }
 
 // Resolve one server `source` path → {sources:[{url,type,label}], subtitles, skips, referer}
+// Task 189: cap — read-side TTL only left distinct sourcePaths resident
+// forever (entries hold full resolved result objects).
 const _resolveCache = new Map(); // sourcePath → {result, at}
+// Task 574: ALWAYS-on per-round resolve census (the /debug zero-must-explain
+// law) — resolveServerSourceFresh nulls were INVISIBLE (silent per-worker
+// continues), so a challenge-flap or CF-429 round shipped an unexplained
+// zero. Counters reset per getStreams round and logged once at the end.
+const _resolveCensus = { pages: 0, challenges: 0, solved: 0, pageDead: 0, noBlob: 0 };
+function censusReset() { _resolveCensus.pages = 0; _resolveCensus.challenges = 0; _resolveCensus.solved = 0; _resolveCensus.pageDead = 0; _resolveCensus.noBlob = 0; }
 async function resolveServerSource(sourcePath, ctx) {
   const hit = _resolveCache.get(sourcePath);
   if (hit && Date.now() - hit.at < RESOLVE_CACHE_TTL_MS) return hit.result;
@@ -882,14 +918,27 @@ async function resolveServerSource(sourcePath, ctx) {
 async function resolveServerSourceFresh(sourcePath, ctx = {}) {
   const pageRef = BASE + '/home';
   let page = await fetchWithReferer(BASE + '/video/' + sourcePath, pageRef);
+  _resolveCensus.pages++;
   // Task 573: the v1.4.8 gate — a challenge shell instead of the player page.
-  // Solve it with the site's own scripts (isolated VM) and re-fetch once; a
-  // failed solve leaves the honest zero (never a dead card shipped).
-  if (page.status === 200 && isVideoChallenge(page.body)) {
-    const solved = await solveVideoChallenge(page.body.toString('utf8'), { snatchToken: ctx.snatchToken, animeId: ctx.animeId, referer: pageRef });
-    if (solved) page = await fetchWithReferer(BASE + '/video/' + sourcePath, pageRef);
+  // Solve it with the site's own scripts (isolated VM) and re-fetch.
+  // Task 574: BOUNDED re-solve loop — the gate re-challenges stochastically
+  // per render (measured: verified client, 133s+ binding, yet fresh challenge
+  // shells mid-burst), so ONE post-solve re-fetch shipped honest zeros for
+  // whole provider categories (soft-sub Vidwish/Megaplay measured live).
+  // The loop: each challenge gets a solve; when the re-fetch STILL shows a
+  // challenge the binding lapsed for that render → the NEXT solve runs
+  // force=true (bypasses only the success-cooldown; fail-backoff and
+  // single-flight still gate every real POST — rate-law intact). Hard bound
+  // 3 fetch attempts / max 2 forced solves per resolve; a failed solve leaves
+  // the honest zero (never a dead card shipped).
+  for (let attempt = 0; attempt < 3 && page.status === 200 && isVideoChallenge(page.body); attempt++) {
+    _resolveCensus.challenges++;
+    const solved = await solveVideoChallenge(page.body.toString('utf8'), { snatchToken: ctx.snatchToken, animeId: ctx.animeId, referer: pageRef, force: attempt > 0 });
+    if (!solved) break;
+    _resolveCensus.solved++;
+    page = await fetchWithReferer(BASE + '/video/' + sourcePath, pageRef);
   }
-  if (!page.status || page.status >= 400 || !page.body.length) return null;
+  if (!page.status || page.status >= 400 || !page.body.length) { _resolveCensus.pageDead++; return null; }
   let html = page.body.toString('utf8');
   let blob = parseSourceBlob(html);
   let streamReferer = pageRef;
@@ -911,7 +960,7 @@ async function resolveServerSourceFresh(sourcePath, ctx = {}) {
       }
     }
   }
-  if (!blob) return null;
+  if (!blob) { _resolveCensus.noBlob++; return null; }
   const sources = [];
   const push = (url, type, label) => {
     if (!url || typeof url !== 'string' || !/^https?:\/\//.test(url)) return;
@@ -1109,6 +1158,7 @@ async function getStreams(descriptor, _type, season, episode) {
   //    page(s) and probes its streams INLINE, so probes overlap resolution
   //    (two sequential phases could not fit the 31s wrapper race on a loaded
   //    CPU: the resolve tail ate the probe window and shipped zero cards).
+  censusReset(); // Task 574: ALWAYS-on resolve census for this round
   const results = [];
   const seenUrls = new Set();
   let cursor = 0;
@@ -1134,7 +1184,13 @@ async function getStreams(descriptor, _type, season, episode) {
       } catch (e) { log('resolve fail', job.serverId, e.message); recordServerProbe(job.serverId, false); }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(RESOLVE_CONCURRENCY, jobs.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(RESOLVE_CONCURRENCY, jobs.length) }, (_, i) =>
+    new Promise((r) => setTimeout(r, i * RESOLVE_STAGGER_MS)).then(worker))); // Task 574: spread the initial GET burst (measured CF trigger)
+  // Task 574: the zero-must-explain law — one ALWAYS-on line per round.
+  // Challenge-flap / CF-429 rounds previously nulled invisibly; the census
+  // names the class (pageDead = status>=400 GETs, challenges/solved = gate
+  // walk, noBlob = player page without a source blob) without per-worker spam.
+  warnAlways(`resolve census: jobs=${jobs.length} pages=${_resolveCensus.pages} challenges=${_resolveCensus.challenges} solved=${_resolveCensus.solved} pageDead=${_resolveCensus.pageDead} noBlob=${_resolveCensus.noBlob} resolved=${results.length}`);
 
   // 5. build cards — quality first, then the Task 124 server score
   //    (site priority + family weight + learned probe boost); quality is
@@ -1206,5 +1262,5 @@ module.exports = {
   getSession,
   // Task 342: additive _internals seam (task340 hub_extractor pattern) —
   // fixture battery needs fetchWithReferer + the status-split helpers.
-  _internals: { decryptResponse, encryptPayload, subst, buildWireBody, parseSourceBlob, probeStream, decodeConfig, fetchWithReferer, curlRawWithStatus, curlStatusFromBuf, CURL_STATUS_MARK, isVideoChallenge, runChallengeInVM },
+  _internals: { decryptResponse, encryptPayload, subst, buildWireBody, parseSourceBlob, probeStream, decodeConfig, fetchWithReferer, curlRawWithStatus, curlStatusFromBuf, CURL_STATUS_MARK, isVideoChallenge, runChallengeInVM, apiCall, getSnatchToken, solveVideoChallenge, resolveServerSourceFresh, extractIframe, challengeGateDecision },
 };
