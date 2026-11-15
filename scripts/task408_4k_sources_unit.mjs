@@ -187,7 +187,9 @@ try {
     // Task 570 re-pin 83→79: 'vidly' + 'vidy' + 'cineby' + 'hdfilme' REMOVED
     // per the owner's explicit order after production verification (all four
     // measured dead — Task-569/570 evidence trails). No source added.
-    t('health: 79 sources (Task 570 removal wave)', (health.sources || []).length === 79, (health.sources || []).length);
+    // Task 571 re-pin 79→80: 'kdramain' ADDED (k-drama.in — KatDrama's own
+    // TMDB-keyed drama/anime/movie site; VidSync shards + FrameX API).
+    t('health: 80 sources (Task 571 kdramain added)', (health.sources || []).length === 80, (health.sources || []).length);
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
     t('health: animesalt in boot roster (Task 446)', (health.sources || []).includes('animesalt'), 'roster');
     t('health: gotaku in boot roster (Task 448)', (health.sources || []).includes('gotaku'), 'roster');
@@ -198,7 +200,11 @@ try {
     const sj = await (await fetch(`${BASE}/sources.json`)).json();
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
-    t('/sources.json: 79 rows (Task 570 removal wave)', arr.length === 79, arr.length);
+    t('/sources.json: 80 rows (Task 571 kdramain added)', arr.length === 80, arr.length);
+    const kdi = arr.find((s) => s.id === 'kdramain');
+    t('/sources.json: kdramain row present (Task 571)', !!kdi, 'row');
+    t('/sources.json: kdramain carries the Anime tag', kdi && (kdi.tags || []).includes('Anime'), JSON.stringify(kdi?.tags));
+    t('/sources.json: kdramain carries the Drama tag', kdi && (kdi.tags || []).includes('Drama'), JSON.stringify(kdi?.tags));
     const anv = arr.find((s) => s.id === 'anivibe');
     t('/sources.json: anivibe row present (Task 565)', !!anv, 'row');
     const antx = arr.find((s) => s.id === 'antarctica');

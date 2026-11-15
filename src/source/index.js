@@ -279,6 +279,10 @@ import { Castle } from './Castle.js';
 // asiantv1.lol — Asian dramas/movies/shows via its JSON API (direct HLS,
 //   per-language servers, live height parsing; measured recon in AsianTV.js)
 import { AsianTV } from './AsianTV.js';
+// k-drama.in — KatDrama's own TMDB-keyed drama/anime/movie site; the site's
+//   server grid rides the VidSync shard family + the FrameX API (both
+//   server-resolvable, playability measured to MPEG-TS bytes; Task 571)
+import { KDramaIn } from './KDramaIn.js';
 // anisnatch — anisnatch.top anime hub (Task 120): encrypted-API RE (clean
 //   cipher byte-verified against the site's own bundle), ~20 servers per
 //   episode across sub/dub/soft-sub, direct HLS/TS with per-family Referer,
@@ -639,6 +643,12 @@ export const createSources = (fetcher) => {
     //   per language server, fail-honest master validation, no /proxy needed
     //   (CORS *, no Referer gating — measured)
     new AsianTV(fetcher),
+    // k-drama.in — KatDrama's own TMDB-keyed drama/anime/movie site (Task
+    //   571): exact-id site discovery + the site's server grid resolved
+    //   through the VidSync shard family and the FrameX API; dead servers
+    //   (vidzee WASM, pvrplay, kisskh, modiplay, zxcstream — all measured)
+    //   ship nothing, never a dead card.
+    new KDramaIn(fetcher),
   ].filter(source => !disabledSources.includes(source.id));
 
   // Task 110: auto-sync — every source's declared capabilities (Nuvio

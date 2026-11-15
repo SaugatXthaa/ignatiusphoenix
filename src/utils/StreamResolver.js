@@ -579,55 +579,78 @@ function isReleaseMetadataText(s) {
 // table: the legacy length≤1 ADD branch and the new staticAudioFace REPLACE
 // branch. Never widen one branch's table without the other — they are the
 // same law at two derivation depths.
+// Task 571 — SUBTITLE-CONTEXT NEUTRALIZATION (owner: 2Peckle cards stamped
+// "Audio: Bengali" on titles with no Bengali audio; "don't hardcode anything
+// for formats for all sources, show real and correct enriched metadata").
+// MEASURED with the production code before a line changed:
+//   "…Hindi.5.1.ESub.Bengali.Sub.x264…" → [multi, hi, bn]  (Bengali is a
+//   SUBTITLE tag — the audio face lied), "…Hindi.Bangla.ESub…" → [multi,
+//   hi, bn], "Ben.10.2007…" / "…x264-BEN…" → [multi, bn] (the \bben\b
+//   alternative matches the personal name and release-group tags).
+// TWO generic release-grammar laws in the SHARED table (every source, no
+// per-source patch): ① a language token directly bound to a sub marker
+// ("Bengali.Sub", "Hindi.Subs", "Eng.Subbed", "Tamil.Subtitles" — dot,
+// underscore or hyphen binding, no space) declares a SUBTITLE language and
+// is neutralized before the audio scan; the bound word itself is kept so
+// adjacent scans stay stable. "ESub"/"EngSub" compounds never match (the
+// E-prefix word is one token, and "Hindi.ESub" means HINDI AUDIO + English
+// subs — the scene convention). Dub/audio composites ("Bengali.Dubbed",
+// "Dual Audio", "Hindi 5.1") never match. ② Bengali drops the \\bben\\b
+// alternative: the release scene spells Bengali audio "Bengali"/"Bangla"
+// (both kept); the 3-letter form only ever fired on non-Bengali tokens.
+// Stripping runs ONLY over the scanned COPY — the caller's title string is
+// never mutated (both §10 branches re-run the same function, idempotent).
+const SUBBOUND_LANG_RE = /\b[a-z]{3,12}([._-]?)(subs?|subbed|subtitles?)\b/g;
 function addTitleLangCodes(titleLower, codes) {
-  if (/\bhindi\b|\bhin\b/i.test(titleLower)) codes.add('hi');
-  if (/\benglish\b|\beng\b/i.test(titleLower)) codes.add('en');
-  if (/\bjapanese\b|\bjpn\b/i.test(titleLower)) codes.add('ja');
-  if (/\bkorean\b|\bkor\b/i.test(titleLower)) codes.add('ko');
-  if (/\bspanish\b|\besp\b/i.test(titleLower)) codes.add('es');
-  if (/\bfrench\b|\bfra\b/i.test(titleLower)) codes.add('fr');
-  if (/\btamil\b|\btam\b/i.test(titleLower)) codes.add('ta');
-  if (/\btelugu\b|\btel\b/i.test(titleLower)) codes.add('te');
-  if (/\bchinese\b|\bmandarin\b|\bchi\b/i.test(titleLower)) codes.add('zh');
-  if (/\brussian\b|\brus\b/i.test(titleLower)) codes.add('ru');
-  if (/\bgerman\b|\bger\b/i.test(titleLower)) codes.add('de');
+  const scan = String(titleLower || '').replace(SUBBOUND_LANG_RE, '$1$2');
+  if (/\bhindi\b|\bhin\b/i.test(scan)) codes.add('hi');
+  if (/\benglish\b|\beng\b/i.test(scan)) codes.add('en');
+  if (/\bjapanese\b|\bjpn\b/i.test(scan)) codes.add('ja');
+  if (/\bkorean\b|\bkor\b/i.test(scan)) codes.add('ko');
+  if (/\bspanish\b|\besp\b/i.test(scan)) codes.add('es');
+  if (/\bfrench\b|\bfra\b/i.test(scan)) codes.add('fr');
+  if (/\btamil\b|\btam\b/i.test(scan)) codes.add('ta');
+  if (/\btelugu\b|\btel\b/i.test(scan)) codes.add('te');
+  if (/\bchinese\b|\bmandarin\b|\bchi\b/i.test(scan)) codes.add('zh');
+  if (/\brussian\b|\brus\b/i.test(scan)) codes.add('ru');
+  if (/\bgerman\b|\bger\b/i.test(scan)) codes.add('de');
   // Task 285 (user: "multi languages metadata which they have but are not
   // getting or showing") — release-name language tokens beyond the old
   // 11. Tokens chosen to be word-boundary-safe (never "no" for Norwegian,
   // "may" for Malay, "per" for Persian, "far" for Farsi).
-  if (/\bitalian\b|\bita\b/i.test(titleLower)) codes.add('it');
+  if (/\bitalian\b|\bita\b/i.test(scan)) codes.add('it');
   // Task 285c: "PT-BR" (AnimesDigital measured "[PT-BR DUB]" titles) —
   // the \bpor\b form never matches the abbreviated country pair.
-  if (/\bportuguese\b|\bpor\b|\bbrazilian\b|\bpt[.\s_-]?br\b/i.test(titleLower)) codes.add('pt');
-  if (/\bdutch\b|\bnld\b|\bdut\b|\bflemish\b/i.test(titleLower)) codes.add('nl');
-  if (/\bpolish\b|\bpol\b/i.test(titleLower)) codes.add('pl');
-  if (/\bmalayalam\b|\bmal\b/i.test(titleLower)) codes.add('ml');
-  if (/\bkannada\b|\bkan\b/i.test(titleLower)) codes.add('kn');
-  if (/\bbengali\b|\bben\b|\bbangla\b/i.test(titleLower)) codes.add('bn');
-  if (/\bpunjabi\b|\bpan\b(?![.\s_&-]*scan)/i.test(titleLower)) codes.add('pa');
-  if (/\bmarathi\b|\bmar\b/i.test(titleLower)) codes.add('mr');
-  if (/\bnepali\b|\bnep\b/i.test(titleLower)) codes.add('ne');
-  if (/\burdu\b|\burd\b/i.test(titleLower)) codes.add('ur');
-  if (/\bthai\b|\btha\b/i.test(titleLower)) codes.add('th');
-  if (/\bvietnamese\b|\bvie\b/i.test(titleLower)) codes.add('vi');
-  if (/\bindonesian\b|\bbahasa\b/i.test(titleLower)) codes.add('id');
-  if (/\bmalay\b/i.test(titleLower)) codes.add('ms');
-  if (/\btagalog\b|\bfilipino\b|\bfil\b/i.test(titleLower)) codes.add('tl');
-  if (/\bturkish\b|\btur\b/i.test(titleLower)) codes.add('tr');
-  if (/\barabic\b|\bara\b/i.test(titleLower)) codes.add('ar');
-  if (/\bpersian\b|\bfarsi\b|\biranian\b/i.test(titleLower)) codes.add('fa');
-  if (/\bhebrew\b|\bheb\b/i.test(titleLower)) codes.add('he');
-  if (/\bukrainian\b|\bukr\b/i.test(titleLower)) codes.add('uk');
-  if (/\bczech\b|\bcze\b/i.test(titleLower)) codes.add('cs');
-  if (/\bhungarian\b|\bhun\b/i.test(titleLower)) codes.add('hu');
-  if (/\bgreek\b|\bell\b/i.test(titleLower)) codes.add('el');
-  if (/\bbulgarian\b|\bbul\b/i.test(titleLower)) codes.add('bg');
-  if (/\bromanian\b|\bron\b/i.test(titleLower)) codes.add('ro');
-  if (/\bswedish\b|\bswe\b/i.test(titleLower)) codes.add('sv');
-  if (/\bnorwegian\b|\bnor\b/i.test(titleLower)) codes.add('no');
-  if (/\bdanish\b|\bdan\b/i.test(titleLower)) codes.add('da');
-  if (/\bfinnish\b|\bfin\b/i.test(titleLower)) codes.add('fi');
-  if (/\blatino\b|\blatino\s*audio\b/i.test(titleLower)) codes.add('es');
+  if (/\bportuguese\b|\bpor\b|\bbrazilian\b|\bpt[.\s_-]?br\b/i.test(scan)) codes.add('pt');
+  if (/\bdutch\b|\bnld\b|\bdut\b|\bflemish\b/i.test(scan)) codes.add('nl');
+  if (/\bpolish\b|\bpol\b/i.test(scan)) codes.add('pl');
+  if (/\bmalayalam\b|\bmal\b/i.test(scan)) codes.add('ml');
+  if (/\bkannada\b|\bkan\b/i.test(scan)) codes.add('kn');
+  if (/\bbengali\b|\bbangla\b/i.test(scan)) codes.add('bn');
+  if (/\bpunjabi\b|\bpan\b(?![.\s_&-]*scan)/i.test(scan)) codes.add('pa');
+  if (/\bmarathi\b|\bmar\b/i.test(scan)) codes.add('mr');
+  if (/\bnepali\b|\bnep\b/i.test(scan)) codes.add('ne');
+  if (/\burdu\b|\burd\b/i.test(scan)) codes.add('ur');
+  if (/\bthai\b|\btha\b/i.test(scan)) codes.add('th');
+  if (/\bvietnamese\b|\bvie\b/i.test(scan)) codes.add('vi');
+  if (/\bindonesian\b|\bbahasa\b/i.test(scan)) codes.add('id');
+  if (/\bmalay\b/i.test(scan)) codes.add('ms');
+  if (/\btagalog\b|\bfilipino\b|\bfil\b/i.test(scan)) codes.add('tl');
+  if (/\bturkish\b|\btur\b/i.test(scan)) codes.add('tr');
+  if (/\barabic\b|\bara\b/i.test(scan)) codes.add('ar');
+  if (/\bpersian\b|\bfarsi\b|\biranian\b/i.test(scan)) codes.add('fa');
+  if (/\bhebrew\b|\bheb\b/i.test(scan)) codes.add('he');
+  if (/\bukrainian\b|\bukr\b/i.test(scan)) codes.add('uk');
+  if (/\bczech\b|\bcze\b/i.test(scan)) codes.add('cs');
+  if (/\bhungarian\b|\bhun\b/i.test(scan)) codes.add('hu');
+  if (/\bgreek\b|\bell\b/i.test(scan)) codes.add('el');
+  if (/\bbulgarian\b|\bbul\b/i.test(scan)) codes.add('bg');
+  if (/\bromanian\b|\bron\b/i.test(scan)) codes.add('ro');
+  if (/\bswedish\b|\bswe\b/i.test(scan)) codes.add('sv');
+  if (/\bnorwegian\b|\bnor\b/i.test(scan)) codes.add('no');
+  if (/\bdanish\b|\bdan\b/i.test(scan)) codes.add('da');
+  if (/\bfinnish\b|\bfin\b/i.test(scan)) codes.add('fi');
+  if (/\blatino\b|\blatino\s*audio\b/i.test(scan)) codes.add('es');
 }
 
 // Task 549: the second (opts) parameter is GONE with the badge channel —

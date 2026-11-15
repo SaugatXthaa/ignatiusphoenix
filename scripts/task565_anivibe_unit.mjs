@@ -66,7 +66,7 @@ if (process.env.ANIVIBE_SKIP_LIVE) console.log('(live probes disabled via ANIVIB
   t('A27 SOURCE_TAGS anivibe row', cfg.includes("'anivibe':"), 'tags');
 
   const s408 = fs.readFileSync(`${ROOT}/scripts/task408_4k_sources_unit.mjs`, 'utf8');
-  t('A28 task408 re-pinned to 79 (Task 570 wave; anivibe row kept)', s408.includes('length === 79') && s408.includes('anivibe in boot roster'), 'pin');
+  t('A28 task408 re-pinned to 80 (Task 571 kdramain added; anivibe row kept)', s408.includes('length === 80') && s408.includes('anivibe in boot roster'), 'pin');
 
   // Zero-blast-radius law: shared helpers byte-identical (no behavioral
   // change for AniMoTVSlash / AnimeSuge / Megaplay).

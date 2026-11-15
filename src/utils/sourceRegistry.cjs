@@ -206,6 +206,10 @@ const SOURCE_ADDED_AT = {
   // Task 565 (2026-11-15): anivibe.me integration — anime sub+dub over the
   // site's own server-discovery API (direct HLS lanes + megaplay RAW rows).
   anivibe: '2026-11-15T00:00:00Z',
+  // Task 571 (2026-11-16): k-drama.in integration — KatDrama's own TMDB-keyed
+  // drama/anime/movie site; the site's server grid (VidSync shards + FrameX
+  // API) resolved server-side, playability measured to MPEG-TS bytes.
+  kdramain: '2026-11-16T00:00:00Z',
   // Task 455 (2026-11-04): nekowatch.xyz integration — anime aggregator over
   // the site's own signed /proxy/hls gateway (5 measured live servers).
   nekowatch: '2026-11-04T00:00:00Z',
