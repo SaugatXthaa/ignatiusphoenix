@@ -4945,3 +4945,29 @@ VERSION 1.9.376 → 1.9.377.
 **VERSION 1.9.381 → 1.9.382.**
 
 **PROD VERIFIED (deploy 0f72a1f0, live within ~1 min of push):** /manifest.json serves 1.9.382; `task585_dot_latency` re-run ON THE LIVE DEPLOY **8/8** (fit→lit -18/-118/-17/-17ms, visible dot +66ms after the fit, earlyFlash=false, stays=true on all four picks, ends hooked glass dy 0.0, nl-moving dropped, zero errors) — the shipped baseline had measured 5/8 (+733..+834ms, +899ms, earlyFlash=true). Prod pins re-aimed 1.9.381 → 1.9.382 and all three re-run green on the live deploy: task578_prod_verify **13/13**, task579_prod_verify **21/21**, task581_prod_verify **11/0**, zero page errors on every walk.
+
+## 2026-11-17 — Task 586 (1.9.382 → 1.9.383): login completes the moment the server is up
+
+**Owner report:** "its taking more than a minute and still not logging, fix this issue, make it work and do faster login with server" — screenshots: the Load Saved Configuration dialog stuck at "Server waking up — not responding — retrying (2/8)…", past a minute, never logging in.
+
+**MEASURED BEFORE A LINE MOVED:**
+- Awake login is FAST: prod `POST /api/config/load` dummy-cred 401 in 1.3-5.2s (3 runs — Turso parallel reads + bcrypt fine; endpoint already Task-200/453-optimized).
+- The killer is the Render free-tier COLD BOOT (60-120s+): during boot the router fast-502s or holds each attempt, and the r21 client budget (8 attempts, backoffs 3/5/8/12/15/15/15s ≈ 73s) burned ALL 8 attempt slots in ~73-81s while the boot was still running — the boot outlived the budget, login FAILED outright (the (2/8) screenshot).
+- Post-failure `/health`: uptime ~35min = the user's own failed attempt woke the box; the NEXT login would have worked. Classic wake-window death.
+
+**FIX (client, public/configure.js):** `fetchResilient` gains an OPT-IN wake-probe phase (`wakeProbeMs>0`) — ONLY the login call passes it; every other call site keeps the exact r21 behavior. On a wake-class failure (502/503/504/network/abort) it stops burning attempt slots and light-probes `/manifest.json` every 2.5s (10s probe timeout, same light route the server self-ping uses); the moment ONE probe answers 200 the REAL login fires immediately — landing ≤2.5s after boot completion instead of failing. Wake budget 240s > worst measured boot; probes never consume attempts; non-wake statuses (400/401/409/500) return exactly as before; budget expiry surfaces the honest last response/error (no fake success). Login dialog shows live elapsed progress ("Server waking up — logging in the moment it responds (Xs)…").
+
+**FIX (server, src/index.js):** boot + 15s + 45s ONE-SHOT self-pings join the 60s first ping so a freshly booted instance pins itself ACTIVE immediately and every boot logs its own wake telemetry; 5-min interval unchanged (Task 485 law intact).
+
+**PROOFS:**
+- `scripts/task586_wake_probe_battery.mjs` **20/20** — runs the REAL shipped `fetchResilient` (verbatim vm slice from configure.js) against a mock server: fast-502 boot → login lands within 350ms of boot end using 2 attempts; hang-then-up → abort+probe+land; budget expiry → honest 502 return / honest throw, bounded; 401 → instant, zero probes; `wakeProbeMs=0` → byte-equal r21 semantics (backoffs burn, zero probes); flap → attempt cap respected; held probes abort on their own timeout; WAKE_BACKOFF_MS sum == 73s.
+- `task397_battery` **23/23 rc=0** on the changed bytes; `task451_verify_local` **63/63** (CSP boot-hash pins valid — configure.html untouched).
+- Boot burst live: local boot with RENDER_EXTERNAL_URL set → `[self-ping] #1 (boot) 200 in 25ms` + /health selfPing count=1.
+
+**PROD VERIFIED (deploy d0c416dc):** `scripts/task586_prod_verify.mjs` **11/11** — deploy window observed (service unreachable during build, flip to 1.9.383 at watch+34s); dummy login POST answered **401 immediately after the flip** (endpoint live the moment the box is up); deployed `/public/configure.js` carries `wakeProbeMs` + `wakeProbeOnce` + live onWake progress + r21 backoffs intact + Task 585 lantern marker (movement untouched); /health version 1.9.383, selfPing count ≥1 right after boot (boot burst live in production).
+
+**DON'T-BREAK FLOOR:** lantern movement/springs/thresholds byte-identical (Task 585 marker verified in the served bytes); hook position untouched; no lantern code edited at all; streams/sources/sync/account endpoints untouched; all other fetchResilient call sites keep byte-equal r21 behavior (opt-in flag off by default).
+
+**VERSION 1.9.382 → 1.9.383.**
+
+**Task 495 cycle:** BLOCKED (expected 400/403 from Render egress; ledger +1; no flip).
