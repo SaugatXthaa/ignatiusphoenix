@@ -18,7 +18,7 @@ const html = await (await fetch(`${BASE}/configure`, { headers: { 'cache-control
 ok('PROD splash logo is the inline data URI (Task 581)', html.includes('src="data:image/png;base64,'));
 ok('PROD splash no longer fetches /public/logo.png', !/boot-splash[\s\S]{0,2500}?src="\/public\/logo\.png"/.test(html));
 const ver = await (await fetch(`${BASE}/manifest.json`)).json();
-ok('PROD version 1.9.381', ver.version === '1.9.381', ver.version);
+ok('PROD version 1.9.382', ver.version === '1.9.382', ver.version);
 
 async function session(vp) {
   const ctx = await browser.newContext({ viewport: vp, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
