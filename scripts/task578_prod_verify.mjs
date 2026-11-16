@@ -50,7 +50,7 @@ try {
   await page.waitForSelector('.sidebar-nav.nl-on', { timeout: 45000, state: 'attached' });
   await sleep(1500); // cold-start render can be slow
   const ver = await (await fetch(`${BASE}/health`)).json();
-  ok('production version 1.9.379', ver.version === '1.9.379', ver.version);
+  ok('production version 1.9.381', ver.version === '1.9.381', ver.version);
 
   let g = await page.evaluate(geo);
   ok('PROD lamp 40.6px (28*1.45 demo compact, Task 580)', Math.abs(g.lampW - 40.6) < 0.7, `measured ${g.lampW}`);
