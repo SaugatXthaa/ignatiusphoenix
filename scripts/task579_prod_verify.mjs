@@ -52,9 +52,9 @@ const phone = async (w, h) => {
       barW: document.querySelector('.sidebar').getBoundingClientRect().width,
     };
   });
-  ok('PROD version 1.9.376', ver === '1.9.376', String(ver));
-  ok('PROD mini compact like before: lamp 28', Math.abs(mini.lampW - 28) < 0.7, `measured ${mini.lampW}`);
-  ok('PROD mini compact like before: row 42', Math.abs(mini.rowH - 42) < 1.5, `measured ${mini.rowH}`);
+  ok('PROD version 1.9.377', ver === '1.9.377', String(ver));
+  ok('PROD mini compact: lamp 28', Math.abs(mini.lampW - 28) < 0.7, `measured ${mini.lampW}`);
+  ok('PROD mini compact: row 40 (Task 580 fit law)', Math.abs(mini.rowH - 40) < 1.5, `measured ${mini.rowH}`);
   ok('PROD mini bar 76 fits with zero overflow', Math.abs(mini.barW - 76) < 3 && mini.overflow <= 0, `bar ${mini.barW} overflow ${mini.overflow}`);
   await page.screenshot({ path: '/tmp/render/t579_prod_mini.png' });
 
@@ -70,15 +70,40 @@ const phone = async (w, h) => {
   });
   ok('PROD touch hover-guard active (no black box)', guard);
 
+  // Task 580 other-option law: the mini bar hides the save chip
+  const footMini = await page.evaluate(() => ({
+    display: getComputedStyle(document.querySelector('.sidebar-foot')).display,
+  }));
+  ok('PROD mini bar carries ONLY logos — save chip hidden (other-option law)', footMini.display === 'none', `display ${footMini.display}`);
+
   // extend to full → trusted touch drag of the lamp (the previously-dead case)
   const head = await page.$('.sidebar .collapse-btn');
   await head.tap();
   await sleep(1000);
+  // Task 580: the extended drawer on a 390x844 phone now FITS (was 123px of
+  // scrollable overflow) — assert the compact metrics + fit; the scrollable
+  // drag law runs at SE height below.
   const full = await page.evaluate(() => {
     const nav = document.querySelector('.sidebar-nav');
-    return { scrollable: nav.scrollHeight > nav.clientHeight + 1, collapsed: document.querySelector('.app-layout').classList.contains('is-collapsed') };
+    const side = document.querySelector('.sidebar');
+    const rows = [...nav.querySelectorAll('.nav-item')];
+    const foot = document.querySelector('.sidebar-foot');
+    return {
+      scrollable: nav.scrollHeight > nav.clientHeight + 1,
+      overflow: nav.scrollHeight - nav.clientHeight,
+      collapsed: document.querySelector('.app-layout').classList.contains('is-collapsed'),
+      rowH: rows[0].getBoundingClientRect().height,
+      lampW: parseFloat(getComputedStyle(nav.querySelector('.nl-lamp')).width),
+      sideW: side.getBoundingClientRect().width,
+      footShown: getComputedStyle(foot).display !== 'none',
+      font: getComputedStyle(rows[0]).fontSize,
+    };
   });
-  ok('PROD full drawer scrollable on phone (drag-death precondition)', !full.collapsed && full.scrollable);
+  ok('PROD extended drawer FITS on 390x844 (was 123px overflow — vertical slide gone)', !full.collapsed && !full.scrollable, `overflow ${full.overflow}`);
+  ok('PROD extended compact like previous bar: rows 42 / icons-era font', Math.abs(full.rowH - 42) < 1.5 && parseFloat(full.font) < 14.5, `row ${full.rowH} font ${full.font}`);
+  ok('PROD extended lamp = demo compact 40.6 (was 75.6)', Math.abs(full.lampW - 40.6) < 0.8, `measured ${full.lampW}`);
+  ok('PROD extended drawer width 268 (was 300)', Math.abs(full.sideW - 268) < 3, `measured ${full.sideW}`);
+  ok('PROD extended shows the save chip (other-option law, other half)', full.footShown);
   const lamp = await page.evaluate(() => {
     const r = document.querySelector('.nl-lamp').getBoundingClientRect();
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
@@ -103,7 +128,7 @@ const phone = async (w, h) => {
       dy: s ? Math.abs(g - (s.top + s.height / 2)) : NaN,
     };
   });
-  ok('PROD lamp touch drag WORKS on the scrollable full drawer (was frozen)', a.active !== b.active && a.active >= 0, `active ${b.active} -> ${a.active}`);
+  ok('PROD lamp touch drag WORKS on the extended drawer (579 law kept)', a.active !== b.active && a.active >= 0, `active ${b.active} -> ${a.active}`);
   ok('PROD nav did not scroll during the lamp drag', a.scroll === b.scroll, `${b.scroll} -> ${a.scroll}`);
   ok('PROD drag pick did NOT shrink the full drawer', !a.collapsed);
   ok('PROD lantern hooked on the drag-picked row (dy 0)', a.hooked && Math.abs(a.dy) < 3, `dy ${Number.isNaN(a.dy) ? 'n/a' : a.dy.toFixed(1)}`);
@@ -114,18 +139,47 @@ const phone = async (w, h) => {
   await touchDrag(cdp, rb.x + rb.width - 40, rb.y + rb.height / 2, rb.x + rb.width - 40, rb.y + rb.height / 2, 1);
   await sleep(600);
   const shrunk = await page.evaluate(() => document.querySelector('.app-layout').classList.contains('is-collapsed'));
-  ok('PROD click pick on full drawer still shrinks to mini (Task-578 law kept)', shrunk);
+  ok('PROD click pick on extended drawer still shrinks to mini (Task-578 law kept)', shrunk);
   await ctx.close();
 }
 
-// ── SE 375x667 ──
+// ── SE 375x667: mini fit + the scrollable-nav laws at SE height ──
 {
-  const { ctx, page } = await phone(375, 667);
+  const { ctx, page, cdp } = await phone(375, 667);
   const fit = await page.evaluate(() => {
     const nav = document.querySelector('.sidebar-nav');
     return { overflow: nav.scrollHeight - nav.clientHeight, scrollable: nav.scrollHeight > nav.clientHeight + 1 };
   });
   ok('PROD mini drawer fits iPhone SE 375x667 (was 123px overflow)', fit.overflow <= 0 && !fit.scrollable, `overflow ${fit.overflow}`);
+  // extend → the SE-height drawer genuinely overflows → the 579 laws stay real
+  const head2 = await page.$('.sidebar .collapse-btn');
+  await head2.tap();
+  await sleep(1000);
+  const sc = await page.evaluate(() => {
+    const nav = document.querySelector('.sidebar-nav');
+    return { scrollable: nav.scrollHeight > nav.clientHeight + 1, ta: nav.style.touchAction || getComputedStyle(nav).touchAction };
+  });
+  ok('PROD SE extended nav scrollable with pan-y rows (pre-condition kept)', sc.scrollable && sc.ta.includes('pan-y'), `scrollable ${sc.scrollable} ta ${sc.ta}`);
+  const lampSE = await page.evaluate(() => {
+    const r = document.querySelector('.nl-lamp').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const bSE = await page.evaluate(() => ({
+    scroll: document.querySelector('.sidebar-nav').scrollTop,
+    active: [...document.querySelectorAll('.sidebar-nav .nav-item')].findIndex((n) => n.hasAttribute('aria-current')),
+  }));
+  await touchDrag(cdp, lampSE.x, lampSE.y, lampSE.x, lampSE.y + 90, 14);
+  await sleep(300);
+  const midSE = await page.evaluate(() => ({ scroll: document.querySelector('.sidebar-nav').scrollTop }));
+  await sleep(2000);
+  const aSE = await page.evaluate(() => ({
+    active: [...document.querySelectorAll('.sidebar-nav .nav-item')].findIndex((n) => n.hasAttribute('aria-current')),
+    scroll: document.querySelector('.sidebar-nav').scrollTop,
+    collapsed: document.querySelector('.app-layout').classList.contains('is-collapsed'),
+  }));
+  ok('PROD lamp drag on the GENUINELY scrollable SE nav still works', aSE.active !== bSE.active, `active ${bSE.active} -> ${aSE.active}`);
+  ok('PROD nav did not scroll under the lamp drag (SE)', midSE.scroll === bSE.scroll, `${bSE.scroll} -> ${midSE.scroll}`);
+  ok('PROD SE drag pick did not shrink the bar', !aSE.collapsed);
   await page.screenshot({ path: '/tmp/render/t579_prod_se.png' });
   await ctx.close();
 }
