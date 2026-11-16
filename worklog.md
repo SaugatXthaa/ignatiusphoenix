@@ -5033,3 +5033,31 @@ VERSION 1.9.376 → 1.9.377.
 **VERSION 1.9.385 → 1.9.386.**
 
 **PROD VERIFIED (deploy acf585b5):** `scripts/task587_prod_verify.mjs` re-aimed at 1.9.386 — **16/16** (r3 loader serves with handoff API + measured constants + layout sync + debug hook, welcome markup mixed-case DOM + CSS uppercase, watchdog + pre-warm + buster stamp intact, CSP re-derived hash-pinned, lantern Task-585 markers present, mount cap 10.6s, selfPing alive). Live production browser walk: choreography running (debug elapsed 6.77s mid-flight), splash self-detached, consent gate rendered, I CONSENT → full config UI (80 sources, all tabs), zero page/console errors. Production screenshots at 1.8s/4s/6s visually match the reference preview stages (red marked eyes → lavender ripple rings + purple halo → hold).
+
+## Task 590 (2026-11-17) — the two owed fixes measured: subtitles + AI translation VERIFIED healthy end-to-end, Atlantic measured upstream-blocked; /debug/subs sample-URL diagnosability fix — v1.9.386 → v1.9.387
+
+**Owner:** "Do and complete the two owed fixes (Atlantic all-streams error, subtitles for all providers + AI translation)."
+
+**MEASURED FIRST — no line moved until every leg was probed from BOTH egresses (sandbox plain-node TLS + the live Render 1.9.386 deploy), then fixed only what is actually broken.**
+
+**(A) SUBTITLES — VERIFIED HEALTHY end-to-end on the live deploy (the owed complaint does NOT reproduce on 1.9.386):**
+- `/subtitles` real route: Dune2 movie **17 tracks** (keyed subsource 6 + wyzie 10 + tsdb 1 — the Task-317 operator-defaults fallback supplies the owner's own keys for no-identity probes), GoT S1E1 **22 tracks** (dual 1 + subsource 11 + wyzie 7 + tsdb 3), Frieren S1E1 anime **22 tracks across SEVEN providers** (wyzie 3, subdl 4, tsdb 2, osv3 1, subsource 3, granite 2, subtitlecat 1, jimaku 6), stremio-prefix form 19 tracks.
+- DELIVERY leg materializes real bytes: subsource **77,596B**, wyzie **70,959B**, tsdb **84,573B** — all HTTP 200 `text/vtt` with real cue content (Dune2 English/Romanian).
+- tt-id form: tt15239678 → tmdb 693134 conversion works (16 tracks); the tt2283366 zero was an obscure-title conversion miss, reported honestly.
+- Card attachment: a live /stream resolve carries subtitles on **24/24 cards (586 sub urls)**.
+- KEYED upstreams ALIVE from Render egress: dummy-key probes (no real account touched) answer clean per-provider auth rejections — subsource 401 398ms, jimaku 401 1.6s, subdl 403 2.1s, wyzie 403 2.8s, subsro 403 4.2s — endpoints reachable, engine verdict path intact, no CF wall.
+- The owner's own store row (u24131…, 80 sources, formatter=yes, updated 3.4h before the probe) shows `subtitlesDisabled=(unset)` — their config cannot silence the engine; if a stale key is the residual cause for THEIR install specifically, re-saving the config in the dashboard refreshes it (the test-keys chip will say exactly which).
+
+**(B) AI TRANSLATION — VERIFIED HEALTHY:** the keyless googletranslate lane validates on production ("Hallo Welt.", 26ms warm / 2.2s cold) and a REAL whole-file job COMPLETED end-to-end on production (tsdb ro→en xlat ref: loading cue → reselect poll returned **81,673B / 1,315 translated cues** — "Imperial Journal, Year 10191, Third Commentary."). All 9 keyed TR upstreams ALIVE from Render: gemini/openai/anthropic/deepl/deepseek/xai/mistral/openrouter answer proper auth rejections (74-562ms), cfworkers shape-checks the ACCOUNT_ID|TOKEN format. The job path (not just the one-cue test lane) is proven with the keyless lane; keyed lanes ride the same job engine.
+
+**(C) ATLANTIC — MEASURED UPSTREAM-BLOCKED; no code change shippable (any "fix" would ship ads or 403-cards):**
+- Probe battery (`scripts/task590_atl_probe*.mjs`, sandbox workspace, observation-only): replicated the shipped Helios resolve + AES-GCM decrypt. The anti-VPN static-ad splash is served to DATACENTER egresses on EVERY lane with EVERY header variant: FULL / UA+Referer / UA+Origin / UA+REF+ORIGIN / iOS-UA / no-UA+SecFetch / Dest-video all → 200 with **55-105 Kbps ad trees** (Dune2 673 segs AND GoT 270 segs — real TS magic, static-frame content); UA-only/bare → `403 forbidden` (the transcode.cfd HEADER GATE: no Stremio/Nuvio player can ever fetch direct).
+- Face census: vidbox **12/12 Tik decoys**, amnesty **6/6 Tik** (the Task-493 real-face alternation no longer rotates in for datacenter), chione 502 + lyra 522 (Cloudflare-down), theia 404 not_cached, aphrodite found-but-splash (8 segs @ 67 Kbps).
+- Verdict: the Task-583 splash validator is CORRECT — 0 honest cards beats shipping the ad the owner screenshotted; proxied playback = addon datacenter IP = ad, direct = 403 gate; the site's own ad text ("disable Warp VPN") confirms real content rides residential browser traffic only, which no addon egress can impersonate.
+- Sweep-latency check: cold /stream sweep measured **30.0s with Atlantic's 10.5s deadline vs 30.5s with 2s** — Atlantic is NOT the user-visible floor (other sources dominate), so a fail-fast memo would change nothing user-visible and was NOT added (minimal-change law; "only add if it works").
+
+**THE ONE REAL DEFECT THE WALK FOUND — FIXED:** `/debug/subs` sample URLs were sliced to 90 chars → probing a sample answered **400 "bad subtitle ref"** (broken JSON tail) — the debug face LIED about the delivery leg (hit during this very walk). Samples now carry the FULL fetchable URL. Safety: track refs carry NO keys — the `k` field is the `installTokenForSid` HMAC capability token (server-secret derived, 32 chars), the same ref bytes the public `/subtitles` response already exposes. Local proof: sample fetch now **200 text/vtt 119,872B**.
+
+**REGRESSION FLOOR (changed bytes = src/index.js only):** battery **23/23**, `task451_verify_local` **63/63** (configure.html untouched → boot-derived CSP hash pins unchanged by construction), syntax checks green, /debug/subs local walk fetchable-200. Streams/sources/sync/account/boot-eyes/lantern untouched.
+
+**VERSION 1.9.386 → 1.9.387.**
