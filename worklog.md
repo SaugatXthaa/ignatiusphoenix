@@ -4989,3 +4989,26 @@ VERSION 1.9.376 → 1.9.377.
 **VERSION 1.9.383 → 1.9.384.**
 
 **Task 495 cycle:** BLOCKED (expected 400/403 from Render egress; ledger +1; no flip).
+
+## Task 587 r2 (2026-11-17, 1.9.384 → 1.9.385): the loading animation is now SAME-TO-SAME with the codexrui.com reference — measured choreography, exact timeline
+
+**Owner:** "i told you make same to same for full loading animation" (after r1 shipped as a looser re-creation with invented cursor-tracking/blinks).
+
+**MEASURED, NOT GUESSED.** The reference preview (codexrui.com/previews/loading-screen) was screenshotted at 10 timestamps (0.5s→9s) and its observable behavior read: it is a two-eye canvas loader — slanted almond eyes appear as a squint at ~0.3s, open slowly along a keyframed curve, then the PUPIL DILATES into a pale disc and the whole eye TRANSFORMS (red iris → pale lavender with concentric ripple rings across the entire almond, glow white→purple), the rings swirl into a spiral, the eyes close, and only then does the glowing "Welcome" text reveal. The reference has NO cursor tracking and NO blinks — r1 invented both; r2 removes them. Timeline measured: appear 0.3s (alpha in 0.42s) → open to 1.0 at 3.03s (openness table incl. overshoot 1.15 at 3.53s, settle 1.0 at 4.3s) → dilation/transform 3.03–3.68s → swirl 4.25–5.0s → close 5.83–7.1s (alpha out 6.98–7.1) → text reveal at 7.55s. Geometry law: scale=min(W/660,H/415), eye origins W/2∓260·s / H/2−38·s, right eye mirrored, iris at local (95,32) r≈44. Reveal typography: system-ui 600, ls .08em, #f6eefa, 28px rgba(150,70,225,.55) glow, 1.4s cubic-bezier(.22,1,.36,1) from {opacity 0, scale .96, ls .3em, blur 8px} (our responsive clamp kept — 18 chars vs 7).
+
+**ORIGINALITY LAW (unchanged):** the reference component is a PAID licensed product (its preview bundle states "Preview build, licensed for viewing only. The source code is sold at CodeXr UI") and its eye artwork is franchise fan-art — the measured TIMINGS/GEOMETRY/COLORS/SEQUENCE are facts re-implemented with from-scratch code (`public/boot-eyes.js` rewritten, ~11.5KB) and an ORIGINAL eye texture (plain red-orange iris, no tomoe-style emblem marks; generic concentric rings/spiral). No copied code, no copied artwork.
+
+**FIXES CAUGHT BY THE WALKS (verify-first paid off):**
+1. **Black-screen loader (bitmap race):** the one-time `canvas.clientWidth` read at script-exec (t≈24ms, pre-first-paint) raced viewport setup and the bitmap locked at the 300×150 canvas default → degenerate scale(0) transform → black canvas for the whole choreography (caught by pixel-sampling probe: litPct=0, bitmap 300×150, layout 1280×720). The reference reads innerWidth every frame — the loader now RE-SYNCS LAYOUT EVERY FRAME (`resize()` per rAF, no-op when unchanged, 0-size guarded). Self-healing against any such race.
+2. **Rings buried:** the dilating pale disc persisted at r=44 and was drawn AFTER the rings/spiral — it covered them (washed-white iris). Disc now exists ONLY during the dilation and the rings/spiral draw on top, spanning the WHOLE almond (rings to r≈95, spiral rMax 92 — the reference's rings cover the full eye, not just the iris circle).
+3. **Halo band:** the wide glow stroke read as a thick purple rim — now shadow-dominant (thin low-alpha stroke + 30px shadow = soft bleed).
+
+**INTEGRATION (all prior splash laws preserved):** `handoff()` now WAITS for the choreography (same-to-same: the reference always plays its full loader before the text), then reveals → fades 300ms → self-removes → resolves; configure.js mount cap 2.6s→10.6s; boot-eyes force-belt at start+10.4s but never before handoff+2.4s (can never cut a late reveal); 20s/45s watchdog + #boot-err byte-identical; r21 pre-warm byte-identical; prefers-reduced-motion (static transformed eyes, no choreography wait, near-instant reveal); rAF hidden-tab freeze via dt-capped elapsed (reference-style); DPR≤2; zero idle cost after handoff. Read-only `__bootEyes.debug()` hook added for verification walks.
+
+**PROOFS:** timeline interpolator probes 8/8 (openness at 0.2/0.5/3.03/3.53/4.3/6.4/7.1/7.55 = measured values); local visual walk frame-by-frame vs the reference (squint→red open→dilation→rings→spiral→close→reveal, all matching: o1500/o3300/o3600/o4800/o6400/o9300 vs ref t500–t9000); zero console errors; splash self-removes before mount (rootKids=1); mobile 390px + desktop 1280px no text overflow (scrollWidth check; 24.18px/79.36px clamps); battery 23/23 rc=0 + task451_verify_local 63/63 on the final bytes.
+
+**PROD VERIFIED (deploy 1719bc54):** `scripts/task587_prod_verify.mjs` **16/16** — 1.9.385 live, boot-eyes.js serves with the r2 measured-choreography constants + per-frame layout sync + debug hook + handoff API, configure.html ships canvas + Welcome to PhoeniX + watchdog + pre-warm + buster stamp, CSP re-derived, configure.js mount cap 10.6s + Task-585 lantern marker (movement untouched), /health selfPing alive; live production browser walk — choreography elapsed 7.566s done+stopped, splash gone, app mounted, zero page errors, production spiral frame identical to local.
+
+**VERSION 1.9.384 → 1.9.385.**
+
+**Task 495 cycle:** BLOCKED (expected 400/403 from Render egress; ledger +1, no flip — AnimeGG lane verdict unchanged).

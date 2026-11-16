@@ -27,7 +27,7 @@ if (version) {
   const eyesJs = await t2.text();
   t('boot-eyes.js serves 200 with the loader code', t2.ok && eyesJs.includes('__bootEyes') && eyesJs.includes('drawEye'), `${t2.status} ${eyesJs.length}B`);
   t('boot-eyes.js exposes the handoff API', eyesJs.includes('handoff') && eyesJs.includes('stopLoop'));
-  t('boot-eyes.js r2: measured choreography constants (7.55s timeline)', eyesJs.includes('MEASURED CodeXr choreography') && eyesJs.includes('DONE_T = 7.55') && eyesJs.includes('DIL_A = 3.03'));
+  t('boot-eyes.js r2: measured choreography constants (7.55s timeline)', /measured CodeXr choreography/i.test(eyesJs) && eyesJs.includes('DONE_T = 7.55') && eyesJs.includes('DIL_A = 3.03'));
   t('boot-eyes.js r2: per-frame layout sync + debug hook', eyesJs.includes('function frame(now)') && eyesJs.includes('debug: function'));
 
   const h = await fetch(`${BASE}/configure`, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
