@@ -3949,7 +3949,7 @@ function createNavLantern(nav, layer, opts = {}) {
   let T = 1;            // lamp element px per viewBox unit
   let originX = 14;     // pivot (ring) point in element px
   let originY = 4;
-  let flameD = 22;      // pivot → flame-center distance, element px
+  let flameD = 22;      // pivot → glass(light)-center distance, element px
   let hookScale = .45;  // hook svg px per viewBox unit
   let railX = 0;        // pivot column x, nav-relative
   let pivots = [];      // per item: {x, y} of the hook point, nav-relative
@@ -3965,23 +3965,35 @@ function createNavLantern(nav, layer, opts = {}) {
     T = (parseFloat(getComputedStyle(lamp).width) || 28) / 28;
     hookScale = T * .45;
     originX = 14 * T; originY = 4 * T;
-    flameD = 22 * T;
+    flameD = 23.3 * T;
     lamp.style.transformOrigin = originX + "px " + originY + "px";
-    pivots = items.map((it) => {
-      const rb = it.getBoundingClientRect();
-      return { x: rb.left - nb.left + 14.1 * hookScale, y: rb.top - nb.top + 1.3 * hookScale + 1.9 * T };
-    });
-    railX = pivots[0].x;
-    rail.style.left = (railX + 4.42 * hookScale) + "px";
-    hooks.forEach((s, i) => {
-      const rb = items[i].getBoundingClientRect();
-      s.style.left = (pivots[i].x + 3.63 * hookScale) + "px";
-      s.style.top = (rb.top - nb.top + rb.height / 2 - 54.4 * hookScale) + "px";
-    });
     iconYs = items.map((it) => {
       const ic = it.querySelector(":scope > svg") || it;
       const r = ic.getBoundingClientRect();
       return r.top - nb.top + r.height / 2;
+    });
+    // Task 577: the lantern hangs so its GLASS (the light box — viewBox y
+    // 27.3 = 18.6 + 17.4/2) sits exactly on the item's icon center, the
+    // relationship the demo shows. Element top lands at main.x - originY
+    // (originY = 4*T), so the glass center lands at main.x + 23.3*T and the
+    // pivot target must be iconYs[i] - 23.3*T. (The old row-top-anchored
+    // pivot left the light ~26px below the icon on 42px rows — the owner's
+    // screenshot bug.) Everything downstream reads this one anchor: the
+    // light pool (flameD radial), the per-item falloff, and the drag/
+    // drop-nearest logic compare against the SAME icon centers.
+    pivots = items.map((it, i) => {
+      const rb = it.getBoundingClientRect();
+      return { x: rb.left - nb.left + 14.1 * hookScale, y: iconYs[i] - 23.3 * T };
+    });
+    railX = pivots[0].x;
+    rail.style.left = (railX + 4.42 * hookScale) + "px";
+    hooks.forEach((s, i) => {
+      // The ring settles at pivot.y + 0.6*T (viewBox ring y 4.6 minus the
+      // 4-unit origin) and the hook's tip ball is viewBox y 7.6 — hang the
+      // tip ON the ring instead of the old row-center anchor that left the
+      // lantern dangling below its hook.
+      s.style.left = (pivots[i].x + 3.63 * hookScale) + "px";
+      s.style.top = (pivots[i].y + 0.6 * T - 7.6 * hookScale) + "px";
     });
     rowH = items[0].getBoundingClientRect().height || 42;
     const r2 = parseFloat(cs.getPropertyValue("--nl-reach"));
@@ -4071,12 +4083,14 @@ function createNavLantern(nav, layer, opts = {}) {
       const ramp = drag.ease ? nlClamp((now - dragT0) / 120, 0, 1) : 0;
       const prev = main.x;
       let target = pointerY - flameD + dragOff * Math.pow(1 - ramp, 3);
-      const firstY = iconYs[0], lastY = iconYs[iconYs.length - 1];
+      // Bounds live in PIVOT space (target) so the GLASS — target + dip.x
+      // + flameD — rubber-bands at the first/last icon's light position.
+      const firstY = iconYs[0] - flameD, lastY = iconYs[iconYs.length - 1] - flameD;
       if (target < firstY) target = firstY - nlSoftStop(firstY - target, rowH * 2);
       else if (target > lastY) target = lastY + nlSoftStop(target - lastY, rowH * 2);
       main.x = main.t = target;
       main.v += ((main.x - prev) / dt - main.v) * .35;
-      const near = nearest(main.x);
+      const near = nearest(main.x + dip.x + flameD); // the glass position
       if (near !== previewIdx) { previewIdx = near; if (opts.onPreview) opts.onPreview(near); }
     } else {
       springTo(main, 90, 18, dt);
@@ -4253,7 +4267,7 @@ function createNavLantern(nav, layer, opts = {}) {
     const dy = (s.length ? s[s.length - 1][1] : pointerY) - (d.y0 - navTop);
     const el = now - d.t0;
     const flick = !d.lamp && Math.abs(dy) > 24 && el < 320 && (Math.abs(vel) > .5 || Math.abs(dy) / el > .5);
-    const target = flick ? d.from + Math.sign(dy) : nearest(main.x + vel * 120);
+    const target = flick ? d.from + Math.sign(dy) : nearest(main.x + dip.x + flameD + vel * 120);
     main.v = nlClamp(vel * 1000, -3000, 3000);
     sq.t = 1;
     select(target);
