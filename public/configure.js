@@ -13011,14 +13011,17 @@ function App() {
   );
 }
 
-// Task 587: the boot splash plays the loading experience (eyes loader →
-// WELCOME TO PHOENIX reveal) and must finish BEFORE React wipes #root.
-// handoff() stops the loader, shows the reveal, fades the splash and removes
-// it from the DOM, then resolves — mount starts on a clean #root exactly as
-// before. HARD CAP 2.6s (the loader itself force-resolves by 2.8s): a broken
-// animation can never delay the app. No boot-eyes (script blocked/failed) →
-// mount immediately AND surface the sleeping label so the boot never looks
-// like a dead black screen.
+// Task 587 r2: the boot splash plays the loading experience (measured CodeXr
+// choreography: eyes open → transform → swirl → close over 7.55s, THEN the
+// WELCOME TO PHOENIX reveal — the reference always plays its full loader
+// before the text) and must finish BEFORE React wipes #root. handoff() WAITS
+// for the choreography, shows the reveal, fades the splash and removes it
+// from the DOM, then resolves — mount starts on a clean #root exactly as
+// before. HARD CAP 10.6s (the loader itself force-resolves at start+10.4s,
+// never before handoff+2.4s): 7.55s choreography + 1.4s reveal + 0.3s fade
+// + margin, so the app can never hang on the animation. No boot-eyes (script
+// blocked/failed) → mount immediately AND surface the sleeping label so the
+// boot never looks like a dead black screen.
 function mountPhoenixApp() {
   createRoot(document.getElementById("root")).render(h(App));
 }
@@ -13026,7 +13029,7 @@ const bootEyes = typeof window !== "undefined" ? window.__bootEyes : null;
 if (bootEyes && typeof bootEyes.handoff === "function") {
   Promise.race([
     Promise.resolve(bootEyes.handoff()).catch(() => {}),
-    new Promise((res) => setTimeout(res, 2600)),
+    new Promise((res) => setTimeout(res, 10600)),
   ]).then(mountPhoenixApp, mountPhoenixApp);
 } else {
   const bootLbl = document.getElementById("boot-label");

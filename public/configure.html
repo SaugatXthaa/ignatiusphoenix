@@ -32,24 +32,30 @@
          deps) and React's createRoot().render() replaces it on mount. The
          20s watchdog turns a silently-failed module load into an honest,
          actionable message instead of an eternal black screen. -->
-    <!-- Task 587 (owner: "upgrade our loading screen … same to same, only change from
-         WELCOME to WELCOME TO PHOENIX", reference codexrui.com/components/loading-screen):
-         the boot splash is now the requested loading experience, rebuilt with ORIGINAL
-         code and an ORIGINAL "ember eye" artwork: black canvas loader → eyes open from
-         a squint → cursor tracking/blinks (public/boot-eyes.js) → on app-boot completion
-         the glowing WELCOME TO PHOENIX reveal (measured reference typography: system-ui
-         96px/600, letter-spacing .08em, purple 28px glow, 1.4s cubic-bezier(.22,1,.36,1)
-         blur+scale+spacing collapse; responsive clamp because this text is 18 chars long)
-         → splash fades itself out and REMOVES ITSELF from #root before React mounts.
-         NOTE: the reference component is a PAID licensed product (its preview states
-         "licensed for viewing only, source code is sold") and its eye art is franchise
-         fan-art — so this is a faithful re-creation of the experience, not a copy of
-         protected code or artwork. ALL prior splash laws preserved: the inline
-         20s/45s watchdog (#boot-label honest escalation + #boot-err Reload box,
-         Task 476/285/r19), the r21 pre-warm script (byte-identical), and
-         prefers-reduced-motion. The label now sleeps (opacity 0) during normal
-         loading — same text-free look as the reference — and the watchdog lights
-         it at its escalation points. -->
+    <!-- Task 587 r2 (owner: "upgrade our loading screen … same to same, only change from
+         WELCOME to WELCOME TO PHOENIX" / "i told you make same to same for full loading
+         animation", reference codexrui.com/components/loading-screen): the boot splash is
+         the requested loading experience — this time built on the MEASURED choreography
+         of the live reference preview (r1 was a looser re-creation with cursor tracking
+         and blinks the reference does not actually have; the owner rejected it):
+         black canvas → eyes appear as a slanted squint at 0.3s (alpha ramps in 0.42s) →
+         slow keyframed open to 3.03s → pupil-dilation TRANSFORM (red iris → pale
+         lavender ripple rings, white → purple glow, openness overshoots 1.15) →
+         rings swirl into a spiral (4.25–5.0s) → eyes close 5.83–7.1s (alpha out) →
+         at 7.55s the glowing WELCOME TO PHOENIX reveal (reference typography:
+         system-ui 600, letter-spacing .08em, #f6eefa, 28px purple glow, 1.4s
+         cubic-bezier(.22,1,.36,1) blur+scale+spacing collapse; responsive clamp because
+         this text is 18 chars) → splash fades 300ms and REMOVES ITSELF from #root
+         before React mounts. ORIGINALITY LAW: the reference component is a PAID licensed
+         product (its preview states "licensed for viewing only, source code is sold") and
+         its eye art is franchise fan-art — measured behavior is re-implemented with
+         from-scratch code and an original eye texture (no emblem marks), not a copy.
+         Integration laws (all preserved): handoff WAITS for the choreography before the
+         reveal; mount cap 10.6s + boot-eyes belt start+10.4s (never before handoff+2.4s);
+         the inline 20s/45s watchdog (#boot-label honest escalation + #boot-err Reload
+         box, Task 476/285/r19) byte-identical; the r21 pre-warm script byte-identical;
+         prefers-reduced-motion (static eyes, no choreography wait); the label sleeps
+         during normal loading and lights at the watchdog's 20s escalation. -->
     <style>
       #boot-splash { position: fixed; inset: 0; display: flex; flex-direction: column;
         align-items: center; justify-content: center;
