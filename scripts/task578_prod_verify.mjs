@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Task 578 PRODUCTION verify — runs the same-to-same geometry measurements
 // and the owner's key flows against https://ignatiusphoenix-7u20.onrender.com
-// (the deployed 1.9.375 build), as a user would.
+// (the deployed build), as a user would. Task 579: expected version now 1.9.376.
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 let chromium;
@@ -50,7 +50,7 @@ try {
   await page.waitForSelector('.sidebar-nav.nl-on', { timeout: 45000, state: 'attached' });
   await sleep(1500); // cold-start render can be slow
   const ver = await (await fetch(`${BASE}/health`)).json();
-  ok('production version 1.9.375', ver.version === '1.9.375', ver.version);
+  ok('production version 1.9.376', ver.version === '1.9.376', ver.version);
 
   let g = await page.evaluate(geo);
   ok('PROD lamp 75.6px (28*2.7, demo size)', Math.abs(g.lampW - 75.6) < 0.7, `measured ${g.lampW}`);
