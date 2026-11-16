@@ -4902,3 +4902,23 @@ VERSION 1.9.376 → 1.9.377.
 - Visual shots (`task582_shots.mjs`): hooks clearly visible along the rail at both scales, near-flame hooks bright, no washout.
 
 **Streams/sources/sync/save/CSP untouched.** VERSION 1.9.378 → 1.9.379.
+
+## Task 584 — lantern movement at 120fps: per-frame light-falloff writes moved off the raster path (2026-11-17, v1.9.380 → 1.9.381)
+
+**Owner (this turn):** "make the lantern movement smoother same like the real web site with 120fps without breaking anything and without triggering glitching also."
+
+**MEASURED FIRST (A/B on the shipped 1.9.380 before a line moved — scripts/task584_smooth_probe.mjs ran against BOTH builds):** the motion engine was already demo-faithful — rAF-driven with dt-based springs (refresh-rate independent: identical speed at 60/120Hz), transform-only paint, lamp/pool already composited (`will-change: transform`), and the loop tracks the display frame-for-frame (99-102 lamp transform updates per travel = every frame, identical rhythm on both builds). The remaining per-frame cost was the LIGHT FALLOFF: `dimAll` writes `--nl-lit` (consumed by every nav-item's icon/span/badge opacity) and `--nl-lit-dot` (the hooks) EVERY FRAME while the lantern moves — none of those surfaces were composited, so each frame rastered the rows (text + icons + hook svgs) on the main thread. At 120Hz that raster competes with the 8.3ms compositor budget → dropped frames → the visible stutter/glitch class; the 150ms opacity transitions retargeting per frame made it worse.
+
+**FIX (rendering pipeline ONLY — zero physics/geometry/feel change; public/configure.js + public/configure.css, configure.html untouched → CSP pins valid by construction):**
+1. `.nl-hook` carries `will-change: opacity` (permanent; 7-10 tiny layers) — per-frame hook opacity rides the compositor.
+2. MOTION-SCOPED promotion: the loop's `kick()` adds `.nl-moving` to the nav; the lit consumers (`.nav-item > svg/span/badge`) get `will-change: opacity` ONLY while the loop runs; the class is dropped at EVERY loop-stop site (both `step()` rest paths — settled-hooked and the NaN snap-home — `fadeSwap`, `destroy`) so idle keeps ZERO extra layers. React never reconciles the class (diffs className against its own static value — the same mechanism that keeps nl-on/nl-drag alive since Task 576).
+3. `backface-visibility: hidden` belt on `.nl-lamp`/`.nl-pool` (WebKit layer promotion).
+
+**120fps:** rAF syncs to the display (ProMotion/120Hz panels included) and the promotion removes the per-frame row rastering, keeping every frame inside the compositor budget. The movement math itself untouched — A/B: identical transform-update rhythm (99,96,97,102 → 99,96,97,101 per travel), identical landings (dy 0.0 on all four travels on BOTH builds), identical settle behavior.
+
+**PROOFS (all green on the changed bytes):**
+- NEW `scripts/task584_smooth_probe.mjs` (build-agnostic A/B) **13/13** on the 584 bytes: nl-moving present during travel + dropped at rest; lit consumers promoted DURING motion, un-promoted at rest; hooks composited; lamp/pool composited throughout; 99-102 transform updates per travel; all travels settle + land hooked dy 0.0; zero long tasks; zero console errors. The SAME probe on the pre-change build fails exactly the 584 assertions (no nl-moving, no promotion, hooks auto) while passing the unchanged-motion ones.
+- `task578_lantern_ui_verify` **47/47** on the changed bytes (geometry, hook gate, mini/full/hidden laws, drag, keyboard, mobile drawer, rAF parked when hooked, flame alive).
+- A CDP-Tracing raster A/B was attempted and honestly cut: event delivery proved flaky across runs in this headless build (captured on one run, absent the next, same config). The mechanism — composited opacity via will-change — is the verifiable evidence.
+
+**Streams/sources/sync/account untouched.** VERSION 1.9.380 → 1.9.381.

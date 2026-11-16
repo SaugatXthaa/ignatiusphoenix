@@ -4173,6 +4173,7 @@ function createNavLantern(nav, layer, opts = {}) {
     if (!Number.isFinite(main.x + dip.x + sq.x + pen.a + flame.x + flame.y)) {
       mode = "hooked";
       hookOn();
+      nav.classList.remove("nl-moving"); // Task 584: loop stopped → un-promote
       raf = 0;
       return;
     }
@@ -4213,6 +4214,7 @@ function createNavLantern(nav, layer, opts = {}) {
     else if (mode === "settling" && settled(main, .25, 4) && settled(dip, .25, 4) && settled(sq, .002, .05) && Math.abs(pen.a) < .08 && Math.abs(pen.w) < .8 && Math.abs(flame.y - fy) < .3) {
       mode = "hooked";
       hookOn();
+      nav.classList.remove("nl-moving"); // Task 584: fully at rest — un-promote
       raf = 0;              // fully at rest — the loop stops (zero idle CPU)
       return;
     }
@@ -4221,6 +4223,14 @@ function createNavLantern(nav, layer, opts = {}) {
 
   function kick() {
     if (raf) return;
+    // Task 584 (owner: "smoother movement … 120fps without triggering glitching"):
+    // while the loop runs, the per-frame opacity writes (--nl-lit/--nl-lit-dot)
+    // ride compositor layers instead of repainting the rows; the class is
+    // dropped the instant the loop stops (both step() rest sites, fadeSwap,
+    // destroy) so idle keeps zero extra layers. React never reconciles this
+    // class (it diffs className against its own static "sidebar-nav"), same
+    // mechanism that keeps nl-on/nl-drag alive since Task 576.
+    nav.classList.add("nl-moving");
     last = performance.now();
     raf = requestAnimationFrame(step);
   }
@@ -4238,6 +4248,7 @@ function createNavLantern(nav, layer, opts = {}) {
   function fadeSwap(i) {
     clearTimeout(liftTimer);
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    nav.classList.remove("nl-moving"); // Task 584: WAAPI-only path, loop is gone
     cancelPulses();
     mode = "hooked";
     const a1 = lamp.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, fill: "forwards" });
@@ -4471,7 +4482,7 @@ function createNavLantern(nav, layer, opts = {}) {
         it.style.removeProperty("--nl-lit-dot");
       });
       delete nav.dataset.nlHooked;
-      nav.classList.remove("nl-on", "nl-drag");
+      nav.classList.remove("nl-on", "nl-drag", "nl-moving");
       nav.style.removeProperty("touch-action");
     },
   };
