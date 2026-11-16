@@ -108,11 +108,11 @@ try {
 
   // ── A. full-state geometry ──
   let g = await page.evaluate(evalGeo);
-  ok('full lamp width = 28*2.7 (75.6px)', Math.abs(g.lampW - 75.6) < 0.7, `measured ${g.lampW}`);
-  ok('full row height = 62 (no flex-shrink)', Math.abs(g.itemH - 62) < 1.5, `measured ${g.itemH}`);
+  ok('full lamp width = 28*1.45 (40.6px, Task 580 compact — was demo 2.7/75.6)', Math.abs(g.lampW - 40.6) < 0.7, `measured ${g.lampW}`);
+  ok('full row height = 42 (Task 580 previous-slider-bar law)', Math.abs(g.itemH - 42) < 1.5, `measured ${g.itemH}`);
   ok('full nav width = 268 (bar shrunk 272→268)', Math.abs(g.navW - 267) < 3, `measured ${g.navW}`);
-  ok('--nl-hook-x = 31 (demo rail column)', Math.abs(g.hookXvar - 31) < 1, `measured ${g.hookXvar}`);
-  ok('glass hangs on the RAIL column (demo pivot x = hookX + 12.9*hook)', Math.abs(g.glassNav[0] - (g.hookXvar + 12.9 * (g.hookXvar * .45) / .45 * .45)) < 4 || Math.abs(g.glassNav[0] - 46.7) < 4, `glass x ${g.glassNav[0].toFixed(1)} (demo 46.7)`);
+  ok('--nl-hook-x = 17 (demo compact rail column, Task 580)', Math.abs(g.hookXvar - 17) < 1, `measured ${g.hookXvar}`);
+  ok('glass hangs on the RAIL column (demo pivot x = hookX + 12.9*hookScale)', Math.abs(g.glassNav[0] - (g.hookXvar + 12.9 * g.T * .45)) < 4, `glass x ${g.glassNav[0].toFixed(1)} (expect ${(g.hookXvar + 12.9 * g.T * .45).toFixed(1)})`);
   ok('glass center Y = selected icon center (light in the middle)', Math.abs(g.glassNav[1] - g.activeIcon[1]) < 3, `delta ${Math.abs(g.glassNav[1] - g.activeIcon[1]).toFixed(1)}`);
   const tip = g.hookTips[g.activeIdx];
   const ringR = 2.6 * g.T;
@@ -146,7 +146,7 @@ try {
   await page.screenshot({ path: '/tmp/render/t578_mini.png' });
   ok('mini nav width = 76 (demo collapsed-w)', Math.abs(g.navW - 75) < 3, `measured ${g.navW}`);
   ok('mini lamp width = 28*1 (28px, Task 579 compact "like before")', Math.abs(g.lampW - 28) < 0.7, `measured ${g.lampW}`);
-  ok('mini row height = 42 (Task 579 compact "like before")', Math.abs(g.itemH - 42) < 1.5, `measured ${g.itemH}`);
+  ok('mini row height = 40 (Task 580 fit law)', Math.abs(g.itemH - 40) < 1.5, `measured ${g.itemH}`);
   ok('mini --nl-hook-x = 17 (demo)', Math.abs(g.hookXvar - 17) < 1, `measured ${g.hookXvar}`);
   const miniLabelHidden = await page.evaluate(() => {
     const s = document.querySelector('.nav-item:not([aria-current]) span');

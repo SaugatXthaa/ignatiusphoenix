@@ -80,7 +80,7 @@ const measureOurs = () => {
     ringR: 2.6 * T,
     railLeft: rail.left - nb.left,
     railW: rail.width,
-    gap: 10,
+    gap: parseFloat(getComputedStyle(nav).rowGap) || 6,
     navW: nb.width,
     labelClip: label.scrollWidth - label.clientWidth,
   };
@@ -91,8 +91,14 @@ try {
   for (let i = 0; i < 60; i++) { await sleep(500); try { if ((await fetch(`${BASE}/manifest.json`, { signal: AbortSignal.timeout(1500) })).ok) break; } catch {} }
   const browser = await chromium.launch();
   const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage();
-  // demo
+  // demo — Task 580 re-aim: our full bar rides the demo's OWN compact scale
+  // (the [data-collapsed] block: size 1.45, hook-x 17, icon-x 52) per the
+  // owner's "same smaller like previous our slider bars" order — so the
+  // reference is measured in that same compact state. The three REMAINING
+  // deltas are the owner's explicit previous-slider-bar overrides (rows 42,
+  // icons 18, bar 268) and are asserted against the owner law, not the demo.
   await page.goto('https://codeboss.app/demos/lantern/index.html', { waitUntil: 'networkidle', timeout: 60000 }).catch(() => {});
+  await page.evaluate(() => document.querySelector('.lantern').setAttribute('data-collapsed', ''));
   await sleep(1200);
   const demo = await page.evaluate(measureDemo);
   await page.screenshot({ path: '/tmp/render/t578_demo_ref.png' });
@@ -109,17 +115,17 @@ try {
   console.log('== demo vs ours (viewport-relative nav geometry, selected row) ==\n  ' + diff(demo, ours, keys));
   const near = (a, b, tol) => Math.abs(a - b) <= tol;
   const checks = [
-    ['lamp size (28*2.7)', near(demo.lampW, ours.lampW, 1)],
-    ['row height 62', near(demo.rowH, ours.rowH, 1.5)],
-    ['icon column x 98', near(demo.iconX, ours.iconX, 2)],
-    ['icon size 22', near(demo.iconSize, ours.iconSize, 1)],
-    ['ring column x (hookX+12.9*hook)', near(demo.ringX, ours.ringX, 2)],
+    ['lamp size (28*1.45 compact, demo [data-collapsed])', near(demo.lampW, ours.lampW, 1)],
+    ['owner rows 42 (previous-slider-bar law; demo compact 56)', near(ours.rowH, 42, 1.5)],
+    ['icon column x 48 (demo compact icon-x 52 - inset 4)', near(demo.iconX, ours.iconX, 2)],
+    ['owner icons 18 (previous-slider-bar law; demo compact 20)', near(ours.iconSize, 18, 1)],
+    ['ring column x (hookX+12.9*hookScale, demo compact 17)', near(demo.ringX, ours.ringX, 2)],
     ['ring->glass hang (22.2*T)', near(demo.glassY - (demo.iconCY), ours.glassY - ours.iconCY, 2)],
     ['glass ON selected row center', near(demo.glassY, demo.iconCY, 3) && near(ours.glassY, ours.iconCY, 3)],
     ['hook tip inside ring', demo.tipInRing < demo.ringR && ours.tipInRing < ours.ringR],
     ['rail left edge (hookX-0.5)', near(demo.railLeft, ours.railLeft, 1.5)],
     ['rail width 2.5', near(demo.railW, ours.railW, .4)],
-    ['bar width (268 demo widget / 267 our nav minus border)', near(demo.navW, ours.navW + 1, 2)],
+    ['bar width (demo --lantern-w 268 / ours 267 + border)', near(268, ours.navW + 1, 2)],
   ];
   let fails = 0;
   for (const [n, p] of checks) { console.log(`${p ? 'PASS' : 'FAIL'}  same-to-same: ${n}`); if (!p) fails++; }

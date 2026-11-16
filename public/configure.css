@@ -1626,7 +1626,7 @@
       .drawer-backdrop.is-open { opacity: 1; pointer-events: auto; }
       @media (max-width: 980px) {
         .app-layout, .app-layout.is-collapsed, .app-layout.is-hidden { grid-template-columns: 1fr; }
-        .sidebar { position: fixed; inset: 0 auto 0 0; width: min(84vw, 300px); transform: translateX(-100%); transition: transform 280ms var(--ease); box-shadow: 20px 0 60px rgba(0,0,0,0.4); }
+        .sidebar { position: fixed; inset: 0 auto 0 0; width: min(84vw, 268px); transform: translateX(-100%); transition: transform 280ms var(--ease); box-shadow: 20px 0 60px rgba(0,0,0,0.4); }
         .sidebar.is-open { transform: translateX(0); }
         /* Task 578: the mini bar is the mini bar on mobile too (demo-faithful
            76px logo rail) — the old reset that un-collapsed the drawer is
@@ -2733,12 +2733,15 @@
         z-index: 1;
         flex: none; /* demo rows never flex-shrink — overflow scrolls instead */
         height: var(--nl-row);
-        padding: 0 10px 0 calc(var(--nl-icon-x) - var(--nl-inset));
-        border-radius: 12px;
-        font-size: .9375rem;
-        font-weight: 500;
+        /* Task 580: the pre-lantern base .nav-item min-height 42 would defeat
+           the mini bar's 40px rows — the row height is --nl-row, exactly. */
+        min-height: 0;
+        padding: 0 12px 0 calc(var(--nl-icon-x) - var(--nl-inset));
+        border-radius: 10px;
+        font-size: .88rem;
+        font-weight: 600;
         letter-spacing: -.01em;
-        gap: 10px;
+        gap: 12px;
         transform-origin: 0 50%;
         transition: background-color 160ms ease, scale 160ms var(--nl-ease), color 160ms var(--ease);
       }
@@ -2747,15 +2750,26 @@
         /* palette lives on the NAV (not the layer) so the nav-items' glow/dot
            rules can resolve the vars too — the layer and the lamp inherit. */
         --nl-ease: cubic-bezier(.23,1,.32,1);
-        --nl-size: 2.7;
+        /* Task 580 (owner: "make the full extended slide bar logos and settings
+           same smaller like previous our slider bars. this new is too big fix
+           it"): the FULL extended bar drops off the demo's desktop scale onto
+           the previous slider-bar metrics measured from git (pre-lantern
+           sidebar: rows 42, icons 18, font .88rem/600, gap 6) — the demo's own
+           compact scale drives the lantern (size 1.45 = the demo's
+           [data-collapsed] block, lamp 40.6px, its columns hook-x 17 / icon-x
+           52 / inset 4). Same-to-same demo geometry, previous-compact sizes:
+           the 10-row bar + head + foot now fits the phone drawer AND a 800px
+           desktop window with ZERO vertical scroll (was 123/167/300px of
+           overflow at 2.7/62/22). */
+        --nl-size: 1.45;
         --nl-hook: calc(var(--nl-size) * .45);
-        --nl-hook-x: 31px;
-        --nl-icon-x: 98px;
-        --nl-icon: 22px;
-        --nl-row: 62px;
-        --nl-gap: 10px;
+        --nl-hook-x: 17px;
+        --nl-icon-x: 52px;
+        --nl-icon: 18px;
+        --nl-row: 42px;
+        --nl-gap: 6px;
         --nl-pad: 8px;
-        --nl-inset: 8px;
+        --nl-inset: 4px;
         --nl-hang: calc(53.1px * var(--nl-hook));
         --nl-hover: rgb(255 255 255 / .04);
         --nl-press: rgb(255 255 255 / .07);
@@ -2800,20 +2814,23 @@
          (columns hook-x 17 / icon-x 52, bar 76). Task 579 (owner: "fix the
          logo and text sizes to be like before its too big and doesnot looks
          good. and also fix make it fit for mini slide bar"): the mini
-         CONTENT is back on the compact pre-578 metrics — lamp --nl-size 1
-         (28px, the 576/577 mini lantern), rows 42, icons 18 — which also
-         fits the whole 9-row bar on an iPhone SE without scrolling. The
-         FULL extended bar keeps the demo sizes unchanged. */
+         CONTENT is on the compact pre-578 metrics — lamp --nl-size 1
+         (28px, the 576/577 mini lantern), icons 18 — and Task 580 drops the
+         rows 42 → 40 so the 10-logo bar + head fits even the iPhone SE's
+         smallest Safari dynamic viewport with ZERO scroll after the foot
+         moved to the extended bar only. The extended bar keeps its own
+         (still compact, 1.45) scale so the extend animation grows the
+         lantern. */
       .app-layout.is-collapsed .sidebar-nav.nl-on {
         --nl-size: 1;
-        --nl-hook-x: 17px;
-        --nl-icon-x: 52px;
-        --nl-icon: 18px;
-        --nl-row: 42px;
-        --nl-gap: 6px;
-        --nl-pad: 4px;
-        --nl-inset: 4px;
+        --nl-row: 40px;
       }
+      /* Task 580 (owner: "only show other option when uses full extended
+         slider bar"): the mini logo bar carries NOTHING but the section
+         logos — the save chip ("Default configuration …") is an other-option
+         and only shows once the bar is extended. Also frees ~83px so the
+         mini bar can never scroll vertically on any phone. */
+      .app-layout.is-collapsed .sidebar-foot { display: none; }
       .app-layout.is-collapsed .sidebar-nav.nl-on > .nav-item { padding-right: 0; border-radius: 10px; }
       @media (hover: hover) and (pointer: fine) {
         .sidebar-nav.nl-on > .nav-item:hover { background: var(--nl-hover); }

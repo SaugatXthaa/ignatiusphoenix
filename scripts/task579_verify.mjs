@@ -70,7 +70,7 @@ const errors = [];
     };
   });
   ok('V1a mini lamp = 28px (like before, was 40.6)', Math.abs(mini.lampW - 28) < 0.7, `measured ${mini.lampW}`);
-  ok('V1b mini row = 42px (like before, was 56)', Math.abs(mini.rowH - 42) < 1.5, `measured ${mini.rowH}`);
+  ok('V1b mini row = 40px (Task 580 fit law, was 42/56)', Math.abs(mini.rowH - 40) < 1.5, `measured ${mini.rowH}`);
   ok('V1c mini icon = 18px (like before, was 20)', Math.abs(mini.iconW - 18) < 1, `measured ${mini.iconW}`);
   ok('V1d mini hook column 17 + bar 76 kept (demo)', Math.abs(mini.hookX - 17) < 1 && Math.abs(mini.barW - 76) < 3, `hookX ${mini.hookX} bar ${mini.barW}`);
 
@@ -187,7 +187,10 @@ const errors = [];
       touchAction: nav.style.touchAction || getComputedStyle(nav).touchAction,
     };
   });
-  ok('V3a full drawer on phone is scrollable (pre-condition)', !full.collapsed && full.scrollable, `overflow ${full.overflow} touch-action ${full.touchAction}`);
+  // Task 580 re-aim: the full drawer on a 390x844 phone now FITS (was 123px
+  // of scrollable overflow) — the scrollable-nav laws (V3 drag + V5c native
+  // row scroll) are exercised at an SE-height viewport further below.
+  ok('V3a full drawer on phone FITS after 580 (was 123px scrollable overflow)', !full.collapsed && !full.scrollable, `overflow ${full.overflow} touch-action ${full.touchAction}`);
   const lamp3 = await page.evaluate(() => {
     const r = document.querySelector('.nl-lamp').getBoundingClientRect();
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
@@ -219,7 +222,16 @@ const errors = [];
   ok('V3e lantern re-hooked ON the picked row (glass on icon)', a3.hooked && Math.abs(a3.glassY - a3.iconY) < 3, `dy ${Math.abs(a3.glassY - a3.iconY).toFixed(1)}`);
   await page.screenshot({ path: '/tmp/render/t579_phone_full_after_drag.png' });
 
-  // V5c: row-area touch scroll still scrolls the nav (no hijack the other way)
+  // V5c: row-area touch scroll still scrolls the nav (no hijack the other
+  // way) — at SE height the extended bar genuinely overflows, so the
+  // scrollable-nav laws stay testable (Task 579 law, 580 context).
+  await page.setViewportSize({ width: 375, height: 560 });
+  await sleep(500);
+  const scPre = await page.evaluate(() => {
+    const nav = document.querySelector('.sidebar-nav');
+    return { scrollable: nav.scrollHeight > nav.clientHeight + 1, ta: nav.style.touchAction || getComputedStyle(nav).touchAction };
+  });
+  ok('V5pre short viewport makes the extended nav scrollable (pre-condition)', scPre.scrollable && scPre.ta.includes('pan-y'), `scrollable ${scPre.scrollable} ta ${scPre.ta}`);
   const rowR = await page.evaluate(() => {
     const items = [...document.querySelectorAll('.sidebar-nav .nav-item')];
     const r = items[3].getBoundingClientRect();
@@ -234,6 +246,27 @@ const errors = [];
   }));
   ok('V5c row-area vertical touch still scrolls the nav natively', scrolled.scroll > 0, `scrollTop ${scrolled.scroll}`);
   ok('V5d scroll changed neither bar nor section', !scrolled.collapsed, `active ${scrolled.active}`);
+  // V5e: the 579 lamp-drag law on a GENUINELY scrollable nav (the 1.9.376 fix)
+  const lamp5 = await page.evaluate(() => {
+    const r = document.querySelector('.nl-lamp').getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  const b5 = await page.evaluate(() => ({
+    scroll: document.querySelector('.sidebar-nav').scrollTop,
+    active: [...document.querySelectorAll('.sidebar-nav .nav-item')].findIndex((n) => n.hasAttribute('aria-current')),
+  }));
+  await touchDrag(cdp, lamp5.x, lamp5.y, lamp5.x, lamp5.y + 90, 14);
+  await sleep(300);
+  const mid5 = await page.evaluate(() => ({ scroll: document.querySelector('.sidebar-nav').scrollTop }));
+  await sleep(2000);
+  const a5 = await page.evaluate(() => ({
+    active: [...document.querySelectorAll('.sidebar-nav .nav-item')].findIndex((n) => n.hasAttribute('aria-current')),
+    hooked: document.querySelector('.sidebar-nav').dataset.nlHooked === '1',
+    collapsed: document.querySelector('.app-layout').classList.contains('is-collapsed'),
+  }));
+  ok('V5e lamp drag on the scrollable nav still WORKS (579 law kept)', a5.active !== b5.active, `active ${b5.active} -> ${a5.active}`);
+  ok('V5f the nav did NOT scroll under the lamp drag', mid5.scroll === b5.scroll, `scroll ${b5.scroll} -> ${mid5.scroll}`);
+  ok('V5g lantern re-hooked on the picked row, bar not shrunk', a5.hooked && !a5.collapsed, `hooked ${a5.hooked}`);
   await ctx.close();
 }
 
