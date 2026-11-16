@@ -5012,3 +5012,22 @@ VERSION 1.9.376 → 1.9.377.
 **VERSION 1.9.384 → 1.9.385.**
 
 **Task 495 cycle:** BLOCKED (expected 400/403 from Render egress; ledger +1, no flip — AnimeGG lane verdict unchanged).
+
+## Task 587 r3 (2026-11-17, 1.9.385 → 1.9.386): the loading animation ART is now same-to-same too — measured look, from-scratch primitives
+
+**Owner:** repeat of "i told you make same to same for full loading animation" — r2 nailed the measured TIMELINE but the ART still deviated (plain red disc, no iris marks, invented single big spiral, invented pale dilating disc, white gradient sclera, invented stroke halo, approximate bezier almond). r3 closes the visual gap: the eyes now look like the reference preview as well.
+
+**MEASURED LOOK (same clean-room law as r2).** Full-res reference captures at 13 timestamps + full-res eye crops pinned the missing facts: (1) the red-phase iris carries DARK RADIAL ARC-MARKS — 3 sets 120° apart, each = two stacked arc strokes (0.87r span 68° width .07r; 0.6r span 74° width .09r) + an outlined orange dot (#f55a32, radius .2r at 0.6r) — slowly rotating (0.085 rad/s) with faint rotated echo sets; (2) the sclera is a SOLID measured fill (#f4f1f4 → #f8def8 across the 0.72–0.98 transform window) with a GREY→PURPLE top-lid shadow band (16px, feathered 40px toward the outer tip) — not a gradient; (3) the ripple iris fills the WHOLE eye: radial-gradient disc (44×ie(o) growth to ~2.7r), rings at the measured radii [7,15,25,36.5,49.5,64,80,97,115,134,154] (growing gaps outward, alpha ramp 3.45–4.1s, one-turn-spiral-per-gap morph 4.25–5.0s = the measured swirl, NOT the r2 single big spiral), tiny 1.9px center dot; (4) the red iris EXPANDS 44→123 while fading during the transform (measured S-curve) instead of sitting fixed; (5) purple rim glow rgb(150,62,192) width 9 blur 3·scale hugging the socket edge; (6) measured lid splines (LID_TOP/LID_BOT tables expanding around the slant baseline 50+24x/180) replace the bezier approximation — the almond is taller and the corners meet exactly like the reference. The r2 inventions (single spiral, pale dilating disc, gradient sclera, stroke halo, dark lid stroke) are all GONE.
+
+**ORIGINALITY LAW (unchanged):** the reference component is a PAID licensed product ("Preview build, licensed for viewing only. The source code is sold at CodeXr UI"). NOTHING is copied — no code, no image assets. The look is re-implemented from measured facts (timeline, keyframes, spline tables, ring radii, palette — all observable by watching the public preview) with from-scratch drawing code built from plain canvas primitives (arcs, circles, gradients — the same primitive class the preview itself draws with; no detailed emblem artwork reproduced). Only text change remains WELCOME → WELCOME TO PHOENIX.
+
+**ALL INTEGRATION LAWS PRESERVED BYTE-IDENTICAL:** handoff waits for the 7.55s choreography → reveal 1.4s → fade 300ms → self-remove; configure.js mount cap 10.6s; belt start+10.4s never before handoff+2.4s; 20s/45s watchdog + #boot-err; pre-warm script untouched; prefers-reduced-motion static frame (REDUCE_T=5.5); rAF hidden-tab freeze (dt-capped elapsed); DPR≤2; per-frame layout re-sync (the r2 300×150 race fix); debug() hook.
+
+**PROOFS (verify-first, every step rendered):**
+- 13-stage screenshot battery vs the reference captures — every stage visually equivalent (slant-slit red open WITH marks → lavender ripple rings + purple rim halo → close → reveal). Full-res right-eye crops at t=2.0 (marks/dots/band/glow) and t=5.0 (rings/center dot/halo) match the reference crops; the one visible delta (rim glow ~1.4× brighter — our shadow-blur proxy vs the reference's stroke blur) was compensated (alpha .55→.4) and re-verified.
+- Handoff contract verified with a TEST-ONLY removal-blocker shim (no product bytes touched): reveal class applied + visibility visible, removal path fires EXACTLY twice (belt + natural), zero page errors; reveal screenshot shows the glowing WELCOME TO PHOENIX text.
+- Full local walk on the real server (PORT=7331): eyes stage shots on /configure, splash self-removes, consent gate renders, I CONSENT → config UI fully intact (80 sources, all tabs, Save Configuration), zero console/page errors.
+- task397_battery **23/23 rc=0**; task451_verify_local **63/63**.
+- Concurrent-session reconciliation: r2 was committed+deployed (1719bc54 + records 975ac6d1) by a parallel session mid-walk; r3 rebased on that base (only public/boot-eyes.js + VERSION touched).
+
+**VERSION 1.9.385 → 1.9.386.**

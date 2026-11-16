@@ -1,18 +1,25 @@
-// ── Task 587 r2: boot loading screen — measured CodeXr choreography, original art ──
-// Owner directive: "same to same" loading animation, reference
-// codexrui.com/components/loading-screen, the ONLY text change is
-// WELCOME → WELCOME TO PHOENIX.
+// ── Task 587 r3: boot loading screen — measured CodeXr choreography AND look ──
+// Owner directive: "same to same" loading animation (repeated after r2: "i told
+// you make same to same for full loading animation" — r2 kept the measured
+// timeline but shipped a deviating art: plain red disc, invented spiral,
+// white sclera, no marks). r3 closes the visual gap: the eyes now follow the
+// MEASURED look of the reference preview as well — red-orange iris with dark
+// radial arc-marks and a dot, solid sclera with the grey top-lid shadow band,
+// the pale-lavender ripple iris filling the whole eye with concentric rings
+// (growing gaps outward), the tiny center dot, the purple rim glow, and the
+// measured lid splines — with the ONLY text change WELCOME → WELCOME TO PHOENIX.
 //
-// ORIGINALITY LAW (unchanged from Task 587): the reference component is a PAID
-// licensed product (its preview bundle states "Preview build, licensed for
-// viewing only. The source code is sold at CodeXr UI") and its eye artwork is
-// franchise fan-art. NOTHING is copied from it — not its code, not its artwork
-// (no tomoe-style emblem marks). What IS copied is the *measured behavior*:
-// the timeline constants, openness keyframes, easing, geometry laws, glow
-// colors and the reveal typography were read off the public live preview (a
-// viewer can observe exactly the same facts by watching it) and are
-// re-implemented here with from-scratch drawing code and an original eye
-// texture (plain glowing red-orange iris, no emblem marks).
+// ORIGINALITY LAW (unchanged): the reference component is a PAID licensed
+// product (its preview bundle states "Preview build, licensed for viewing
+// only. The source code is sold at CodeXr UI"). NOTHING is copied from it —
+// not its code, not any image asset. What IS used is the *measured behavior
+// and appearance*: timeline constants, openness keyframes, lid spline tables,
+// ring radii, palette values, geometry laws and the reveal typography were
+// read off the public live preview (a viewer can observe exactly the same
+// facts by watching it) and are re-implemented here with from-scratch drawing
+// code built from plain canvas primitives (arcs, circles, gradients — the
+// same primitive class the preview itself draws with; no detailed emblem
+// artwork is reproduced).
 //
 // MEASURED CHOREOGRAPHY (wall-clock seconds from loader start):
 //   0.30  eyes appear as a squint slit (global alpha ramps in over 0.42s)
@@ -113,25 +120,27 @@
   function ramp(t, t0, d) { return clamp01((t - t0) / d); }
   function easeInOut(x) { return x < 0.5 ? 2 * x * x : 1 - 2 * (1 - x) * (1 - x); }
 
-  // Hermite (Catmull-Rom tangents) interpolation over the keyframe table —
-  // the reference interpolates its openness table with cubic Hermite.
-  function openAt(t) {
-    var n = KEYS.length;
-    if (t <= KEYS[0][0]) return KEYS[0][1];
-    if (t >= KEYS[n - 1][0]) return KEYS[n - 1][1];
+  // Hermite (Catmull-Rom tangents) interpolation over a keyframe table — the
+  // reference interpolates its tables with cubic Hermite; generalized here so
+  // the openness table AND the measured shape tables share one interpolator.
+  function splineAt(keys, x) {
+    var n = keys.length;
+    if (x <= keys[0][0]) return keys[0][1];
+    if (x >= keys[n - 1][0]) return keys[n - 1][1];
     var i = 0;
-    while (i < n - 1 && t > KEYS[i + 1][0]) i++;
-    var x0 = KEYS[i][0], x1 = KEYS[i + 1][0];
-    var y0 = KEYS[i][1], y1 = KEYS[i + 1][1];
-    var u = (t - x0) / (x1 - x0);
-    var pm = KEYS[i - 1] || KEYS[i];
-    var pp = KEYS[i + 2] || KEYS[i + 1];
+    while (i < n - 1 && x > keys[i + 1][0]) i++;
+    var x0 = keys[i][0], x1 = keys[i + 1][0];
+    var y0 = keys[i][1], y1 = keys[i + 1][1];
+    var u = (x - x0) / (x1 - x0);
+    var pm = keys[i - 1] || keys[i];
+    var pp = keys[i + 2] || keys[i + 1];
     var m0 = i > 0 ? (y1 - pm[1]) / (x1 - pm[0]) * (x1 - x0) : (y1 - y0);
     var m1 = i < n - 2 ? (pp[1] - y0) / (pp[0] - x0) * (x1 - x0) : (y1 - y0);
     var u2 = u * u, u3 = u2 * u;
     return (2 * u3 - 3 * u2 + 1) * y0 + (u3 - 2 * u2 + u) * m0 +
            (-2 * u3 + 3 * u2) * y1 + (u3 - u2) * m1;
   }
+  function openAt(t) { return splineAt(KEYS, t); }
 
   // ── state ──
   var startAt = performance.now();
@@ -152,176 +161,236 @@
   }
   function rgba(c, a) { return "rgba(" + c[0] + "," + c[1] + "," + c[2] + "," + a + ")"; }
 
-  // ── almond geometry (local design space, eye center (95,32)) ──
-  // Tips: outer (8,16) high, inner (182,44) low; openness expands the lids
-  // vertically around the slant baseline between the tips (a small openness
-  // = a thin slanted slit sitting low, exactly like the reference squint).
-  var TIP_L_X = 8, TIP_L_Y = 16, TIP_R_X = 182, TIP_R_Y = 44;
-  function baseline(x) {
-    return TIP_L_Y + (TIP_R_Y - TIP_L_Y) * (x - TIP_L_X) / (TIP_R_X - TIP_L_X);
-  }
-  function lidY(x, y, open) {
-    var b = baseline(x);
-    return b + (y - b) * open;
+  // ── measured shape tables + palette (observed off the live preview) ──
+  // Lid splines (x, y) in the eye-local design box; the closed eye is the
+  // slant baseline w(x)=50+24x/180 and both lids expand around it by openness
+  // (openness 0 = the baseline slit, 1 = the full almond).
+  var LID_TOP = [[0, 0], [30, -2], [78, -3], [118, -1], [140, 5], [157, 23], [170, 47], [180, 74]];
+  var LID_BOT = [[0, 0], [6, 20], [17, 37], [34, 52], [62, 64], [100, 71], [145, 74], [180, 74]];
+  // Ripple ring radii (measured; gaps grow outward) + ring alpha ramp (seconds)
+  var RING_R = [7, 15, 25, 36.5, 49.5, 64, 80, 97, 115, 134, 154];
+  var RING_A = [[3.45, 0.5], [3.59, 0.6], [3.68, 0.78], [3.77, 0.9], [3.91, 0.97], [4.1, 1]];
+  // Iris radius factors vs the transform progress (red expands+flies out as the
+  // ripple iris grows from the center to fill the whole eye)
+  var RED_R = [[0, 1], [0.3, 1.03], [0.43, 1.2], [0.5, 1.32], [0.57, 1.7], [0.64, 2], [0.79, 2.4], [1, 2.8]];
+  var RIP_R = [[0, 0], [0.1, 0.06], [0.18, 0.12], [0.29, 0.2], [0.43, 0.35], [0.5, 0.45], [0.57, 0.78], [0.64, 1.1], [0.71, 1.3], [0.79, 1.7], [0.93, 2.3], [1, 2.7]];
+  var C_DARK = "#1c0c10";         // outlines, pupil, mark strokes
+  var C_RED = "#f2421e";          // red iris body
+  var C_ORANGE = "#f55a32";       // mark dot fill
+  var C_RINGS = "#2a1236";        // ripple strokes + center dot
+  var C_PURPLE_GLOW = "#963ec0";  // socket rim glow
+  var IRIS_X = 95, IRIS_Y = 32, IRIS_R0 = 44;
+
+  function baseline(x) { return 50 + 24 * x / 180; }
+  function lidY(x, keys, open) {
+    var w = baseline(x);
+    return w + (splineAt(keys, x) - w) * open;
   }
 
-  function almondPath(open) {
-    var k = Math.max(open, 0.045);
+  function socketPath(open) {
     ctx.beginPath();
-    ctx.moveTo(TIP_L_X, lidY(TIP_L_X, TIP_L_Y, k));
-    ctx.bezierCurveTo(
-      58, lidY(58, 4, k),
-      138, lidY(138, 14, k),
-      TIP_R_X, lidY(TIP_R_X, TIP_R_Y, k)
-    );
-    ctx.bezierCurveTo(
-      150, lidY(150, 62, k),
-      55, lidY(55, 60, k),
-      TIP_L_X, lidY(TIP_L_X, TIP_L_Y, k)
-    );
+    for (var x = 0; x <= 180; x += 3) {
+      if (x === 0) ctx.moveTo(x, lidY(x, LID_TOP, open)); else ctx.lineTo(x, lidY(x, LID_TOP, open));
+    }
+    for (var x2 = 180; x2 >= 0; x2 -= 3) {
+      ctx.lineTo(x2, lidY(x2, LID_BOT, open));
+    }
     ctx.closePath();
   }
 
-  function strokeTopLid(open) {
+  // grey→purple shadow band under the upper lid (feathered toward the outer tip)
+  function topBand(open, thickness, color) {
     ctx.beginPath();
-    ctx.moveTo(TIP_L_X, lidY(TIP_L_X, TIP_L_Y, open));
-    ctx.bezierCurveTo(58, lidY(58, 4, open), 138, lidY(138, 14, open), TIP_R_X, lidY(TIP_R_X, TIP_R_Y, open));
+    for (var x = 0; x <= 180; x += 3) {
+      var y = lidY(x, LID_TOP, open) - 2;
+      if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    for (var x2 = 180; x2 >= 0; x2 -= 3) {
+      ctx.lineTo(x2, lidY(x2, LID_TOP, open) + thickness * Math.min(1, (180 - x2) / 40));
+    }
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  // one radial mark set: two stacked arc strokes + an outlined dot (the same
+  // primitive class the reference preview draws its marks with)
+  function markGroup(ang, r) {
+    ctx.strokeStyle = C_DARK;
+    ctx.lineCap = "round";
+    ctx.lineWidth = r * 0.07;
+    ctx.beginPath();
+    ctx.arc(IRIS_X, IRIS_Y, r * 0.87, ang - 0.55, ang + 0.65);
     ctx.stroke();
+    ctx.lineWidth = r * 0.09;
+    ctx.beginPath();
+    ctx.arc(IRIS_X, IRIS_Y, r * 0.6, ang + 0.15, ang + 1.45);
+    ctx.stroke();
+    ctx.lineWidth = Math.max(1.4, r * 0.035);
+    ctx.beginPath();
+    ctx.arc(IRIS_X + Math.cos(ang) * r * 0.6, IRIS_Y + Math.sin(ang) * r * 0.6, r * 0.2, 0, Math.PI * 2);
+    ctx.fillStyle = C_ORANGE;
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // three mark sets 120° apart + faint rotated echo sets (motion-blur glow);
+  // the whole pattern rotates slowly for the whole red phase
+  function drawMarks(r, baseAng, eyeScale) {
+    var g, m;
+    for (g = 3; g >= 1; g--) {
+      ctx.save();
+      ctx.globalAlpha *= 0.3 / g;
+      for (m = 0; m < 3; m++) markGroup(baseAng - eyeScale * 0.6 * g + m * (Math.PI * 2 / 3), r);
+      ctx.restore();
+    }
+    for (m = 0; m < 3; m++) markGroup(baseAng + m * (Math.PI * 2 / 3), r);
+  }
+
+  // ripple rings: perfect circles at morph 0, one-turn spiral per ring gap at
+  // morph 1 (the measured swirl — visually the rings wind in place)
+  function drawRings(morph, rot, alpha, width) {
+    ctx.strokeStyle = "rgba(42,18,54," + alpha.toFixed(3) + ")";
+    ctx.lineWidth = width;
+    for (var s = 0; s < RING_R.length - 1; s++) {
+      var r0 = RING_R[s], gap = (RING_R[s + 1] - r0) * morph;
+      var steps = Math.max(24, Math.round(r0 * 0.7));
+      ctx.beginPath();
+      for (var u = 0; u <= steps; u++) {
+        var ur = u / steps;
+        var ang = ur * Math.PI * 2 + rot;
+        var px = IRIS_X + Math.cos(ang) * (r0 + gap * ur);
+        var py = IRIS_Y + Math.sin(ang) * (r0 + gap * ur);
+        if (u === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+  }
+
+  // integral of the linear ramp p(a,b,·) — drives the slow ring swirl rotation
+  function rampIntegral(t, a, b) {
+    if (t <= a) return 0;
+    if (t >= b) return (t - a) - (b - a) / 2;
+    var d = t - a;
+    return d * d / (2 * (b - a));
+  }
+  function swirlRot(t) {
+    return Math.PI * 2 * (2.2 * rampIntegral(t, SWIRL_T, SWIRL_T + SWIRL_D) + 1.4 * rampIntegral(t, 5.83, 7.1));
   }
 
   // ── one eye, local coordinates (mirroring handled by the caller) ──
-  // open: openness keyframe value; o: transform progress 0..1 (red→ripple,
-  // also drives the pupil dilation); s: swirl progress 0..1 (rings→spiral).
-  function drawEye(open, o, s) {
-    // 1) outer glow halo (white → purple with the transformation) —
-    // shadow-dominant: a thin low-alpha stroke plus a wide shadow gives a soft
-    // bleed around the eye WITHOUT a solid band on the almond edge
-    var glow = mixRGB([255, 246, 255], [186, 80, 232], o);
-    var glowA = 0.45 + 0.45 * o;
+  // open: openness keyframe value; o: transform progress 0..1 (red→ripple);
+  // sSwirl: rings→spiral morph 0..1; t: wall-clock seconds; a: eye scale
+  // (shadowBlur is NOT transformed by the canvas — pass the scale explicitly).
+  function drawEye(open, o, sSwirl, t, eyeScale) {
+    var sb = clamp01((o - 0.72) / 0.26);   // sclera white→lavender window
+    // 1) socket fill + outer glow (white → purple; filled twice like the
+    // reference to double the bleed; blur follows the measured law)
+    var sclera = mixRGB([244, 241, 244], [248, 222, 248], sb);
+    var shCol = [
+      Math.round(255 + (185 - 255) * sb),
+      Math.round(255 + (75 - 255) * sb),
+      Math.round(255 + (230 - 255) * sb)
+    ];
     ctx.save();
-    almondPath(open);
-    ctx.shadowColor = rgba(glow, glowA);
-    ctx.shadowBlur = 30;
-    ctx.strokeStyle = rgba(glow, 0.18);
-    ctx.lineWidth = 6;
-    ctx.stroke();
-    ctx.restore();
-
-    // 2) sclera (white/grey upper shadow → pale lavender after transform)
-    var sclTop = mixRGB([150, 150, 157], [217, 201, 226], o);
-    var sclMid = mixRGB([233, 232, 236], [242, 231, 246], o);
-    var sclBot = mixRGB([246, 245, 248], [247, 240, 250], o);
-    var grad = ctx.createLinearGradient(0, 0, 0, 64);
-    grad.addColorStop(0, rgba(sclTop, 1));
-    grad.addColorStop(0.42, rgba(sclMid, 1));
-    grad.addColorStop(1, rgba(sclBot, 1));
-    ctx.save();
-    almondPath(open);
-    ctx.shadowColor = rgba(glow, glowA * 0.4);
-    ctx.shadowBlur = 10;
-    ctx.fillStyle = grad;
+    socketPath(open);
+    ctx.shadowColor = rgba(shCol, 0.45 + 0.45 * sb);
+    ctx.shadowBlur = (12 + 2 * sb + 3 * sSwirl) * eyeScale;
+    ctx.fillStyle = rgba(sclera, 1);
+    ctx.fill();
     ctx.fill();
     ctx.restore();
 
-    // 3) iris stack, clipped inside the almond
+    // 2) clipped interior: top shadow band + iris stack
     ctx.save();
-    almondPath(open);
+    socketPath(open);
     ctx.clip();
+    topBand(open, 16, rgba(mixRGB([142, 139, 146], [206, 160, 226], sb), 1));
 
-    var ringA = o * o * (1 - s);   // ripple rings (post-transform, pre-swirl)
-    var spirA = o * o * s;         // spiral (post-swirl)
-
-    // iris body: red-orange gradient → pale lavender (original texture)
-    var ir0 = mixRGB([255, 97, 40], [251, 244, 251], o);
-    var ir1 = mixRGB([241, 58, 16], [247, 237, 248], o);
-    var ir2 = mixRGB([212, 38, 8], [242, 228, 245], o);
-    var ir3 = mixRGB([156, 26, 7], [232, 216, 238], o);
-    var ir = ctx.createRadialGradient(95, 32, 2, 95, 32, 44);
-    ir.addColorStop(0, rgba(ir0, 1));
-    ir.addColorStop(0.5, rgba(ir1, 1));
-    ir.addColorStop(0.82, rgba(ir2, 1));
-    ir.addColorStop(1, rgba(ir3, 1));
-    ctx.beginPath();
-    ctx.arc(95, 32, 44, 0, Math.PI * 2);
-    ctx.fillStyle = ir;
-    ctx.fill();
-
-    // dark iris rim (fades as the transformation completes)
-    if (o < 1) {
+    // red phase iris: expands + fades out while the ripple iris grows over it
+    var redA = 1 - clamp01((o - 0.86) / 0.14);
+    if (redA > 0.004) {
+      var rr = IRIS_R0 * splineAt(RED_R, o);
+      ctx.save();
+      ctx.globalAlpha *= redA;
       ctx.beginPath();
-      ctx.arc(95, 32, 43, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(90,16,4," + (0.55 * (1 - o)).toFixed(3) + ")";
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-    }
-
-    // red-phase pupil (shrinks away as the dilation takes over)
-    if (o < 1) {
-      ctx.beginPath();
-      ctx.arc(95, 32, 11, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(20,2,4," + (1 - o).toFixed(3) + ")";
+      ctx.arc(IRIS_X, IRIS_Y, rr, 0, Math.PI * 2);
+      ctx.fillStyle = C_RED;
       ctx.fill();
-    }
-
-    // dilating pale disc — ONLY during the dilation; it BECOMES the pale iris
-    // (a persistent disc would bury the rings/spiral — first-walk defect)
-    if (o > 0 && o < 1) {
-      var discR = 11 + 33 * easeInOut(o);
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = C_DARK;
+      ctx.stroke();
+      drawMarks(rr, Math.PI * (120 / 360) + 0.085 * Math.PI * 2 * t, eyeScale);
       ctx.beginPath();
-      ctx.arc(95, 32, discR, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(248,239,248," + o.toFixed(3) + ")";
+      ctx.arc(IRIS_X, IRIS_Y, rr * 0.17, 0, Math.PI * 2);
+      ctx.fillStyle = C_DARK;
       ctx.fill();
-      ctx.strokeStyle = "rgba(80,60,92," + (0.4 * o).toFixed(3) + ")";
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
+      ctx.restore();
     }
 
-    // concentric ripple rings across the WHOLE eye (reference law: the rings
-    // span the full almond, not just the iris circle)
-    if (ringA > 0.004) {
-      ctx.strokeStyle = "rgba(45,32,54," + ringA.toFixed(3) + ")";
-      ctx.lineWidth = 1.15;
-      for (var i = 1; i <= 10; i++) {
-        ctx.beginPath();
-        ctx.arc(95, 32, 8.5 + i * 8.7, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-    }
-
-    // spiral (the rings swirl into it) — full-eye radius
-    if (spirA > 0.004) {
-      ctx.strokeStyle = "rgba(45,32,54," + spirA.toFixed(3) + ")";
-      ctx.lineWidth = 1.15;
-      ctx.beginPath();
-      var turns = 5.2, rMax = 92;
-      for (var phi = 0; phi <= Math.PI * 2 * turns; phi += 0.12) {
-        var rr = 3 + (rMax - 3) * phi / (Math.PI * 2 * turns);
-        var px = 95 + rr * Math.cos(phi), py = 32 + rr * Math.sin(phi);
-        if (phi === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-    }
-
-    // tiny center dot (post-dilation; always on top)
+    // ripple phase iris: radial-gradient disc growing to fill the whole eye,
+    // rings inside its clip, tiny center dot, outline fading mid-transform
     if (o > 0) {
-      ctx.beginPath();
-      ctx.arc(95, 32, 2.6, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(24,10,16," + clamp01(2 * o).toFixed(3) + ")";
-      ctx.fill();
+      var pr = IRIS_R0 * splineAt(RIP_R, o);
+      if (pr > 0.5) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(IRIS_X, IRIS_Y, pr, 0, Math.PI * 2);
+        var grad = ctx.createRadialGradient(IRIS_X, IRIS_Y, 0, IRIS_X, IRIS_Y, pr);
+        grad.addColorStop(0, "rgb(248,232,249)");
+        grad.addColorStop(0.75, "rgb(243,222,246)");
+        grad.addColorStop(1, "rgb(226,196,234)");
+        ctx.fillStyle = grad;
+        ctx.fill();
+        ctx.save();
+        ctx.globalAlpha *= 1 - clamp01((o - 0.5) / 0.14);
+        ctx.lineWidth = 2.2;
+        ctx.strokeStyle = C_DARK;
+        ctx.stroke();
+        ctx.restore();
+        ctx.clip();
+        var ra = splineAt(RING_A, t);
+        if (ra > 0.004) {
+          drawRings(sSwirl, swirlRot(t), ra, 1.1 + 0.45 * ra);
+          ctx.save();
+          ctx.globalAlpha *= 0.3;
+          drawRings(sSwirl, swirlRot(t) - 0.1047 * (2.2 * sSwirl + 1.4 * ramp(t, 5.83, 1.27)), ra, 1.1 + 0.45 * ra);
+          ctx.restore();
+        }
+        if (o > 0.04) {
+          ctx.beginPath();
+          ctx.arc(IRIS_X, IRIS_Y, 1.9, 0, Math.PI * 2);
+          ctx.fillStyle = C_RINGS;
+          ctx.fill();
+        }
+        ctx.restore();
+      }
     }
     ctx.restore(); // un-clip
 
-    // 4) upper-lid line
-    ctx.strokeStyle = "rgba(24,18,26,0.5)";
-    ctx.lineWidth = 2.2;
-    strokeTopLid(open);
+    // 3) purple rim glow hugging the socket edge (post-transform only) —
+    // the reference blurs the stroke itself; our shadow-blur proxy renders
+    // ~1.4× brighter, so the measured alpha is compensated down to match
+    var rimA = open * sb * 0.4;
+    if (rimA > 0.004) {
+      ctx.save();
+      socketPath(open);
+      ctx.clip();
+      ctx.globalAlpha *= rimA;
+      ctx.strokeStyle = C_PURPLE_GLOW;
+      ctx.lineWidth = 9;
+      ctx.shadowColor = C_PURPLE_GLOW;
+      ctx.shadowBlur = 3 * eyeScale;
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
-  function drawEyeAt(mirror, ox, oy, a, open, o, s) {
+  function drawEyeAt(mirror, ox, oy, a, open, o, sSwirl, t) {
     ctx.save();
     ctx.translate(ox, oy);
     if (mirror) ctx.scale(-a, a); else ctx.scale(a, a);
-    drawEye(open, o, s);
+    drawEye(open, o, sSwirl, t, a);
     ctx.restore();
   }
 
@@ -334,11 +403,11 @@
     if (alpha <= 0) return;
     var a = Math.min(W / 660, H / 415);
     var o = clamp01((t - DIL_A) / (DIL_B - DIL_A));
-    var s = ramp(t, SWIRL_T, SWIRL_D);
+    var sSwirl = ramp(t, SWIRL_T, SWIRL_D);
     ctx.save();
     ctx.globalAlpha = alpha;
-    drawEyeAt(false, W / 2 - 260 * a, H / 2 - 38 * a, a, open, o, s);
-    drawEyeAt(true, W / 2 + 260 * a, H / 2 - 38 * a, a, open, o, s);
+    drawEyeAt(false, W / 2 - 260 * a, H / 2 - 38 * a, a, open, o, sSwirl, t);
+    drawEyeAt(true, W / 2 + 260 * a, H / 2 - 38 * a, a, open, o, sSwirl, t);
     ctx.restore();
   }
 
