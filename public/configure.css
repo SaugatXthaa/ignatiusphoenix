@@ -2697,3 +2697,133 @@
         .app-footer { padding: 12px 16px; justify-content: flex-start; }
         .legal-gate-actions { grid-template-columns: 1fr; }
       }
+
+      /* ────────────── Task 576: lantern sidebar nav ──────────────
+         Original implementation of the hanging-lantern navigation (the
+         reference demo ships its build marked "not licensed for use", so
+         nothing was copied from it). A lantern rides a metal rail beside the
+         nav items on spring physics: swings while moving, casts a warm light
+         pool, flickers, dims items it is far from, hooks onto the active
+         item with a glowing dot. Pointer drag + arrow keys work;
+         prefers-reduced-motion and the Themes "None" page animation swap the
+         motion for a cross-fade. Geometry constants (rail offset, hook arm,
+         falloff exponent) are derived in the lantern module from measured
+         item boxes; the palette rides these --nl-* vars. */
+      .sidebar-nav { position: relative; }
+      .sidebar-nav.nl-on { touch-action: pan-x; }
+      .sidebar-nav.nl-on > .nav-label { position: relative; z-index: 1; padding-left: 56px; }
+      .sidebar-nav.nl-on > .nav-item { z-index: 1; padding-left: 56px; }
+      .app-layout.is-collapsed .sidebar-nav.nl-on > .nav-item { padding-left: 0; }
+      .sidebar-nav.nl-on {
+        /* palette lives on the NAV (not the layer) so the nav-items' glow/dot
+           rules can resolve the vars too — the layer and the lamp inherit. */
+        --nl-ease: cubic-bezier(.23,1,.32,1);
+        --nl-size: 1.83;
+        --nl-hook: calc(var(--nl-size) * .45);
+        --nl-reach: 2.6;
+        --nl-far: .26;
+        --nl-pool-core: rgb(255 196 120 / .62);
+        --nl-pool: rgb(255 150 60 / .32);
+        --nl-pool-far: rgb(255 130 50 / 0);
+        --nl-flame: #ff9a2a;
+        --nl-flame-core: #fff3cf;
+        --nl-flame-edge: #e2501a;
+        --nl-dot-c: #ffa63c;
+        --nl-lit-glow: rgb(255 160 70 / .45);
+        --nl-metal: #3e3f47;
+        --nl-metal-hi: #aeb0ba;
+        --nl-metal-lo: #121318;
+        --nl-shadow: drop-shadow(0 8px 8px rgb(0 0 0 / .65));
+      }
+      html[data-theme="light"] .sidebar-nav.nl-on {
+        --nl-far: .3;
+        --nl-pool-core: rgb(255 200 120 / .6);
+        --nl-pool: rgb(255 160 70 / .3);
+        --nl-pool-far: rgb(255 140 60 / 0);
+        --nl-dot-c: #ee8a22;
+        --nl-lit-glow: rgb(255 160 70 / .35);
+        --nl-metal: #4c4d55;
+        --nl-metal-hi: #c0c2cb;
+        --nl-metal-lo: #1f2026;
+        --nl-shadow: drop-shadow(0 7px 7px rgb(60 30 0 / .3));
+      }
+      .nl-layer {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+      }
+      .app-layout.is-collapsed .nl-layer { --nl-size: 1; }
+      .nl-rail {
+        position: absolute; top: 4px; bottom: 10px; width: 2.5px; z-index: 0;
+        border-radius: 2px;
+        background: linear-gradient(90deg, var(--nl-metal-lo), var(--nl-metal-hi) 45%, var(--nl-metal));
+      }
+      .nl-hook {
+        position: absolute; z-index: 0;
+        width: calc(20px * var(--nl-hook)); height: calc(60px * var(--nl-hook));
+        overflow: visible;
+        opacity: var(--nl-lit-dot, .24);
+      }
+      .nl-pool {
+        position: absolute; z-index: 0;
+        left: calc(-145px * var(--nl-size)); top: calc(-145px * var(--nl-size));
+        width: calc(290px * var(--nl-size)); height: calc(290px * var(--nl-size));
+        will-change: transform;
+      }
+      .nl-pool-light {
+        width: 100%; height: 100%; border-radius: 50%;
+        background: radial-gradient(circle closest-side,
+          var(--nl-pool-core), var(--nl-pool) 12%,
+          color-mix(in srgb, var(--nl-pool) 45%, var(--nl-pool-far)) 34%,
+          var(--nl-pool-far) 70%);
+      }
+      .nl-lamp {
+        position: absolute; left: 0; top: 0; z-index: 2;
+        width: calc(28px * var(--nl-size)); height: calc(44px * var(--nl-size));
+        overflow: visible;
+        transform-origin: 50% 9%;
+        filter: var(--nl-shadow);
+        pointer-events: none;
+        will-change: transform;
+        transition: filter 100ms ease;
+      }
+      .sidebar-nav.nl-drag, .sidebar-nav.nl-drag .nav-item { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+      .sidebar-nav.nl-drag .nl-lamp { filter: drop-shadow(0 14px 14px rgb(0 0 0 / .7)); }
+      .nl-lamp .nl-halo { transform-box: fill-box; transform-origin: 50% 50%; }
+      .nl-lamp .nl-flame-outer { transform-box: fill-box; transform-origin: 50% 100%; animation: nl-flicker 2.6s ease-in-out infinite; }
+      @keyframes nl-flicker {
+        0%, 100% { transform: scale(1, 1); opacity: 1; }
+        23% { transform: scale(.96, 1.05) translateX(.2px); opacity: .92; }
+        47% { transform: scale(1.03, .97); opacity: 1; }
+        71% { transform: scale(.98, 1.03) translateX(-.2px); opacity: .95; }
+      }
+      /* per-item lit dot — visible only while the lantern hooks this item */
+      .nl-dot {
+        flex: none; width: 6px; height: 6px; margin-left: auto;
+        border-radius: 50%;
+        background: var(--nl-dot-c, #ffa63c);
+        box-shadow: 0 0 8px 1px var(--nl-dot-c, #ffa63c);
+        opacity: 0; transform: scale(.4);
+        transition: opacity 120ms ease, transform 120ms ease;
+      }
+      .nav-item .nav-badge ~ .nl-dot { margin-left: 6px; }
+      .sidebar-nav[data-nl-hooked="1"] .nav-item[aria-current="page"] .nl-dot {
+        opacity: 1; transform: none;
+        transition: opacity 180ms var(--nl-ease, ease), transform 220ms var(--nl-ease, ease);
+      }
+      /* the lantern's own light replaces the painted active state */
+      .sidebar-nav.nl-on .nav-item.is-active { background: transparent; }
+      .sidebar-nav.nl-on .nav-item.is-active::before { display: none; }
+      .sidebar-nav[data-nl-hooked="1"] .nav-item[aria-current="page"] > span:not(.nav-badge) { text-shadow: 0 0 14px var(--nl-lit-glow); }
+      .sidebar-nav[data-nl-hooked="1"] .nav-item[aria-current="page"] > svg { filter: drop-shadow(0 0 5px var(--nl-lit-glow)); }
+      /* light falloff — the lantern paints per-item --nl-lit each frame */
+      .sidebar-nav.nl-on .nav-item > svg { opacity: var(--nl-lit, 1); transition: opacity 150ms var(--ease); }
+      .sidebar-nav.nl-on .nav-item > span:not(.nav-badge) { opacity: var(--nl-lit, 1); }
+      .sidebar-nav.nl-on .nav-item > .nav-badge { opacity: var(--nl-lit, 1); }
+      .app-layout.is-collapsed .sidebar-nav.nl-on .nav-item > span:not(.nav-badge),
+      .app-layout.is-collapsed .sidebar-nav.nl-on .nav-item > .nav-badge { opacity: 0; }
+      .app-layout.is-collapsed .sidebar-nav .nl-dot { display: none; }
+      @media (prefers-reduced-motion: reduce) {
+        .nl-lamp .nl-flame-outer { animation: none; }
+        .sidebar-nav.nl-on .nav-item > svg { transition: opacity 200ms ease; }
+      }

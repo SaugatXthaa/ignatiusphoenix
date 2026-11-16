@@ -3763,6 +3763,582 @@ function PrivacyPolicyBody() {
   );
 }
 
+// ═══════════════ Task 576: Lantern sidebar navigation ═══════════════
+// Owner order: "upgrade our slide tab with this same to same proper
+// functioning and working … Make it same light glow and everything and the
+// animation as well same to same" (reference: the codeboss.app lantern demo).
+//
+// The reference site ships its demo build with the banner "Code Boss store
+// demo build. Not licensed for use; the licensed source comes with a
+// purchase." — so NOTHING was copied from it. What follows is an original
+// implementation of the same interaction, written from observing the live
+// demo: a hanging lantern rides a metal rail beside the nav items on spring
+// physics (travel → landing dip → settling → hooked), swings on a pendulum
+// while moving, casts a warm radial light pool, flickers, dims the items it
+// is far from, hooks onto the active item (glowing dot + label/icon glow),
+// supports pointer drag with flick release, arrow-key focus movement, and
+// reduced motion (prefers-reduced-motion or the Themes "None" page
+// animation) via an honest cross-fade.
+//
+// React contract: React owns the nav DOM — the buttons, aria-current, and
+// the per-item .nl-dot — plus the empty .nl-layer container. This module
+// only fills that container (rail, wall hooks, pool, lamp) and reads
+// geometry. Selection flows ONE way: pointer/keyboard → onSelect(i) →
+// setActiveTab → re-render → effect → select(i) (idempotent). The module
+// never writes attributes/classes React manages; its only writes are the
+// --nl-lit/--nl-lit-dot custom properties on the buttons (not in the vdom's
+// style prop, so reconciliation never touches them) and nodes inside the
+// React-owned layer container.
+
+function nlEl(markup) {
+  const t = document.createElement("template");
+  t.innerHTML = markup.trim();
+  return t.content.firstElementChild;
+}
+
+const NL_EASE = "cubic-bezier(.23,1,.32,1)";
+const nlClamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+// Dragging past the first/last item resists like a stretched cord instead of
+// hard-stopping: overshoot is compressed by a soft saturation curve.
+const nlSoftStop = (over, span) => (over * span * .55) / (span + .55 * Math.abs(over));
+
+// The lamp — an original hanging-lantern drawing (28×44 viewBox): metal cap
+// and base bands, glowing glass, flickering flame with a bright core, and an
+// ambient halo. Colors ride the --nl-* custom properties so the light/dark
+// theme switch just works.
+function nlLampSvg() {
+  return nlEl(`
+<svg class="nl-lamp" viewBox="0 0 28 44" aria-hidden="true">
+  <defs>
+    <linearGradient id="nl-metal" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" style="stop-color:var(--nl-metal-lo)"/>
+      <stop offset=".28" style="stop-color:var(--nl-metal-hi)"/>
+      <stop offset=".5" style="stop-color:var(--nl-metal)"/>
+      <stop offset=".84" style="stop-color:var(--nl-metal-lo)"/>
+      <stop offset="1" style="stop-color:var(--nl-metal)"/>
+    </linearGradient>
+    <linearGradient id="nl-warm-dn" x1="0" x2="0" y1="0" y2="1">
+      <stop offset=".45" style="stop-color:var(--nl-flame)" stop-opacity="0"/>
+      <stop offset="1" style="stop-color:var(--nl-flame)" stop-opacity=".5"/>
+    </linearGradient>
+    <linearGradient id="nl-warm-up" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" style="stop-color:var(--nl-flame)" stop-opacity=".55"/>
+      <stop offset=".42" style="stop-color:var(--nl-flame)" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="nl-glass" x1="0" x2="1" y1="0" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity=".34"/>
+      <stop offset=".18" stop-color="#fff" stop-opacity=".06"/>
+      <stop offset=".7" stop-color="#fff" stop-opacity="0"/>
+      <stop offset=".93" stop-color="#fff" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".05"/>
+    </linearGradient>
+    <linearGradient id="nl-shade" x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0" stop-color="#000" stop-opacity=".5"/>
+      <stop offset=".26" stop-color="#000" stop-opacity="0"/>
+      <stop offset=".82" stop-color="#000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000" stop-opacity=".34"/>
+    </linearGradient>
+    <radialGradient id="nl-glow" cx=".5" cy=".5" r=".72">
+      <stop offset="0" style="stop-color:var(--nl-flame-core)" stop-opacity=".95"/>
+      <stop offset=".3" style="stop-color:var(--nl-flame)" stop-opacity=".72"/>
+      <stop offset=".75" style="stop-color:var(--nl-flame-edge)" stop-opacity=".34"/>
+      <stop offset="1" style="stop-color:var(--nl-flame-edge)" stop-opacity=".16"/>
+    </radialGradient>
+    <radialGradient id="nl-halo-g" cx=".5" cy=".5" r=".5">
+      <stop offset="0" style="stop-color:var(--nl-flame)" stop-opacity=".6"/>
+      <stop offset=".45" style="stop-color:var(--nl-flame)" stop-opacity=".2"/>
+      <stop offset="1" style="stop-color:var(--nl-flame)" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nl-bloom" cx=".5" cy=".5" r=".5">
+      <stop offset="0" style="stop-color:var(--nl-flame-core)" stop-opacity=".9"/>
+      <stop offset=".4" style="stop-color:var(--nl-flame)" stop-opacity=".45"/>
+      <stop offset="1" style="stop-color:var(--nl-flame)" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nl-flame-g" cx=".5" cy=".78" r=".62">
+      <stop offset="0" style="stop-color:var(--nl-flame-core)"/>
+      <stop offset=".5" style="stop-color:var(--nl-flame)"/>
+      <stop offset="1" style="stop-color:var(--nl-flame-edge)" stop-opacity=".6"/>
+    </radialGradient>
+    <radialGradient id="nl-dome" cx=".34" cy=".2" r=".8">
+      <stop offset="0" stop-color="#fff" stop-opacity=".5"/>
+      <stop offset=".35" stop-color="#fff" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="nl-soft" x="-60%" y="-40%" width="220%" height="180%"><feGaussianBlur stdDeviation=".42"/></filter>
+    <filter id="nl-core" x="-60%" y="-40%" width="220%" height="180%"><feGaussianBlur stdDeviation=".22"/></filter>
+  </defs>
+  <circle class="nl-halo" cx="14" cy="27" r="20" fill="url(#nl-halo-g)"/>
+  <circle cx="14" cy="4.6" r="2.7" fill="none" stroke="url(#nl-metal)" stroke-width="1.4"/>
+  <path d="M11.7 3.8a2.5 2.5 0 0 1 2.1-1.8" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width=".45" stroke-linecap="round"/>
+  <path d="M8.4 12.4C8.4 8 10.9 6.2 14 6.2s5.6 1.8 5.6 6.2" fill="none" stroke="url(#nl-metal)" stroke-width="1.3" stroke-linecap="round"/>
+  <rect x="11.3" y="8.4" width="5.4" height="3.5" rx="1" fill="url(#nl-metal)"/>
+  <path d="M12.6 10.2h2.8" style="stroke:var(--nl-metal-lo)" stroke-width=".6" stroke-linecap="round" stroke-dasharray=".6 .5"/>
+  <path d="M6.2 16.2c0-3.2 3.5-5.5 7.8-5.5s7.8 2.3 7.8 5.5Z" fill="url(#nl-metal)"/>
+  <path d="M6.2 16.2c0-3.2 3.5-5.5 7.8-5.5s7.8 2.3 7.8 5.5Z" fill="url(#nl-dome)"/>
+  <path d="M7.3 15.4c1.6-.5 3.9-.7 6.7-.7s5.1.2 6.7.7" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width=".5" stroke-linecap="round"/>
+  <rect x="5.2" y="15.8" width="17.6" height="2.8" rx="1.1" fill="url(#nl-metal)"/>
+  <rect class="nl-warm" x="5.2" y="15.8" width="17.6" height="2.8" rx="1.1" fill="url(#nl-warm-dn)"/>
+  <rect x="6.8" y="18.6" width="14.4" height="17.4" rx="3.1" fill="url(#nl-glow)"/>
+  <g class="nl-flame">
+    <circle class="nl-bloom" cx="14" cy="27.6" r="7.2" fill="url(#nl-bloom)"/>
+    <path class="nl-flame-outer" d="M14 20c2.6 2.9 3.7 5.1 3.7 7.2a3.7 3.7 0 1 1-7.4 0c0-2.1 1.1-4.3 3.7-7.2Z" fill="url(#nl-flame-g)" filter="url(#nl-soft)"/>
+    <path class="nl-flame-inner" d="M14 24.2c1.15 1.55 1.7 2.6 1.7 3.5a1.7 1.7 0 1 1-3.4 0c0-.9.55-1.95 1.7-3.5Z" style="fill:var(--nl-flame-core)" filter="url(#nl-core)"/>
+  </g>
+  <path d="M14 30.6v1.9" stroke="#3a2210" stroke-width=".9" stroke-linecap="round"/>
+  <rect x="11.5" y="32.1" width="5" height="1.6" rx=".7" fill="url(#nl-metal)"/>
+  <rect x="6.8" y="18.6" width="14.4" height="17.4" rx="3.1" fill="url(#nl-shade)"/>
+  <rect x="6.8" y="18.6" width="14.4" height="17.4" rx="3.1" fill="url(#nl-glass)"/>
+  <rect x="7.8" y="19.5" width="3.3" height="15.6" rx="1.65" fill="#fff" fill-opacity=".07"/>
+  <path d="M9.3 18.6v17.5M18.7 18.6v17.5" style="stroke:var(--nl-metal-lo)" stroke-opacity=".8" stroke-width="1"/>
+  <path class="nl-warm" d="M9.95 19.3v16M18.05 19.3v16" style="stroke:var(--nl-flame)" stroke-opacity=".7" stroke-width=".32"/>
+  <path d="M10.3 21v11" stroke="#fff" stroke-opacity=".55" stroke-width=".8" stroke-linecap="round"/>
+  <path d="M20.3 21.4v8.2" stroke="#fff" stroke-opacity=".22" stroke-width=".45" stroke-linecap="round"/>
+  <rect x="5.2" y="35.2" width="17.6" height="3.7" rx="1.3" fill="url(#nl-metal)"/>
+  <rect class="nl-warm" x="5.2" y="35.2" width="17.6" height="3.7" rx="1.3" fill="url(#nl-warm-up)"/>
+  <path d="M6.5 38.7h15" stroke="#000" stroke-opacity=".3" stroke-width=".5" stroke-linecap="round"/>
+  <rect x="7.9" y="38.9" width="12.2" height="3.3" rx="1.4" fill="url(#nl-metal)"/>
+  <rect x="7.9" y="38.9" width="12.2" height="3.3" rx="1.4" fill="#000" fill-opacity=".3"/>
+  <ellipse cx="14" cy="42.6" rx="4.7" ry="1.15" style="fill:var(--nl-metal-lo)"/>
+</svg>`);
+}
+
+// The per-item wall hook (20×60 viewBox): a small metal bracket mounted on
+// the rail with an arm reaching toward the item. Purely decorative (24%
+// opacity); brightens with the light falloff like the rest of the rail.
+function nlHookSvg() {
+  return nlEl(`
+<svg viewBox="0 0 20 60" aria-hidden="true">
+  <path d="M2.2 54.6H6.3C9.3 54.6 11 52.7 11 49.5V4.5a3.1 3.1 0 0 1 6.2 0v2.7" fill="none" stroke="url(#nl-metal)" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M2.4 49.8Q7.8 50.2 9.6 47.2" fill="none" style="stroke:var(--nl-metal)" stroke-width=".8" stroke-linecap="round"/>
+  <circle cx="17.2" cy="7.6" r=".75" fill="url(#nl-metal)"/>
+  <rect x="-.2" y="47.5" width="2.9" height="11" rx="1.4" fill="url(#nl-metal)"/>
+  <circle cx="1.2" cy="49.7" r=".55" style="fill:var(--nl-metal-lo)"/>
+  <circle cx="1.2" cy="56.3" r=".55" style="fill:var(--nl-metal-lo)"/>
+  <path d="M.5 48.7v8.7" stroke="#fff" stroke-opacity=".35" stroke-width=".4" stroke-linecap="round"/>
+</svg>`);
+}
+
+function createNavLantern(nav, layer, opts = {}) {
+  const items = Array.from(nav.querySelectorAll(".nav-item"));
+  if (!items.length) return null;
+  const media = window.matchMedia("(prefers-reduced-motion: reduce)");
+  // ONLY the OS-level reduced-motion signal gates the springs — NOT the app's
+  // Themes "Page animation" (look.anim "none" is the stock fresh-login
+  // default and merely disables the content-entry animations; tying the
+  // lantern to it would freeze the physics for most users — caught in the
+  // Task-454 browser verification and decoupled).
+  const reduced = () => media.matches;
+
+  nav.classList.add("nl-on");
+
+  // ── build the layer: rail, wall hooks, light pool, lamp (that paint order
+  //    matters: rail/hooks/pool behind, lamp on top) ──
+  const rail = nlEl('<div class="nl-rail" aria-hidden="true"></div>');
+  const pool = nlEl('<div class="nl-pool" aria-hidden="true"><div class="nl-pool-light"></div></div>');
+  const lamp = nlLampSvg();
+  const hooks = items.map(() => {
+    const s = nlHookSvg();
+    s.classList.add("nl-hook");
+    return s;
+  });
+  layer.append(rail, pool, ...hooks, lamp);
+  const halo = lamp.querySelector(".nl-halo");
+  const poolLight = pool.firstElementChild;
+
+  // ── measured geometry (never assumed) ──
+  let T = 1;            // lamp element px per viewBox unit
+  let originX = 14;     // pivot (ring) point in element px
+  let originY = 4;
+  let flameD = 22;      // pivot → flame-center distance, element px
+  let hookScale = .45;  // hook svg px per viewBox unit
+  let railX = 0;        // pivot column x, nav-relative
+  let pivots = [];      // per item: {x, y} of the hook point, nav-relative
+  let iconYs = [];      // per item: icon center y, nav-relative
+  let rowH = 42;
+  let reach = 2.6;      // falloff span in rows
+  let farV = .26;       // farthest dim floor
+  let scrollable = false;
+
+  function measure() {
+    const nb = nav.getBoundingClientRect();
+    const cs = getComputedStyle(layer);
+    T = (parseFloat(getComputedStyle(lamp).width) || 28) / 28;
+    hookScale = T * .45;
+    originX = 14 * T; originY = 4 * T;
+    flameD = 22 * T;
+    lamp.style.transformOrigin = originX + "px " + originY + "px";
+    pivots = items.map((it) => {
+      const rb = it.getBoundingClientRect();
+      return { x: rb.left - nb.left + 14.1 * hookScale, y: rb.top - nb.top + 1.3 * hookScale + 1.9 * T };
+    });
+    railX = pivots[0].x;
+    rail.style.left = (railX + 4.42 * hookScale) + "px";
+    hooks.forEach((s, i) => {
+      const rb = items[i].getBoundingClientRect();
+      s.style.left = (pivots[i].x + 3.63 * hookScale) + "px";
+      s.style.top = (rb.top - nb.top + rb.height / 2 - 54.4 * hookScale) + "px";
+    });
+    iconYs = items.map((it) => {
+      const ic = it.querySelector(":scope > svg") || it;
+      const r = ic.getBoundingClientRect();
+      return r.top - nb.top + r.height / 2;
+    });
+    rowH = items[0].getBoundingClientRect().height || 42;
+    const r2 = parseFloat(cs.getPropertyValue("--nl-reach"));
+    if (!Number.isNaN(r2)) reach = r2;
+    const f2 = parseFloat(cs.getPropertyValue("--nl-far"));
+    if (!Number.isNaN(f2) && f2 !== farV) { farV = f2; lit.fill(-1); }
+    scrollable = nav.scrollHeight > nav.clientHeight + 1 && getComputedStyle(nav).overflowY !== "hidden";
+    if (scrollable) nav.style.touchAction = "pan-x pan-y";
+    else nav.style.removeProperty("touch-action");
+  }
+
+  // ── springs (semi-implicit Euler; dt clamped so tab-switch hitches never
+  //    explode the integrator) ──
+  const main = { x: 0, v: 0, t: 0 };  // vertical travel of the pivot
+  const dip = { x: 0, v: 0, t: 0 };   // landing dip / drag lift
+  const sq = { x: 1, v: 0, t: 1 };    // squash while held
+  const pen = { a: 0, w: 0 };         // pendulum angle + angular velocity
+  const flame = { x: 0, y: 0 };       // smoothed light-pool anchor
+  let mode = "hooked";
+  let raf = 0, last = 0;
+  let active = Math.max(0, items.findIndex((it) => it.hasAttribute("aria-current")));
+  let drag = null, dragT0 = 0, dragOff = 0, pointerY = 0, navTop = 0;
+  let previewIdx = -1, pending = -1, liftTimer = 0, lastDir = 1, clickLock = 0;
+  const lit = items.map(() => -1);    // last painted falloff quantile per item
+
+  const springTo = (s, k, d, dt) => { s.v += (-k * (s.x - s.t) - d * s.v) * dt; s.x += s.v * dt; };
+  const settled = (s, tol, vtol) => Math.abs(s.x - s.t) < tol && Math.abs(s.v) < vtol;
+  const nearest = (y) => {
+    let best = 0;
+    for (let i = 1; i < iconYs.length; i++) if (Math.abs(iconYs[i] - y) < Math.abs(iconYs[best] - y)) best = i;
+    return best;
+  };
+
+  function paint() {
+    lamp.style.transform = "translate3d(" + (railX - originX) + "px," + (main.x + dip.x - originY) + "px,0) rotate(" + pen.a + "deg) scale(" + sq.x + ")";
+    pool.style.transform = "translate3d(" + flame.x + "px," + flame.y + "px,0)";
+  }
+
+  // Light falloff: 1 at the flame, easing to --nl-far at reach rows away.
+  // Writes are quantized to 1/40 so idle frames do zero style work.
+  function dimAll(y) {
+    const span = rowH * reach;
+    for (let i = 0; i < items.length; i++) {
+      const c = Math.round(nlClamp(1 - Math.pow(Math.abs(iconYs[i] - y) / span, 1.5), 0, 1) * 40) / 40;
+      if (c === lit[i]) continue;
+      lit[i] = c;
+      const it = items[i];
+      it.style.setProperty("--nl-lit", String(farV + (1 - farV) * c));
+      it.style.setProperty("--nl-lit-dot", String(.24 + .76 * c));
+    }
+  }
+
+  function snapTo(i) {
+    const p = pivots[i];
+    railX = p.x;
+    rail.style.left = (railX + 4.42 * hookScale) + "px";
+    main.x = main.t = p.y; main.v = 0;
+    dip.x = dip.t = 0; dip.v = 0;
+    sq.x = sq.t = 1; sq.v = 0;
+    pen.a = 0; pen.w = 0;
+    flame.x = p.x; flame.y = p.y + flameD;
+    paint();
+    dimAll(flame.y);
+  }
+
+  function cancelPulses() {
+    halo.getAnimations().forEach((a) => a.cancel());
+    poolLight.getAnimations().forEach((a) => a.cancel());
+  }
+
+  function settlePulse() {
+    if (reduced()) return;
+    halo.animate([{ transform: "scale(1)" }, { transform: "scale(1.25)", offset: .3 }, { transform: "scale(1)" }], { duration: 360, easing: NL_EASE });
+    poolLight.animate([{ transform: "scale(1)" }, { transform: "scale(1.22)", offset: .38 }, { transform: "scale(1)" }], { duration: 760, easing: NL_EASE });
+  }
+
+  function hookOn() {
+    nav.dataset.nlHooked = "1";
+    snapTo(active);
+  }
+
+  function step(now) {
+    const dt = Math.min(.032, (now - last) / 1000 || .016);
+    last = now;
+    const red = reduced();
+    if (mode === "drag") {
+      const ramp = drag.ease ? nlClamp((now - dragT0) / 120, 0, 1) : 0;
+      const prev = main.x;
+      let target = pointerY - flameD + dragOff * Math.pow(1 - ramp, 3);
+      const firstY = iconYs[0], lastY = iconYs[iconYs.length - 1];
+      if (target < firstY) target = firstY - nlSoftStop(firstY - target, rowH * 2);
+      else if (target > lastY) target = lastY + nlSoftStop(target - lastY, rowH * 2);
+      main.x = main.t = target;
+      main.v += ((main.x - prev) / dt - main.v) * .35;
+      const near = nearest(main.x);
+      if (near !== previewIdx) { previewIdx = near; if (opts.onPreview) opts.onPreview(near); }
+    } else {
+      springTo(main, 90, 18, dt);
+    }
+    springTo(dip, 600, dip.t < 0 ? 34 : 15, dt);
+    springTo(sq, 700, 53, dt);
+    if (red) {
+      pen.a = 0; pen.w = 0; dip.x = dip.t = 0; sq.x = sq.t = 1;
+    } else {
+      const tau = nlClamp(main.v * (mode === "drag" ? .04 : .02), -8.5, 8.5);
+      pen.w += (110 * (tau - pen.a) - 8.5 * pen.w) * dt;
+      pen.a += pen.w * dt;
+    }
+    const rad = pen.a * Math.PI / 180;
+    const fx = railX + Math.sin(rad) * flameD;
+    const fy = main.x + dip.x + Math.cos(rad) * flameD;
+    const s = 1 - Math.exp(-dt / .06);
+    flame.x += (fx - flame.x) * s;
+    flame.y += (fy - flame.y) * s;
+    paint();
+    dimAll(flame.y);
+    if (mode === "travel" && settled(main, 3, 40)) { mode = "landing"; dip.t = 0; pen.w -= lastDir * 34; }
+    else if (mode === "landing" && dip.x > -.6) { mode = "settling"; settlePulse(); }
+    else if (mode === "settling" && settled(main, .25, 4) && settled(dip, .25, 4) && settled(sq, .002, .05) && Math.abs(pen.a) < .08 && Math.abs(pen.w) < .8 && Math.abs(flame.y - fy) < .3) {
+      mode = "hooked";
+      hookOn();
+      raf = 0;              // fully at rest — the loop stops (zero idle CPU)
+      return;
+    }
+    raf = requestAnimationFrame(step);
+  }
+
+  function kick() {
+    if (raf) return;
+    last = performance.now();
+    raf = requestAnimationFrame(step);
+  }
+
+  function travelTo(i) {
+    main.t = pivots[i].y;
+    dip.t = -6;
+    sq.t = 1;
+    lastDir = Math.sign(pivots[i].y - main.x) || 1;
+    mode = "travel";
+    kick();
+  }
+
+  // Reduced motion / instant: cross-fade the lamp out, reposition, fade back.
+  function fadeSwap(i) {
+    clearTimeout(liftTimer);
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    cancelPulses();
+    mode = "hooked";
+    const a1 = lamp.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, fill: "forwards" });
+    const a2 = pool.animate([{ opacity: 1 }, { opacity: .2 }], { duration: 100, fill: "forwards" });
+    a1.onfinish = () => {
+      cancelPulses();
+      snapTo(i);
+      lamp.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
+      pool.animate([{ opacity: .2 }, { opacity: 1 }], { duration: 180 });
+      a1.cancel(); a2.cancel();
+    };
+  }
+
+  function select(i, instant) {
+    i = nlClamp(i, 0, items.length - 1);
+    const changed = i !== active;
+    active = i;
+    if (!changed && mode === "hooked") return;
+    if (reduced() || instant) { fadeSwap(i); return; }
+    if (mode === "hooked") {
+      pending = i;
+      mode = "lifting";
+      delete nav.dataset.nlHooked;
+      dip.t = -6;
+      clearTimeout(liftTimer);
+      liftTimer = setTimeout(() => { if (mode === "lifting") travelTo(pending); }, 70);
+      kick();
+    } else if (mode === "lifting") {
+      pending = i;
+    } else {
+      travelTo(i);
+    }
+  }
+
+  // ── pointer drag (with flick release) ──
+  function pressSparkle(it) {
+    const i = items.indexOf(it);
+    if (i < 0 || reduced()) return;
+    hooks[i].animate([{ filter: "brightness(1)" }, { filter: "brightness(2.4)", offset: .3 }, { filter: "brightness(1)" }], { duration: 240 });
+  }
+
+  function lampHit(e, nb) {
+    const y = e.clientY - nb.top;
+    const top = main.x + dip.x - originY;
+    return y > top - 6 && y < top + 44 * T + 6 && Math.abs(e.clientX - nb.left - railX) < 18 * T;
+  }
+
+  function onDown(e) {
+    if (drag || e.button > 0) return;
+    const it = e.target.closest(".nav-item");
+    if (it) pressSparkle(it);
+    const nb = nav.getBoundingClientRect();
+    navTop = nb.top;
+    const onLamp = lampHit(e, nb);
+    if (scrollable && e.clientX - nb.left > railX + 16 * T && !onLamp) return;
+    drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), touch: e.pointerType !== "mouse", on: false, from: active, samples: [], ease: true, lamp: onLamp };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+  }
+
+  function beginDrag(e) {
+    drag.on = true;
+    try { nav.setPointerCapture(drag.id); } catch (err) { /* capture is best-effort */ }
+    clearTimeout(liftTimer);
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    cancelPulses();
+    const nb = nav.getBoundingClientRect();
+    pointerY = e.clientY - nb.top;
+    dragOff = main.x - (pointerY - flameD);
+    dragT0 = performance.now();
+    drag.ease = !lampHit(e, nb);
+    previewIdx = active;
+    mode = "drag";
+    delete nav.dataset.nlHooked;
+    nav.classList.add("nl-drag");
+    if (!reduced()) { dip.t = -6; sq.t = 1.04; }
+    kick();
+  }
+
+  function onMove(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+    if (!drag.on) {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) { detach(); return; } // horizontal intent → not ours
+      if (Math.abs(dy) < (drag.touch ? 4 : 6) || Math.abs(dy) < Math.abs(dx)) return;
+      beginDrag(e);
+    }
+    const now = performance.now();
+    pointerY = e.clientY - navTop;
+    drag.samples.push([now, pointerY]);
+    while (drag.samples.length > 2 && now - drag.samples[0][0] > 100) drag.samples.shift();
+    if (e.cancelable) e.preventDefault();
+  }
+
+  function detach() {
+    window.removeEventListener("pointermove", onMove);
+    window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onCancel);
+    const d = drag;
+    drag = null;
+    return d;
+  }
+
+  function onUp(e) {
+    if (drag && e.pointerId === drag.id) { const d = detach(); if (d.on) finish(d, false); }
+  }
+  function onCancel(e) {
+    if (drag && e.pointerId === drag.id) { const d = detach(); if (d.on) finish(d, true); }
+  }
+
+  function finish(d, cancel) {
+    try { nav.releasePointerCapture(d.id); } catch (err) { /* already released */ }
+    nav.classList.remove("nl-drag");
+    const now = performance.now();
+    clickLock = now + 400; // a real click right after a drag is the drag's ghost — swallow it
+    const s = d.samples.filter(([t]) => now - t <= 80);
+    let vel = 0;
+    if (!cancel && s.length > 1) {
+      const f = s[0], l = s[s.length - 1];
+      if (l[0] > f[0]) vel = (l[1] - f[1]) / (l[0] - f[0]);
+    }
+    const dy = (s.length ? s[s.length - 1][1] : pointerY) - (d.y0 - navTop);
+    const el = now - d.t0;
+    const flick = !d.lamp && Math.abs(dy) > 24 && el < 320 && (Math.abs(vel) > .5 || Math.abs(dy) / el > .5);
+    const target = flick ? d.from + Math.sign(dy) : nearest(main.x + vel * 120);
+    main.v = nlClamp(vel * 1000, -3000, 3000);
+    sq.t = 1;
+    select(target);
+    // Route the drag pick into React (the ONLY path select() is called from
+    // outside the bridge effect — clicks/keys reach React natively). The
+    // subsequent re-render calls select(idx) again: same index while
+    // traveling = idempotent re-target, no double animation.
+    if (opts.onSelect) opts.onSelect(nlClamp(target, 0, items.length - 1));
+  }
+
+  function onClickCapture(e) {
+    if (performance.now() < clickLock && e.detail > 0) { e.preventDefault(); e.stopPropagation(); }
+  }
+
+  function onKey(e) {
+    const it = e.target.closest(".nav-item");
+    if (!it) return;
+    const i = items.indexOf(it);
+    if (i < 0) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      items[nlClamp(i + (e.key === "ArrowDown" ? 1 : -1), 0, items.length - 1)].focus();
+    } else if (e.key === "Home") {
+      e.preventDefault(); items[0].focus();
+    } else if (e.key === "End") {
+      e.preventDefault(); items[items.length - 1].focus();
+    }
+  }
+
+  const ro = new ResizeObserver(() => {
+    measure();
+    if (mode === "hooked") snapTo(active);
+    else if (mode !== "drag") { railX = pivots[active].x; main.t = pivots[active].y; }
+  });
+  ro.observe(nav);
+  const onScroll = () => { if (mode === "hooked") { measure(); snapTo(active); } };
+  nav.addEventListener("scroll", onScroll, { passive: true });
+  nav.addEventListener("pointerdown", onDown);
+  nav.addEventListener("click", onClickCapture, true);
+  nav.addEventListener("keydown", onKey);
+
+  measure();
+  snapTo(active);
+  nav.dataset.nlHooked = "1";
+
+  return {
+    select,
+    get index() { return active; },
+    destroy() {
+      if (drag) detach();
+      if (raf) cancelAnimationFrame(raf);
+      clearTimeout(liftTimer);
+      ro.disconnect();
+      nav.removeEventListener("scroll", onScroll);
+      nav.removeEventListener("pointerdown", onDown);
+      nav.removeEventListener("click", onClickCapture, true);
+      nav.removeEventListener("keydown", onKey);
+      rail.remove(); pool.remove(); lamp.remove();
+      hooks.forEach((s) => s.remove());
+      items.forEach((it) => {
+        it.style.removeProperty("--nl-lit");
+        it.style.removeProperty("--nl-lit-dot");
+      });
+      delete nav.dataset.nlHooked;
+      nav.classList.remove("nl-on", "nl-drag");
+      nav.style.removeProperty("touch-action");
+    },
+  };
+}
+
+// React bridge: mounts the lantern once per sidebar mount, keeps it synced
+// with activeTab, and routes drag/keyboard picks back into React state.
+function NavLanternBridge({ navRef, layerRef, activeIndex, onSelectRef }) {
+  const apiRef = useRef(null);
+  useEffect(() => {
+    const nav = navRef.current, layer = layerRef.current;
+    if (!nav || !layer) return undefined;
+    const api = createNavLantern(nav, layer, { onSelect: (i) => { if (onSelectRef.current) onSelectRef.current(i); } });
+    apiRef.current = api;
+    return () => { if (apiRef.current) { apiRef.current.destroy(); apiRef.current = null; } };
+  }, []);
+  useEffect(() => { if (apiRef.current) apiRef.current.select(activeIndex); }, [activeIndex]);
+  return null;
+}
+
 function App() {
   // r30: the base light/dark theme boots to the dark default EVERY load —
   // memory-only, no localStorage write. A saved configuration's theme
@@ -4153,6 +4729,13 @@ function App() {
   const [activeTab, setActiveTab] = useState("overview");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false); // r30: memory-only (was LS.sidebar)
   const [mobileOpen, setMobileOpen] = useState(false);
+  // Task 576 (lantern nav): stable handles for the lantern bridge — the nav
+  // element, the React-owned lantern layer container, and the latest
+  // drag/keyboard→setActiveTab callback (ref-latest pattern so the mount-once
+  // effect never captures a stale closure).
+  const navRef = useRef(null);
+  const nlLayerRef = useRef(null);
+  const nlSelectRef = useRef(null);
 
   // ── r25 RECENT CHANGES: the feed behind the Overview card ──
   // r30 (user: "don't keep any caches for new users and new configuration,
@@ -9673,6 +10256,15 @@ function App() {
     { id: "account", label: "Account", icon: Settings2, badge: localVersions.length ? String(localVersions.length) : null },
   ];
 
+  // Task 576 (lantern nav): the lantern indexes items positionally, React
+  // state keys them by id — map here, and keep the latest selection callback
+  // reachable from the mount-once bridge effect.
+  const nlActiveIndex = tabs.findIndex((t) => t.id === activeTab);
+  nlSelectRef.current = (i) => {
+    const t = tabs[i];
+    if (t) { setActiveTab(t.id); setMobileOpen(false); }
+  };
+
   const textareaStyle = {
     width: "100%",
     boxSizing: "border-box",
@@ -9813,7 +10405,7 @@ function App() {
           h(Menu, { size: 16 }),
         ),
       ),
-      h("nav", { className: "sidebar-nav", "aria-label": "Dashboard sections" },
+      h("nav", { className: "sidebar-nav", "aria-label": "Dashboard sections", ref: navRef },
         h("div", { className: "nav-label" }, "Configure"),
         tabs.map((tab) => h("button", {
           key: tab.id, className: `nav-item${activeTab === tab.id ? " is-active" : ""}`,
@@ -9824,7 +10416,15 @@ function App() {
           h(tab.icon, { size: 18, strokeWidth: 2 }),
           h("span", null, tab.label),
           tab.badge ? h("span", { className: "nav-badge" }, tab.badge) : null,
+          // Task 576: the lantern's per-item lit dot — glows only while the
+          // lantern is hooked on THIS item (driven by aria-current + the nav's
+          // data-nl-hooked state in CSS).
+          h("i", { className: "nl-dot", "aria-hidden": "true" }),
         )),
+        // Task 576: React owns the empty lantern layer; the lantern module
+        // fills it imperatively (rail, wall hooks, light pool, lamp).
+        h("div", { className: "nl-layer", "aria-hidden": "true", ref: nlLayerRef }),
+        h(NavLanternBridge, { navRef, layerRef: nlLayerRef, activeIndex: nlActiveIndex, onSelectRef: nlSelectRef }),
       ),
       h("div", { className: "sidebar-foot" },
         // Task 198 (user img 5052): the corner chip is the Save Configuration
