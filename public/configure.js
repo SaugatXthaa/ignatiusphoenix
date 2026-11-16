@@ -4210,7 +4210,22 @@ function createNavLantern(nav, layer, opts = {}) {
     paint();
     dimAll(flame.y);
     if (mode === "travel" && settled(main, 3, 40)) { mode = "landing"; dip.t = 0; pen.w -= lastDir * 34; }
-    else if (mode === "landing" && dip.x > -.6) { mode = "settling"; settlePulse(); }
+    // Task 585 (owner: "when the lantern finally fits then exact time to glow this
+    // dot, it has latency when lantern fits after some time only it show glowing
+    // dot ... glow immediatly not when lantern starts the animation or after long
+    // time"): measured on the shipped 1.9.381 springs (task585_gate_timing_sim),
+    // the FULL physics-rest gate below lights the dot ~830-880ms AFTER the
+    // lantern visually fits — it keeps waiting on invisible pendulum micro-motion
+    // (|pen.a| < .08deg, |pen.w| < .8deg/s decay at σ=4.25/s) long after the
+    // glass has parked. The FIT moment is THIS line: the dip has landed (within
+    // .6px), the lantern is on the item and stays — the settle light pulse below
+    // is the demo's own fit signal. The lit state (data-nl-hooked, CSS: the
+    // .nl-dot + label/svg glow) now fires HERE, in sync with settlePulse, so the
+    // dot glows the instant the lantern fits. The gate below is UNCHANGED — it
+    // still ends the loop + snaps (zero idle CPU); the lantern's springs,
+    // thresholds and movement are byte-identical (owner: "dont touch the
+    // lantern its working"). Only the CSS signal timing moved.
+    else if (mode === "landing" && dip.x > -.6) { mode = "settling"; settlePulse(); nav.dataset.nlHooked = "1"; }
     else if (mode === "settling" && settled(main, .25, 4) && settled(dip, .25, 4) && settled(sq, .002, .05) && Math.abs(pen.a) < .08 && Math.abs(pen.w) < .8 && Math.abs(flame.y - fy) < .3) {
       mode = "hooked";
       hookOn();
@@ -4283,6 +4298,13 @@ function createNavLantern(nav, layer, opts = {}) {
     } else if (mode === "lifting") {
       pending = i;
     } else {
+      // Task 585: mid-flight re-pick (a tap during settling, or the drag pick
+      // route when mode is still "drag") — the previous touchdown's lit state
+      // must die with the new travel, or the next item's dot would glow while
+      // the lantern is still flying toward it (the owner's "not when lantern
+      // starts the animation"). drag re-picks are covered by beginDrag too;
+      // this delete makes the settling re-pick corner airtight.
+      delete nav.dataset.nlHooked;
       travelTo(i);
     }
   }
@@ -4510,6 +4532,15 @@ function NavLanternBridge({ navRef, layerRef, activeIndex, onSelectRef, holdRef 
     if (!api) return undefined;
     if (holdRef && holdRef.current) {
       holdRef.current = 0;
+      // Task 585: the pick is in flight — aria-current already moved to the new
+      // item, but data-nl-hooked still lingers from the old hook, so during the
+      // whole 340ms hold the NEW item's dot + label/svg glow flashed BEFORE the
+      // lantern even lifted (the owner's "not when lantern starts the
+      // animation"). Drop the lit state now: the lantern stays visually parked
+      // on the old item (nothing else keys off the flag), and the dot lights at
+      // the real fit moment — touchdown, per the step() law.
+      const heldNav = navRef.current;
+      if (heldNav) delete heldNav.dataset.nlHooked;
       clearTimeout(holdTimer.current);
       holdTimer.current = setTimeout(() => { if (apiRef.current) apiRef.current.select(activeIndex); }, 340);
       return () => clearTimeout(holdTimer.current);

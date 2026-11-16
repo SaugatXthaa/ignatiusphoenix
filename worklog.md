@@ -4922,3 +4922,24 @@ VERSION 1.9.376 → 1.9.377.
 - A CDP-Tracing raster A/B was attempted and honestly cut: event delivery proved flaky across runs in this headless build (captured on one run, absent the next, same config). The mechanism — composited opacity via will-change — is the verifiable evidence.
 
 **Streams/sources/sync/account untouched.** VERSION 1.9.380 → 1.9.381.
+
+## Task 585 — the glowing dot fires AT the lantern's fit moment, not ~800ms later (2026-11-17, v1.9.381 → 1.9.382)
+
+**Owner (this turn):** "when the lantern finally fits then exact time to glow this dot, it has latency when lantern fits after some time only it show glowing dot, dont touch the lanten its working just fix the light to glow after lantern animations finish and stays then glow immediatly not when lantern starts the animation or after long time".
+
+**MEASURED FIRST (before a line moved):**
+- `scripts/task585_gate_timing_sim.cjs` re-runs the SHIPPED 1.9.381 springs exactly: the full physics-rest gate (settled main/dip/sq .25px + |pen.a|<.08° + |pen.w|<.8°/s + flame<.3px) lights the dot **~850-892ms AFTER the lantern visually fits** (touchdown, where settlePulse already fires) — the pendulum micro-motion decays at σ=4.25/s, so the gate waits on invisible motion long after the glass has parked (reproduced output: 300px/60fps fit 617ms → dot 1467ms, gap 850ms; 300px/120fps 600 → 1492, gap 892ms; 520px/60fps 600 → 1450, gap 850ms; 520px/120fps 575 → 1467, gap 892ms).
+- NEW `scripts/task585_dot_latency.mjs` (build-agnostic user-truth A/B: per-frame rAF sampler of lamp Y + data-nl-hooked + the aria-current dot's computed opacity; parked-fit anchor = first ≥10-frame run within 1.5px of the final Y; the RE-light is the absent→present flag transition after the pick, never the pre-pick leftover):
+  - **Shipped PROD 1.9.381: fit→lit +834 / +733 / +800 / +816 ms** across drag-full / click-full-hold / drag-mini / click-mini (flag@1588/1872/1585/1671ms); **visible dot +899ms** after the fit; **earlyFlash=TRUE** on the full-bar click pick; flag fires at loop-stop (flag-during-anim: false) — 5/8.
+  - **Fix build: fit→lit -17 / -116 / -17 / -17 ms** (fires AT touchdown, a few frames before the conservative parked detector; flag@745/1022/767/829ms); **visible dot +50ms** after the fit; **earlyFlash=false**; flag flips DURING the animation (movingAtFlag: true) — **8/8**.
+
+**ROOT CAUSE:** the lit state (`data-nl-hooked`, CSS `[data-nl-hooked="1"] + [aria-current]` → `.nl-dot` + label text-shadow + svg stroke/drop-shadow) was written only at the FULL physics-rest gate — not at the fit.
+
+**FIX (three surgical lines in public/configure.js — the lantern's springs, thresholds, movement, loop-stop and snap are BYTE-IDENTICAL; owner: "dont touch the lanten its working"):**
+1. `step()` now fires `data-nl-hooked="1"` at the touchdown line (`landing`→`settling`, in sync with `settlePulse()` — the demo's own fit signal). The full rest gate below is UNCHANGED and still ends the loop + snaps (zero idle CPU); only the CSS signal timing moved.
+2. `select()`'s mid-flight re-pick branch (tap during settling / the drag route) deletes the flag before `travelTo` — the next item can never glow while the lantern flies toward it (the owner's "not when lantern starts the animation").
+3. `NavLanternBridge` hold branch deletes the flag when the 340ms full→mini hold starts — `aria-current` had already moved at tap while the old hook's flag lingered, so the NEW item's dot/text/svg glow flashed ~340ms before the lantern even lifted (measured earlyFlash=true shipped → false fixed).
+
+**DON'T-BREAK FLOOR (all green on the changed bytes, this session):** task584_smooth_probe **13/13** (movement/120fps laws intact — the flag write is one dataset assignment per travel, never a per-frame path), task579_verify **25/25** (touch/shrink laws), task578_lantern_ui_verify **47/47** (UI walk), task582_verify **19/19** (glitch fixes), task581_verify **44/44** (hard bounds/rail hug), task578_scroll_verify **9/9**, task397_battery **23/23 rc=0**, task451_verify_local **63/63** (CSP boot-hash pins), zero console/page errors everywhere. configure.html untouched → CSP boot-hash pins valid by construction. Streams/sources/sync/account untouched.
+
+**VERSION 1.9.381 → 1.9.382.**

@@ -31,3 +31,5 @@
 {"at":"2026-11-15T16:23:15.503Z","gate":{"reachable":false,"status":400,"ms":132,"checkedAt":"2026-11-15T16:23:15.800Z"},"verdict":"BLOCKED"}
 {"at":"2026-11-15T18:23:05.815Z","gate":{"reachable":false,"status":400,"ms":103,"checkedAt":"2026-11-15T18:23:06.107Z"},"verdict":"BLOCKED"}
 {"at":"2026-11-15T20:23:09.501Z","gate":{"reachable":false,"status":400,"ms":311,"checkedAt":"2026-11-15T20:23:10.796Z"},"verdict":"BLOCKED"}
+{"at":"2026-11-16T18:23:11.834Z","gate":{"reachable":false,"status":400,"ms":7899,"checkedAt":"2026-11-16T18:23:36.651Z"},"verdict":"BLOCKED"}
+{"at":"2026-11-16T18:48:04.178Z","gate":{"reachable":false,"status":400,"ms":491,"checkedAt":"2026-11-16T18:48:05.042Z"},"verdict":"BLOCKED"}
