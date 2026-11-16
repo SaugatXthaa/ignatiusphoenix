@@ -3975,6 +3975,13 @@ function createNavLantern(nav, layer, opts = {}) {
   function measure() {
     const nb = nav.getBoundingClientRect();
     const cs = getComputedStyle(layer);
+    // Task 581: the scroll offset is clamped BEFORE anything else reads it —
+    // an iOS elastic-overscroll or mid-relayout scrollTop once fed a garbage
+    // offset into every rail/hook/lamp paint (the owner's fly-away lantern).
+    scrollable = nav.scrollHeight > nav.clientHeight + 1 && getComputedStyle(nav).overflowY !== "hidden";
+    scrollY = scrollable ? nlClamp(nav.scrollTop, 0, nav.scrollHeight - nav.clientHeight) : 0;
+    if (scrollable) nav.style.touchAction = "pan-x pan-y";
+    else nav.style.removeProperty("touch-action");
     T = (parseFloat(getComputedStyle(lamp).width) || 28) / 28;
     hookScale = T * .45;
     originX = 14 * T; originY = 5 * T;
@@ -4009,7 +4016,15 @@ function createNavLantern(nav, layer, opts = {}) {
     railX = pivots[0].x;
     rail.style.left = (hookX - 0.5) + "px";
     rail.style.top = (4 + scrollY) + "px";
-    rail.style.bottom = (10 - scrollY) + "px";
+    // Task 581 (owner: same-to-same wire, "shrink wire is little more", the
+    // IMG_5670 rail ran ~466px past the last icon): the demo rail is the
+    // list's ::before — top 4 → bottom 10 OF THE CONTENT box. Ours is an abs
+    // child of the flex-grown nav, so bottom:10 painted the rail through all
+    // the empty column below the rows (measured: rail to 687 in a 697 nav
+    // whose content ends at 536). Hug the content: the rail ends 2px below
+    // the last row, right past the lamp tail — demo visual, any bar length.
+    const contentBottom = items[items.length - 1].getBoundingClientRect().bottom - nb.top + scrollY;
+    rail.style.bottom = Math.max(10, nb.height - contentBottom - 2) + "px";
     // gate: hook + arm + hanging lantern strip — pointer presses here must
     // NOT select a section (owner: "when user press hook and after hook make
     // it not to select ... only if user presses after the hook then only
@@ -4028,9 +4043,6 @@ function createNavLantern(nav, layer, opts = {}) {
     if (!Number.isNaN(r2)) reach = r2;
     const f2 = parseFloat(cs.getPropertyValue("--nl-far"));
     if (!Number.isNaN(f2) && f2 !== farV) { farV = f2; lit.fill(-1); }
-    scrollable = nav.scrollHeight > nav.clientHeight + 1 && getComputedStyle(nav).overflowY !== "hidden";
-    if (scrollable) nav.style.touchAction = "pan-x pan-y";
-    else nav.style.removeProperty("touch-action");
   }
 
   // ── springs (semi-implicit Euler; dt clamped so tab-switch hitches never
@@ -4059,8 +4071,21 @@ function createNavLantern(nav, layer, opts = {}) {
     // +scrollY: the layer is an absolutely-positioned child of the scrollable
     // nav, so it scrolls WITH the content — visible-space coordinates need the
     // offset added back (cached; never a layout read inside the loop).
-    lamp.style.transform = "translate3d(" + (railX - originX) + "px," + (main.x + dip.x - originY + scrollY) + "px,0) rotate(" + pen.a + "deg) scale(" + sq.x + ")";
-    pool.style.transform = "translate3d(" + flame.x + "px," + (flame.y + scrollY) + "px,0)";
+    // Task 581 HARD BOUNDS (owner video 2026-11-16: the lamp flew off-bar and
+    // iOS re-rasterized the filtered layer GIANT+blurry). Every legal state —
+    // hooked pivots, travel springs, drag soft-stop (±~rowH), dip −6..0 —
+    // paints inside [first pivot − 1.5 rows, last pivot + 1.5 rows]; the
+    // clamps can only fire on garbage (stale rects, viewport shifts), never
+    // on the animation. sq 1..1.04 and pen ±8.5 are the legal ranges.
+    const lastI = iconYs.length - 1;
+    const pyLo = iconYs[0] - flameD - rowH * 1.5;
+    const pyHi = iconYs[lastI] - flameD + rowH * 1.5;
+    const py = nlClamp(main.x + dip.x, pyLo, pyHi);
+    const px = nlClamp(railX, -6, hookX + 18 * T);
+    const sc = nlClamp(sq.x, .85, 1.15);
+    const rot = nlClamp(pen.a, -14, 14);
+    lamp.style.transform = "translate3d(" + (px - originX) + "px," + (py - originY + scrollY) + "px,0) rotate(" + rot + "deg) scale(" + sc + ")";
+    pool.style.transform = "translate3d(" + nlClamp(flame.x, -200, hookX + 290) + "px," + (nlClamp(flame.y, pyLo, pyHi + flameD) + scrollY) + "px,0)";
   }
 
   // Light falloff: 1 at the flame, easing to --nl-far at reach rows away.
@@ -4130,6 +4155,18 @@ function createNavLantern(nav, layer, opts = {}) {
     }
     springTo(dip, 600, dip.t < 0 ? 34 : 15, dt);
     springTo(sq, 700, 53, dt);
+    // Task 581 belts: bounded velocities (a garbage sample can never wind a
+    // spring up) and an isFinite reset (one NaN frame can never poison the
+    // loop — it snaps home instead of painting garbage forever).
+    main.v = nlClamp(main.v, -3000, 3000);
+    dip.v = nlClamp(dip.v, -3000, 3000);
+    sq.v = nlClamp(sq.v, -3000, 3000);
+    if (!Number.isFinite(main.x + dip.x + sq.x + pen.a + flame.x + flame.y)) {
+      mode = "hooked";
+      hookOn();
+      raf = 0;
+      return;
+    }
     if (red) {
       pen.a = 0; pen.w = 0; dip.x = dip.t = 0; sq.x = sq.t = 1;
     } else {
@@ -4193,6 +4230,10 @@ function createNavLantern(nav, layer, opts = {}) {
     const changed = i !== active;
     active = i;
     if (!changed && mode === "hooked") return;
+    // Task 581: re-aim against the CURRENT rows before any travel target or
+    // snap — the bar may have just resized (expand/shrink/drawer/viewport);
+    // travelTo/fadeSwap/snapTo all read pivots below.
+    measure();
     if (reduced() || instant) { fadeSwap(i); return; }
     if (mode === "hooked") {
       pending = i;
@@ -4244,6 +4285,11 @@ function createNavLantern(nav, layer, opts = {}) {
   function beginDrag(e) {
     drag.on = true;
     try { nav.setPointerCapture(drag.id); } catch (err) { /* capture is best-effort */ }
+    // Task 581 (owner video: the glass parked one row OFF the picked section —
+    // Formatter lit while Playback was selected): ResizeObserver can lag the
+    // expand/shrink flip, so pivots captured at onDown may be a row stale by
+    // drag time. Re-measure NOW, before dragOff/preview read any of it.
+    measure();
     clearTimeout(liftTimer);
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     cancelPulses();
@@ -4353,7 +4399,7 @@ function createNavLantern(nav, layer, opts = {}) {
     else if (mode !== "drag") { railX = pivots[active].x; main.t = pivots[active].y; }
   });
   ro.observe(nav);
-  const onScroll = () => { scrollY = nav.scrollTop; if (mode === "hooked") { measure(); snapTo(active); } else { measure(); } };
+  const onScroll = () => { scrollY = Math.max(0, Math.min(nav.scrollHeight - nav.clientHeight, nav.scrollTop)); if (mode === "hooked") { measure(); snapTo(active); } else { measure(); } };
   nav.addEventListener("scroll", onScroll, { passive: true });
   nav.addEventListener("pointerdown", onDown);
   // Task 579 (owner: "when user is pressing the lantern its not sliding or
@@ -10595,7 +10641,11 @@ function App() {
         ),
       ),
       h("nav", { className: "sidebar-nav", "aria-label": "Dashboard sections", ref: navRef },
-        h("div", { className: "nav-label" }, "Configure"),
+        // Task 581 (owner: "Remove the configuration text from the extended slider
+        // bar and move the overview on top and all other, remove the gap from
+        // top"): the CONFIGURE heading strip is GONE — Overview is the first
+        // thing in the bar under the brand head, and the only top space left is
+        // the demo's own lantern-hang headroom (the formula padding).
         tabs.map((tab) => h("button", {
           key: tab.id, className: `nav-item${activeTab === tab.id ? " is-active" : ""}`,
           onClick: () => pickSection(tab.id),

@@ -2728,7 +2728,6 @@
       /* the reference bar has no scrollbar; ours overlays the rail strip and
          squeezed the labels into ellipsis — wheel/touch scrolling still works */
       .sidebar-nav.nl-on { scrollbar-width: none; }
-      .sidebar-nav.nl-on > .nav-label { position: relative; z-index: 1; flex: none; padding-left: calc(var(--nl-icon-x) - var(--nl-inset)); }
       .sidebar-nav.nl-on > .nav-item {
         z-index: 1;
         flex: none; /* demo rows never flex-shrink — overflow scrolls instead */
@@ -2824,6 +2823,13 @@
       .app-layout.is-collapsed .sidebar-nav.nl-on {
         --nl-size: 1;
         --nl-row: 40px;
+        /* Task 581 (owner: "For mini scroll bar only show the icons not vertical
+           slide able"): the mini logo bar must NEVER slide vertically — the
+           10-logo bar + head fits every measured phone with margin (overflow 0
+           at 390x844 and 375x667); overflow hidden makes vertical sliding
+           impossible even on an outlier viewport, exactly like the demo whose
+           .lantern carries overflow: hidden. */
+        overflow: hidden;
       }
       /* Task 580 (owner: "only show other option when uses full extended
          slider bar"): the mini logo bar carries NOTHING but the section
