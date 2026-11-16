@@ -3802,10 +3802,15 @@ const nlClamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 // hard-stopping: overshoot is compressed by a soft saturation curve.
 const nlSoftStop = (over, span) => (over * span * .55) / (span + .55 * Math.abs(over));
 
-// The lamp — an original hanging-lantern drawing (28×44 viewBox): metal cap
-// and base bands, glowing glass, flickering flame with a bright core, and an
-// ambient halo. Colors ride the --nl-* custom properties so the light/dark
-// theme switch just works.
+// The lamp — the hanging-lantern drawing, coordinates measured OFF the
+// reference demo build (Task 578: owner "do copy exactly for all logo sizes,
+// lamb sizes, lamb flames/glass and the everything"). 28×44 viewBox: metal
+// cap and base bands, glowing glass, flickering flame with a bright core,
+// and an ambient halo. The pivot (the ring the lantern hangs from) is
+// viewBox (14, 5) and the glass box (7,18.7)-(21,35.7) — its center is
+// (14, 27.2), i.e. 22.2 units below the pivot; that 22.2 is the demo's
+// hang distance and everything downstream is derived from it. Colors ride
+// the --nl-* custom properties so the light/dark theme switch just works.
 function nlLampSvg() {
   return nlEl(`
 <svg class="nl-lamp" viewBox="0 0 28 44" aria-hidden="true">
@@ -3847,7 +3852,7 @@ function nlLampSvg() {
     <radialGradient id="nl-halo-g" cx=".5" cy=".5" r=".5">
       <stop offset="0" style="stop-color:var(--nl-flame)" stop-opacity=".6"/>
       <stop offset=".45" style="stop-color:var(--nl-flame)" stop-opacity=".2"/>
-      <stop offset="1" style="stop-color:var(--nl-flame)" stop-opacity="0"/>
+      <stop offset="1" style="stop-color:var(--nl-flame-edge)" stop-opacity="0"/>
     </radialGradient>
     <radialGradient id="nl-bloom" cx=".5" cy=".5" r=".5">
       <stop offset="0" style="stop-color:var(--nl-flame-core)" stop-opacity=".9"/>
@@ -3868,53 +3873,56 @@ function nlLampSvg() {
     <filter id="nl-core" x="-60%" y="-40%" width="220%" height="180%"><feGaussianBlur stdDeviation=".22"/></filter>
   </defs>
   <circle class="nl-halo" cx="14" cy="27" r="20" fill="url(#nl-halo-g)"/>
-  <circle cx="14" cy="4.6" r="2.7" fill="none" stroke="url(#nl-metal)" stroke-width="1.4"/>
-  <path d="M11.7 3.8a2.5 2.5 0 0 1 2.1-1.8" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width=".45" stroke-linecap="round"/>
-  <path d="M8.4 12.4C8.4 8 10.9 6.2 14 6.2s5.6 1.8 5.6 6.2" fill="none" stroke="url(#nl-metal)" stroke-width="1.3" stroke-linecap="round"/>
-  <rect x="11.3" y="8.4" width="5.4" height="3.5" rx="1" fill="url(#nl-metal)"/>
-  <path d="M12.6 10.2h2.8" style="stroke:var(--nl-metal-lo)" stroke-width=".6" stroke-linecap="round" stroke-dasharray=".6 .5"/>
-  <path d="M6.2 16.2c0-3.2 3.5-5.5 7.8-5.5s7.8 2.3 7.8 5.5Z" fill="url(#nl-metal)"/>
-  <path d="M6.2 16.2c0-3.2 3.5-5.5 7.8-5.5s7.8 2.3 7.8 5.5Z" fill="url(#nl-dome)"/>
-  <path d="M7.3 15.4c1.6-.5 3.9-.7 6.7-.7s5.1.2 6.7.7" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width=".5" stroke-linecap="round"/>
-  <rect x="5.2" y="15.8" width="17.6" height="2.8" rx="1.1" fill="url(#nl-metal)"/>
-  <rect class="nl-warm" x="5.2" y="15.8" width="17.6" height="2.8" rx="1.1" fill="url(#nl-warm-dn)"/>
-  <rect x="6.8" y="18.6" width="14.4" height="17.4" rx="3.1" fill="url(#nl-glow)"/>
+  <circle cx="14" cy="5" r="2.6" fill="none" stroke="url(#nl-metal)" stroke-width="1.4"/>
+  <path d="M11.8 4.2a2.4 2.4 0 0 1 2-1.7" fill="none" stroke="#fff" stroke-opacity=".5" stroke-width=".45" stroke-linecap="round"/>
+  <path d="M8.6 12.6C8.6 8.2 11 6.4 14 6.4s5.4 1.8 5.4 6.2" fill="none" stroke="url(#nl-metal)" stroke-width="1.3" stroke-linecap="round"/>
+  <rect x="11.4" y="8.6" width="5.2" height="3.4" rx=".9" fill="url(#nl-metal)"/>
+  <path d="M12.6 10.3h2.8" style="stroke:var(--nl-metal-lo)" stroke-width=".6" stroke-linecap="round" stroke-dasharray=".6 .5"/>
+  <path d="M6.4 16.4c0-3.1 3.4-5.4 7.6-5.4s7.6 2.3 7.6 5.4Z" fill="url(#nl-metal)"/>
+  <path d="M6.4 16.4c0-3.1 3.4-5.4 7.6-5.4s7.6 2.3 7.6 5.4Z" fill="url(#nl-dome)"/>
+  <path d="M7.4 15.6c1.6-.5 3.8-.7 6.6-.7s5 .2 6.6.7" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width=".5" stroke-linecap="round"/>
+  <rect x="5.4" y="16" width="17.2" height="2.7" rx="1" fill="url(#nl-metal)"/>
+  <rect class="nl-warm" x="5.4" y="16" width="17.2" height="2.7" rx="1" fill="url(#nl-warm-dn)"/>
+  <rect x="7" y="18.7" width="14" height="17" rx="3" fill="url(#nl-glow)"/>
   <g class="nl-flame">
-    <circle class="nl-bloom" cx="14" cy="27.6" r="7.2" fill="url(#nl-bloom)"/>
-    <path class="nl-flame-outer" d="M14 20c2.6 2.9 3.7 5.1 3.7 7.2a3.7 3.7 0 1 1-7.4 0c0-2.1 1.1-4.3 3.7-7.2Z" fill="url(#nl-flame-g)" filter="url(#nl-soft)"/>
-    <path class="nl-flame-inner" d="M14 24.2c1.15 1.55 1.7 2.6 1.7 3.5a1.7 1.7 0 1 1-3.4 0c0-.9.55-1.95 1.7-3.5Z" style="fill:var(--nl-flame-core)" filter="url(#nl-core)"/>
+    <circle class="nl-bloom" cx="14" cy="27.4" r="7" fill="url(#nl-bloom)"/>
+    <path class="nl-flame-outer" d="M14 20.2c2.5 2.8 3.6 5 3.6 7.1a3.6 3.6 0 0 1-7.2 0c0-2.1 1.1-4.3 3.6-7.1Z" fill="url(#nl-flame-g)" filter="url(#nl-soft)"/>
+    <path class="nl-flame-inner" d="M14 24.4c1.1 1.5 1.6 2.5 1.6 3.4a1.6 1.6 0 0 1-3.2 0c0-.9.5-1.9 1.6-3.4Z" style="fill:var(--nl-flame-core)" filter="url(#nl-core)"/>
   </g>
-  <path d="M14 30.6v1.9" stroke="#3a2210" stroke-width=".9" stroke-linecap="round"/>
-  <rect x="11.5" y="32.1" width="5" height="1.6" rx=".7" fill="url(#nl-metal)"/>
-  <rect x="6.8" y="18.6" width="14.4" height="17.4" rx="3.1" fill="url(#nl-shade)"/>
-  <rect x="6.8" y="18.6" width="14.4" height="17.4" rx="3.1" fill="url(#nl-glass)"/>
-  <rect x="7.8" y="19.5" width="3.3" height="15.6" rx="1.65" fill="#fff" fill-opacity=".07"/>
-  <path d="M9.3 18.6v17.5M18.7 18.6v17.5" style="stroke:var(--nl-metal-lo)" stroke-opacity=".8" stroke-width="1"/>
-  <path class="nl-warm" d="M9.95 19.3v16M18.05 19.3v16" style="stroke:var(--nl-flame)" stroke-opacity=".7" stroke-width=".32"/>
-  <path d="M10.3 21v11" stroke="#fff" stroke-opacity=".55" stroke-width=".8" stroke-linecap="round"/>
-  <path d="M20.3 21.4v8.2" stroke="#fff" stroke-opacity=".22" stroke-width=".45" stroke-linecap="round"/>
-  <rect x="5.2" y="35.2" width="17.6" height="3.7" rx="1.3" fill="url(#nl-metal)"/>
-  <rect class="nl-warm" x="5.2" y="35.2" width="17.6" height="3.7" rx="1.3" fill="url(#nl-warm-up)"/>
-  <path d="M6.5 38.7h15" stroke="#000" stroke-opacity=".3" stroke-width=".5" stroke-linecap="round"/>
-  <rect x="7.9" y="38.9" width="12.2" height="3.3" rx="1.4" fill="url(#nl-metal)"/>
-  <rect x="7.9" y="38.9" width="12.2" height="3.3" rx="1.4" fill="#000" fill-opacity=".3"/>
-  <ellipse cx="14" cy="42.6" rx="4.7" ry="1.15" style="fill:var(--nl-metal-lo)"/>
+  <path d="M14 30.4v1.8" stroke="#3a2210" stroke-width=".9" stroke-linecap="round"/>
+  <rect x="11.6" y="32" width="4.8" height="1.5" rx=".6" fill="url(#nl-metal)"/>
+  <rect x="7" y="18.7" width="14" height="17" rx="3" fill="url(#nl-shade)"/>
+  <rect x="7" y="18.7" width="14" height="17" rx="3" fill="url(#nl-glass)"/>
+  <rect x="7.9" y="19.6" width="3.2" height="15.2" rx="1.6" fill="#fff" fill-opacity=".07"/>
+  <path d="M9.4 18.7v17M18.6 18.7v17" style="stroke:var(--nl-metal-lo)" stroke-opacity=".8" stroke-width="1"/>
+  <path class="nl-warm" d="M9.95 19.4v15.6M18.05 19.4v15.6" style="stroke:var(--nl-flame)" stroke-opacity=".7" stroke-width=".32"/>
+  <path d="M10.4 21.2v10.8" stroke="#fff" stroke-opacity=".55" stroke-width=".8" stroke-linecap="round"/>
+  <path d="M20.2 21.6v8" stroke="#fff" stroke-opacity=".22" stroke-width=".45" stroke-linecap="round"/>
+  <rect x="5.4" y="35.4" width="17.2" height="3.6" rx="1.2" fill="url(#nl-metal)"/>
+  <rect class="nl-warm" x="5.4" y="35.4" width="17.2" height="3.6" rx="1.2" fill="url(#nl-warm-up)"/>
+  <path d="M6.6 38.6h14.8" stroke="#000" stroke-opacity=".3" stroke-width=".5" stroke-linecap="round"/>
+  <rect x="8" y="38.8" width="12" height="3.2" rx="1.3" fill="url(#nl-metal)"/>
+  <rect x="8" y="38.8" width="12" height="3.2" rx="1.3" fill="#000" fill-opacity=".3"/>
+  <ellipse cx="14" cy="42.4" rx="4.6" ry="1.1" style="fill:var(--nl-metal-lo)"/>
 </svg>`);
 }
 
-// The per-item wall hook (20×60 viewBox): a small metal bracket mounted on
-// the rail with an arm reaching toward the item. Purely decorative (24%
-// opacity); brightens with the light falloff like the rest of the rail.
+// The per-item wall hook (20×60 viewBox, geometry measured off the reference
+// demo — Task 578): a metal bracket mounted on the rail, its arm rising and
+// curling over so the tip ball (viewBox 17.2, 7.5) sits INSIDE the lamp's
+// hanging ring — the lantern hangs ON its hook, same side as the arm, the
+// demo relationship. Opacity floor raised to .42 (owner: "make that hooks
+// little more visible"); brightens with the light falloff like the rail.
 function nlHookSvg() {
   return nlEl(`
 <svg viewBox="0 0 20 60" aria-hidden="true">
-  <path d="M2.2 54.6H6.3C9.3 54.6 11 52.7 11 49.5V4.5a3.1 3.1 0 0 1 6.2 0v2.7" fill="none" stroke="url(#nl-metal)" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M2.4 49.8Q7.8 50.2 9.6 47.2" fill="none" style="stroke:var(--nl-metal)" stroke-width=".8" stroke-linecap="round"/>
-  <circle cx="17.2" cy="7.6" r=".75" fill="url(#nl-metal)"/>
-  <rect x="-.2" y="47.5" width="2.9" height="11" rx="1.4" fill="url(#nl-metal)"/>
-  <circle cx="1.2" cy="49.7" r=".55" style="fill:var(--nl-metal-lo)"/>
-  <circle cx="1.2" cy="56.3" r=".55" style="fill:var(--nl-metal-lo)"/>
-  <path d="M.5 48.7v8.7" stroke="#fff" stroke-opacity=".35" stroke-width=".4" stroke-linecap="round"/>
+  <path d="M2.2 54.4H6.4C9.4 54.4 11 52.6 11 49.4V4.4a3.1 3.1 0 0 1 6.2 0v2.6" fill="none" stroke="url(#nl-metal)" stroke-width="1.05" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M2.4 49.6Q7.8 50 9.6 47" fill="none" style="stroke:var(--nl-metal)" stroke-width=".8" stroke-linecap="round"/>
+  <circle cx="17.2" cy="7.5" r=".75" fill="url(#nl-metal)"/>
+  <rect x="-.2" y="47.4" width="2.8" height="11" rx="1.3" fill="url(#nl-metal)"/>
+  <circle cx="1.2" cy="49.6" r=".55" style="fill:var(--nl-metal-lo)"/>
+  <circle cx="1.2" cy="56.2" r=".55" style="fill:var(--nl-metal-lo)"/>
+  <path d="M.5 48.6v8.6" stroke="#fff" stroke-opacity=".35" stroke-width=".4" stroke-linecap="round"/>
 </svg>`);
 }
 
@@ -3947,55 +3955,75 @@ function createNavLantern(nav, layer, opts = {}) {
 
   // ── measured geometry (never assumed) ──
   let T = 1;            // lamp element px per viewBox unit
-  let originX = 14;     // pivot (ring) point in element px
-  let originY = 4;
-  let flameD = 22;      // pivot → glass(light)-center distance, element px
+  let originX = 14;     // pivot (ring) point in element px — viewBox (14, 5)
+  let originY = 5;
+  let flameD = 22.2;    // pivot → glass(light)-center distance, element px
   let hookScale = .45;  // hook svg px per viewBox unit
-  let railX = 0;        // pivot column x, nav-relative
+  let hookX = 31;       // rail column x, nav-relative (CSS --nl-hook-x)
+  let gateX = 0;        // presses LEFT of this never select (hook+wire+lamp strip)
+  let railX = 0;        // pivot column x (ring center), nav-relative
   let pivots = [];      // per item: {x, y} of the hook point, nav-relative
   let iconYs = [];      // per item: icon center y, nav-relative
-  let rowH = 42;
+  let rowH = 62;
   let reach = 2.6;      // falloff span in rows
   let farV = .26;       // farthest dim floor
   let scrollable = false;
+  let scrollY = 0;      // cached nav.scrollTop — the layer scrolls with the
+                        // content, so every layer-space paint adds it back
+                        // (never read inside the rAF loop)
 
   function measure() {
     const nb = nav.getBoundingClientRect();
     const cs = getComputedStyle(layer);
     T = (parseFloat(getComputedStyle(lamp).width) || 28) / 28;
     hookScale = T * .45;
-    originX = 14 * T; originY = 4 * T;
-    flameD = 23.3 * T;
+    originX = 14 * T; originY = 5 * T;
+    // Task 578: demo-exact hang. The lamp svg's glass box is (7,18.7)-(21,35.7),
+    // center (14, 27.2); the pivot/ring is (14, 5) → glass center sits exactly
+    // 22.2*T below the pivot. pivot.y = iconY - 22.2*T therefore lands the
+    // GLASS dead-center on the selected item's icon (the standing "lamp light
+    // in the middle of the selected section" law) for any row height.
+    flameD = 22.2 * T;
     lamp.style.transformOrigin = originX + "px " + originY + "px";
+    const hx = parseFloat(cs.getPropertyValue("--nl-hook-x"));
+    if (!Number.isNaN(hx)) hookX = hx;
     iconYs = items.map((it) => {
       const ic = it.querySelector(":scope > svg") || it;
       const r = ic.getBoundingClientRect();
       return r.top - nb.top + r.height / 2;
     });
-    // Task 577: the lantern hangs so its GLASS (the light box — viewBox y
-    // 27.3 = 18.6 + 17.4/2) sits exactly on the item's icon center, the
-    // relationship the demo shows. Element top lands at main.x - originY
-    // (originY = 4*T), so the glass center lands at main.x + 23.3*T and the
-    // pivot target must be iconYs[i] - 23.3*T. (The old row-top-anchored
-    // pivot left the light ~26px below the icon on 42px rows — the owner's
-    // screenshot bug.) Everything downstream reads this one anchor: the
-    // light pool (flameD radial), the per-item falloff, and the drag/
-    // drop-nearest logic compare against the SAME icon centers.
-    pivots = items.map((it, i) => {
-      const rb = it.getBoundingClientRect();
-      return { x: rb.left - nb.left + 14.1 * hookScale, y: iconYs[i] - 23.3 * T };
-    });
+    // Task 578: demo-exact hook relationship. The hook mounts on the rail at
+    // hookX (left edge = hookX - 1.2*hookScale, matching the demo's
+    // left: calc(var(--lantern-hook-x) - var(--lantern-inset) - 1.2px*hook))
+    // and its tip ball (viewBox 17.2, 7.5) then sits at hookX + 16*hookScale —
+    // while the ring (lamp pivot) hangs at hookX + 12.9*hookScale, i.e. the
+    // tip is 3.1*hookScale right of ring center with ring radius
+    // 2.6*T = 5.78*hookScale → the tip is INSIDE the ring: the lantern hangs
+    // ON the hook, same side as the arm (the owner's "the lamb is on other
+    // side of hook — fix it to show in same side" fix). Vertically the tip
+    // sits 2.43*hookScale below ring center, still inside the ring.
+    // The rail itself moves LEFT of the lantern (demo): rail left edge at
+    // hookX - .5 (the demo's ::before geometry) instead of the old
+    // pivot + 4.42*hookScale that put the wire on the lantern's right.
+    pivots = items.map((it, i) => ({ x: hookX + 12.9 * hookScale, y: iconYs[i] - flameD }));
     railX = pivots[0].x;
-    rail.style.left = (railX + 4.42 * hookScale) + "px";
+    rail.style.left = (hookX - 0.5) + "px";
+    rail.style.top = (4 + scrollY) + "px";
+    rail.style.bottom = (10 - scrollY) + "px";
+    // gate: hook + arm + hanging lantern strip — pointer presses here must
+    // NOT select a section (owner: "when user press hook and after hook make
+    // it not to select ... only if user presses after the hook then only
+    // make it open the section"). Ends just right of the lamp's glass.
+    gateX = railX + 14 * T + 3;
     hooks.forEach((s, i) => {
-      // The ring settles at pivot.y + 0.6*T (viewBox ring y 4.6 minus the
-      // 4-unit origin) and the hook's tip ball is viewBox y 7.6 — hang the
-      // tip ON the ring instead of the old row-center anchor that left the
-      // lantern dangling below its hook.
-      s.style.left = (pivots[i].x + 3.63 * hookScale) + "px";
-      s.style.top = (pivots[i].y + 0.6 * T - 7.6 * hookScale) + "px";
+      s.style.left = (hookX - 1.2 * hookScale) + "px";
+      // row center == iconY (icons are vertically centered); tip y (viewBox
+      // 7.5) must land at ring center + 2.43*hookScale → top = rowCenter -
+      // 54.4*hookScale, the demo formula. +scrollY: layer children live in
+      // scrolled-content space.
+      s.style.top = (iconYs[i] - 54.4 * hookScale + scrollY) + "px";
     });
-    rowH = items[0].getBoundingClientRect().height || 42;
+    rowH = items[0].getBoundingClientRect().height || 62;
     const r2 = parseFloat(cs.getPropertyValue("--nl-reach"));
     if (!Number.isNaN(r2)) reach = r2;
     const f2 = parseFloat(cs.getPropertyValue("--nl-far"));
@@ -4028,8 +4056,11 @@ function createNavLantern(nav, layer, opts = {}) {
   };
 
   function paint() {
-    lamp.style.transform = "translate3d(" + (railX - originX) + "px," + (main.x + dip.x - originY) + "px,0) rotate(" + pen.a + "deg) scale(" + sq.x + ")";
-    pool.style.transform = "translate3d(" + flame.x + "px," + flame.y + "px,0)";
+    // +scrollY: the layer is an absolutely-positioned child of the scrollable
+    // nav, so it scrolls WITH the content — visible-space coordinates need the
+    // offset added back (cached; never a layout read inside the loop).
+    lamp.style.transform = "translate3d(" + (railX - originX) + "px," + (main.x + dip.x - originY + scrollY) + "px,0) rotate(" + pen.a + "deg) scale(" + sq.x + ")";
+    pool.style.transform = "translate3d(" + flame.x + "px," + (flame.y + scrollY) + "px,0)";
   }
 
   // Light falloff: 1 at the flame, easing to --nl-far at reach rows away.
@@ -4042,14 +4073,16 @@ function createNavLantern(nav, layer, opts = {}) {
       lit[i] = c;
       const it = items[i];
       it.style.setProperty("--nl-lit", String(farV + (1 - farV) * c));
-      it.style.setProperty("--nl-lit-dot", String(.24 + .76 * c));
+      // Task 578: hook visibility floor raised .24 → .42 (owner: "make that
+      // hooks little more visible"); near the flame a hook still reaches 1.
+      it.style.setProperty("--nl-lit-dot", String(.42 + .58 * c));
     }
   }
 
   function snapTo(i) {
     const p = pivots[i];
     railX = p.x;
-    rail.style.left = (railX + 4.42 * hookScale) + "px";
+    rail.style.left = (hookX - 0.5) + "px";
     main.x = main.t = p.y; main.v = 0;
     dip.x = dip.t = 0; dip.v = 0;
     sq.x = sq.t = 1; sq.v = 0;
@@ -4196,6 +4229,11 @@ function createNavLantern(nav, layer, opts = {}) {
     const nb = nav.getBoundingClientRect();
     navTop = nb.top;
     const onLamp = lampHit(e, nb);
+    // Task 578 hook gate: presses on the wire/hook/hanging-lantern strip are
+    // dead for dragging AND selecting — only a press AFTER the hook (right of
+    // the gate, i.e. on the row content) starts the item drag/select path.
+    // The lamp itself stays grabbable (onLamp).
+    if (!onLamp && e.clientX - nb.left < gateX) return;
     if (scrollable && e.clientX - nb.left > railX + 16 * T && !onLamp) return;
     drag = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), touch: e.pointerType !== "mouse", on: false, from: active, samples: [], ease: true, lamp: onLamp };
     window.addEventListener("pointermove", onMove);
@@ -4279,7 +4317,14 @@ function createNavLantern(nav, layer, opts = {}) {
   }
 
   function onClickCapture(e) {
-    if (performance.now() < clickLock && e.detail > 0) { e.preventDefault(); e.stopPropagation(); }
+    if (performance.now() < clickLock && e.detail > 0) { e.preventDefault(); e.stopPropagation(); return; }
+    // Task 578 hook gate: a REAL pointer click (detail > 0) on the wire/hook/
+    // lantern strip must not open the section — swallow it before React's
+    // onClick. Keyboard activation (detail === 0, clientX 0) passes through.
+    if (e.detail > 0) {
+      const nb = nav.getBoundingClientRect();
+      if (e.clientX - nb.left < gateX) { e.preventDefault(); e.stopPropagation(); }
+    }
   }
 
   function onKey(e) {
@@ -4303,7 +4348,7 @@ function createNavLantern(nav, layer, opts = {}) {
     else if (mode !== "drag") { railX = pivots[active].x; main.t = pivots[active].y; }
   });
   ro.observe(nav);
-  const onScroll = () => { if (mode === "hooked") { measure(); snapTo(active); } };
+  const onScroll = () => { scrollY = nav.scrollTop; if (mode === "hooked") { measure(); snapTo(active); } else { measure(); } };
   nav.addEventListener("scroll", onScroll, { passive: true });
   nav.addEventListener("pointerdown", onDown);
   nav.addEventListener("click", onClickCapture, true);
@@ -4340,8 +4385,14 @@ function createNavLantern(nav, layer, opts = {}) {
 
 // React bridge: mounts the lantern once per sidebar mount, keeps it synced
 // with activeTab, and routes drag/keyboard picks back into React state.
-function NavLanternBridge({ navRef, layerRef, activeIndex, onSelectRef }) {
+// holdRef (Task 578): when the bar shrinks full→mini on a section change, the
+// owner wants the bar to finish its shrink first and the lantern to play its
+// full travel/landing/settle animation IN the mini bar — the app sets
+// holdRef.current = 1 and this bridge delays select() by ~340ms (the grid
+// transition is 280ms).
+function NavLanternBridge({ navRef, layerRef, activeIndex, onSelectRef, holdRef }) {
   const apiRef = useRef(null);
+  const holdTimer = useRef(0);
   useEffect(() => {
     const nav = navRef.current, layer = layerRef.current;
     if (!nav || !layer) return undefined;
@@ -4349,7 +4400,18 @@ function NavLanternBridge({ navRef, layerRef, activeIndex, onSelectRef }) {
     apiRef.current = api;
     return () => { if (apiRef.current) { apiRef.current.destroy(); apiRef.current = null; } };
   }, []);
-  useEffect(() => { if (apiRef.current) apiRef.current.select(activeIndex); }, [activeIndex]);
+  useEffect(() => {
+    const api = apiRef.current;
+    if (!api) return undefined;
+    if (holdRef && holdRef.current) {
+      holdRef.current = 0;
+      clearTimeout(holdTimer.current);
+      holdTimer.current = setTimeout(() => { if (apiRef.current) apiRef.current.select(activeIndex); }, 340);
+      return () => clearTimeout(holdTimer.current);
+    }
+    api.select(activeIndex);
+    return undefined;
+  }, [activeIndex]);
   return null;
 }
 
@@ -4741,8 +4803,41 @@ function App() {
   const copyStateTimerRef = useRef(null); // Task 537: the feedback reset clears its predecessor
   const [qualityDrawerOpen, setQualityDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("overview");
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false); // r30: memory-only (was LS.sidebar)
-  const [mobileOpen, setMobileOpen] = useState(false);
+  // Task 578 (owner: the sidebar is a three-state SLIDE BAR, demo-faithful):
+  //   "full"   — the extended bar (268px, demo --lantern-w; shrunken from 272:
+  //              "shrink the large size of extended slide bar … too big")
+  //   "mini"   — the small logo bar (76px, demo data-collapsed: logo + icons
+  //              only, lantern at the demo's 1.45 scale)
+  //   "hidden" — auto-hidden by ANY press on the display beside the bar
+  //              ("when user presses the display not the slide bar then auto
+  //              hide it"; the topbar three-dot reopens it at mini).
+  // Memory-only like the old collapse pref — nothing persists unless saved.
+  const [navBar, setNavBar] = useState(() => (typeof window !== "undefined" && window.innerWidth <= 980) ? "hidden" : "full");
+  // Transient bar animation state — "expanding" plays the demo fade-open from
+  // the logo leftward edge to the full width ("when user extend the slide bar
+  // make it open like animation … from logo to until the full extended"),
+  // "shrinking" plays the right-to-left wipe/fade down to the mini bar ("make
+  // it shrink and faded animation from right to left until to same small mini
+  // slide bar with logo"). Cleared by timer; class names ride .app-layout.
+  const [navFx, setNavFx] = useState(null);
+  const navFxTimer = useRef(0);
+  // The lantern holds its travel while the full→mini shrink plays (the bridge
+  // delays select() until the bar landed at mini — then the exact animation
+  // shows in the mini bar).
+  const nlHoldRef = useRef(0);
+  const navBarRef = useRef(navBar); navBarRef.current = navBar;
+  // One-shot section pick — every path (nav click, lantern drag pick) funnels
+  // here so the full→mini shrink + lantern-hold law applies everywhere.
+  const pickSection = useCallback((tabId) => {
+    setActiveTab(tabId);
+    if (navBarRef.current === "full") {
+      setNavFx("shrinking");
+      nlHoldRef.current = 1;
+      setNavBar("mini");
+      clearTimeout(navFxTimer.current);
+      navFxTimer.current = setTimeout(() => setNavFx(null), 640);
+    }
+  }, []);
   // Task 576 (lantern nav): stable handles for the lantern bridge — the nav
   // element, the React-owned lantern layer container, and the latest
   // drag/keyboard→setActiveTab callback (ref-latest pattern so the mount-once
@@ -4750,6 +4845,32 @@ function App() {
   const navRef = useRef(null);
   const nlLayerRef = useRef(null);
   const nlSelectRef = useRef(null);
+
+  // Task 578: DISPLAY-PRESS AUTO-HIDE (desktop). Owner, three times over:
+  // "when user presses the display not the slide bar then auto hide it" /
+  // "when user presses to slide bar and presses the display beside of the
+  // slide bar then make it auto close the slide bar". ANY pointer press that
+  // lands outside the sidebar closes the bar entirely (it slides shut on the
+  // existing 280ms grid transition); the topbar three-dot reopens it at mini.
+  // Capture-phase so it runs ahead of the content's own handlers (the content
+  // action still executes — hiding the bar never blocks a click). Mobile
+  // (≤980px) keeps its drawer model: the backdrop tap IS the display press.
+  useEffect(() => {
+    const onDocPress = (e) => {
+      if (window.innerWidth <= 980) return;
+      if (navBarRef.current === "hidden") return;
+      const t = e.target;
+      if (!t || typeof t.closest !== "function") return;
+      // The "display" is the column BESIDE the bar — presses on full-screen
+      // overlays (legal gate, dialogs) are not display presses and must not
+      // yank the bar away underneath them.
+      if (!t.closest(".main-col")) return;
+      setNavBar("hidden");
+    };
+    document.addEventListener("pointerdown", onDocPress, true);
+    return () => document.removeEventListener("pointerdown", onDocPress, true);
+  }, []);
+  useEffect(() => () => clearTimeout(navFxTimer.current), []);
 
   // ── r25 RECENT CHANGES: the feed behind the Overview card ──
   // r30 (user: "don't keep any caches for new users and new configuration,
@@ -10272,11 +10393,14 @@ function App() {
 
   // Task 576 (lantern nav): the lantern indexes items positionally, React
   // state keys them by id — map here, and keep the latest selection callback
-  // reachable from the mount-once bridge effect.
+  // reachable from the mount-once bridge effect. Task 578: drag picks funnel
+  // through pickSection so the full→mini shrink + lantern-hold law applies
+  // to them too ("if user select the full extended slide bar and changes
+  // from any section to other section then make it shrink …").
   const nlActiveIndex = tabs.findIndex((t) => t.id === activeTab);
   nlSelectRef.current = (i) => {
     const t = tabs[i];
-    if (t) { setActiveTab(t.id); setMobileOpen(false); }
+    if (t) pickSection(t.id);
   };
 
   const textareaStyle = {
@@ -10394,7 +10518,7 @@ function App() {
     : tabId === "status" ? "Provider health"
     : "Versions & session";
 
-  return h("div", { className: `app-layout${sidebarCollapsed ? " is-collapsed" : ""}` },
+  return h("div", { className: `app-layout${navBar === "mini" ? " is-collapsed" : ""}${navBar === "hidden" ? " is-hidden" : ""}${navFx ? ` is-${navFx}` : ""}` },
     // r24 THEMES: the aurora glow layer (fixed, behind everything; opacity
     // driven by --lk-aur, 0 = invisible at our defaults).
     // r34 (user img_5215): the fixed gradient layer — the reference paints
@@ -10406,7 +10530,7 @@ function App() {
     h("div", { className: "look-bg", "aria-hidden": "true" }),
     h("div", { className: "look-aur", "aria-hidden": "true" }, h("i"), h("i"), h("i")),
     // ── sidebar ──
-    h("aside", { className: `sidebar${mobileOpen ? " is-open" : ""}` },
+    h("aside", { className: `sidebar${navBar !== "hidden" ? " is-open" : ""}` },
       h("div", { className: "sidebar-head" },
         h("a", { className: "sidebar-brand", href: "/" },
           h("img", { src: ICON, alt: "" }),
@@ -10415,7 +10539,25 @@ function App() {
             h("span", { className: "brand-subtitle" }, "Source control"),
           ),
         ),
-        h("button", { className: "collapse-btn", onClick: () => { if (window.innerWidth <= 980) { setMobileOpen((v) => !v); } else { setSidebarCollapsed((v) => !v); } }, "aria-label": sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar", title: sidebarCollapsed ? "Expand" : "Collapse" },
+        // Task 578: the three-dot rides IN the bar. full → mini (shrink/fade
+        // right-to-left), mini → full (fade-open from the logo). The topbar
+        // three-dot reopens a hidden bar at mini.
+        h("button", { className: "collapse-btn", onClick: () => {
+          const cur = navBarRef.current;
+          if (cur === "full") {
+            setNavFx("shrinking");
+            setNavBar("mini");
+            clearTimeout(navFxTimer.current);
+            navFxTimer.current = setTimeout(() => setNavFx(null), 640);
+          } else if (cur === "mini") {
+            setNavFx("expanding");
+            setNavBar("full");
+            clearTimeout(navFxTimer.current);
+            navFxTimer.current = setTimeout(() => setNavFx(null), 700);
+          } else {
+            setNavBar("mini");
+          }
+        }, "aria-label": navBar === "full" ? "Shrink sidebar" : "Extend sidebar", title: navBar === "full" ? "Shrink" : "Extend" },
           h(Menu, { size: 16 }),
         ),
       ),
@@ -10423,9 +10565,9 @@ function App() {
         h("div", { className: "nav-label" }, "Configure"),
         tabs.map((tab) => h("button", {
           key: tab.id, className: `nav-item${activeTab === tab.id ? " is-active" : ""}`,
-          onClick: () => { setActiveTab(tab.id); setMobileOpen(false); },
+          onClick: () => pickSection(tab.id),
           "aria-current": activeTab === tab.id ? "page" : undefined,
-          title: sidebarCollapsed ? tab.label : undefined,
+          title: navBar === "mini" ? tab.label : undefined,
         },
           h(tab.icon, { size: 18, strokeWidth: 2 }),
           h("span", null, tab.label),
@@ -10438,7 +10580,7 @@ function App() {
         // Task 576: React owns the empty lantern layer; the lantern module
         // fills it imperatively (rail, wall hooks, light pool, lamp).
         h("div", { className: "nl-layer", "aria-hidden": "true", ref: nlLayerRef }),
-        h(NavLanternBridge, { navRef, layerRef: nlLayerRef, activeIndex: nlActiveIndex, onSelectRef: nlSelectRef }),
+        h(NavLanternBridge, { navRef, layerRef: nlLayerRef, activeIndex: nlActiveIndex, onSelectRef: nlSelectRef, holdRef: nlHoldRef }),
       ),
       h("div", { className: "sidebar-foot" },
         // Task 198 (user img 5052): the corner chip is the Save Configuration
@@ -10474,7 +10616,7 @@ function App() {
             ),
       ),
     ),
-    h("div", { className: `drawer-backdrop${mobileOpen ? " is-open" : ""}`, onClick: () => setMobileOpen(false), "aria-hidden": "true" }),
+    h("div", { className: `drawer-backdrop${navBar !== "hidden" ? " is-open" : ""}`, onClick: () => setNavBar("hidden"), "aria-hidden": "true" }),
 
     // ── main column ──
     h("div", { className: "main-col" },
@@ -10486,7 +10628,7 @@ function App() {
       // renders the topbar byte-identically.
       h("header", { className: "topbar" + (activeTab === "streambadges" ? " topbar-flush" : "") },
         h("div", { className: "topbar-left" },
-          h("button", { className: "topbar-hamburger", onClick: () => setMobileOpen((v) => !v), "aria-label": "Toggle navigation", "aria-expanded": mobileOpen },
+          h("button", { className: "topbar-hamburger", onClick: () => setNavBar(navBarRef.current === "hidden" ? "mini" : (window.innerWidth <= 980 ? "hidden" : "mini")), "aria-label": "Open navigation", "aria-expanded": navBar !== "hidden" },
             h(Menu, { size: 18 }),
           ),
           h("div", { className: "topbar-title" },

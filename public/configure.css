@@ -1505,17 +1505,32 @@
 
     
 
-      /* ── dashboard shell ── */
-      :root { --radius-lg: 14px; --ease-spring: cubic-bezier(0.34,1.56,0.64,1); --sidebar-w: 272px; --sidebar-collapsed: 72px; }
+      /* ── dashboard shell ──
+         Task 578: the sidebar is a three-state slide bar. --sidebar-w 272 →
+         268 (the demo's --lantern-w; owner: "shrink the large size of
+         extended slide bar size to little small size its too big. Shrink
+         little bit of space from the right side") and --sidebar-collapsed
+         72 → 76 (the demo's --lantern-collapsed-w, the small logo bar). */
+      :root { --radius-lg: 14px; --ease-spring: cubic-bezier(0.34,1.56,0.64,1); --sidebar-w: 268px; --sidebar-collapsed: 76px; }
       .app-layout { display: grid; grid-template-columns: var(--sidebar-w) minmax(0,1fr); min-height: 100vh; transition: grid-template-columns 280ms var(--ease); }
       .app-layout.is-collapsed { grid-template-columns: var(--sidebar-collapsed) minmax(0,1fr); }
+      /* Task 578: hidden state — any display press slides the bar shut. The
+         visibility flip is delayed so the 280ms width collapse stays visible. */
+      .app-layout.is-hidden { grid-template-columns: 0px minmax(0,1fr); }
+      .app-layout.is-hidden .sidebar { border-right-color: transparent; visibility: hidden; transition: visibility 0s 300ms; }
+      .app-layout.is-hidden .topbar-hamburger { display: grid; }
       .sidebar { position: sticky; top: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--surface); border-right: 1px solid var(--line); overflow: hidden; z-index: 40; contain: layout; }
       .sidebar-head { display: flex; align-items: center; gap: 10px; padding: 0 16px; border-bottom: 1px solid var(--line); min-height: 64px; }
       .sidebar-brand { display: flex; align-items: center; gap: 12px; min-width: 0; flex: 1; color: var(--text); text-decoration: none; overflow: hidden; }
       .sidebar-brand img { width: 36px; height: 36px; border-radius: 10px; background: var(--surface-2); flex-shrink: 0; }
       .sidebar-brand-text { display: grid; gap: 1px; min-width: 0; white-space: nowrap; overflow: hidden; transition: opacity 150ms var(--ease); }
-      .is-collapsed .sidebar-head { justify-content: center; padding: 0; }
-      .is-collapsed .sidebar-brand { display: none; }
+      .is-collapsed .sidebar-head { justify-content: space-between; padding: 0 6px; gap: 4px; }
+      /* Task 578: the mini bar keeps the LOGO (owner: "small logo slide bar")
+         — only the text hides; the three-dot stays to extend it. */
+      .is-collapsed .sidebar-brand { display: flex; flex: 1; justify-content: center; }
+      .is-collapsed .sidebar-brand-text { display: none; }
+      .is-collapsed .sidebar-brand img { width: 30px; height: 30px; }
+      .is-collapsed .collapse-btn { width: 30px; height: 30px; }
       .collapse-btn { width: 36px; height: 36px; flex-shrink: 0; display: grid; place-items: center; border: none; background: transparent; cursor: pointer; color: var(--muted); transition: color 160ms var(--ease), transform 160ms var(--ease); }
       .collapse-btn:hover { color: var(--text); }
       .collapse-btn:active { transform: scale(0.94); }
@@ -1604,21 +1619,20 @@
       .kpi-hint { font-size: 0.78rem; color: var(--muted); }
       .overview-grid { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 16px; }
       .stack { display: grid; gap: 16px; min-width: 0; }
-      .drawer-backdrop { position: fixed; inset: 0; z-index: 35; background: rgba(0,0,0,0.45); backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity 200ms var(--ease); }
+      .drawer-backdrop { position: fixed; inset: 0; z-index: 35; background: rgba(0,0,0,0.45); backdrop-filter: blur(4px); opacity: 0; pointer-events: none; transition: opacity 200ms var(--ease); display: none; }
+      /* Task 578: the backdrop is the mobile display-press surface only —
+         the desktop bar lives in the grid, never under an overlay. */
+      @media (max-width: 980px) { .drawer-backdrop { display: block; } }
       .drawer-backdrop.is-open { opacity: 1; pointer-events: auto; }
       @media (max-width: 980px) {
-        .app-layout, .app-layout.is-collapsed { grid-template-columns: 1fr; }
+        .app-layout, .app-layout.is-collapsed, .app-layout.is-hidden { grid-template-columns: 1fr; }
         .sidebar { position: fixed; inset: 0 auto 0 0; width: min(84vw, 300px); transform: translateX(-100%); transition: transform 280ms var(--ease); box-shadow: 20px 0 60px rgba(0,0,0,0.4); }
         .sidebar.is-open { transform: translateX(0); }
-        .is-collapsed .sidebar-brand-text { opacity: 1; transform: none; }
-        .is-collapsed .nav-label { opacity: 1; height: auto; padding: 10px 10px 4px; }
-        .is-collapsed .nav-item span { opacity: 1; }
-        .is-collapsed .nav-item { justify-content: flex-start; padding: 0 12px; }
-        .is-collapsed .nav-badge { display: inline-grid; }
-        .is-collapsed .account-chip { justify-content: flex-start; padding: 10px 12px; }
-        .is-collapsed .account-chip > div { display: grid; }
+        /* Task 578: the mini bar is the mini bar on mobile too (demo-faithful
+           76px logo rail) — the old reset that un-collapsed the drawer is
+           gone, and the head three-dot must exist to extend it to full. */
+        .app-layout.is-collapsed .sidebar { width: 76px; }
         .topbar-hamburger { display: grid; }
-        .collapse-btn { display: none; }
         .topbar { padding: 10px 16px; }
         .content { padding: 16px; }
         .status-embed-host { padding: 0 16px 16px; }
@@ -2698,28 +2712,54 @@
         .legal-gate-actions { grid-template-columns: 1fr; }
       }
 
-      /* ────────────── Task 576: lantern sidebar nav ──────────────
-         Original implementation of the hanging-lantern navigation (the
-         reference demo ships its build marked "not licensed for use", so
-         nothing was copied from it). A lantern rides a metal rail beside the
-         nav items on spring physics: swings while moving, casts a warm light
-         pool, flickers, dims items it is far from, hooks onto the active
-         item with a glowing dot. Pointer drag + arrow keys work;
-         prefers-reduced-motion and the Themes "None" page animation swap the
-         motion for a cross-fade. Geometry constants (rail offset, hook arm,
-         falloff exponent) are derived in the lantern module from measured
-         item boxes; the palette rides these --nl-* vars. */
+      /* ────────────── Task 576/578: lantern sidebar nav ──────────────
+         Task 578 re-grounds the geometry in the reference demo's exact
+         measured constants (owner: "do copy exactly for all logo sizes, lamb
+         sizes, lamb flames/glass and the everything"): --nl-size 2.7 full /
+         1.45 mini (lamp 28×44 viewBox scaled), rail column --nl-hook-x 31 /
+         17, icon column --nl-icon-x 98 / 52, icon 22 / 20, row 62 / 56,
+         gap 10 / 6, inset 8 / 4 — identical to the demo's --lantern-* block
+         and its [data-collapsed] block. The list padding formulas (the hang
+         headroom over the first row, the lamp tail under the last) are the
+         demo's own calc()s renamed to --nl-*. The JS module derives the
+         hook/pivot/lamp relationship from these same numbers. */
       .sidebar-nav { position: relative; }
       .sidebar-nav.nl-on { touch-action: pan-x; }
-      .sidebar-nav.nl-on > .nav-label { position: relative; z-index: 1; padding-left: 56px; }
-      .sidebar-nav.nl-on > .nav-item { z-index: 1; padding-left: 56px; }
-      .app-layout.is-collapsed .sidebar-nav.nl-on > .nav-item { padding-left: 0; }
+      /* the reference bar has no scrollbar; ours overlays the rail strip and
+         squeezed the labels into ellipsis — wheel/touch scrolling still works */
+      .sidebar-nav.nl-on { scrollbar-width: none; }
+      .sidebar-nav.nl-on > .nav-label { position: relative; z-index: 1; flex: none; padding-left: calc(var(--nl-icon-x) - var(--nl-inset)); }
+      .sidebar-nav.nl-on > .nav-item {
+        z-index: 1;
+        flex: none; /* demo rows never flex-shrink — overflow scrolls instead */
+        height: var(--nl-row);
+        padding: 0 10px 0 calc(var(--nl-icon-x) - var(--nl-inset));
+        border-radius: 12px;
+        font-size: .9375rem;
+        font-weight: 500;
+        letter-spacing: -.01em;
+        gap: 10px;
+        transform-origin: 0 50%;
+        transition: background-color 160ms ease, scale 160ms var(--nl-ease), color 160ms var(--ease);
+      }
+      .sidebar-nav.nl-on > .nav-item > svg { width: var(--nl-icon); height: var(--nl-icon); stroke-width: 1.75; }
       .sidebar-nav.nl-on {
         /* palette lives on the NAV (not the layer) so the nav-items' glow/dot
            rules can resolve the vars too — the layer and the lamp inherit. */
         --nl-ease: cubic-bezier(.23,1,.32,1);
-        --nl-size: 1.83;
+        --nl-size: 2.7;
         --nl-hook: calc(var(--nl-size) * .45);
+        --nl-hook-x: 31px;
+        --nl-icon-x: 98px;
+        --nl-icon: 22px;
+        --nl-row: 62px;
+        --nl-gap: 10px;
+        --nl-pad: 8px;
+        --nl-inset: 8px;
+        --nl-hang: calc(53.1px * var(--nl-hook));
+        --nl-hover: rgb(255 255 255 / .04);
+        --nl-press: rgb(255 255 255 / .07);
+        --nl-focus: #ffac4a;
         --nl-reach: 2.6;
         --nl-far: .26;
         --nl-pool-core: rgb(255 196 120 / .62);
@@ -2734,8 +2774,17 @@
         --nl-metal-hi: #aeb0ba;
         --nl-metal-lo: #121318;
         --nl-shadow: drop-shadow(0 8px 8px rgb(0 0 0 / .65));
+        /* the demo's list padding: hang headroom above row 1 (the lamp + its
+           hook live there), lamp tail below the last row. */
+        padding: max(var(--nl-pad), calc(var(--nl-hang) + 8px - var(--nl-row) / 2 + var(--nl-pad)))
+                 var(--nl-inset)
+                 max(var(--nl-pad), calc(17px * var(--nl-size) - var(--nl-row) / 2 + var(--nl-pad)));
+        gap: var(--nl-gap);
       }
       html[data-theme="light"] .sidebar-nav.nl-on {
+        --nl-hover: rgb(70 45 20 / .05);
+        --nl-press: rgb(70 45 20 / .09);
+        --nl-focus: #d8731a;
         --nl-far: .3;
         --nl-pool-core: rgb(255 200 120 / .6);
         --nl-pool: rgb(255 160 70 / .3);
@@ -2747,12 +2796,28 @@
         --nl-metal-lo: #1f2026;
         --nl-shadow: drop-shadow(0 7px 7px rgb(60 30 0 / .3));
       }
+      /* the mini bar = the demo's [data-collapsed] block, verbatim values */
+      .app-layout.is-collapsed .sidebar-nav.nl-on {
+        --nl-size: 1.45;
+        --nl-hook-x: 17px;
+        --nl-icon-x: 52px;
+        --nl-icon: 20px;
+        --nl-row: 56px;
+        --nl-gap: 6px;
+        --nl-pad: 4px;
+        --nl-inset: 4px;
+      }
+      .app-layout.is-collapsed .sidebar-nav.nl-on > .nav-item { padding-right: 0; border-radius: 10px; }
+      @media (hover: hover) and (pointer: fine) {
+        .sidebar-nav.nl-on > .nav-item:hover { background: var(--nl-hover); }
+      }
+      .sidebar-nav.nl-on > .nav-item:active { background: var(--nl-press); scale: .98; transition-duration: 100ms; }
+      .sidebar-nav.nl-on > .nav-item:focus-visible { outline: 2px solid var(--nl-focus); outline-offset: -2px; }
       .nl-layer {
         position: absolute;
         inset: 0;
         pointer-events: none;
       }
-      .app-layout.is-collapsed .nl-layer { --nl-size: 1; }
       .nl-rail {
         position: absolute; top: 4px; bottom: 10px; width: 2.5px; z-index: 0;
         border-radius: 2px;
@@ -2762,7 +2827,7 @@
         position: absolute; z-index: 0;
         width: calc(20px * var(--nl-hook)); height: calc(60px * var(--nl-hook));
         overflow: visible;
-        opacity: var(--nl-lit-dot, .24);
+        opacity: var(--nl-lit-dot, .42);
       }
       .nl-pool {
         position: absolute; z-index: 0;
@@ -2781,7 +2846,7 @@
         position: absolute; left: 0; top: 0; z-index: 2;
         width: calc(28px * var(--nl-size)); height: calc(44px * var(--nl-size));
         overflow: visible;
-        transform-origin: 50% 9%;
+        transform-origin: 50% 11.36%;
         filter: var(--nl-shadow);
         pointer-events: none;
         will-change: transform;
@@ -2806,7 +2871,7 @@
         opacity: 0; transform: scale(.4);
         transition: opacity 120ms ease, transform 120ms ease;
       }
-      .nav-item .nav-badge ~ .nl-dot { margin-left: 6px; }
+      .nav-item .nav-badge ~ .nl-dot { margin-left: 0; }
       .sidebar-nav[data-nl-hooked="1"] .nav-item[aria-current="page"] .nl-dot {
         opacity: 1; transform: none;
         transition: opacity 180ms var(--nl-ease, ease), transform 220ms var(--nl-ease, ease);
@@ -2815,7 +2880,7 @@
       .sidebar-nav.nl-on .nav-item.is-active { background: transparent; }
       .sidebar-nav.nl-on .nav-item.is-active::before { display: none; }
       .sidebar-nav[data-nl-hooked="1"] .nav-item[aria-current="page"] > span:not(.nav-badge) { text-shadow: 0 0 14px var(--nl-lit-glow); }
-      .sidebar-nav[data-nl-hooked="1"] .nav-item[aria-current="page"] > svg { filter: drop-shadow(0 0 5px var(--nl-lit-glow)); }
+      .sidebar-nav[data-nl-hooked="1"] .nav-item[aria-current="page"] > svg { stroke-width: 2; filter: drop-shadow(0 0 5px var(--nl-lit-glow)); }
       /* light falloff — the lantern paints per-item --nl-lit each frame */
       .sidebar-nav.nl-on .nav-item > svg { opacity: var(--nl-lit, 1); transition: opacity 150ms var(--ease); }
       .sidebar-nav.nl-on .nav-item > span:not(.nav-badge) { opacity: var(--nl-lit, 1); }
@@ -2823,7 +2888,26 @@
       .app-layout.is-collapsed .sidebar-nav.nl-on .nav-item > span:not(.nav-badge),
       .app-layout.is-collapsed .sidebar-nav.nl-on .nav-item > .nav-badge { opacity: 0; }
       .app-layout.is-collapsed .sidebar-nav .nl-dot { display: none; }
+      /* Task 578 bar animations. Extend = fade-open from the logo (left) edge
+         sweeping to the full width (owner: "make it open like animation …
+         from logo to until the full extended"). Shrink = right-to-left wipe
+         + label fade down to the mini bar (owner: "shrink and faded animation
+         from right to left until to same small mini slide bar with logo").
+         No fill: the final keyframe equals no clip, so the layer (pool glow
+         included) is unclipped the moment the animation ends. */
+      .app-layout.is-expanding .sidebar-nav { animation: nl-reveal 420ms var(--nl-ease, ease); }
+      @keyframes nl-reveal {
+        0% { clip-path: inset(0 100% 0 0); opacity: .35; }
+        100% { clip-path: inset(0 0 0 0); opacity: 1; }
+      }
+      .app-layout.is-shrinking .sidebar-nav { animation: nl-shrink 320ms var(--nl-ease, ease); }
+      @keyframes nl-shrink {
+        0% { clip-path: inset(0 0 0 0); }
+        100% { clip-path: inset(0 calc(100% - 76px) 0 0); }
+      }
       @media (prefers-reduced-motion: reduce) {
         .nl-lamp .nl-flame-outer { animation: none; }
         .sidebar-nav.nl-on .nav-item > svg { transition: opacity 200ms ease; }
+        .app-layout.is-expanding .sidebar-nav,
+        .app-layout.is-shrinking .sidebar-nav { animation: none; }
       }
