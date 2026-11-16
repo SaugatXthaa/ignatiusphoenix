@@ -2866,7 +2866,9 @@
         position: absolute; z-index: 0;
         width: calc(20px * var(--nl-hook)); height: calc(60px * var(--nl-hook));
         overflow: visible;
-        opacity: var(--nl-lit-dot, .42);
+        /* Task 582: fallback raised with the JS floor (.42 → .60, owner:
+           "make the hook little more visible") — dimAll always overwrites. */
+        opacity: var(--nl-lit-dot, .6);
       }
       .nl-pool {
         position: absolute; z-index: 0;

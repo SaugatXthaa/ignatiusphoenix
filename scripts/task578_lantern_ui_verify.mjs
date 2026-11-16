@@ -121,7 +121,7 @@ try {
   ok('rail LEFT of the lantern (wire moved to left side, demo)', g.railLeft < g.ringNav[0] - 8, `rail ${g.railLeft.toFixed(1)} < ring ${g.ringNav[0].toFixed(1)}`);
   ok('rail at hookX-0.5 (demo ::before)', Math.abs(g.railLeft - (g.hookXvar - 0.5)) < 1.5, `measured ${g.railLeft.toFixed(1)}`);
   const hookOpacity = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelectorAll('.nl-hook')[3]).opacity));
-  ok('hooks more visible (opacity ≥ .42)', hookOpacity >= 0.42, `opacity ${hookOpacity}`);
+  ok('hooks more visible (opacity ≥ .60, Task 582 floor)', hookOpacity >= 0.6, `opacity ${hookOpacity}`);
 
   // ── B. hook gate ──
   const items3 = await page.$$('.nav-item');

@@ -4090,6 +4090,11 @@ function createNavLantern(nav, layer, opts = {}) {
 
   // Light falloff: 1 at the flame, easing to --nl-far at reach rows away.
   // Writes are quantized to 1/40 so idle frames do zero style work.
+  // Task 582 bug (owner: hooks "not very visible" kept coming back): the
+  // per-row --nl-lit-dot was set on the .nav-item while the .nl-hook lives in
+  // the .nl-layer — a SIBLING, so the var never inherited and every hook sat
+  // at the CSS fallback (.24 pre-578, .42 after) forever. The floor bump alone
+  // could never brighten them. The var is now set on the hook itself.
   function dimAll(y) {
     const span = rowH * reach;
     for (let i = 0; i < items.length; i++) {
@@ -4100,7 +4105,11 @@ function createNavLantern(nav, layer, opts = {}) {
       it.style.setProperty("--nl-lit", String(farV + (1 - farV) * c));
       // Task 578: hook visibility floor raised .24 → .42 (owner: "make that
       // hooks little more visible"); near the flame a hook still reaches 1.
-      it.style.setProperty("--nl-lit-dot", String(.42 + .58 * c));
+      // Task 582: owner asked again ("make the hook little more visible") —
+      // floor .42 → .60, falloff .60+.40*c so a hook beside the flame still
+      // saturates at 1.0, AND the var lands on the hook element that reads it.
+      // Geometry untouched (same SVG, same column).
+      hooks[i].style.setProperty("--nl-lit-dot", String(.6 + .4 * c));
     }
   }
 
@@ -4177,9 +4186,26 @@ function createNavLantern(nav, layer, opts = {}) {
     const rad = pen.a * Math.PI / 180;
     const fx = railX + Math.sin(rad) * flameD;
     const fy = main.x + dip.x + Math.cos(rad) * flameD;
-    const s = 1 - Math.exp(-dt / .06);
+    // Task 582 (owner video 2026-11-16 18:05: "still glitches"): during a
+    // fast touch drag the light pool smoothed with the demo's τ=60ms trailed
+    // the lamp (measured up to ~0.3 rows in the owner recording at ~300px/s
+    // strokes, worse at flick speed) — the glow visibly swam behind the
+    // lantern and rushed to catch up after release. The demo never faces
+    // phone-flick speeds, so in DRAG mode only, the pool tightens to τ=10ms
+    // (≈3px lag at 300px/s, ≤10px at a 1000px/s flick — imperceptible) and
+    // stays glued to the glass; every other mode keeps the demo's τ=60ms
+    // trailing (travel/landing/settle look unchanged).
+    const s = 1 - Math.exp(-dt / (mode === "drag" ? .01 : .06));
     flame.x += (fx - flame.x) * s;
     flame.y += (fy - flame.y) * s;
+    // Task 582 hard-follow cap: even the demo's τ=60ms lets a ~1000px/s travel
+    // trail the lamp by 50px+ (the glow visibly swims and then rushes to catch
+    // up — the owner's "still glitches"). The cap bounds the trail in EVERY
+    // mode: the glow may lag a hair, never more than 9px, at any speed. Slow
+    // motion never hits the cap (trail < 9px), so the demo feel is untouched;
+    // settled positions are identical (cap only bites mid-motion).
+    if (flame.x - fx > 9) flame.x = fx + 9; else if (fx - flame.x > 9) flame.x = fx - 9;
+    if (flame.y - fy > 9) flame.y = fy + 9; else if (fy - flame.y > 9) flame.y = fy - 9;
     paint();
     dimAll(flame.y);
     if (mode === "travel" && settled(main, 3, 40)) { mode = "landing"; dip.t = 0; pen.w -= lastDir * 34; }

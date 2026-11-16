@@ -50,7 +50,7 @@ try {
   await page.waitForSelector('.sidebar-nav.nl-on', { timeout: 45000, state: 'attached' });
   await sleep(1500); // cold-start render can be slow
   const ver = await (await fetch(`${BASE}/health`)).json();
-  ok('production version 1.9.378', ver.version === '1.9.378', ver.version);
+  ok('production version 1.9.379', ver.version === '1.9.379', ver.version);
 
   let g = await page.evaluate(geo);
   ok('PROD lamp 40.6px (28*1.45 demo compact, Task 580)', Math.abs(g.lampW - 40.6) < 0.7, `measured ${g.lampW}`);
@@ -58,7 +58,7 @@ try {
   ok('PROD rail at hookX-0.5=16.5 LEFT of the lantern (compact column)', Math.abs(g.railLeft - 16.5) < 1.5 && g.railLeft < g.ringX - 8, `rail ${g.railLeft.toFixed(1)} ring ${g.ringX.toFixed(1)}`);
   ok('PROD hook tip INSIDE ring (lamp ON the hook, same side)', g.tipInRing < g.ringR, `${g.tipInRing.toFixed(1)} < ${g.ringR.toFixed(1)}`);
   ok('PROD glass on selected row center (light in the middle)', Math.abs(g.glassY - g.iconY) < 3 && g.hooked, `dy ${Math.abs(g.glassY - g.iconY).toFixed(1)}`);
-  ok('PROD hooks visible ≥ .42', await page.evaluate(() => parseFloat(getComputedStyle(document.querySelectorAll('.nl-hook')[4]).opacity)) >= 0.42);
+  ok('PROD hooks visible ≥ .60 (Task 582 floor)', await page.evaluate(() => parseFloat(getComputedStyle(document.querySelectorAll('.nl-hook')[4]).opacity)) >= 0.6);
   await page.screenshot({ path: '/tmp/render/t578_prod_full.png' });
 
   // hook gate: press the hook strip → nothing; press after the hook → select + shrink to mini

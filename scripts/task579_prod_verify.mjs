@@ -52,7 +52,7 @@ const phone = async (w, h) => {
       barW: document.querySelector('.sidebar').getBoundingClientRect().width,
     };
   });
-  ok('PROD version 1.9.378', ver === '1.9.378', String(ver));
+  ok('PROD version 1.9.379', ver === '1.9.379', String(ver));
   ok('PROD mini compact: lamp 28', Math.abs(mini.lampW - 28) < 0.7, `measured ${mini.lampW}`);
   ok('PROD mini compact: row 40 (Task 580 fit law)', Math.abs(mini.rowH - 40) < 1.5, `measured ${mini.rowH}`);
   ok('PROD mini bar 76 fits with zero overflow', Math.abs(mini.barW - 76) < 3 && mini.overflow <= 0, `bar ${mini.barW} overflow ${mini.overflow}`);

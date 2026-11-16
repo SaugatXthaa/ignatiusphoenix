@@ -4877,3 +4877,28 @@ MEASURED FIRST — every root cause reproduced or pinned before a line of code:
 **FLOOR:** battery 23/23 rc=0 (task397 full run), task451_verify_local **63/0** on the 1.9.377 bytes, task269 226/0, task124 24/0, task266 e2e ALL PASS. Streams, sources, sync, account surfaces untouched.
 
 VERSION 1.9.376 → 1.9.377.
+
+---
+
+## Task 582 — hooks REALLY more visible (the var never reached them) + the light-pool swim glitch killed (2026-11-16, v1.9.378 → 1.9.379)
+
+**Owner (this turn):** "The hook has been fixed. Now just make the hook little more visible if possible without breaking anything. There is still glitches as you can see in the image." + `ScreenRecording_11-16-2026 18-05-37_1.mp4` (14.4s phone recording of the extended bar: drag down Overview→Account, park ~4s, drag up to Themes, park).
+
+**MEASURED FIRST (don't-guess; 30fps forensic pass on the recording — ffmpeg frame extraction, scipy blob tracking, per-frame diff maps):**
+- Parked states are PIXEL-EXACT: glass blob y identical at 8.3s vs 9.5s (793.2/793.1 in crop px), glass centered on the selected row at Account (8-11s) and Themes (13.3-14.35s), tip-in-ring intact.
+- The lantern never leaves the wire: rail column constant at x=52 video px through the 5.30-5.57s strokes; ring-glass dx 11-20 video px = the designed hook offset; the earlier "detachment" impression was the pendulum tilt + contrast artifact, disproven by measurement.
+- The flick/settle/drag laws hold in the recording (fast stroke → from+1 pick, settle lands hooked).
+- The ONE measurable anomaly: the LIGHT POOL trails the lantern during the fast strokes — pool-core vs glass separation up to 36.7 video px (≈0.29 rows) at 5.50s/6.90s, then the glow rushes to catch up after release. Cause: the demo's own pool smoothing `1-e^(-dt/60ms)` in ALL modes; the demo never faces phone-flick speeds (~1000px/s).
+
+**THE REAL HOOK BUG (found by the new suite, explains why the owner kept asking):** `dimAll` set `--nl-lit-dot` on the **.nav-item** while the **.nl-hook** lives in the **.nl-layer** — a SIBLING, so the custom property never inherited and every hook sat at the CSS fallback forever (.24 pre-578, .42 after). The Task-578 "more visible" bump never actually reached the hooks, and the prod pin (`≥ .42`) was vacuous — the fallback always satisfied it.
+
+**FIXES (public/configure.js + public/configure.css, configure.html untouched → the Task-451 boot-derived CSP hash pins stay byte-valid):**
+1. `dimAll` now sets `--nl-lit-dot` **on the hook element itself**; floor **.42 → .60** with falloff `.60+.40*c` — a hook beside the flame saturates at 1.0, far hooks sit at the .60 floor; geometry untouched. CSS fallback `.42 → .60` for the pre-init frame.
+2. Pool smoothing: **τ=60ms → τ=10ms in drag mode** (glued to the glass; ≈3px lag at 300px/s), plus a **hard-follow cap of 9px in EVERY mode** (drag/travel/landing/settle): after the exponential update, `flame.x/y` are clamped to `fx/fy ± 9`. Slow motion never hits the cap (demo feel untouched), the glow can never swim more than 9px behind the lamp at any speed, and settled positions are identical. This kills BOTH the during-drag swim AND the post-release catch-up rush (the travel spring at ~1000px/s used to trail 30-50px).
+
+**PROOFS (all green on the changed bytes):**
+- NEW `scripts/task582_verify.mjs` **19/19**: hook floor/saturate/falloff at BOTH scales (extended op[0]=1.0, op[1]=.88, op[9]=.60; mini identical), pool glued during a ~950px/s scripted drag (maxDy 9.0 = the cap), post-release trail maxDy 9.0, demo flick law kept (fast stroke picks from+1), settle hooked dy 0.0 + tip-in-ring 2.6<3.8, mini 75px bar laws, zero page errors. The sampler reads the transform STRINGS rotation-exact — rect-based glass math fakes separation while the lamp swings (AABB shift ≈ 8px at 8.5°), which the first run caught as a false 11.2px trail.
+- `task578_lantern_ui_verify` 47/47 (pin re-aimed: "hooks ≥ .60, Task 582 floor"), `task578_scroll_verify` 9/9, `task579_verify` 25/25, `task581_verify` 44/44, `task578_sametosame` 11/11 (LIVE vs the codeboss demo), `task397_battery` 23/23 rc=0, `task451_verify_local` 63/0. Prod pins re-aimed to 1.9.379 (task578/579/581_prod_verify).
+- Visual shots (`task582_shots.mjs`): hooks clearly visible along the rail at both scales, near-flame hooks bright, no washout.
+
+**Streams/sources/sync/save/CSP untouched.** VERSION 1.9.378 → 1.9.379.
