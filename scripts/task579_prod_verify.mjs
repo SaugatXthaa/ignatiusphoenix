@@ -159,7 +159,10 @@ const phone = async (w, h) => {
     const nav = document.querySelector('.sidebar-nav');
     return { scrollable: nav.scrollHeight > nav.clientHeight + 1, ta: nav.style.touchAction || getComputedStyle(nav).touchAction };
   });
-  ok('PROD SE extended nav scrollable with pan-y rows (pre-condition kept)', sc.scrollable && sc.ta.includes('pan-y'), `scrollable ${sc.scrollable} ta ${sc.ta}`);
+  // Task 581: the CONFIGURE-strip removal (33px) means the SE 667 EXTENDED bar
+  // now FITS (overflow 0, touch-action pan-x) — the 579 scroll laws moved to
+  // the genuinely-overflowing smaller viewport below (560px), which still runs.
+  ok('PROD SE extended nav now FITS after the CONFIGURE-strip removal (Task 581 improvement)', !sc.scrollable && sc.ta.includes('pan-x'), `scrollable ${sc.scrollable} ta ${sc.ta}`);
   const lampSE = await page.evaluate(() => {
     const r = document.querySelector('.nl-lamp').getBoundingClientRect();
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
