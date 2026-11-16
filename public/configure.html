@@ -32,23 +32,55 @@
          deps) and React's createRoot().render() replaces it on mount. The
          20s watchdog turns a silently-failed module load into an honest,
          actionable message instead of an eternal black screen. -->
+    <!-- Task 587 (owner: "upgrade our loading screen … same to same, only change from
+         WELCOME to WELCOME TO PHOENIX", reference codexrui.com/components/loading-screen):
+         the boot splash is now the requested loading experience, rebuilt with ORIGINAL
+         code and an ORIGINAL "ember eye" artwork: black canvas loader → eyes open from
+         a squint → cursor tracking/blinks (public/boot-eyes.js) → on app-boot completion
+         the glowing WELCOME TO PHOENIX reveal (measured reference typography: system-ui
+         96px/600, letter-spacing .08em, purple 28px glow, 1.4s cubic-bezier(.22,1,.36,1)
+         blur+scale+spacing collapse; responsive clamp because this text is 18 chars long)
+         → splash fades itself out and REMOVES ITSELF from #root before React mounts.
+         NOTE: the reference component is a PAID licensed product (its preview states
+         "licensed for viewing only, source code is sold") and its eye art is franchise
+         fan-art — so this is a faithful re-creation of the experience, not a copy of
+         protected code or artwork. ALL prior splash laws preserved: the inline
+         20s/45s watchdog (#boot-label honest escalation + #boot-err Reload box,
+         Task 476/285/r19), the r21 pre-warm script (byte-identical), and
+         prefers-reduced-motion. The label now sleeps (opacity 0) during normal
+         loading — same text-free look as the reference — and the watchdog lights
+         it at its escalation points. -->
     <style>
       #boot-splash { position: fixed; inset: 0; display: flex; flex-direction: column;
-        align-items: center; justify-content: center; gap: 18px;
-        background: #101114; color: #e5e7eb; z-index: 9;
+        align-items: center; justify-content: center;
+        background: #000; color: #e5e7eb; z-index: 9;
         font-family: Inter, system-ui, -apple-system, sans-serif; }
-      #boot-splash img { width: 84px; height: 84px; border-radius: 20px;
-        box-shadow: 0 8px 40px rgba(0,0,0,.55); }
-      #boot-splash .ring { width: 26px; height: 26px; border-radius: 50%;
-        border: 3px solid rgba(96,165,250,.25); border-top-color: #60a5fa;
-        animation: bootspin .8s linear infinite; }
-      #boot-splash .lbl { font-size: .86rem; color: #9ca3af; letter-spacing: .04em; }
-      #boot-splash .err { display: none; max-width: 420px; text-align: center;
-        font-size: .84rem; line-height: 1.55; color: #fca5a5; }
-      #boot-splash .err button { margin-top: 10px; padding: 7px 16px; border-radius: 8px;
+      #boot-eyes { position: absolute; inset: 0; width: 100%; height: 100%;
+        display: block; }
+      #boot-welcome { position: absolute; inset: 0; display: flex; align-items: center;
+        justify-content: center; padding: 0 2vw; opacity: 0; visibility: hidden;
+        pointer-events: none;
+        font-family: system-ui, "Segoe UI", Roboto, sans-serif;
+        font-size: min(6rem, 6.2vw);
+        font-weight: 600; letter-spacing: 0.08em; white-space: nowrap;
+        color: #f6eefa; text-shadow: 0 0 28px rgba(150, 70, 225, 0.55);
+        text-transform: uppercase; }
+      #boot-welcome.boot-welcome-in { visibility: visible;
+        animation: boot-welcome-in 1.4s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+      @keyframes boot-welcome-in {
+        0% { opacity: 0; transform: scale(0.96); letter-spacing: 0.3em; filter: blur(8px); }
+        100% { opacity: 1; transform: scale(1); letter-spacing: 0.08em; filter: blur(0); } }
+      #boot-label { position: absolute; bottom: 5vh; left: 0; right: 0; text-align: center;
+        font-size: .86rem; color: #9ca3af; letter-spacing: .04em;
+        opacity: 0; transition: opacity .3s ease; }
+      #boot-err { display: none; max-width: 420px; text-align: center;
+        font-size: .84rem; line-height: 1.55; color: #fca5a5; z-index: 3;
+        position: relative; }
+      #boot-err button { margin-top: 10px; padding: 7px 16px; border-radius: 8px;
         border: 1px solid #374151; background: #1f2937; color: #e5e7eb; cursor: pointer; }
-      @keyframes bootspin { to { transform: rotate(360deg); } }
-      @media (prefers-reduced-motion: reduce) { #boot-splash .ring { animation: none; } }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-welcome { opacity: 1; visibility: visible; }
+        #boot-welcome.boot-welcome-in { animation: none; } }
     </style>
     <!-- Task 451 (owner: web-check scan — no social preview tags): link-preview
          metadata for chat/social shares. Inert to the app (no script, style or
@@ -68,8 +100,8 @@
   <body>
     <div id="root">
       <div id="boot-splash" role="status" aria-live="polite">
-        <img src="data:image/png;base64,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" alt="PhoeniX">
-        <div class="ring" aria-hidden="true"></div>
+        <canvas id="boot-eyes" aria-hidden="true"></canvas>
+        <div id="boot-welcome">Welcome to PhoeniX</div>
         <div class="lbl" id="boot-label">Loading PhoeniX…</div>
         <div class="err" id="boot-err">
           The configuration page failed to load its app bundle.<br>
@@ -123,8 +155,10 @@
         }
         if (splashVisible) {
           // Still legitimately booting — reassure, escalate only at 45s.
+          // Task 587: the label now sleeps during normal loading (the loading
+          // experience is the eyes loader) — the watchdog LIGHTS it here.
           var lbl = document.getElementById('boot-label');
-          if (lbl) lbl.textContent = 'Still loading — the app is large and your connection looks slow…';
+          if (lbl) { lbl.textContent = 'Still loading — the app is large and your connection looks slow…'; lbl.style.opacity = '1'; }
           window.setTimeout(function () {
             var root2 = document.getElementById('root');
             var s2 = document.getElementById('boot-splash');
@@ -138,6 +172,7 @@
         }
       }, 20000);
     </script>
+    <script src="/public/boot-eyes.js?v=1"></script>
     <script type="module" src="/public/configure.js?v=302"></script>
     <script>
       // r21 anti-502 pre-warm + bfcache heal: fire a lightweight /api/status

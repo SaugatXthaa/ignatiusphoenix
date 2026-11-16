@@ -13011,4 +13011,25 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")).render(h(App));
+// Task 587: the boot splash plays the loading experience (eyes loader →
+// WELCOME TO PHOENIX reveal) and must finish BEFORE React wipes #root.
+// handoff() stops the loader, shows the reveal, fades the splash and removes
+// it from the DOM, then resolves — mount starts on a clean #root exactly as
+// before. HARD CAP 2.6s (the loader itself force-resolves by 2.8s): a broken
+// animation can never delay the app. No boot-eyes (script blocked/failed) →
+// mount immediately AND surface the sleeping label so the boot never looks
+// like a dead black screen.
+function mountPhoenixApp() {
+  createRoot(document.getElementById("root")).render(h(App));
+}
+const bootEyes = typeof window !== "undefined" ? window.__bootEyes : null;
+if (bootEyes && typeof bootEyes.handoff === "function") {
+  Promise.race([
+    Promise.resolve(bootEyes.handoff()).catch(() => {}),
+    new Promise((res) => setTimeout(res, 2600)),
+  ]).then(mountPhoenixApp, mountPhoenixApp);
+} else {
+  const bootLbl = document.getElementById("boot-label");
+  if (bootLbl) bootLbl.style.opacity = "1";
+  mountPhoenixApp();
+}
