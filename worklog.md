@@ -5031,3 +5031,5 @@ VERSION 1.9.376 → 1.9.377.
 - Concurrent-session reconciliation: r2 was committed+deployed (1719bc54 + records 975ac6d1) by a parallel session mid-walk; r3 rebased on that base (only public/boot-eyes.js + VERSION touched).
 
 **VERSION 1.9.385 → 1.9.386.**
+
+**PROD VERIFIED (deploy acf585b5):** `scripts/task587_prod_verify.mjs` re-aimed at 1.9.386 — **16/16** (r3 loader serves with handoff API + measured constants + layout sync + debug hook, welcome markup mixed-case DOM + CSS uppercase, watchdog + pre-warm + buster stamp intact, CSP re-derived hash-pinned, lantern Task-585 markers present, mount cap 10.6s, selfPing alive). Live production browser walk: choreography running (debug elapsed 6.77s mid-flight), splash self-detached, consent gate rendered, I CONSENT → full config UI (80 sources, all tabs), zero page/console errors. Production screenshots at 1.8s/4s/6s visually match the reference preview stages (red marked eyes → lavender ripple rings + purple halo → hold).

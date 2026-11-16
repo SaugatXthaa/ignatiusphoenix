@@ -1,16 +1,16 @@
 #!/usr/bin/env node
-// Task 587 production verification: catch the deploy flip to 1.9.385 (r2: the
+// Task 587 production verification: catch the deploy flip to 1.9.386 (r3: the
 // measured CodeXr choreography), verify the served boot loading experience
 // assets, then a LIVE browser walk on production.
 import fs from 'node:fs';
 
 const BASE = 'https://ignatiusphoenix-7u20.onrender.com';
-const EXPECT = '1.9.385';
+const EXPECT = '1.9.386';
 let pass = 0, fail = 0;
 const t = (name, ok, detail = '') => { if (ok) { pass++; console.log(`  PASS ${name}`); } else { fail++; console.log(`  FAIL ${name}${detail ? ' — ' + detail : ''}`); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-console.log('Phase 1: waiting for the 1.9.385 deploy…');
+console.log('Phase 1: waiting for the 1.9.386 deploy…');
 const t0 = Date.now();
 let version = null;
 while (Date.now() - t0 < 12 * 60 * 1000) {
@@ -20,7 +20,7 @@ while (Date.now() - t0 < 12 * 60 * 1000) {
   } catch { /* booting */ }
   await sleep(6000);
 }
-t('1.9.385 live within 12 min', !!version, `last seen: ${version && version.version}`);
+t('1.9.386 live within 12 min', !!version, `last seen: ${version && version.version}`);
 
 if (version) {
   const t2 = await fetch(`${BASE}/public/boot-eyes.js`, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
