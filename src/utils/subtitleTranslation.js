@@ -1508,17 +1508,41 @@ export async function testTrProvider(fetcher, ctx, providerId, trCfg) {
   };
   const prov = effectiveProvider(trCfg, providerId);
   if (!prov) return finish(false, 'provider not configured (key/URL missing)');
-  try {
-    const r = await translateCues(fetcher, ctx, [{ startMs: 0, endMs: 1000, text: 'Hello world.' }], {
-      provider: prov.id, targetLang: 'de', targetName: 'German', workflow: 'xml', trCfg,
-      timeoutMs: TR_TEST_TIMEOUT_MS, attempts: 1,
-    });
-    const out = String(r.cues?.[0]?.text || '').trim();
-    if (!out || out === 'Hello world.') return finish(false, 'provider returned no translation');
-    return finish(true, `translated: "${out.slice(0, 60)}"`);
-  } catch (e) {
-    return finish(false, String(e?.message || e).replace(/DeepL-Auth-Key [^\s]+/g, 'DeepL-Auth-Key ***').replace(/x-goog-api-key: [^\s]+/gi, '***').replace(/\bAQ\.[A-Za-z0-9_-]{8,}/g, '***'));
+  // Task 583 (owner: "ai translation is not working"): the keyless Google lane
+  // (googletranslate/subtitlecat) rides burst-429 windows on Render's shared
+  // egress — measured live: the same keyless verdict answered invalid at 79ms
+  // (all four methods 429'd inside one walk) and valid 3/3 minutes later. A
+  // single walk makes the configure-UI chip blame the KEY for an IP-burst
+  // window. ONE bounded retry after a short spacing gives the burst a fair
+  // shake while staying fast (worst case ≈ two walks ≈ 2-4s, well inside the
+  // 15s lane budget); REAL jobs keep their own 3-attempt ladder untouched.
+  const run = () => translateCues(fetcher, ctx, [{ startMs: 0, endMs: 1000, text: 'Hello world.' }], {
+    provider: prov.id, targetLang: 'de', targetName: 'German', workflow: 'xml', trCfg,
+    timeoutMs: TR_TEST_TIMEOUT_MS, attempts: 1,
+  });
+  let r = null;
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      r = await run();
+      break;
+    } catch (e) {
+      lastErr = e;
+      const msg = String(e?.message || e);
+      // Retry ONLY the egress-burst classes (429 / door / throttle walk
+      // exhaustion). Auth/quota/restricted verdicts are deterministic — a
+      // retry would just double the spend.
+      if (!/HTTP 429|rate limit|door unreachable|unexpected translation response shape/i.test(msg)) break;
+      if (attempt === 0) await new Promise((res) => setTimeout(res, 900));
+    }
   }
+  if (!r) {
+    const msg = String(lastErr?.message || lastErr || 'translation failed');
+    return finish(false, msg.replace(/DeepL-Auth-Key [^\s]+/g, 'DeepL-Auth-Key ***').replace(/x-goog-api-key: [^\s]+/gi, '***').replace(/\bAQ\.[A-Za-z0-9_-]{8,}/g, '***'));
+  }
+  const out = String(r.cues?.[0]?.text || '').trim();
+  if (!out || out === 'Hello world.') return finish(false, 'provider returned no translation');
+  return finish(true, `translated: "${out.slice(0, 60)}"`);
 }
 
 // ─── Task 466: LIVE per-provider model catalog (the "choose ai model" UI) ─

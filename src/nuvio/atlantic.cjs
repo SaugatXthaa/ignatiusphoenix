@@ -1135,6 +1135,23 @@ async function validatePlaylistChild(url, fetcher, ctx) {
   if (treeHasPlaceholderSegments(r.data, url)) return false;
   const segLine = r.data.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#'));
   if (!segLine) return false;
+  // Task 583 (owner: 'all streams are showing the same error all time vpn and
+  // cloudflare'): the CURRENT splash class is a REAL-CONTENT-SHAPED tree —
+  // valid master + valid child + REAL TS segments (the 'disable Warp VPN /
+  // classroom.best' ad rendered as video) served to datacenter egresses. The
+  // placeholder scans cannot see it (legit hosts, no /edge-<hex>/ paths,
+  // mpegts magic passes) and the owner played the ad end-to-end. The one
+  // measured fingerprint that cannot lie: the ad is a STATIC frame loop —
+  // segments measured 96-107 Kbps at 10.01s across hosts (schooling.cfd decoy
+  // AND totallyacdn.cc multicdn) while real content is Mbps-class (the 480p
+  // ladder floor measured Task 494 ≈ 500-800 Kbps; the vidbox 4K face 15.3
+  // Mbps). Content verdict on the first segment: Content-Range total ÷ the
+  // child's first EXTINF. Fail-open (probe blip/unknown total → not splash —
+  // never break a real card on a probe failure).
+  if (await childIsSplash(r.data, url, fetcher, ctx)) {
+    console.log(`[Atlantic] child splash verdict: static-ad bitrate tree — refusing ${url.slice(0, 80)}`);
+    return false;
+  }
   stashValidatedBody(url, r.data); // Task 153: hand the validated body to /proxy
   return true;
 }
@@ -1157,22 +1174,99 @@ function isPlaceholderSegmentUrl(u) {
 // First bytes of a media segment — TS sync byte or fMP4 box magic. Bare fetch
 // with a Range + body-cancel (NOT the addon Fetcher: it buffers the whole body,
 // and a Range-hostile CDN would mean a full multi-MB segment download).
-async function probeSegmentMagic(url) {
+// Task 583: ALSO reads Content-Range's total so ONE probe returns both the
+// magic verdict and the FULL segment size (the splash verdict's numerator) —
+// no second request. total=0 when the CDN omits Content-Range (fail-open:
+// the splash verdict needs a KNOWN total, never guesses from a range length).
+async function probeSegmentInfo(url) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), MASTER_TIMEOUT_MS);
   try {
     // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier atlantic): this raw leg skipped the module
     // fetcher AND egress policy — guardedProbeFetch now; EGRESS_PRIVATE → catch → false (dead probe).
     const res = await guardedProbeFetch(url, { headers: { ...HEADERS, Range: 'bytes=0-4095' }, signal: ac.signal });
-    if (!res.ok && res.status !== 206) return false;
+    if (!res.ok && res.status !== 206) return { magic: false, total: 0 };
+    let total = 0;
+    try {
+      const cr = res.headers?.get?.('content-range') || '';
+      const m = /\/(\d+)\s*$/.exec(String(cr));
+      if (m) total = parseInt(m[1], 10) || 0;
+    } catch { /* header absent → total 0 → fail-open */ }
     const reader = res.body.getReader();
     const { value } = await reader.read();
     try { await reader.cancel(); } catch { /* already closed */ }
-    if (!value || value.length < 4) return false;
-    if (value[0] === 0x47 && value[188] === 0x47) return true; // MPEG-TS
-    const magic = value.subarray(4, 8).toString('latin1');
-    return magic === 'ftyp' || magic === 'styp' || magic === 'moov'; // fMP4/MP4
-  } catch { return false; } finally { clearTimeout(timer); }
+    if (!value || value.length < 4) return { magic: false, total };
+    let magic = false;
+    if (value[0] === 0x47 && value[188] === 0x47) magic = true; // MPEG-TS
+    else { const m4 = value.subarray(4, 8).toString('latin1'); magic = m4 === 'ftyp' || m4 === 'styp' || m4 === 'moov'; } // fMP4/MP4
+    return { magic, total };
+  } catch { return { magic: false, total: 0 }; } finally { clearTimeout(timer); }
+}
+
+// Task 583 — the splash-class content verdict (pure + unit-pinned).
+// Measured fingerprint (2026-11-16, The Dog Stars tmdb 1384216): the ad tree's
+// segments run 96-107 Kbps at 10.01s on BOTH splash hosts (schooling.cfd
+// hm-decoy AND totallyacdn.cc multicdn), whole tree (seg #0 → #600 uniform),
+// while real content is Mbps-class (Task 494's 480p-1080p ladders; the
+// vidbox 4K face 15.3 Mbps). A static ad cannot exceed ~400 Kbps and real
+// video never falls below it — the threshold has 4× margin on both sides.
+// total <= 0 (unknown Content-Range) → NOT splash (fail-open law).
+const SPLASH_KBPS = 400;
+function isSplashBitrate(totalBytes, durationSec) {
+  const total = Number(totalBytes) || 0;
+  const dur = Number(durationSec) || 0;
+  if (total <= 0 || dur <= 0) return false;
+  return (total * 8) / dur / 1000 < SPLASH_KBPS;
+}
+
+// Splash verdict for a fetched playlist body: parse the first EXTINF + the
+// first segment URL, probe it, classify. Fetcher/ctx unused for the probe
+// (probeSegmentInfo rides guardedProbeFetch like the magic probe always did).
+async function childIsSplash(body, baseUrl, _fetcher, _ctx) {
+  try {
+    const lines = String(body || '').split('\n');
+    let dur = 0;
+    let segUrl = '';
+    for (let i = 0; i < lines.length; i++) {
+      const t = lines[i].trim();
+      if (!t || t.startsWith('#')) {
+        if (!dur) { const m = /^#EXTINF:\s*([\d.]+)/.exec(t); if (m) dur = parseFloat(m[1]) || 0; }
+        continue;
+      }
+      segUrl = t;
+      break;
+    }
+    if (!segUrl || dur <= 0) return false;
+    if (!/^https?:\/\//i.test(segUrl)) {
+      try { segUrl = new URL(segUrl, baseUrl || undefined).href; } catch { return false; }
+    }
+    if (isPlaceholderSegmentUrl(segUrl)) return false; // placeholder paths already gate elsewhere
+    const info = await probeSegmentInfo(segUrl);
+    if (!info.magic) return false;
+    return isSplashBitrate(info.total, dur);
+  } catch { return false; } // fail-open
+}
+
+// Task 583 — shared flat-media-playlist validation: placeholder scans + magic
+// probe + the splash content verdict, ONE law for every lane's flat branch
+// (the old per-branch segOk triples drifted once already). Fail-open on the
+// probe/deadline: a missing verdict never refuses a card by itself.
+async function flatSegmentVerdict(flatBody, baseUrl) {
+  const body = String(flatBody || '');
+  if (!body) return { ok: false, why: 'empty' };
+  if (treeHasPlaceholderSegments(body, baseUrl)) return { ok: false, why: 'placeholder-tree' };
+  const firstSeg = body.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#'));
+  let segUrl = null;
+  try { if (firstSeg) segUrl = new URL(firstSeg, baseUrl || undefined).href; } catch { segUrl = null; }
+  if (!segUrl || isPlaceholderSegmentUrl(segUrl)) return { ok: false, why: 'placeholder-seg' };
+  const info = await probeSegmentInfo(segUrl);
+  if (!info || !info.magic) return { ok: false, why: 'magic' };
+  const durM = /#EXTINF:\s*([\d.]+)/.exec(body);
+  const dur = durM ? parseFloat(durM[1]) : 0;
+  if (isSplashBitrate(info.total, dur)) {
+    return { ok: false, why: 'splash', kbps: Math.round((info.total * 8) / dur / 1000) };
+  }
+  return { ok: true, why: 'ok' };
 }
 
 function qualityLabel(h) {
@@ -1216,12 +1310,9 @@ async function assemblePlainMasterCards(m, { push, withDeadline, fetcher, ctx, t
     }
   } else if (/#EXTINF/.test(m.flatBody || m.body || '')) {
     const flatBody = m.flatBody || m.body || '';
-    const firstSeg = flatBody.split('\n')
-      .map(l => l.trim()).find(l => l && !l.startsWith('#'));
-    let segUrl = null;
-    try { if (firstSeg) segUrl = new URL(firstSeg, m.url).href; } catch { segUrl = null; }
-    const segOk = !treeHasPlaceholderSegments(flatBody, m.url) && !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
-    console.log(`[Atlantic] ${label} media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+    const segV = await withDeadline(flatSegmentVerdict(flatBody, m.url));
+    const segOk = !!segV?.ok;
+    console.log(`[Atlantic] ${label} media-playlist validation: ${segOk ? 'ok' : `FAIL (${segV?.why || 'deadline'})`} +${Date.now() - t0}ms`);
     if (segOk) {
       push(m.url, 'Auto', `${m.server} — Auto`);
     }
@@ -1584,14 +1675,11 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
           // like the aphrodite flat path below, then ship the master (players
           // resolve the relative segment URLs against the master URL; the edge
           // host answers headerless so no /proxy wrap is needed).
-          const flatBody = artemisMaster.flatBody || '';
-          const firstSeg = flatBody.split('\n')
-            .map(l => l.trim()).find(l => l && !l.startsWith('#'));
-          let segUrl = null;
-          try { if (firstSeg) segUrl = new URL(firstSeg, artemisMaster.url).href; } catch { segUrl = null; }
-          // Task 287: full-tree placeholder scan (not just the first segment)
-          const segOk = !treeHasPlaceholderSegments(flatBody, artemisMaster.url) && !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
-          console.log(`[Atlantic] artemis media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+          // Task 583: the shared verdict rides flatSegmentVerdict — placeholder
+          // scans + magic + the splash content verdict, one law everywhere.
+          const segV = await withDeadline(flatSegmentVerdict(artemisMaster.flatBody || '', artemisMaster.url));
+          const segOk = !!segV?.ok;
+          console.log(`[Atlantic] artemis media-playlist validation: ${segOk ? 'ok' : `FAIL (${segV?.why || 'deadline'})`} +${Date.now() - t0}ms`);
           if (segOk) {
             push(artemisMaster.url, 'Auto', `${artemisMaster.server} — Auto`);
           }
@@ -1616,13 +1704,10 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
         }
       } else if (/#EXTINF/.test(aphroditeMaster.body)) {
         // Flat media playlist — validate first segment before shipping
-        const firstSeg = aphroditeMaster.body.split('\n')
-          .map(l => l.trim()).find(l => l && !l.startsWith('#'));
-        let segUrl = null;
-        try { if (firstSeg) segUrl = new URL(firstSeg, aphroditeMaster.url).href; } catch { segUrl = null; }
-        // Task 287: full-tree placeholder scan (not just the first segment)
-        const segOk = !treeHasPlaceholderSegments(aphroditeMaster.body, aphroditeMaster.url) && !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
-        console.log(`[Atlantic] aphrodite media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+        // (Task 583: shared flatSegmentVerdict law — placeholder + magic + splash).
+        const segV = await withDeadline(flatSegmentVerdict(aphroditeMaster.body, aphroditeMaster.url));
+        const segOk = !!segV?.ok;
+        console.log(`[Atlantic] aphrodite media-playlist validation: ${segOk ? 'ok' : `FAIL (${segV?.why || 'deadline'})`} +${Date.now() - t0}ms`);
         if (segOk) {
           push(aphroditeMaster.url, 'Auto', 'Aphrodite — Auto');
         }
@@ -1676,12 +1761,10 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
           });
         }
       } else if (/#EXTINF/.test(vidboxMaster.body)) {
-        const firstSeg = vidboxMaster.body.split('\n')
-          .map(l => l.trim()).find(l => l && !l.startsWith('#'));
-        let segUrl = null;
-        try { if (firstSeg) segUrl = new URL(firstSeg, vidboxMaster.url).href; } catch { segUrl = null; }
-        const segOk = !treeHasPlaceholderSegments(vidboxMaster.body, vidboxMaster.url) && !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
-        console.log(`[Atlantic] vidbox media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+        // Task 583: shared flatSegmentVerdict law — placeholder + magic + splash.
+        const segV = await withDeadline(flatSegmentVerdict(vidboxMaster.body, vidboxMaster.url));
+        const segOk = !!segV?.ok;
+        console.log(`[Atlantic] vidbox media-playlist validation: ${segOk ? 'ok' : `FAIL (${segV?.why || 'deadline'})`} +${Date.now() - t0}ms`);
         if (segOk) {
           push(vidboxMaster.url, 'Auto', `${vidboxMaster.server} — Auto`);
         }
@@ -1714,12 +1797,10 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
           });
         }
       } else if (/#EXTINF/.test(amnestyMaster.body)) {
-        const firstSeg = amnestyMaster.body.split('\n')
-          .map(l => l.trim()).find(l => l && !l.startsWith('#'));
-        let segUrl = null;
-        try { if (firstSeg) segUrl = new URL(firstSeg, amnestyMaster.url).href; } catch { segUrl = null; }
-        const segOk = !treeHasPlaceholderSegments(amnestyMaster.body, amnestyMaster.url) && !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
-        console.log(`[Atlantic] amnesty media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+        // Task 583: shared flatSegmentVerdict law — placeholder + magic + splash.
+        const segV = await withDeadline(flatSegmentVerdict(amnestyMaster.body, amnestyMaster.url));
+        const segOk = !!segV?.ok;
+        console.log(`[Atlantic] amnesty media-playlist validation: ${segOk ? 'ok' : `FAIL (${segV?.why || 'deadline'})`} +${Date.now() - t0}ms`);
         if (segOk) {
           push(amnestyMaster.url, 'Auto', `${amnestyMaster.server} — Auto`);
         }
@@ -1760,7 +1841,10 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     if (animegg && (animegg.sub || animegg.dub)) {
       for (const [face, v] of [['Sub', animegg.sub], ['Dub', animegg.dub]]) {
         if (!v) continue;
-        const magicOk = await withDeadline(probeSegmentMagic(v.url));
+        // Task 583: probeSegmentInfo replaces the retired probeSegmentMagic —
+        // magic-only verdict for the mp4 payloads (no splash law invented for
+        // a lane with zero measured splash evidence; magic stays the gate).
+        const magicOk = (await withDeadline(probeSegmentInfo(v.url)))?.magic || false;
         if (!magicOk) {
           console.log(`[Atlantic] animegg ${face} payload failed magic probe — dropped`);
           continue;
@@ -1790,4 +1874,8 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
 // matcher) so the unit battery pins them without network.
 // Task 495: + dashTrackPick/dashTrackTitle (pure lane faces) + anilistGateProbe
 // (the AnimeGG activation instrument) for the unit battery + the gate watcher.
-module.exports = { getStreams, gateReset, takeValidatedBody, treeHasPlaceholderSegments, isPlaceholderSegmentUrl, moscowPayloadDecrypt, mapAphroditeSubs, normTitle, matchAnilistCandidate, parseMaster, dashTrackPick, dashTrackTitle, anilistGateProbe };
+module.exports = { getStreams, gateReset, takeValidatedBody, treeHasPlaceholderSegments, isPlaceholderSegmentUrl, moscowPayloadDecrypt, mapAphroditeSubs, normTitle, matchAnilistCandidate, parseMaster, dashTrackPick, dashTrackTitle, anilistGateProbe,
+  // Task 583: the splash-class content verdict faces — the play-time /proxy
+  // gate reuses probeSegmentInfo + isSplashBitrate so ship-time and play-time
+  // share ONE law (and the unit battery pins the threshold both sides).
+  probeSegmentInfo, isSplashBitrate, SPLASH_KBPS };
