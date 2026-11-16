@@ -1911,7 +1911,32 @@ function wakePing(force) {
   phoenixWakeLastAt = now;
   try { fetch("/manifest.json", { cache: "no-store" }).catch(() => {}); } catch { /* never surfaces */ }
 }
-async function fetchResilient(url, opts = {}, { attempts = 8, timeoutMs = 30000, onRetry } = {}) {
+// ── Task 586 (owner: "its taking more than a minute and still not logging … do
+// faster login with server"): MEASURED root cause before a line moved. (1) The
+// awake login itself is fast — production POST /api/config/load with dummy
+// credentials answers 401 in 1.3-5.2s (DB+bcrypt path, 3 runs). (2) The killer
+// is the Render free-tier COLD BOOT (60-120s+): during boot the router either
+// fast-502s the attempt or holds it, and the r21 budget burned ALL 8 attempts
+// in ~73s of staged backoff + ~0-1s per fast-502 attempt — the boot outlived
+// the budget, so login FAILED outright ("more than a minute and still not
+// logging", the (2/8) screenshot). Fix: a WAKE-PROBE phase, opt-in per call
+// (wakeProbeMs > 0 — ONLY the login uses it today; every other call site keeps
+// the exact r21 behavior). On a wake-class failure the fetch stops burning
+// attempt slots and instead light-probes /manifest.json every 2.5s (the same
+// light route the server's self-ping uses); the moment ONE probe answers 200
+// the real request fires immediately — login lands ≤2.5s after boot completion
+// instead of failing. Budget 240s > worst measured boot; probes never consume
+// attempts, and non-wake statuses (400/401/409/500) return exactly as before.
+function wakeProbeOnce(url, timeoutMs) {
+  const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+  return fetch(url, { cache: "no-store", ...(ctrl ? { signal: ctrl.signal } : {}) })
+    .then((r) => r.ok === true)
+    .catch(() => false)
+    .finally(() => { if (timer) clearTimeout(timer); });
+}
+async function fetchResilient(url, opts = {}, { attempts = 8, timeoutMs = 30000, onRetry, onWake, wakeProbeMs = 0, probeUrl = "/manifest.json", probeEveryMs = 2500, probeTimeoutMs = 10000 } = {}) {
+  let wakeDeadline = 0;
   for (let i = 1; ; i++) {
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
@@ -1919,6 +1944,17 @@ async function fetchResilient(url, opts = {}, { attempts = 8, timeoutMs = 30000,
       const res = await fetch(url, { ...opts, ...(ctrl ? { signal: ctrl.signal } : {}) });
       if (WAKE_RETRY_STATUS.has(res.status) && i < attempts) {
         if (onRetry) onRetry(i, res.status);
+        if (wakeProbeMs > 0) {
+          if (!wakeDeadline) wakeDeadline = Date.now() + wakeProbeMs;
+          for (;;) {
+            const now = Date.now();
+            if (now >= wakeDeadline) return res; // boot outlived the wake budget — surface the real response
+            if (onWake) onWake(now - (wakeDeadline - wakeProbeMs));
+            if (await wakeProbeOnce(probeUrl, probeTimeoutMs)) break; // server is UP — fire the real attempt now
+            await new Promise((r) => setTimeout(r, Math.min(probeEveryMs, Math.max(1, wakeDeadline - Date.now()))));
+          }
+          continue;
+        }
         await new Promise((r) => setTimeout(r, WAKE_BACKOFF_MS[Math.min(i - 1, WAKE_BACKOFF_MS.length - 1)]));
         continue;
       }
@@ -1926,6 +1962,17 @@ async function fetchResilient(url, opts = {}, { attempts = 8, timeoutMs = 30000,
     } catch (e) {
       if (i >= attempts) throw e;
       if (onRetry) onRetry(i, 0);
+      if (wakeProbeMs > 0) {
+        if (!wakeDeadline) wakeDeadline = Date.now() + wakeProbeMs;
+        for (;;) {
+          const now = Date.now();
+          if (now >= wakeDeadline) throw e; // boot outlived the wake budget — surface the real error
+          if (onWake) onWake(now - (wakeDeadline - wakeProbeMs));
+          if (await wakeProbeOnce(probeUrl, probeTimeoutMs)) break; // server is UP — fire the real attempt now
+          await new Promise((r) => setTimeout(r, Math.min(probeEveryMs, Math.max(1, wakeDeadline - Date.now()))));
+        }
+        continue;
+      }
       await new Promise((r) => setTimeout(r, WAKE_BACKOFF_MS[Math.min(i - 1, WAKE_BACKOFF_MS.length - 1)]));
     } finally {
       if (timer) clearTimeout(timer);
@@ -8309,10 +8356,20 @@ function App() {
       // Task 285 r4: cold-start resilient login — the user-reported "first
       // attempt 502, second attempt logged in" flow now self-heals with a
       // visible waking note instead of dying on attempt one.
+      // Task 586: the login opts into the WAKE-PROBE phase (wakeProbeMs) —
+      // during a Render cold boot the fetch light-probes /manifest.json every
+      // 2.5s and fires the real login the moment the server answers, so the
+      // boot can no longer outlive the retry budget (the "more than a minute
+      // and still not logging" class). onWake gives live elapsed-time progress.
+      const loginWakeT0 = Date.now();
       const res = await fetchResilient(`/api/config/load/${encodeURIComponent(uuid)}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: loginPw, addonPassword: accountAddonPassword || undefined }),
-      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
+      }, {
+        wakeProbeMs: 240000,
+        onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — will log in the moment it responds…` }),
+        onWake: (ms) => setAccountMsg({ kind: "warn", text: `Server waking up — logging in the moment it responds (${Math.round(ms / 1000)}s)…` }),
+      });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Load failed (${res.status}).` }); setLoadingCfg(false); return; }
       // Task 285 r7: stamp the server's durable version — the stale-stash
