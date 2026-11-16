@@ -4313,7 +4313,12 @@ function createNavLantern(nav, layer, opts = {}) {
     // outside the bridge effect — clicks/keys reach React natively). The
     // subsequent re-render calls select(idx) again: same index while
     // traveling = idempotent re-target, no double animation.
-    if (opts.onSelect) opts.onSelect(nlClamp(target, 0, items.length - 1));
+    // Task 579 (owner: "after user selects the section then only move to
+    // small mini slider bar, not when user is sliding/dragging the lantern
+    // or scrolling down"): the second argument marks this pick as a DRAG so
+    // the app changes the section WITHOUT the full→mini shrink law — only a
+    // real click on a section moves the bar to mini.
+    if (opts.onSelect) opts.onSelect(nlClamp(target, 0, items.length - 1), true);
   }
 
   function onClickCapture(e) {
@@ -4351,6 +4356,22 @@ function createNavLantern(nav, layer, opts = {}) {
   const onScroll = () => { scrollY = nav.scrollTop; if (mode === "hooked") { measure(); snapTo(active); } else { measure(); } };
   nav.addEventListener("scroll", onScroll, { passive: true });
   nav.addEventListener("pointerdown", onDown);
+  // Task 579 (owner: "when user is pressing the lantern its not sliding or
+  // moving or dragging like earlier fix it"): a touch that starts ON the
+  // lamp must never be claimed by the nav's native scroll. A scrollable nav
+  // (the full bar on phones overflows a little) answers the same vertical
+  // gesture with touch-action pan-y and kills the drag with a pointercancel
+  // mid-flight — the lamp freezes and the rows slide under it. Cancelling
+  // the default for lamp-originated touches hands the whole gesture to the
+  // drag; presses anywhere else (the rows) keep scrolling normally. The
+  // lamp strip is click-dead by the Task-578 gate, so swallowing the
+  // synthesized mouse events here costs nothing.
+  const onTouchStart = (e) => {
+    const t = e.changedTouches && e.changedTouches[0];
+    if (!t) return;
+    if (lampHit(t, nav.getBoundingClientRect())) e.preventDefault();
+  };
+  nav.addEventListener("touchstart", onTouchStart, { passive: false });
   nav.addEventListener("click", onClickCapture, true);
   nav.addEventListener("keydown", onKey);
 
@@ -4368,6 +4389,7 @@ function createNavLantern(nav, layer, opts = {}) {
       ro.disconnect();
       nav.removeEventListener("scroll", onScroll);
       nav.removeEventListener("pointerdown", onDown);
+      nav.removeEventListener("touchstart", onTouchStart);
       nav.removeEventListener("click", onClickCapture, true);
       nav.removeEventListener("keydown", onKey);
       rail.remove(); pool.remove(); lamp.remove();
@@ -4396,7 +4418,7 @@ function NavLanternBridge({ navRef, layerRef, activeIndex, onSelectRef, holdRef 
   useEffect(() => {
     const nav = navRef.current, layer = layerRef.current;
     if (!nav || !layer) return undefined;
-    const api = createNavLantern(nav, layer, { onSelect: (i) => { if (onSelectRef.current) onSelectRef.current(i); } });
+    const api = createNavLantern(nav, layer, { onSelect: (i, viaDrag) => { if (onSelectRef.current) onSelectRef.current(i, viaDrag); } });
     apiRef.current = api;
     return () => { if (apiRef.current) { apiRef.current.destroy(); apiRef.current = null; } };
   }, []);
@@ -10393,14 +10415,25 @@ function App() {
 
   // Task 576 (lantern nav): the lantern indexes items positionally, React
   // state keys them by id — map here, and keep the latest selection callback
-  // reachable from the mount-once bridge effect. Task 578: drag picks funnel
-  // through pickSection so the full→mini shrink + lantern-hold law applies
-  // to them too ("if user select the full extended slide bar and changes
+  // reachable from the mount-once bridge effect. Task 579: drag picks and
+  // click picks now take DIFFERENT paths — a DRAG pick only switches the
+  // section (the bar never shrinks under the owner's hand), a CLICK pick
+  // still funnels through pickSection so the full→mini shrink + lantern-hold
+  // law applies ("if user select the full extended slide bar and changes
   // from any section to other section then make it shrink …").
   const nlActiveIndex = tabs.findIndex((t) => t.id === activeTab);
-  nlSelectRef.current = (i) => {
+  nlSelectRef.current = (i, viaDrag) => {
     const t = tabs[i];
-    if (t) pickSection(t.id);
+    if (!t) return;
+    // Task 579 (owner: "after user selects the section then only move to
+    // small mini slider bar, not when user is sliding/dragging the lantern
+    // or scrolling down. after user open any section then only show the mini
+    // slider bar when user uses extended slider bar"): a lantern DRAG pick
+    // changes the section but must NOT play the full→mini shrink — the bar
+    // stays as it is; ONLY a real click pick (tap on a section) moves the
+    // bar down to mini. Scrolling never picks at all.
+    if (viaDrag) setActiveTab(t.id);
+    else pickSection(t.id);
   };
 
   const textareaStyle = {

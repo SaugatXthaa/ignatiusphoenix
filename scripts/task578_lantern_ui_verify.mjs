@@ -141,11 +141,12 @@ try {
   ok('full-bar section pick shrank the bar to mini (owner law)', Math.abs(g.navW - 75) < 3 && await page.evaluate(() => document.querySelector('.app-layout').classList.contains('is-collapsed')), `navW ${g.navW}`);
   ok('lantern hooked on the picked item in mini (glass Y on icon)', Math.abs(g.glassNav[1] - g.activeIcon[1]) < 3 && g.hooked, `dy ${Math.abs(g.glassNav[1] - g.activeIcon[1]).toFixed(1)} hooked=${g.hooked}`);
 
-  // ── A2. mini-state geometry (demo data-collapsed numbers) ──
+  // ── A2. mini-state geometry (Task 579 compact metrics — owner: "fix the
+  // logo and text sizes to be like before"; columns still demo) ──
   await page.screenshot({ path: '/tmp/render/t578_mini.png' });
   ok('mini nav width = 76 (demo collapsed-w)', Math.abs(g.navW - 75) < 3, `measured ${g.navW}`);
-  ok('mini lamp width = 28*1.45 (40.6px)', Math.abs(g.lampW - 40.6) < 0.7, `measured ${g.lampW}`);
-  ok('mini row height = 56 (demo)', Math.abs(g.itemH - 56) < 1.5, `measured ${g.itemH}`);
+  ok('mini lamp width = 28*1 (28px, Task 579 compact "like before")', Math.abs(g.lampW - 28) < 0.7, `measured ${g.lampW}`);
+  ok('mini row height = 42 (Task 579 compact "like before")', Math.abs(g.itemH - 42) < 1.5, `measured ${g.itemH}`);
   ok('mini --nl-hook-x = 17 (demo)', Math.abs(g.hookXvar - 17) < 1, `measured ${g.hookXvar}`);
   const miniLabelHidden = await page.evaluate(() => {
     const s = document.querySelector('.nav-item:not([aria-current]) span');

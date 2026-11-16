@@ -2796,13 +2796,20 @@
         --nl-metal-lo: #1f2026;
         --nl-shadow: drop-shadow(0 7px 7px rgb(60 30 0 / .3));
       }
-      /* the mini bar = the demo's [data-collapsed] block, verbatim values */
+      /* the mini bar. Base geometry = the demo's [data-collapsed] block
+         (columns hook-x 17 / icon-x 52, bar 76). Task 579 (owner: "fix the
+         logo and text sizes to be like before its too big and doesnot looks
+         good. and also fix make it fit for mini slide bar"): the mini
+         CONTENT is back on the compact pre-578 metrics — lamp --nl-size 1
+         (28px, the 576/577 mini lantern), rows 42, icons 18 — which also
+         fits the whole 9-row bar on an iPhone SE without scrolling. The
+         FULL extended bar keeps the demo sizes unchanged. */
       .app-layout.is-collapsed .sidebar-nav.nl-on {
-        --nl-size: 1.45;
+        --nl-size: 1;
         --nl-hook-x: 17px;
         --nl-icon-x: 52px;
-        --nl-icon: 20px;
-        --nl-row: 56px;
+        --nl-icon: 18px;
+        --nl-row: 42px;
         --nl-gap: 6px;
         --nl-pad: 4px;
         --nl-inset: 4px;
@@ -2810,6 +2817,15 @@
       .app-layout.is-collapsed .sidebar-nav.nl-on > .nav-item { padding-right: 0; border-radius: 10px; }
       @media (hover: hover) and (pointer: fine) {
         .sidebar-nav.nl-on > .nav-item:hover { background: var(--nl-hover); }
+      }
+      /* Task 579 (owner: "remove this black box when pressing or choosing any
+         section"): touch devices keep the painted :hover surface applied
+         AFTER a tap (iOS sticky hover) — the dark surface-2 box stuck on the
+         last-tapped row in the screenshots. On touch the lantern nav has no
+         painted hover box at all: press feedback is the :active tint, the
+         selection is the lantern's own light. */
+      @media (hover: none), (pointer: coarse) {
+        .sidebar-nav.nl-on > .nav-item:hover { background: transparent; }
       }
       .sidebar-nav.nl-on > .nav-item:active { background: var(--nl-press); scale: .98; transition-duration: 100ms; }
       .sidebar-nav.nl-on > .nav-item:focus-visible { outline: 2px solid var(--nl-focus); outline-offset: -2px; }
