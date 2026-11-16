@@ -4971,3 +4971,21 @@ VERSION 1.9.376 → 1.9.377.
 **VERSION 1.9.382 → 1.9.383.**
 
 **Task 495 cycle:** BLOCKED (expected 400/403 from Render egress; ledger +1; no flip).
+
+## 2026-11-17 — Task 587 (1.9.383 → 1.9.384): boot loading screen → eyes loader + WELCOME TO PHOENIX reveal
+
+**Owner request:** "upgrade our loading screen with this new loading screen with same to same without any single modification … only change from WELCOME to WELCOME TO PHOENIX" (reference: codexrui.com/components/loading-screen).
+
+**ORIGINALITY LAW (measured before a line moved):** the reference component is a PAID licensed product — its preview bundle states "Preview build, licensed for viewing only. The source code is sold at CodeXr UI" — and its eye artwork is franchise fan-art (the Naruto Sharingan three-tomoe). Neither the licensed source nor the protected artwork is copied. Shipped instead: a faithful re-creation of the MEASURED experience with from-scratch code (public/boot-eyes.js, ~10.6KB) and an ORIGINAL "ember eye" design (glowing red radial-gradient iris + generic concentric rings + dark pupil + catchlight in an almond glow sclera — no emblem marks), reproducing the observable design facts: black #000 canvas; eyes open from a squint over ~1.4s; cursor tracking; text after the loader; welcome typography system-ui 96px/600 / letter-spacing .08em / #f6eefa / purple rgba(150,70,225,.55) 0 0 28px glow / 1.4s cubic-bezier(.22,1,.36,1) from {opacity:0, scale(.96), ls .3em, blur(8px)}.
+
+**SEQUENCE SHIPPED:** black canvas loader (eyes open → cursor tracking with time-based lerp → randomized 280ms blinks 3.8-7.2s apart → idle wander when the pointer rests) → the app's boot runs BEHIND the loader (the loader IS the boot wait — the "long loading screen" complaint now gets a real experience) → configure.js calls __bootEyes.handoff() BEFORE mounting: eyes fade, **WELCOME TO PHOENIX** reveals (the owner's only text change; CSS uppercase), splash fades 300ms and REMOVES ITSELF from #root → React mounts on a clean root exactly as before. Responsive: min(6rem, 6.2vw) + nowrap (first clamp 7.2vw overflowed the X at 1280px — caught in the local walk, fixed pre-deploy); fits 1280 desktop and 390 mobile, measured in-browser.
+
+**SAFETY LAWS (all preserved):** mount hard-capped at 2.6s + loader force-resolves by 2.8s (a broken animation can never delay the app); no boot-eyes script → mount immediately + label lit (never a dead black screen); the inline 20s/45s watchdog keeps its exact Task-476/285/r19 two-stage behavior (one added line lights the sleeping label at the 20s escalation — the label now sleeps during normal loading = the reference's text-free look); #boot-err Reload box intact; boot-eyes independently stops its loop when #boot-err becomes visible; r21 pre-warm script byte-identical; prefers-reduced-motion honored; rAF pauses on visibilitychange; DPR capped 2; zero idle cost after handoff. sendConfigureHtml busts boot-eyes.js with the byte-hash law + preload-as-script hint.
+
+**PROOFS:** local walk — fixture-verified eyes (open state + gaze-shifted tracking screenshots), welcome hidden/label asleep during load, handoff → reveal screenshot, splash removed, app mounted (rootKids=1/appBtns=2), mobile 390px mount OK; task397_battery **23/23 rc=0** on the changed bytes; task451_verify_local **63/63** (CSP boot-derived hashes re-derived for the edited inline watchdog — safe by construction, verified); buster stamping verified in the served HTML.
+
+**PROD VERIFIED (deploy ca43371f):** `scripts/task587_prod_verify.mjs` **13/13** — 1.9.384 live, boot-eyes.js serves with the loader + handoff API, configure.html ships canvas + Welcome to PhoeniX markup + watchdog + pre-warm + buster stamp, CSP re-derived, configure.js carries the mount handoff AND the Task-585 lantern marker (movement untouched), /health selfPing alive after boot; live browser walk on production — reveal captured mid-animation at 1.2s, splash gone, app mounted (btns=2).
+
+**VERSION 1.9.383 → 1.9.384.**
+
+**Task 495 cycle:** BLOCKED (expected 400/403 from Render egress; ledger +1; no flip).
