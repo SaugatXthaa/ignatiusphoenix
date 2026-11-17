@@ -135,27 +135,58 @@
       // (spinner untouched, NO error); 45s → only then the failure box with
       // Reload. The empty-root CRASH signal (mounted-then-died) still errors
       // at 20s exactly as r19 built it.
+      // Task 591 (bug hunt): the r19 empty-root branch read #boot-err out of
+      // the DOM — but Task 587's belt removes the splash (and #boot-err WITH
+      // it) at ~10.4s, so err0 was ALWAYS null by 20s and the branch rendered
+      // nothing: a mounted-then-crashed app (or a bundle that never mounted)
+      // stayed an eternal black page with no Reload affordance. Fixed here —
+      // boot-eyes.js itself is untouched:
+      //   • Distinguisher: configure.js sets window.__phoenixBadges at module
+      //     top-level — its presence proves the bundle EXECUTED. Absent at
+      //     20s = the bundle is still downloading on a slow network → a black
+      //     window here SELF-HEALS the moment it mounts; no error (Task 476
+      //     law: a 20s error lied on phone-grade connections).
+      //   • Present-but-empty root: allow one 2.5s grace (the belt law puts a
+      //     pending mount ≤2.4s after handoff), then judge honestly.
+      //   • NEW final stall verdict at 45s: whatever the cause, an empty root
+      //     at 45s gets the error + Reload, recreating #boot-err when the belt
+      //     took it away (the recreated button carries the byte-identical
+      //     onclick body, so the boot-derived CSP 'unsafe-hashes' pin still
+      //     covers the reload click).
+      function __bootFail591() {
+        var lbl0 = document.getElementById('boot-label');
+        var err0 = document.getElementById('boot-err');
+        if (lbl0) lbl0.style.display = 'none';
+        if (!err0) {
+          err0 = document.createElement('div');
+          err0.className = 'err';
+          err0.id = 'boot-err';
+          err0.innerHTML = 'The configuration page failed to load its app bundle.<br>\n          Check your connection and reload.\n          <button onclick="window.location.reload()">Reload</button>';
+        }
+        err0.style.position = 'fixed';
+        err0.style.inset = '0';
+        err0.style.display = 'flex';
+        err0.style.flexDirection = 'column';
+        err0.style.alignItems = 'center';
+        err0.style.justifyContent = 'center';
+        err0.style.background = '#101114';
+        err0.style.zIndex = '9';
+        if (err0.parentElement !== document.body) document.body.appendChild(err0);
+      }
       window.setTimeout(function () {
         var root = document.getElementById('root');
         var s = document.getElementById('boot-splash');
         var splashVisible = s && root && root.contains(s);
         var emptyRoot = root && root.childElementCount === 0;
         if (emptyRoot && !splashVisible) {
-          // The app mounted and then crashed — honest error at 20s (r19 law).
-          var lbl0 = document.getElementById('boot-label');
-          var err0 = document.getElementById('boot-err');
-          if (lbl0) lbl0.style.display = 'none';
-          if (err0) {
-            err0.style.display = 'block';
-            err0.style.position = 'fixed';
-            err0.style.inset = '0';
-            err0.style.display = 'flex';
-            err0.style.flexDirection = 'column';
-            err0.style.alignItems = 'center';
-            err0.style.justifyContent = 'center';
-            err0.style.background = '#101114';
-            err0.style.zIndex = '9';
-            document.body.appendChild(err0);
+          // The app mounted and then crashed — honest error (r19 law), now
+          // actually visible (Task 591) and only after the bundle is known
+          // to have executed, with a 2.5s grace for an in-flight mount.
+          if (typeof window.__phoenixBadges !== 'undefined') {
+            window.setTimeout(function () {
+              var rootA = document.getElementById('root');
+              if (rootA && rootA.childElementCount === 0) __bootFail591();
+            }, 2500);
           }
           return;
         }
@@ -177,6 +208,13 @@
           }, 25000);
         }
       }, 20000);
+      // Task 591: the final stall verdict — the old 45s escalation could only
+      // fire while the splash was still present (it never is past the belt),
+      // so a stalled boot after splash-removal had NO error path at all.
+      window.setTimeout(function () {
+        var rootB = document.getElementById('root');
+        if (rootB && rootB.childElementCount === 0) __bootFail591();
+      }, 45000);
     </script>
     <script src="/public/boot-eyes.js?v=1"></script>
     <script type="module" src="/public/configure.js?v=302"></script>

@@ -2631,7 +2631,11 @@ const PREVIEW_SCENARIOS = [
     input: {
       sourceLabel: "4KHDHub", bitrate: 20000000,
       bitDepth: "10-bit", specialTags: "PROPER, IMAX Enhanced", resolutionLabel: "UHD",
-      badges: "PROPER · IMAX Enhanced · WEB-DL · 4K", badgeList: ["PROPER", "IMAX Enhanced", "WEB-DL", "4K"],
+      /* Task 591: the dead `badges`/`badgeList` keys are GONE — the Task-549
+         removal already retired the badge channel end-to-end; these two keys
+         only persisted through formatter_preview saves (parsePreviewInputConfig
+         drops keys absent from the template, so old saved configs shed them
+         cleanly on their next restore — nothing validates against them). */
       subSource: "HubCloud",
     },
   },
@@ -7849,6 +7853,9 @@ function App() {
         "aria-expanded": open,
         title: chosen || undefined,
         onClick: () => { setOpen(!open); if (!open) setQuery(""); },
+        /* Task 591 (walk-verified): Escape now closes an open dropdown from its
+           toggle button too (the panel below handles the filter/option path). */
+        onKeyDown: (e) => { if (e.key === "Escape" && open) { e.stopPropagation(); setOpen(false); } },
       },
         h("span", { className: "sub-dd-value", style: !chosen ? { color: "var(--muted)" } : null }, chosen || label),
         h(ChevronDown, { size: 15, style: { flex: "none", color: "var(--muted)", transform: open ? "rotate(180deg)" : "none", transition: "transform .15s" } }),
@@ -7857,6 +7864,12 @@ function App() {
       open ? h("div", { className: "sub-dd-panel", role: "listbox", "aria-multiselectable": "true", "aria-label": label,
         /* Task 541 bug hunt: keyboard walk for the option rows (they are focusable now). */
         onKeyDown: (e) => {
+          /* Task 591 (walk-verified): Escape closed nothing here — the panel was
+             keyboard-walkable (Task 541) but only backdrop/toggle clicks closed
+             it. Escape now closes the open panel (same pattern as the scenario
+             picker's Escape law at module top; stopPropagation keeps any other
+             Escape consumer out of the way). */
+          if (e.key === "Escape") { e.stopPropagation(); setOpen(false); return; }
           if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
           const opts = [...e.currentTarget.querySelectorAll('[role="option"]')];
           if (!opts.length) return;
@@ -7892,7 +7905,11 @@ function App() {
             onClick: () => onToggle(l.code),
             onKeyDown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onToggle(l.code); } },
           },
-            h("span", { className: "sub-dd-name" }, l.name, h("span", { className: "sub-dd-native" }, l.native)),
+            /* Task 591 (walk-verified): when the native name equals the English
+               name (Afrikaans, Hawaiian, …) the muted echo rendered the word
+               twice ("Afrikaans Afrikaans") — show it only when it differs. */
+            h("span", { className: "sub-dd-name" }, l.name,
+              l.native && l.native.toLowerCase() !== String(l.name).toLowerCase() ? h("span", { className: "sub-dd-native" }, l.native) : null),
             h("span", { className: "sub-dd-tick" }, active ? h(Check, { size: 15 }) : null),
           );
         }) : h("div", { className: "sub-dd-empty" }, "No language matches that filter"),

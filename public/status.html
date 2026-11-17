@@ -4,16 +4,17 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#101114">
-    <!-- Task 253 run-2 (confirmed low: dashboard-react-runtime-esm-sh-no-csp):
-         first CSP layer on the page. Allows exactly what the page already does —
-         the inline module script + the three esm.sh imports (script-src), the
-         inline <style> + React inline style attributes (style-src), the
-         same-origin logo (img-src), same-origin /api fetches (connect-src) —
-         and defaults everything else to 'none'. A future injected third-party
-         script tag, plugin, or frame vector is now refused. frame-ancestors is
-         deliberately absent (ignored in meta policies); the /status response
-         header carries it. The esm.sh trust dependency itself is documented in
-         the audit record (SRI is not viable for esm.sh dynamic module graphs). -->
+    <!-- Task 253 run-2 (confirmed low: dashboard-react-runtime-esm-sh-no-csp);
+         Task 591 comment refresh: the page is fully SELF-CONTAINED today — it
+         no longer imports anything from esm.sh (that trust dependency and its
+         audit record are history). The policy below allows exactly what the
+         page still does: the inline script (script-src 'unsafe-inline' — the
+         documented Task-253 trade-off; the /status response header carries
+         frame-ancestors, meta policies cannot), the inline <style> + React
+         inline style attributes (style-src), the same-origin logo (img-src),
+         same-origin /api fetches (connect-src) — and defaults everything else
+         to 'none', so an injected third-party script tag, plugin, or frame
+         vector is refused. -->
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'self'; form-action 'none'; object-src 'none'">
     <meta
       name="description"
