@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Make a badge · FR Badges</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;800&family=Poppins:wght@400;700;800&family=Oswald:wght@400;700&family=Bebas+Neue&family=Roboto+Mono:wght@400;700&family=Montserrat:wght@400;700;800&family=Anton&family=Space+Grotesk:wght@400;700&family=Playfair+Display:wght@400;700;800&family=Rubik:wght@400;700;800&family=Barlow+Condensed:wght@400;700;800&display=swap">
+<link rel="stylesheet" href="assets/site.css?v=20261147">
+</head><body>
+<div class="w"><div class="top"><a class="logo" href="https://farizmohd70.github.io/FR-Badges/" target="_blank" rel="noopener noreferrer"><i></i>FR Badges</a>
+ <nav><a href="https://farizmohd70.github.io/FR-Badges/community" target="_blank" rel="noopener noreferrer">Community made</a><a href="https://farizmohd70.github.io/FR-Badges/stylepack" target="_blank" rel="noopener noreferrer">Make a style pack</a><a href="https://farizmohd70.github.io/FR-Badges/make" target="_blank" rel="noopener noreferrer">Make a pack</a></nav></div></div>
+<main class="w cr">
+ <h1 class="cr-h">Make a badge</h1>
+ <p class="sub">Design it, test the pattern, share it. Sized for Nuvio.</p>
+
+ <div class="cr-box cr-sticky" id="pvbox"><div class="cr-pv" id="pv"><canvas id="cv" aria-label="Badge preview"></canvas></div>
+  <div class="cr-row"><span class="hint" id="meta"></span> <span class="hint warn" id="cw" hidden></span></div>
+  <div class="cr-tools"><button class="b2 sm" id="undo" disabled>Undo</button><button class="b2 sm" id="redo" disabled>Redo</button><button class="b2 sm" id="rnd">Surprise me</button><button class="b2 sm" id="savem">Save</button></div></div>
+
+ <div class="cr-tabs" role="tablist" aria-label="Badge settings">
+  <button role="tab" class="on" data-t="looks">Looks</button><button role="tab" data-t="text">Text</button><button role="tab" data-t="icon">Icon</button><button role="tab" data-t="bg">Colours</button><button role="tab" data-t="shape">Shape</button><button role="tab" data-t="pat">Pattern</button><button role="tab" data-t="share">Share</button>
+ </div>
+
+ <section class="cr-p on" data-p="looks" role="tabpanel">
+  <div id="minebox" hidden><h3>My saved badges</h3><p class="hint">Saved in this browser only. Tap Open to keep editing.</p><div class="mn" id="mine"></div></div>
+  <h3>Pick a look</h3><div class="cr-pre" id="pre"></div>
+  <h3>Or start from a pack badge</h3>
+  <p class="hint">Reuses its pattern, and your badge joins the same group.</p>
+  <input type="search" id="bq" placeholder="Search badges, like Atmos or 1080p" aria-label="Search badges">
+  <select id="base" aria-label="Existing badge"></select>
+  <div class="cr-nx"><button class="b2 pri" data-go="text">Next: Text</button></div>
+ </section>
+
+ <section class="cr-p" data-p="text" role="tabpanel">
+  <label class="f">Text<input type="text" id="txt" maxlength="24" value="HELLO"></label>
+  <label class="f"><span>Second line <small>optional, goes under the text</small></span><input type="text" id="t2" maxlength="24" placeholder="For example ATMOS"></label>
+  <label class="f s">Second line size <span id="s2v"></span><input type="range" id="s2" min="40" max="110" value="70"></label>
+  <label class="f"><span>Symbol before the text <small>optional</small></span><input type="text" id="sym" maxlength="4" placeholder="★ or 🇬🇧"></label>
+  <div class="cr-2"><label class="f">Font<select id="font"></select></label><label class="f">Weight<select id="wt"><option value="400">Regular</option><option value="700" selected>Bold</option><option value="800">Extra bold</option></select></label></div>
+  <label class="f s">Size <span id="szv"></span><input type="range" id="sz" min="60" max="170" value="120"></label>
+  <label class="f s">Letter spacing <span id="lsv"></span><input type="range" id="ls" min="0" max="20" value="0"></label>
+  <div class="cr-2"><label class="f">Case<select id="cs"><option value="n">As typed</option><option value="u" selected>UPPERCASE</option></select></label><label class="f">Text colour<input type="color" id="fg" value="#ffffff"></label></div>
+  <div class="cr-2"><label class="f s">Outline <span id="towv"></span><input type="range" id="tow" min="0" max="14" value="0"></label><label class="f">Outline colour<input type="color" id="toc" value="#000000"></label></div>
+  <label class="cr-ck"><input type="checkbox" id="sh" checked> Soft shadow behind the text</label>
+  <label class="f s">Shadow strength <span id="shsv"></span><input type="range" id="shs" min="10" max="90" value="35"></label>
+  <div class="cr-2"><label class="f s">Glow <span id="gwv"></span><input type="range" id="gw" min="0" max="60" value="0"></label><label class="f">Glow colour<input type="color" id="gc" value="#ffffff"></label></div>
+  <div class="cr-nx"><button class="b2" data-go="looks">Back</button><button class="b2 pri" data-go="icon">Next: Icon</button></div>
+ </section>
+
+ <section class="cr-p" data-p="icon" role="tabpanel">
+  <p class="hint">Add a small picture before the text. Both are optional.</p>
+  <label class="f">Built-in icon<select id="ic"></select></label>
+  <label class="f"><span>Your own image <small>PNG, JPG, WebP or SVG</small></span><input type="file" id="img" accept="image/png,image/jpeg,image/webp,image/svg+xml"></label>
+  <div><button type="button" class="b2 sm" id="imgx" hidden>Remove image</button></div>
+  <label class="f s">Image size <span id="imzv"></span><input type="range" id="imz" min="30" max="90" value="56"></label>
+  <p class="hint">Only use images you have the right to share. Pictures are not kept in My saved badges.</p>
+  <div class="cr-nx"><button class="b2" data-go="text">Back</button><button class="b2 pri" data-go="bg">Next: Colours</button></div>
+ </section>
+
+ <section class="cr-p" data-p="bg" role="tabpanel">
+  <label class="cr-ck"><input type="checkbox" id="tr"> Transparent background (text only badge)</label>
+  <div class="cr-2"><label class="f">Colour<input type="color" id="bg1" value="#1f3a8a"></label><label class="f">Second colour<input type="color" id="bg2" value="#1f3a8a"></label></div>
+  <label class="f">Gradient<select id="gd"><option value="none">None (one colour)</option><option value="h">Left to right</option><option value="v">Top to bottom</option><option value="d">Diagonal</option></select></label>
+  <label class="f s">Opacity <span id="bgov"></span><input type="range" id="bgo" min="0" max="100" value="100"></label>
+  <label class="cr-ck"><input type="checkbox" id="gl"> Glossy shine on the top half</label>
+  <div class="cr-2"><label class="f">Border colour<input type="color" id="bc" value="#ffffff"></label><label class="f s">Border width <span id="bwv"></span><input type="range" id="bw" min="0" max="14" value="0"></label></div>
+  <label class="cr-ck"><input type="checkbox" id="bgr"> Gradient border</label>
+  <label class="f">Border end colour<input type="color" id="bc2" value="#ffffff"></label>
+  <h3>Quick colours</h3>
+  <label class="f">Apply a tapped colour to<select id="swt"><option value="bg1">Colour</option><option value="bg2">Second colour</option><option value="fg">Text colour</option><option value="bc">Border colour</option></select></label>
+  <div class="sw" id="sw"></div>
+  <div><button type="button" class="b2 sm" id="eyed" hidden>Pick from screen</button></div>
+  <div class="cr-nx"><button class="b2" data-go="icon">Back</button><button class="b2 pri" data-go="shape">Next: Shape</button></div>
+ </section>
+
+ <section class="cr-p" data-p="shape" role="tabpanel">
+  <label class="f s">Corner roundness <span id="rdv"></span><input type="range" id="rd" min="0" max="120" value="90"></label>
+  <p class="hint">90 matches Nuvio's own badges (6dp). 120 is a full pill.</p>
+  <label class="f s">Space on the left and right <span id="pxv"></span><input type="range" id="px" min="0" max="160" value="72"></label>
+  <div><button type="button" class="b2 sm" id="pxr">Reset space to 72</button></div>
+  <div class="cr-nx"><button class="b2" data-go="bg">Back</button><button class="b2 pri" data-go="pat">Next: Pattern</button></div>
+ </section>
+
+ <section class="cr-p" data-p="pat" role="tabpanel">
+  <h3>Easy pattern</h3>
+  <p class="hint">Type the words that appear in stream titles. The pattern is written for you.</p>
+  <label class="f"><span>Words to match <small>separate with commas</small></span><input type="text" id="pw" placeholder="Atmos, DDP, EAC3" autocapitalize="off" autocomplete="off"></label>
+  <label class="cr-ck"><input type="checkbox" id="pwb" checked> Whole words only</label>
+  <label class="cr-ck"><input type="checkbox" id="pwi" checked> Ignore capital letters</label>
+  <label class="cr-ck"><input type="checkbox" id="pws" checked> A space also matches a dot, dash or underscore</label>
+  <h3>Pattern <small>advanced, you can edit it</small></h3>
+  <textarea id="pat" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off">(?i)\bhello\b</textarea>
+  <label class="f"><span>Test it on titles <small>one per line</small></span><textarea id="tt" rows="4" spellcheck="false">Night Harbor 2024 1080p WEB-DL Hello
+Other Movie 2023 2160p BluRay x265
+Show S01E02 720p HDTV</textarea></label>
+  <label class="cr-ck"><input type="checkbox" id="pvz"> Larger badges in the preview</label>
+  <div class="pr" id="pr"></div>
+  <div class="cr-nx"><button class="b2" data-go="shape">Back</button><button class="b2 pri" data-go="share">Next: Share</button></div>
+ </section>
+
+ <section class="cr-p" data-p="share" role="tabpanel">
+  <label class="f">Badge name<input type="text" id="nm" maxlength="40" value="Hello" placeholder="For example Hello"></label>
+  <label class="f">Where does it belong?<select id="gp"></select></label>
+  <div class="pr dupb" id="dup" hidden></div>
+  <h3>How it looks in your pack</h3>
+  <div class="pk" id="pk"></div>
+  <p class="hint" id="pkn"></p>
+  <div id="ts"></div>
+  <div class="bar"><button class="b2" id="dl">Download PNG</button><button class="b2 pri" id="sub">Share with the community</button></div>
+  <div class="pr" id="res" hidden></div>
+  <details class="cr-d"><summary>Design code: copy or load a design</summary>
+   <p class="hint">A design code holds your whole badge. Copy it to keep or send to a friend, or paste one here to load it. Your own image is not included.</p>
+   <textarea id="dc" rows="3" spellcheck="false" placeholder="Paste a design code here"></textarea>
+   <div class="bar"><button class="b2 sm" id="dcc">Copy my code</button><button class="b2 sm pri" id="dcl">Load this code</button></div>
+  </details>
+  <p class="hint">Shared badges are public and anonymous. Keep them friendly and do not copy other people's logos.</p>
+  <div class="cr-nx"><button class="b2" data-go="pat">Back</button></div>
+ </section>
+</main>
+<div id="toast" role="status"></div>
+<script src="assets/ui.js?v=20261147"></script>
+<script src="assets/config.js?v=20261147"></script>
+<script src="assets/catalog.js"></script>
+<script src="assets/draw.js?v=20261147"></script>
+<script src="assets/create.js?v=20261147"></script>
+</body></html>

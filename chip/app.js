@@ -57,6 +57,7 @@ function fresh(preset = 'ash') {
   const p = PRESETS[preset];
   return {
     v: 1, mode: 'text', theme: p.theme, preset, base: '', sel: null, q: '', tab: 'start', deletedIds: [], embed: true, urlMode: 'gist', nround: true, corners: 'round', fillStyle: 'default', colorBy: 'group', tone: 'color', mono: '#8fb4ff', accent: '#8fb4ff', design: seedDesign('clean'), pack: null,
+    frPacks: [], frPackId: null, // Task 593: the saved Create-a-stylish-pack packs (the tone beside B/W)
     titles: C.samples.join('\n'),
     groups: C.groups.map((g, i) => ({ id: g.id, name: g.name, ...presetFor(p, g.id, 'default'), open: i === 0 })),
     badges: C.badges.map(b => ({ ...b, base: true })),
@@ -76,9 +77,18 @@ function normalize(s) {
   /* Task 558: the applied starter pack rides the state (unknown/hand-edited values land on
      null — no card marked, the exact pre-558 presentation). */
   if (!C.packs.some(pk => pk.key === s.pack)) s.pack = null;
-  /* upstream chip (Tone + Color by importance) — additive state, old packs land on the defaults */
+  /* Task 593: the saved FR style packs ride the state — an array capped at five, each
+     entry {id,name,ts,ids,images} whose images carry data:image/png URIs only; a tone
+     pointing at a missing pack lands back on color (the heals-to-defaults doctrine). */
+  if (!Array.isArray(s.frPacks)) s.frPacks = [];
+  s.frPacks = s.frPacks.filter(p => p && typeof p === 'object' && typeof p.id === 'string'
+    && p.images && typeof p.images === 'object'
+    && Object.values(p.images).every(v => typeof v === 'string' && v.startsWith('data:image/png'))).slice(-5);
+  if (typeof s.frPackId !== 'string' || !s.frPacks.some(p => p.id === s.frPackId)) s.frPackId = null;
+  /* upstream chip (Tone + Color by importance) — additive state, old packs land on the defaults.
+     Task 593: 'frpack' (a saved style pack selected beside B/W) is a real tone now. */
   if (s.colorBy !== 'tier') s.colorBy = 'group';
-  if (s.tone !== 'mono' && s.tone !== 'bw') s.tone = 'color';
+  if (s.tone !== 'mono' && s.tone !== 'bw' && s.tone !== 'frpack') s.tone = 'color';
   if (!hex6(s.mono)) s.mono = '#8fb4ff';
   for (const b of s.badges) { const c = CAT_B.get(b.id); if (c && b.base) { if (c.t) b.t = c.t; else delete b.t; if (c.tv) b.tv = 1; else delete b.tv; } }
   if (!hex6(s.accent)) s.accent = '#8fb4ff';
@@ -217,8 +227,8 @@ function toneRgb(rgb) { // one rule for every kind of badge
   if (S.tone === 'bw') return [L, L, L];
   const m = rgbOf(S.mono); return [L * m[0] / 255, L * m[1] / 255, L * m[2] / 255];
 }
-const toneColor = c => (S.tone !== 'color' && hex6(c)) ? hexOf(toneRgb(rgbOf(c))) : c;
-const toneKey = () => S.tone === 'color' ? '' : S.tone + (S.tone === 'mono' ? S.mono : '');
+const toneColor = c => ((S.tone === 'mono' || S.tone === 'bw') && hex6(c)) ? hexOf(toneRgb(rgbOf(c))) : c; // Task 593: frpack recolors nothing — the pack IS the look
+const toneKey = () => (S.tone === 'color' || S.tone === 'frpack') ? '' : S.tone + (S.tone === 'mono' ? S.mono : ''); // Task 593: frpack shares the color cache namespace — pack images bypass the caches
 const embedOn = () => S.embed || S.tone !== 'color';
 const toneCache = new Map(); const toneBusy = new Set(); let toneT;
 function toneImage(src) {
@@ -237,7 +247,7 @@ function toneImage(src) {
 }
 function toneRefresh() { clearTimeout(toneT); if (!toneBusy.size) toneT = setTimeout(() => { renderPresets(); repaintBadges(); renderPreview(); renderExport(); }, 60); }
 function toneLocal(url) { // a built-in artwork file, recolored; '' until it is ready
-  if (S.tone === 'color') return url;
+  if (S.tone === 'color' || S.tone === 'frpack') return url; // Task 593: frpack recolors nothing
   const k = toneKey() + '|' + url;
   if (toneCache.has(k)) return toneCache.get(k);
   if (!toneBusy.has(k)) { toneBusy.add(k); toneImage(url).then(u => toneCache.set(k, u)).catch(() => {}).finally(() => { toneBusy.delete(k); toneRefresh(); }); }
@@ -255,7 +265,7 @@ const resolve = b => {
   }
   return toned(b, r);
 };
-const toned = (b, r) => (S.tone === 'color' || b.borrowed || (b.img && !b.imgOff)) ? r : { ...r, fill: toneColor(r.fill), border: toneColor(r.border), text: toneColor(r.text) }; // Task 535: imgOff badges tone like text
+const toned = (b, r) => (S.tone === 'color' || S.tone === 'frpack' || b.borrowed || (b.img && !b.imgOff)) ? r : { ...r, fill: toneColor(r.fill), border: toneColor(r.border), text: toneColor(r.text) }; // Task 535: imgOff badges tone like text. Task 593: frpack keeps every colour
 const hex = c => (c === 'none' || !c) ? '#00000000' : c.toUpperCase();
 function parseColor(c) {
   if (typeof c !== 'string') return undefined;
@@ -282,10 +292,20 @@ function compile(p) {
      still reads as invalid — the health check must not go soft on patterns JS truly
      cannot run (the (?-i:…) scoped groups in that same pack remain invalid by design). */
   {
+    /* Task 593: the merged FR-Badges catalog (farizmohd70/FR-Badges, MIT — the
+       Create-a-stylish-pack editor) carries (?ius)… inline-flag prefixes — 'u' is a
+       real JS flag, so the prefix law now maps i/m/s/u. Anything outside the four
+       still reads as invalid (the Task-559 law). */
     const m = s.match(/^\(\?([a-z]+)\)/);
-    if (m && /^[ims]+$/.test(m[1])) { flags = [...new Set(m[1])].join(''); s = s.slice(m[0].length); }
+    if (m && /^[imsu]+$/.test(m[1])) { flags = [...new Set(m[1])].join(''); s = s.slice(m[0].length); }
   }
-  try { out = { re: new RegExp(s, flags) }; } catch (e) { out = { err: e.message.replace(/^Invalid regular expression: /, '') }; }
+  /* Task 593: the FR core's own compile law, mirrored — a pattern whose only problem is
+     a missing unicode flag (the merged language patterns use \p{L} classes) retries ONCE
+     with 'u' appended; every other failure stays an honest err. */
+  try { out = { re: new RegExp(s, flags) }; } catch (e) {
+    try { out = { re: new RegExp(s, flags + 'u') }; }
+    catch (e2) { out = { err: e2.message.replace(/^Invalid regular expression: /, '') }; }
+  }
   reCache.set(p, out);
   // Task 519: typing a pattern caches every intermediate prefix — keep the cache bounded
   // so a long editing session cannot grow it without limit.
@@ -305,14 +325,28 @@ const sfx = () => sfxFor(S.theme);
 const artDir = b => S.theme + (tierOn(b) ? '-tier' : '') + sfx();
 const customOn = b => S.mode === 'image' && S.theme === 'custom' && !b.img;
 const artName = b => b.id.replace(/[^\w.-]/g, '_') + '.png';
+/* Task 593: the selected style pack's own PNG for this badge (the tone beside B/W).
+   The FR editor saves packs keyed on the FR catalog's ids; C.frIdMap (built by
+   chip/tools/merge_fr_catalog.py) resolves every FR id to the OUR badge that
+   represents it — itself for merged badges, the existing ours badge for duplicates —
+   so a saved pack styles OUR rows in the Badges tab ("same like other pre build badges"). */
+const FR_BY_OUR = (() => { const m = C.frIdMap || {}; const r = {}; for (const fr in m) { const our = m[fr]; if (!(our in r)) r[our] = fr; } return r; })();
+const activeFrPack = () => (S.tone === 'frpack' && S.frPackId) ? (S.frPacks || []).find(p => p.id === S.frPackId) : null;
+const frPackImg = b => {
+  const p = activeFrPack();
+  if (!p || !p.images) return '';
+  return p.images[b.id] || p.images[FR_BY_OUR[b.id] || ''] || '';
+};
 function exportImg(b) {
   if (b.img && !b.imgOff) return b.img; // Task 535: logo off — no imageURL in the pack
+  const fp = frPackImg(b); if (fp) return fp; // Task 593: the style pack look rides as the badge image
   if (customOn(b)) return embedOn() ? (pngGet(artSvg(b)) || (kickPng(artSvg(b)), '')) : `${baseUrl()}custom/${artName(b)}`;
   if (S.mode === 'image' && b.base) return S.tone === 'color' ? `${baseUrl()}${artDir(b)}/${b.id}.png?v=${C.artV}` : toneLocal(`badges/${artDir(b)}/${b.id}.png`);
   return '';
 }
 function previewImg(b) {
   if (b.img && !b.imgOff) return b.img; // Task 535: imgOff = the no/off-logo state — the URL stays but renders nothing
+  const fp = frPackImg(b); if (fp) return fp; // Task 593: the style pack look shows everywhere previewImg paints
   if (customOn(b)) return customPreview(artSvg(b));
   if (S.mode === 'image' && b.base) { const u = `badges/${artDir(b)}/${b.id}.png`; return S.tone === 'color' ? u : (toneLocal(u) || u); }
   return '';
@@ -523,8 +557,24 @@ function renderTone() { // upstream chip: keep a shape, change its colors
   const seg = $('#tone'); seg.replaceChildren();
   for (const [v, l] of [['color', 'Color'], ['mono', 'Mono'], ['bw', 'B/W']]) seg.append(el('button', { type: 'button', className: S.tone === v ? 'on' : '', textContent: l,
     onclick: () => { S.tone = v; renderAll(); save(); } }));
+  /* Task 593 (owner: "After user creates his own badges pack and after saving make it
+     appear in this style section beside of the B/W option. When user chooses that make
+     it show in badges sections same like other pre build badges"): every saved style
+     pack (the Create-a-stylish-pack editor) rides the Tone row DIRECTLY BESIDE B/W —
+     selecting one makes the Badges tab render its badges with the pack's own images,
+     exactly like the prebuilt styles; badges the pack does not cover keep their own
+     look. Selecting a base tone leaves the pack untouched. */
+  for (const p of (S.frPacks || [])) seg.append(el('button', {
+    type: 'button',
+    className: S.tone === 'frpack' && S.frPackId === p.id ? 'on' : '',
+    textContent: p.name || 'My pack',
+    title: 'Your saved style pack — ' + Object.keys(p.images || {}).length + ' badge image(s). Selecting it applies the pack look in the Badges tab.',
+    onclick: () => { S.tone = 'frpack'; S.frPackId = p.id; renderAll(); save(); },
+  }));
   $('#mono-row').hidden = S.tone !== 'mono'; $('#mono-color').value = S.mono;
-  $('#tone-note').textContent = S.tone === 'color' ? 'The colors the palette or design was made with.'
+  $('#tone-note').textContent = S.tone === 'frpack'
+    ? 'Your style pack: every badge it covers shows the pack look (its own images); the rest keep their colors. Pick Color/Mono/B/W to leave the pack.'
+    : S.tone === 'color' ? 'The colors the palette or design was made with.'
     : (S.tone === 'mono' ? 'One color for every badge, shaded by brightness. ' : 'Black, white and greys only. ') + 'Images are recolored in your browser and embedded in the pack. Borrowed images keep their own colors.';
 }
 function renderStyle() {
@@ -736,6 +786,15 @@ function renderPacks() {
      law the palette cards already have. */
   for (const pk of C.packs) box.append(el('button', { type: 'button', className: 'preset pack' + (S.pack === pk.key ? ' on' : ''), onclick: () => applyPack(pk) },
     el('span', { className: 'pname', textContent: pk.label }), el('span', { className: 'pdesc', textContent: pk.desc })));
+  /* Task 593 (owner: "Add and integrate this new make a stylish pack and rename it to
+     create a stylish pack after the everything option. With all same to same feature and
+     same to same editor"): the card sits DIRECTLY AFTER the Everything starter pack and
+     opens the vendored FR-Badges style-pack maker (farizmohd70/FR-Badges, MIT, served at
+     /chip/fr/) in the studio overlay — same-to-same editor, every setting and option. A
+     pack saved there becomes a style beside B/W in the Style tab (renderTone). */
+  box.append(el('button', { type: 'button', className: 'preset pack frpack-card', onclick: () => openFrStudio() },
+    el('span', { className: 'pname', textContent: 'CREATE A STYLISH PACK' }),
+    el('span', { className: 'pdesc', textContent: 'Design one look in the badge style editor and save it as your own style beside B/W.' })));
 }
 function applyPack(pk) {
   const gs = new Set(pk.groups || []), ids = new Set(pk.ids || []), def = new Map(C.badges.map(b => [b.id, b.on]));
@@ -750,6 +809,100 @@ function applyPack(pk) {
   afterToggle(); msg(`${pk.label}: ${n} badges on. Your own badges were not changed.`);
 }
 function afterToggle() { renderCatalog(); renderPreview(); renderExport(); save(); }
+
+/* ═══════════════ Task 593: the Create-a-stylish-pack studio overlay ═══════════════
+   The vendored FR-Badges style-pack maker (farizmohd70/FR-Badges, MIT) runs in a
+   same-origin iframe at fr/stylepack.html, opened from the CREATE A STYLISH PACK card.
+   The overlay follows the ✎ modal law: the background (this document AND the parent
+   dashboard) is scroll-locked (xedLockScroll), the sheet sits inside the band the
+   parent can actually see (chipBand), and re-places only on real viewport events.
+   The editor page posts a finished pack over postMessage ({type:'fr-pack-save'} —
+   the adapter block at the end of the vendored stylepack.js); saveFrPack stores it
+   in the state (capped at five), selects it as the tone, and the pack appears
+   beside B/W in the Style tab. */
+let frStudioNode = null, frStudioUnlock = [], frStudioResize = [];
+function placeFrStudio() {
+  if (!frStudioNode) return;
+  const sheet = frStudioNode.firstElementChild;
+  const band = typeof window.chipBand === 'function' ? window.chipBand() : null;
+  if (!band) { sheet.classList.remove('abs'); sheet.style.top = ''; sheet.style.height = ''; return; }
+  sheet.classList.add('abs');
+  const bodyBottom = document.body.getBoundingClientRect().bottom + window.scrollY;
+  const top = Math.max(8, Math.min(band.top + 8, Math.max(8, bodyBottom - 320)));
+  const bottom = Math.min(band.top + band.height, bodyBottom);
+  const h = Math.max(320, bottom - top - 16);
+  sheet.style.top = Math.round(top) + 'px';
+  sheet.style.height = Math.round(h) + 'px';
+}
+function closeFrStudio() {
+  if (!frStudioNode) return;
+  frStudioNode.remove();
+  for (const [, ev, fn] of frStudioResize) { try { window.removeEventListener(ev, fn); } catch (e) { /* detached */ } }
+  try { if (window.parent && window.parent !== window) { for (const [, ev, fn] of frStudioResize) window.parent.removeEventListener(ev, fn); } } catch (e) { /* cross-origin */ }
+  frStudioResize = [];
+  for (const fn of frStudioUnlock) { try { fn(); } catch (e) { /* already restored */ } }
+  frStudioUnlock = [];
+  frStudioNode = null;
+}
+function openFrStudio() {
+  if (frStudioNode) { placeFrStudio(); return; }
+  const closeBtn = el('button', { className: 'frstudio-x', type: 'button', 'aria-label': 'Close the style pack editor', onclick: () => closeFrStudio() }, xSvg(XED_X, 16));
+  const head = el('header', { className: 'frstudio-head' },
+    el('div', null, el('b', null, 'CREATE A STYLISH PACK'), el('small', null, 'Design one look, pick the badges, save the pack — it appears beside B/W in Style.')),
+    closeBtn);
+  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/stylepack.html?v=20261147', title: 'Create a stylish pack — badge style editor' });
+  const sheet = el('section', { className: 'frstudio', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Create a stylish pack' }, head, frame);
+  const bd = el('div', { className: 'frstudio-backdrop' }, sheet);
+  frStudioNode = bd;
+  document.body.append(bd);
+  frStudioUnlock = xedLockScroll(); // the same background-lock law the badge editor box obeys
+  const repl = () => { if (frStudioNode) placeFrStudio(); };
+  repl();
+  for (const [t, ev] of [[window, 'resize'], [window, 'orientationchange']]) {
+    const fn = repl;
+    try { t.addEventListener(ev, fn); frStudioResize.push([t, ev, fn]); } catch (e) { /* detached */ }
+  }
+  try {
+    if (window.parent && window.parent !== window) {
+      for (const [t, ev] of [[window.parent, 'resize'], [window.parent, 'orientationchange']]) {
+        const fn = repl;
+        try { t.addEventListener(ev, fn); frStudioResize.push([t, ev, fn]); } catch (e) { /* cross-origin */ }
+      }
+    }
+  } catch (e) { /* cross-origin parent — the band law still held at open */ }
+}
+function saveFrPack(data) {
+  /* remap the pack onto OUR vocabulary first: hero-remux → q-remux, res-1080p stays
+     itself (a merged badge) — first occurrence wins so the hero face beats a later
+     codec duplicate of the same look. */
+  const fmap = C.frIdMap || {};
+  const images = {};
+  for (const [frId, v] of Object.entries((data && data.images) || {})) {
+    if (typeof frId !== 'string' || !frId || frId.length > 120 || typeof v !== 'string' || !v.startsWith('data:image/png') || v.length > 400000) continue;
+    const ourId = fmap[frId] || frId;
+    if (!(ourId in images)) images[ourId] = v;
+  }
+  const n = Object.keys(images).length;
+  if (!n) return msg('The pack arrived without badge images — nothing was saved.', true);
+  const name = String((data && data.name) || 'My style pack').replace(/[<>]/g, '').trim().slice(0, 60) || 'My style pack';
+  const ids = Array.isArray(data && data.ids) ? data.ids.filter(x => typeof x === 'string').slice(0, 4000) : Object.keys(images);
+  const pack = { id: 'frp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, ts: Date.now(), ids, images };
+  S.frPacks = [...(S.frPacks || []), pack].slice(-5); // keep the newest five (the normalize law mirrors this cap)
+  S.tone = 'frpack'; S.frPackId = pack.id;
+  closeFrStudio();
+  renderAll(); save();
+  msg(`Saved "${name}" — ${n} badge image(s). It now sits beside B/W in the Style tab.`);
+}
+/* the studio's save bridge — one listener, verified against the LIVE studio iframe:
+   only the open editor's own document can hand the app a pack (the Task-541
+   source-check doctrine). */
+addEventListener('message', e => {
+  if (!frStudioNode) return;
+  let frame = null;
+  try { frame = frStudioNode.querySelector('iframe'); } catch (err) { return; }
+  if (!frame || e.source !== frame.contentWindow) return;
+  if (e.data && e.data.type === 'fr-pack-save') { try { saveFrPack(e.data); } catch (err) { msg('Could not save that pack: ' + ((err && err.message) || err) + '.', true); } }
+});
 
 /* ---------- rename + catalogue (Task 514) ---------- */
 let renameId = null;
@@ -1100,20 +1253,19 @@ function buildXedBox(b, opts = {}) {
     el('p', { className: 'xed-sub', textContent: "Adjust this badge's colors, logo, and match pattern." }),
     el('button', { className: 'xed-x', type: 'button', 'aria-label': 'Close', onclick: () => closeBadgeEditor() }, xSvg(XED_X, 16)));
   // the site's DialogScrollBody: the scroller is .xed-body (-mx-4 min-h-0) and the padded
-  // two-column grid lives in .xed-content (px-4 py-4 grid gap-5 sm:grid-cols-[1.05fr_1fr])
-  const body = el('div', { className: 'xed-body' }, el('div', { className: 'xed-content' }));
-  // LEFT — the live preview on the site's near-black surface (visible at EVERY breakpoint,
-  // the site's own law). Task 535 (owner order): the LOOKS section (the Matched-looks
-  // dropdown + look cards) is REMOVED from the editor completely.
+  // content lives in .xed-content. Task 593: ONE column now — the Badge Gallery on top,
+  // then the FR repo's badge editor, then the chip settings strip.
+  const body = el('div', { className: 'xed-body' }, el('div', { className: 'xed-content xed-content-fr' }));
   /* Task 538 (owner: "add this Badge Gallery and show all the available/on badges that the
      selected pack or custom templates or available templates that our stream badge provides
      at the top above of the black screen of our badge editor, only show this when user open
      the badge editor and easy to acces other badges as well with same search feature and all
-     same to same"): the Nintle/Badger Badge Gallery, ported same-to-same, sits in the left
-     column ABOVE the near-black preview — Badger's own structure: header row (Badge Gallery
-     title + "(N shown / M total)" count + the 180px "Search badges..." input), then the
-     scrollable tile grid of EVERY badge the pack carries across ALL categories, each tile
-     the badge's own rendered chip + its name. The gallery exists only inside the open box. */
+     same to same"): the Nintle/Badger Badge Gallery, ported same-to-same, sits at the TOP —
+     Badger's own structure: header row (Badge Gallery title + "(N shown / M total)" count +
+     the 180px "Search badges..." input), then the scrollable tile grid of EVERY badge the
+     pack carries across ALL categories, each tile the badge's own rendered chip + its name.
+     The gallery exists only inside the open box. UNCHANGED by Task 593 — the owner scoped
+     the FR-editor swap to "below of gallery badge". */
   const gCount = el('span', { className: 'xed-g-count' });
   const gSearch = el('input', { type: 'search', className: 'xed-g-search xed-in', placeholder: 'Search badges...', spellcheck: false, 'aria-label': 'Search badges', style: { width: '180px', maxWidth: '100%' } });
   const gBody = el('div', { className: 'xed-g-body' });
@@ -1123,10 +1275,36 @@ function buildXedBox(b, opts = {}) {
       gSearch),
     gBody);
   gSearch.addEventListener('input', () => { xedGalQ = gSearch.value; xedRenderGallery(); });
-  const left = el('div', { className: 'xed-left' }, gallery,
-    el('div', { className: 'xed-preview' }, xedChipEl(b, 'md')));
-  // RIGHT — the form (the site's exact row order, then the chip-specific rows)
-  const right = el('div', { className: 'xed-right' });
+  /* Task 593 (owner: "Only change bellow of gallery badge to same to same of this new repo
+     editor"): BELOW the gallery the editor is now the FR repo's own badge editor — the
+     vendored farizmohd70/FR-Badges create page (MIT) running in a same-origin iframe:
+     the live canvas preview with its "532 × 240 px … Nuvio limit 5.75" meta line, the
+     Looks / Text / Icon / Colours / Shape / Pattern / Share tabs, Undo / Redo /
+     Surprise me / Save — every setting and option same-to-same. The editor's own
+     Pattern and name fields drive THIS badge live (the same rows the old form drove):
+     pattern → b.p (the validity line below keeps announcing), name → b.n + the title.
+     "Use design" (in the actions row) reads the editor's canvas and applies the drawn
+     PNG to the badge. The chip-specific rows keep living in the strip below the editor
+     so every chip setting the editor has always carried stays wired (the Task-529 law). */
+  const frFrame = el('iframe', { className: 'xed-fr', src: 'fr/create.html?v=20261147', title: 'Badge design editor (FR Badges)' });
+  const frWrap = el('div', { className: 'xed-frwrap' }, frFrame);
+  frFrame.addEventListener('load', () => {
+    try {
+      const d = frFrame.contentDocument;
+      if (!d) return;
+      const q = sel => d.querySelector(sel);
+      // pre-seed: the badge's own name and pattern start the design; the FR page's own
+      // input listeners drive its render/test loops from the dispatched events.
+      const pat = q('#pat'), txt = q('#txt'), nm = q('#nm');
+      if (pat && b.p) { pat.value = b.p; pat.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (txt && b.n) { txt.value = b.n.slice(0, 24); txt.dispatchEvent(new Event('input', { bubbles: true })); }
+      if (nm && b.n) { nm.value = b.n.slice(0, 40); nm.dataset.t = '1'; }
+      // live bindings — the FR editor's own fields write the badge state as the user types
+      if (pat) pat.addEventListener('input', () => { b.p = pat.value; xedRepaintStats(); liveUpdate(); });
+      if (nm) nm.addEventListener('input', () => { b.n = nm.value.slice(0, 120); title.textContent = 'Editing: ' + b.n; liveUpdate(); xedRepaintStats(); });
+    } catch (e) { /* same-origin only — the editor still works, just unbound */ }
+  });
+  // the chip settings strip — every row the pre-593 editor carried stays wired
   const nameIn = el('input', { type: 'text', className: 'xed-in', value: b.n, spellcheck: false, 'aria-label': 'Name', maxlength: '120' });
   nameIn.addEventListener('input', () => { b.n = nameIn.value; title.textContent = 'Editing: ' + b.n; liveUpdate(); xedRepaintStats(); });
   const imgIn = el('input', { type: 'url', className: 'xed-in mono', value: b.img || '', spellcheck: false, placeholder: 'Leave blank for a text badge', 'aria-label': 'Image URL' });
@@ -1149,8 +1327,6 @@ function buildXedBox(b, opts = {}) {
   const logoChk = el('input', { type: 'checkbox', checked: !b.imgOff, 'aria-label': 'Show logo image' });
   logoChk.addEventListener('change', () => { if (logoChk.checked) delete b.imgOff; else b.imgOff = true; liveUpdate(); xedRepaint(); });
   const logoRow = el('label', { className: 'xed-chk', title: b.borrowed ? 'Off = hide the borrowed image (the badge falls back to its own look)' : 'Off = text badge even when an image URL is set' }, logoChk, el('span', null, 'Show logo image'));
-  const patIn = el('input', { type: 'text', className: 'xed-in mono', value: b.p, spellcheck: false, 'aria-label': 'Match pattern (regex)' });
-  patIn.addEventListener('input', () => { b.p = patIn.value; xedRepaintStats(); liveUpdate(); });
   const stat = el('p', { className: 'xed-stat', role: 'status', 'aria-live': 'polite' }); // Task 537: the validity line is announced (Valid. Matches N of M… / Invalid pattern)
   const grp = el('select', { className: 'xed-in', 'aria-label': 'Category' }, S.groups.map(g => el('option', { value: g.id, textContent: g.name, selected: g.id === b.g })));
   grp.addEventListener('change', () => { b.g = grp.value; G(b.g).open = true; renderCatalog(); xedRepaint(); liveUpdate(); });
@@ -1160,22 +1336,34 @@ function buildXedBox(b, opts = {}) {
   styleSel.addEventListener('change', () => { if (styleSel.value) b.style = styleSel.value; else delete b.style; xedRepaint(); liveUpdate(); });
   const inc = el('input', { type: 'checkbox', checked: b.on, 'aria-label': 'Include in pack' });
   inc.addEventListener('change', () => { b.on = inc.checked; renderCatalog(); liveUpdate(); });
-  right.append(
+  const preview = el('div', { className: 'xed-preview' }, xedChipEl(b, 'md'));
+  const strip = el('div', { className: 'xed-strip' },
+    el('div', { className: 'xed-striprow' }, preview, stat),
     el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Name' }), nameIn),
     logoRow,
     el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Image URL' }), imgIn),
-    el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Match pattern (regex)' }), patIn, stat),
     xedColorRow('Background', 'fill', { flipsBg: true }),
     xedColorRow('Border', 'border'),
     xedColorRow('Text', 'text'),
     /* chip law (Task 529 owner order: EVERY chip setting the old editor carried stays
        wired, connected and working) — Category / Style / Include render as the site's own
-       rows right after the site's fields; the body scrolls internally when needed, so they
-       cost nothing visually (the Task-532 trio compaction is retired with its fit law). */
+       rows; the match pattern now lives in the FR editor's own Pattern tab above (its
+       field writes b.p live), and the validity stat rides beside the live preview. */
     el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Category' }), grp),
     el('div', { className: 'xed-row' }, el('label', { className: 'xed-lbl', textContent: 'Style' }), styleSel),
     el('label', { className: 'xed-chk' }, inc, el('span', null, 'Include in pack')));
+  const applyDesign = () => {
+    try {
+      const cv = frFrame.contentDocument && frFrame.contentDocument.querySelector('#cv');
+      if (!cv || !cv.width) return msg('The design editor is still loading — try again in a moment.', true);
+      b.img = cv.toDataURL('image/png');
+      delete b.imgOff;
+      liveUpdate(); xedRepaint();
+      msg('Design applied to "' + b.n + '" — the badge now shows the drawn PNG.');
+    } catch (e) { msg('Could not read the design canvas.', true); }
+  };
   const actions = el('div', { className: 'xed-actions' },
+    el('button', { className: 'xed-btn', type: 'button', title: 'Apply the design drawn in the editor above to this badge', onclick: applyDesign }, 'Use design'),
     el('button', { className: 'xed-btn', type: 'button', onclick: () => { dupBadge(b); closeBadgeEditor(); } }, xSvg(XED_COPY, 14), 'Duplicate'),
     b.base ? null : el('button', { className: 'xed-btn destructive', type: 'button', onclick: ev => {
       confirmDialog({
@@ -1185,8 +1373,7 @@ function buildXedBox(b, opts = {}) {
       });
     } }, xSvg(XED_TRASH, 14), 'Delete'),
     b.base ? el('button', { className: 'xed-btn', type: 'button', onclick: () => { resetBadge(b); xedRepaint(); } }, 'Reset') : null);
-  right.append(actions);
-  body.firstElementChild.append(left, right);
+  body.firstElementChild.append(gallery, frWrap, strip, actions);
   const foot = el('footer', { className: 'xed-foot' },
     el('button', { className: 'xed-done', type: 'button', textContent: 'Done', onclick: () => closeBadgeEditor() }));
   box.append(head, body, foot);
@@ -1798,8 +1985,8 @@ function rasterize(svg, scale = 4) {
 }
 const pk = svg => svg + '|' + toneKey();
 const pngGet = svg => pngCache.get(pk(svg));
-const rasterTone = svg => rasterize(svg).then(u => S.tone === 'color' ? u : toneImage(u));
-const customPreview = svg => S.tone === 'color' ? svgUri(svg) : (pngGet(svg) || (kickPng(svg), svgUri(svg)));
+const rasterTone = svg => rasterize(svg).then(u => (S.tone === 'color' || S.tone === 'frpack') ? u : toneImage(u)); // Task 593: frpack keeps the drawn colours
+const customPreview = svg => (S.tone === 'color' || S.tone === 'frpack') ? svgUri(svg) : (pngGet(svg) || (kickPng(svg), svgUri(svg))); // Task 593: frpack previews the drawn SVG directly
 function kickPng(svg) {
   const k = pk(svg);
   if (pngCache.has(k) || pngBusy.has(k)) return;
@@ -1814,7 +2001,7 @@ async function ensurePngs() {
   if (S.mode !== 'image') return true;
   const jobs = [];
   if (S.theme === 'custom' && embedOn()) for (const b of ordered().filter(b => customOn(b))) { const v = artSvg(b), k = pk(v); if (!pngCache.has(k)) jobs.push(rasterTone(v).then(u => pngCache.set(k, u))); }
-  if (S.theme !== 'custom' && S.tone !== 'color') for (const b of ordered().filter(b => b.base && !b.img)) {
+  if (S.theme !== 'custom' && S.tone !== 'color' && S.tone !== 'frpack') for (const b of ordered().filter(b => b.base && !b.img)) { // Task 593: frpack recolors no built-in artwork
     const u = `badges/${artDir(b)}/${b.id}.png`, k = toneKey() + '|' + u;
     if (!toneCache.has(k)) jobs.push(toneImage(u).then(d => toneCache.set(k, d)));
   }

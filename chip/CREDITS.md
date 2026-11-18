@@ -13,6 +13,7 @@ This project follows an idea other people built first. Please go and look at the
 | [NuvioSync badge guide](https://nuviosync.com/blog/nuvio-badge-urls-stream-badges) | NuvioSync | Reference for native badge-rule JSON versus AIOStreams formatter text. |
 | [Elite-Badges](https://github.com/leonevz/Elite-Badges) | leonevz | A logo-image pack used as the test case for the *Borrow images* feature. Chip does not copy or host any of its files; it only links to a pack's images when you ask it to. |
 | [Community packs](https://github.com/Deigue/nuvio-solid-badges) | sweatycab, 9mousaa, Deigue, kingsizew and others | Public packs studied only to confirm the JSON fields. |
+| [FR-Badges](https://github.com/farizmohd70/FR-Badges) ([site](https://farizmohd70.github.io/FR-Badges/), MIT) | farizmohd70 | Task 593: its badge editor and style-pack maker are vendored VERBATIM under `fr/` (own MIT license file included) and power the **CREATE A STYLISH PACK** studio and the badge editor below the Badge Gallery; the integration adapter blocks are marked `FR-INTEGRATION ADAPTER`. Its prebuilt catalog is merged into ours per category by `tools/merge_fr_catalog.py` (union — ours stay, the pack's extra badges are added). |
 
 ## What is original here
 
