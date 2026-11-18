@@ -176,36 +176,9 @@ $('#zip').onclick=async()=>{if(!guard())return;
  catch(e){zr.hidden=false;zr.className='pr bad';zr.textContent='Something went wrong: '+(e.message||e)}
  running=false;$('#zip').disabled=false};
 
-/* ---------- share with the community ---------- */
-let tsTok='';
-if(window.FR_TURNSTILE){const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.async=true;s.onload=()=>{window.turnstile.render('#ts',{sitekey:window.FR_TURNSTILE,action:'pack',callback:t=>{tsTok=t;const r=$('#res');if(r.textContent.startsWith('Robot check'))r.hidden=true},'expired-callback':()=>tsTok='','error-callback':code=>{tsTok='';const r=$('#res');r.hidden=false;r.className='pr bad';r.textContent='Robot check problem (code '+code+'). Check that farizmohd70.github.io is listed as a hostname in the Turnstile widget, turn off any blocker for this page, then reload.';return true}})};document.head.appendChild(s)}
-const W=()=>(window.FR_WORKER||'').replace(/\/$/,'');
-async function post(path,body){const r=await fetch(W()+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok||j.error)throw new Error(j.error||'That did not work. Try again.');return j}
-const b64=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)};
-const hexs=async s=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)))].map(x=>x.toString(16).padStart(2,'0')).join('');
-$('#pub').onclick=async()=>{const res=$('#res');res.hidden=false;
- if(!guard()){res.hidden=true;return}
- const name=v('pn').trim();
- if(!name){res.className='pr bad';res.textContent='Give the pack a name.';return}
- if(P.S.sel.size>800){res.className='pr bad';res.textContent='A shared pack can hold up to 800 badges.';return}
- if(/YOUR-/.test(W())||!W()){res.className='pr bad';res.textContent='Sharing is not set up yet.';return}
- if(window.FR_TURNSTILE&&!tsTok){res.className='pr bad';res.textContent='Robot check: please complete it first.';return}
- running=true;$('#pub').disabled=true;res.className='pr no';res.textContent='Getting ready.';
- try{const g=await generate();
-  const key=[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join(''),kh=await hexs(key);
-  const st=await post('/pack/start',{n:name,count:g.files.length,ts:tsTok,kh});
-  const shas={};
-  for(let i=0;i<g.files.length;i+=24){prog(i,g.files.length,`Uploading ${Math.min(i+24,g.files.length)} of ${g.files.length}`);
-   const r=await post('/pack/blobs',{token:st.token,files:g.files.slice(i,i+24).map(f=>({f:f.f,png:b64(f.data)}))});r.shas.forEach(x=>shas[x.f]=x.sha)}
-  prog(g.files.length,g.files.length,'Publishing the pack');
-  const prev=g.files.slice(0,6).map(f=>f.f);
-  const fin=await post('/pack/finish',{token:st.token,n:name,ids:g.ids,shas,prev,kh,u:await window.frUid()});
-  try{const o=JSON.parse(localStorage.getItem('fr_owned')||'{}');o[st.id]=key;localStorage.setItem('fr_owned',JSON.stringify(o))}catch(e){}
-  prog(1,1,'Done.');tsTok='';try{window.turnstile&&window.turnstile.reset()}catch(e){}
-  res.className='pr ok';res.innerHTML=`Shared. Your pack is on the Community page as <b>${esc(name)}</b>. Pack link for Nuvio: <code style="word-break:break-all">${esc(fin.url)}</code> <button class="b2 sm" id="pc">Copy link</button> You can delete it later from the Community page in this browser.`;
-  $('#pc').onclick=()=>P.copy(fin.url,'Link copied')}
- catch(e){res.className='pr bad';res.textContent=e.message||'Something went wrong.'}
- running=false;$('#pub').disabled=false};
+/* FR-INTEGRATION (Task 594): the community share lane (robot check, worker upload, pack
+   publish) is removed with the Share section on the Make tab — the owner orders the pack to
+   live in the Stream Badge app, not on the FR community page. */
 
 
 /* ---------- edit one badge ---------- */
@@ -244,41 +217,46 @@ if(!restore())P.preset('essentials');
 refreshSel();markEdited();vals();preview();refreshMake();
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   FR-INTEGRATION ADAPTER (Task 593 — Stream Badge "Create a stylish pack").
+   FR-INTEGRATION ADAPTER (Task 594 — Stream Badge "Create a stylish pack").
    Everything above this block is the vendored FR-Badges style-pack maker
    (farizmohd70/FR-Badges, MIT). This block is the ONLY integration glue, and
-   it lives INSIDE the IIFE so it can use the page's own guard()/generate()
-   internals — the exact same rendering path the Download-ZIP flow uses.
-   When the editor runs embedded in the Stream Badge app (chip/app.js studio
-   overlay), a "Save pack to Stream Badge" button rides next to Download ZIP.
-   Pressing it renders the picked badges with drawBadge and hands the pack to
-   the parent app over postMessage; the parent stores it and the pack becomes
-   a style option beside B/W in the Stream Badge STYLE tab. Standalone visits
-   (this page opened directly) never see the button. No FR behaviour changes. */
-if(window.parent!==window){(async()=>{
- const bar=$('#zip')&&$('#zip').closest('.bar');if(!bar)return;
- const btn=document.createElement('button');
- btn.type='button';btn.className='b2 pri';btn.id='sbsave';
- btn.textContent='Save pack to Stream Badge';
- btn.title='Use this look for the picked badges inside the Stream Badge app — the pack appears beside B/W in the Style tab.';
- bar.appendChild(btn);
- const b64u8=u=>{let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)};
- btn.addEventListener('click',async()=>{
-  const zr=$('#zr');
+   it lives INSIDE the IIFE so it can use the page's own guard()/look()/OV
+   internals. Task 593 posted the rendered PNGs; Task 594 (owner: "use
+   extremely less storage in database … after user presses saves make it save
+   in the style section with users saved name") posts the pack's DEFINITION
+   instead — look parameters, per-badge text edits and the ordered badge ids —
+   and the app renders the images on demand (chip/fr/render.html). A save is
+   instant (no drawing loop) and the stored JSON shrinks from megabytes of
+   data URIs to a few kilobytes. The Make tab's bottom row is Cancel / Save
+   (the owner: "instead of back option show cancel and save option in bottom
+   after make section"); Cancel closes without saving, Save hands the pack to
+   the parent. The saved name defaults to PhoeniX (the page's own Pack name
+   field, owner-ordered) and the user can change it. Standalone visits (this
+   page opened directly) get an honest message instead — the pack store lives
+   in the Stream Badge app. */
+if(window.parent!==window){(()=>{
+ const canx=$('#canx'),sbx=$('#sbx'),zr=$('#zr');
+ if(!canx||!sbx)return;
+ canx.addEventListener('click',()=>{try{window.parent.postMessage({type:'fr-studio-cancel'},'*')}catch(e){}});
+ sbx.addEventListener('click',async()=>{
   if(!guard())return;
-  btn.disabled=true;running=true;
-  if(zr){zr.hidden=false;zr.className='pr no';zr.textContent='Drawing the pack…'}
+  sbx.disabled=true;running=true;
+  if(zr){zr.hidden=false;zr.className='pr no';zr.textContent='Saving the pack…'}
   try{
-   const g=await generate();
-   const images={};for(const f of g.files)images[f.id]='data:image/png;base64,'+b64u8(f.data);
-   const name=($('#pn')&&$('#pn').value.trim())||'My style pack';
-   try{window.parent.postMessage({type:'fr-pack-save',name,ids:g.ids,images},'*')}catch(e){}
-   if(zr){zr.className='pr ok';zr.textContent='Saved to Stream Badge ('+g.ids.length+' badges). The pack now sits beside B/W in the Style tab.'}
+   const ids=P.ordered().filter(b=>!b._com).map(b=>b.id);
+   const o={};LOOK.forEach(k=>o[k]=v(k));
+   const name=($('#pn')&&$('#pn').value.trim())||'PhoeniX';
+   window.parent.postMessage({type:'fr-pack-save',name,def:{look:o,ov:OV,ids,isz:+v('isz')}},'*');
+   if(zr){zr.className='pr ok';zr.textContent='Saved "'+name+'" ('+ids.length+' badges). It now sits beside B/W in the Style tab.'}
   }catch(e){
-   if(zr){zr.className='pr bad';zr.textContent='Could not build the pack: '+(e.message||e)}
+   if(zr){zr.className='pr bad';zr.textContent='Could not save the pack: '+(e.message||e)}
   }
-  running=false;btn.disabled=false;
+  running=false;sbx.disabled=false;
  });
+})()}else{(()=>{
+ const canx=$('#canx'),sbx=$('#sbx');if(!canx||!sbx)return;
+ canx.addEventListener('click',()=>toast('Opened directly — Cancel applies inside the Stream Badge app.'));
+ sbx.addEventListener('click',()=>toast('Opened directly — Save applies inside the Stream Badge app.'));
 })()}
 })();
 

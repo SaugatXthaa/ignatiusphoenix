@@ -1,3 +1,11 @@
+/* ═══ ERA RECORD — Task 594 (2026-11-19) ═══ This script's editor/gallery surfaces were
+   REMOVED by owner order: "Remove our old editor completely with gallery badges as well and
+   upgrade everything with this new badge editor" — the Task-529 ✎ modal box, the Badge
+   Gallery above it, the chip strip and the Use-design flow are gone, replaced by the
+   full-screen FR repo editor (chip/fr/create.html) with Cancel/Save and per-badge saved
+   designs (b.fr). The pins below reference the removed DOM (.xed*, .xed-g-*) and can no
+   longer run; their findings live in git history, exactly like the Task-549 engine-era
+   records. The Task-594 law is proven end-to-end by scripts/task594_e2e.mjs. ═══ */
 // Task 539 — real-browser E2E for the three owner orders (default :7788; pass a base URL for production).
 //   A family tags (data-v=38 / ?v=38 ×4 / CHIP_V 38 / regex 38 / manifest 1.9.341 / configure ?v=538 ×2 / html pin ?v=290)
 //   B the per-category BORDER picker is GONE from every category row and COPY CATEGORY sits

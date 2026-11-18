@@ -16,8 +16,11 @@ This is a HARD constraint, ranked with the security rules. Concretely:
   and the rules.md entry that records it.
 - **Regression batteries before every push.** The authoritative runner is
   `scripts/task397_battery.sh` — the Task-420 roster of 24 suites extended by
-  Task 426 (owner order: integrate the StremioSubMaker features) to 25:
-  task426 (translation unit), task419,
+  Task 426 (owner order: integrate the StremioSubMaker features) to 25 and by
+  Task 594 to 26 with task594_e2e (the FR badge-editor integration floor:
+  studio def-save/storage law, full-screen editors, Regex rename, per-badge
+  designs, My-stylish-pack import, reload-discard + zero-localStorage):
+  task594 (e2e), task426 (translation unit), task419,
   task416 (size / vidy-note / status-truth), task394 (cf + egress), task393,
   task398, task404, task408, task100, task124 (unit + e2e), task141, task143,
   task382, task388, task390, task396, task400, task266 (unit + e2e),

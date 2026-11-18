@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stream Badge renderer</title>
+<!-- FR-INTEGRATION (Task 594): the hidden on-demand renderer for the Stream Badge app.
+     The app stores saved style packs and badge designs as DEFINITIONS (a few KB — the
+     owner's "extremely less storage in database" order) and this page turns them back
+     into PNGs in the browser, exactly the way the vendored FR pages draw them: the same
+     fonts, the same draw engine (FRD), the same labels (LBL), the same quantized-PNG
+     encoder. The chip app embeds this document hidden and talks to it over postMessage. -->
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;800&family=Poppins:wght@400;700;800&family=Oswald:wght@400;700&family=Bebas+Neue&family=Roboto+Mono:wght@400;700&family=Montserrat:wght@400;700;800&family=Anton&family=Space+Grotesk:wght@400;700&family=Playfair+Display:wght@400;700;800&family=Rubik:wght@400;700;800&family=Barlow+Condensed:wght@400;700;800&display=swap">
+</head><body>
+<canvas id="c" width="10" height="10"></canvas>
+<canvas id="o" width="10" height="10"></canvas>
+<script src="assets/catalog.js"></script>
+<script src="assets/labels.js?v=20261147"></script>
+<script src="assets/draw.js?v=20261147"></script>
+<script src="assets/render.js?v=20261148"></script>
+</body></html>

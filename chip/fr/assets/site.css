@@ -351,3 +351,13 @@ h2{margin-bottom:8px}
 .pm-g img{height:26px;width:auto}
 .pm-g figcaption{font-size:10px;color:#a8a29d;max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pkstrip[data-a]{cursor:pointer}
+
+/* FR-INTEGRATION (Task 594): the badge search shows every match as a visible list — the
+   same presentation the Stream Badge dashboard's Sources search uses (owner order). */
+.fr-bqlist{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:280px;overflow:auto}
+.fr-bqlist.scroll{border:1px solid var(--line);border-radius:10px;padding:8px}
+.fr-bq{display:flex;align-items:baseline;justify-content:space-between;gap:10px;width:100%;text-align:left;
+ background:#20232b;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer;color:var(--fg,#e6e9f0);font:inherit}
+.fr-bq:hover{background:#2a2e38}
+.fr-bq-n{font-weight:700;font-size:13px}
+.fr-bq-g{font-size:11px;color:#919298;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

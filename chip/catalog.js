@@ -6208,4 +6208,4 @@ window.CATALOG = {
   "sub-zh-hans-code": "sub-zh-hans"
  }
 };
-window.CHIP_V = "54";
+window.CHIP_V = "55";

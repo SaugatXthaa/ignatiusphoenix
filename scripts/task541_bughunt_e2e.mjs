@@ -59,19 +59,19 @@ const errs = [];
   const [chip, regex, cat, manifest, confHtml, confJs] = await Promise.all([
     fetch(BASE + '/chip/').then((r) => r.text()),
     fetch(BASE + '/chip/regex.html').then((r) => r.text()),
-    fetch(BASE + '/chip/catalog.js?v=53').then((r) => r.text()),
+    fetch(BASE + '/chip/catalog.js?v=55').then((r) => r.text()),
     fetch(BASE + '/manifest.json').then((r) => r.json()),
     fetch(BASE + '/configure').then((r) => r.text()),
     fetch(BASE + '/public/configure.js?v=301').then((r) => r.text()),
   ]);
-  t('A1 /chip/ rides data-v="53"', chip.includes('data-v="53"'));
-  t('A2 /chip/ asset tags ?v=53 ×4', (chip.match(/\?v=53/g) || []).length === 4, (chip.match(/\?v=53/g) || []).length);
-  t('A3 regex.html data-v="53" + style?v=53 + bridge?v=53 family-wide + regex.js?v=27 (the ?v=28 drift is dead)',
-    regex.includes('data-v="53"') && regex.includes('style.css?v=53') && regex.includes('embed-bridge.js?v=53') && regex.includes('regex.js?v=27') && !regex.includes('embed-bridge.js?v=28'));
-  t('A4 catalog.js CHIP_V "53"', cat.includes('window.CHIP_V = "53"'));
+  t('A1 /chip/ rides data-v="55"', chip.includes('data-v="55"'));
+  t('A2 /chip/ asset tags ?v=55 ×4', (chip.match(/\?v=55/g) || []).length === 4, (chip.match(/\?v=55/g) || []).length);
+  t('A3 regex.html data-v="55" + style?v=55 + bridge?v=55 family-wide + regex.js?v=27 (the ?v=28 drift is dead)',
+    regex.includes('data-v="55"') && regex.includes('style.css?v=55') && regex.includes('embed-bridge.js?v=55') && regex.includes('regex.js?v=27') && !regex.includes('embed-bridge.js?v=28'));
+  t('A4 catalog.js CHIP_V "53"', cat.includes('window.CHIP_V = "55"'));
   /* Task 567: the manifest pin is DURABLE — the served manifest must carry the VERSION constant's bytes. */
   t('A5 manifest.version matches the VERSION constant in src/index.js', manifest.version === (readFileSync(new URL('../src/index.js', import.meta.url), 'utf8').match(/const VERSION = '([^']+)'/) || [])[1], manifest.version);
-  t('A6 configure.js rides ?v=547 chip busters ×2', (confJs.match(/\?v=547/g) || []).length === 2, (confJs.match(/\?v=547/g) || []).length);
+  t('A6 configure.js rides ?v=548 chip busters ×2', (confJs.match(/\?v=548/g) || []).length === 2, (confJs.match(/\?v=548/g) || []).length);
   t('A7 the served /configure keeps the content-sha tag law', /configure\.js\?v=[0-9a-f]{8,}/.test(confHtml));
 }
 

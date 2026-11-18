@@ -6,6 +6,10 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;800&family=Poppins:wght@400;700;800&family=Oswald:wght@400;700&family=Bebas+Neue&family=Roboto+Mono:wght@400;700&family=Montserrat:wght@400;700;800&family=Anton&family=Space+Grotesk:wght@400;700&family=Playfair+Display:wght@400;700;800&family=Rubik:wght@400;700;800&family=Barlow+Condensed:wght@400;700;800&display=swap">
 <link rel="stylesheet" href="assets/site.css?v=20261147">
+<!-- FR-INTEGRATION (Task 594): the embedded Stream Badge runs obey the app's save law —
+     drafts must never reach localStorage before the owner's Save Configuration. This shim
+     loads FIRST so every vendored script below sees the in-memory storage. -->
+<script src="assets/fr-embed.js?v=20261148"></script>
 </head><body>
 <div class="w"><div class="top"><a class="logo" href="https://farizmohd70.github.io/FR-Badges/" target="_blank" rel="noopener noreferrer"><i></i>FR Badges</a>
  <nav><a href="https://farizmohd70.github.io/FR-Badges/create" target="_blank" rel="noopener noreferrer">Make a badge</a><a href="https://farizmohd70.github.io/FR-Badges/community" target="_blank" rel="noopener noreferrer">Community made</a><a href="https://farizmohd70.github.io/FR-Badges/make" target="_blank" rel="noopener noreferrer">Make a pack</a></nav></div></div>
@@ -81,7 +85,7 @@
 
  <section class="cr-p" data-p="make" role="tabpanel">
     <p class="hint" id="ckr"></p>
-  <label class="f">Pack name<input type="text" id="pn" maxlength="40" value="My style pack"></label>
+  <label class="f">Pack name<input type="text" id="pn" maxlength="40" value="PhoeniX"></label>
   <label class="f">Image size<select id="isz"><option value="240">Standard (240 px tall, sharper)</option><option value="160">Small files (160 px tall, quicker)</option></select></label>
   <label class="cr-ck"><input type="checkbox" id="fq"> Full colour images (much bigger files)</label>
   <p class="hint" id="est"></p>
@@ -93,12 +97,8 @@
   <label class="f">Folder name<input type="text" id="gf" autocapitalize="off" autocomplete="off"></label>
   <div class="bar"><button class="b2 pri" id="zip">Download ZIP</button></div>
   <div class="pr" id="zr" hidden></div>
-  <h3>Share with the community</h3>
-  <p class="hint">Publishes the whole pack so anyone can add it from the Community page. It shows as one pack, not many badges. Shared packs are public and anonymous.</p>
-  <div id="ts"></div>
-  <div class="bar"><button class="b2 pri" id="pub">Share this pack</button></div>
-  <div class="pr" id="res" hidden></div>
-  <div class="cr-nx"><button class="b2" data-go="pick">Back</button></div>
+  <!-- FR-INTEGRATION (Task 594, owner: "remove those share options from create a stylish badge editor … instead of back option show cancel and save option in bottom after make section"): the community share block is gone; the bottom row is Cancel / Save — Save stores the pack in the Stream Badge app (its saved name rides the Style tab beside B/W). -->
+  <div class="cr-nx"><button class="b2" id="canx" type="button">Cancel</button><button class="b2 pri" id="sbx" type="button">Save</button></div>
  </section>
 </main>
 <div id="toast" role="status"></div>

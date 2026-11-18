@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Task 397/400 runner, Task-420 roster re-alignment (owner-approved);
-# Task-426 roster extension: +task426_translation_unit. Array now carries 24 suites
+# Task-426 roster extension: +task426_translation_unit. Task 594: +task594_e2e (the
+# FR-editor integration floor). Array now carries 24 suites
 # (later roster churns retired one without re-counting the header).
 # Authoritative battery: 24 suites (see agent.md §1). Usage:
 #   bash scripts/task397_battery.sh              # full run, one server boot
@@ -11,7 +12,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 FIRST="${1:-1}"
-LAST="${2:-23}"  # 23 SUITES entries after Task 570 (task416_vidy_note_unit deleted with the vidy source) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
+LAST="${2:-24}"  # 24 SUITES entries after Task 594 (+task594_e2e, the FR-editor integration floor) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
 LOG=/tmp/task397_battery_c${FIRST}-${LAST}.log
 : > "$LOG"
 
@@ -53,6 +54,7 @@ SUITES=(
   task110_boot_verify.mjs
   task124_e2e_sync.mjs
   task266_e2e_config.mjs
+  task594_e2e.mjs
 )
 
 PASS=0; FAIL=0; FAILED=""

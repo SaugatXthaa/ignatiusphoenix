@@ -6,7 +6,9 @@ let IMG=null;
 const draw=(cv,o,img)=>{const r=FRD.draw(cv,o,img);cvW=r.W;return r};
 const toast=m=>{const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove('show'),2200)};
 const GR=(window.CAT?window.CAT.groups:[]).filter(g=>!['oneline','lang-code','lang-name'].includes(g.id)).map(g=>[g.id,g.name]).concat([['community','Other']]);
-$('#gp').innerHTML=GR.map(([i,n])=>`<option value="${i}">${n}</option>`).join('');
+/* FR-INTEGRATION (Task 594): the Share tab (which owned the badge-name and group fields) is
+   removed — the parent app drives the name (the drawn text IS the badge name) and the badge
+   keeps its own category. The GR list above dies with the select. */
 $('#font').innerHTML=FONTS.map(f=>`<option value="${f}" style="font-family:'${f}'">${f}</option>`).join('');
 const pf=p=>({...DEF,...p});
 $('#pre').innerHTML=PRE.map((p,i)=>{const q=pf(p),bgc=q.tr?'transparent':(q.gd==='none'?q.bg1:`linear-gradient(${q.gd==='h'?'90deg':'180deg'},${q.bg1},${q.bg2})`);return `<button class="b2 sm" data-p="${i}" style="background:${q.tr?'#4a4e57':bgc};opacity:1;color:${q.fg};border:${Math.min(q.bw,3)||1}px solid ${q.bw?q.bc:'transparent'};-webkit-text-stroke:0">${p.n}</button>`}).join('');
@@ -16,7 +18,7 @@ let cvW=0;
 /* tabs */
 function tab(t){document.querySelectorAll('.cr-tabs [data-t]').forEach(b=>{const on=b.dataset.t===t;b.classList.toggle('on',on);b.setAttribute('aria-selected',on)});document.querySelectorAll('.cr-p').forEach(p=>p.classList.toggle('on',p.dataset.p===t));
  const bar=$('.cr-tabs');if(bar){const a=bar.querySelector('.on');if(a)bar.scrollLeft=a.offsetLeft-12}
- if(t==='share')refreshShare();if(t==='pat')check()}
+ if(t==='pat')check()}
 document.querySelectorAll('.cr-tabs [data-t]').forEach(b=>b.onclick=()=>tab(b.dataset.t));
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{tab(b.dataset.go);const y=$('.cr-tabs').getBoundingClientRect().top+scrollY-(($('#pvbox')||{}).offsetHeight||0)-12;scrollTo({top:Math.max(0,y),behavior:'smooth'})});
 const opts=()=>({txt:v('txt')||' ',sym:v('sym').trim(),font:v('font'),wt:v('wt'),sz:+v('sz'),ls:+v('ls'),fg:v('fg'),cs:v('cs'),bg1:v('bg1'),bg2:v('bg2'),gd:v('gd'),bc:v('bc'),bw:+v('bw'),rd:+v('rd'),px:+v('px'),sh:v('sh'),tr:v('tr'),bgo:+v('bgo'),gl:v('gl'),tow:+v('tow'),toc:v('toc'),t2:v('t2'),s2:+v('s2'),ic:v('ic'),imz:+v('imz'),shs:+v('shs'),gw:+v('gw'),gc:v('gc'),bgr:v('bgr'),bc2:v('bc2')});
@@ -39,8 +41,8 @@ const esc=s=>String(s).replace(/[&<>"]/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const PR='https://raw.githubusercontent.com/farizmohd70/FR-Badges/main/Badges/',CRX={};
 function catRx(b){if(!(b.id in CRX)){try{CRX[b.id]=rx(b.p)}catch(e){CRX[b.id]=null}}return CRX[b.id]}
 function check(){const p=$('#pat').value.trim(),pr=$('#pr');
- if(!p){pr.className='pr bad';pr.textContent='Add a pattern.';return false}
- let r;try{r=rx(p)}catch(e){pr.className='pr bad';pr.textContent='Not a valid pattern: '+e.message;return false}
+ if(!p){pr.className='pr bad';pr.textContent='Add a regex.';return false}
+ let r;try{r=rx(p)}catch(e){pr.className='pr bad';pr.textContent='Not a valid regex: '+e.message;return false}
  const L=$('#tt').value.split('\n').map(s=>s.trim()).filter(Boolean),hit=L.map(l=>r.test(l)),n=hit.filter(Boolean).length;
  pr.className='pr '+(n?'ok':'no');
  const big=$('#pvz')&&$('#pvz').checked,h=big?28:16,mine=$('#cv').toDataURL('image/png'),CAT_=window.CAT;
@@ -51,8 +53,8 @@ function check(){const p=$('#pat').value.trim(),pr=$('#pr');
  return true}
 ['t2','s2','ic','imz','shs','gw','gc','bgr','bc2','txt','sym','font','wt','sz','ls','fg','cs','bg1','bg2','gd','bc','bw','rd','px','sh','tr','bgo','gl','tow','toc'].forEach(id=>{$('#'+id).addEventListener('input',render);$('#'+id).addEventListener('change',render)});
 ['pat','tt'].forEach(id=>$('#'+id).addEventListener('input',check));$('#pvz').addEventListener('change',check);
-$('#txt').addEventListener('input',()=>{const n=$('#nm');if(!n.dataset.t){n.value=v('txt').slice(0,40)}});
-$('#nm').addEventListener('input',()=>{$('#nm').dataset.t=1});
+$('#txt').addEventListener('input',()=>{const n=$('#nm');if(n&&!n.dataset.t){n.value=v('txt').slice(0,40)}});
+if($('#nm'))$('#nm').addEventListener('input',()=>{$('#nm').dataset.t=1});
 /* start from an existing badge */
 const BASEOK=(window.CAT?window.CAT.badges:[]).filter(b=>!['oneline','lang-code','lang-name'].includes(b.g));
 const GNAME={};(window.CAT?window.CAT.groups:[]).forEach(g=>GNAME[g.id]=g.name);
@@ -60,57 +62,39 @@ function fillBase(){const q=$('#bq').value.trim().toLowerCase();const by={};
  BASEOK.filter(b=>!q||(b.n+' '+b.id).toLowerCase().includes(q)).forEach(b=>(by[b.g]=by[b.g]||[]).push(b));
  $('#base').innerHTML='<option value="">'+(Object.keys(by).length?'Choose a badge...':'Nothing found')+'</option>'+Object.keys(by).map(g=>`<optgroup label="${(GNAME[g]||g).replace(/"/g,'')}">${by[g].map(b=>`<option value="${b.id}">${b.n.replace(/[<&]/g,'')}</option>`).join('')}</optgroup>`).join('')}
 $('#bq').oninput=fillBase;fillBase();
-$('#base').onchange=()=>{const b=BASEOK.find(x=>x.id===$('#base').value);if(!b)return;
- $('#pat').value=b.p;set('txt',b.n.slice(0,24));$('#nm').value=(b.n+' (my style)').slice(0,40);$('#nm').dataset.t=1;
- if([...$('#gp').options].some(o=>o.value===b.g))$('#gp').value=b.g;
- render();toast('Pattern copied from '+b.n)};
+/* FR-INTEGRATION (Task 594): the badge search shows EVERY match as a visible list — the same
+   presentation the dashboard's Sources search uses — instead of only the compact select.
+   Tapping a row starts from that badge, exactly like picking it in the select. */
+function startFrom(b){
+ $('#pat').value=b.p;set('txt',b.n.slice(0,24));
+ render();toast('Regex copied from '+b.n)}
+$('#base').onchange=()=>{const b=BASEOK.find(x=>x.id===$('#base').value);if(!b)return;startFrom(b)};
+{const bql=$('#bql');
+ if(bql){const renderBqList=()=>{const q=$('#bq').value.trim().toLowerCase();
+  const hits=q?BASEOK.filter(b=>(b.n+' '+b.id).toLowerCase().includes(q)):[];
+  bql.hidden=!q||!hits.length;
+  bql.innerHTML=hits.slice(0,40).map(b=>`<button type="button" class="fr-bq" data-id="${b.id}"><span class="fr-bq-n">${esc(b.n)}</span><span class="fr-bq-g">${esc(GNAME[b.g]||b.g)}</span></button>`).join('')+(hits.length>40?`<p class="hint">+ ${hits.length-40} more — keep typing to narrow the list.</p>`:'');
+  if(hits.length&&bql.scrollHeight>bql.clientHeight)bql.classList.add('scroll')};
+  $('#bq').addEventListener('input',renderBqList);
+  bql.addEventListener('click',e=>{const t=e.target.closest('[data-id]');if(!t)return;
+   const b=BASEOK.find(x=>x.id===t.dataset.id);if(!b)return;bql.hidden=true;startFrom(b)});}}
 $('#pxr').onclick=()=>{set('px',72);render()};
 $('#pre').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;const p=PRE[+b.dataset.p];const q=pf(p);Object.keys(DEF).forEach(k=>set(k,q[k]));render()};
-/* the design is stored inside the PNG (a text chunk), so anyone can remix a shared badge */
-const CRC=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
-const crc=u=>{let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0};
-function addText(png,key,val){const d=new TextEncoder().encode(key+'\0'+val),t=new TextEncoder().encode('tEXt'),body=new Uint8Array(4+d.length);body.set(t);body.set(d,4);
- const ch=new Uint8Array(12+d.length),dv=new DataView(ch.buffer);dv.setUint32(0,d.length);ch.set(body,4);dv.setUint32(8+d.length,crc(body));
- const cut=png.length-12,out=new Uint8Array(png.length+ch.length);out.set(png.subarray(0,cut));out.set(ch,cut);out.set(png.subarray(cut),cut+ch.length);return out}
-function readText(png,key){const dv=new DataView(png.buffer,png.byteOffset,png.byteLength);let p=8;
- while(p+12<=png.length){const n=dv.getUint32(p),ty=String.fromCharCode(...png.subarray(p+4,p+8));
-  if(ty==='tEXt'){const d=png.subarray(p+8,p+8+n),z=d.indexOf(0);if(String.fromCharCode(...d.subarray(0,z))===key)return String.fromCharCode(...d.subarray(z+1))}
-  if(ty==='IEND')break;p+=12+n}return null}
+/* FR-INTEGRATION (Task 594): the drawn-PNG design-code machinery (the tEXt-chunk writer,
+   the Download PNG button and the community share lane) retired with the Share tab — the
+   Stream Badge app stores the DESIGN itself and renders it on demand. */
 const DIDS=['t2','s2','ic','imz','shs','gw','gc','bgr','bc2','txt','sym','font','wt','sz','ls','fg','cs','bg1','bg2','gd','bc','bw','rd','px','sh','tr','bgo','gl','tow','toc'];
-const MIDS=['pat','nm','gp','tt','pw','pwb','pwi','pws'];
+/* FR-INTEGRATION (Task 594): the Share-tab fields (badge name #nm, group #gp) are gone —
+   the parent app owns the name (it follows the drawn text) and the badge keeps its category.
+   getAll/setAll therefore carry the regex builder fields only. */
+const MIDS=['pat','tt','pw','pwb','pwi','pws'];
 const getD=()=>{const o={};DIDS.forEach(k=>o[k]=v(k));return o};
 function setD(o){DIDS.forEach(k=>{if(o[k]!==undefined)set(k,o[k])})}
-const getAll=()=>{const o=getD();MIDS.forEach(k=>o[k]=v(k));o.nt=$('#nm').dataset.t?1:0;return o};
+const getAll=()=>{const o=getD();MIDS.forEach(k=>o[k]=v(k));const n=$('#nm');o.nt=n&&n.dataset.t?1:0;return o};
 const NEWD={t2:'',s2:70,ic:'',imz:56,shs:35,gw:0,gc:'#ffffff',bgr:0,bc2:'#ffffff'};
-function setAll(o){setD({...NEWD,...o});MIDS.forEach(k=>{if(o[k]!==undefined)set(k,o[k])});if(o.nt)$('#nm').dataset.t=1;else delete $('#nm').dataset.t;render()}
-const blob=async()=>{const raw=await new Promise(r=>$('#cv').toBlob(r,'image/png'));
- try{const j=JSON.stringify(getD()).replace(/[\u0080-\uffff]/g,k=>'\\u'+k.charCodeAt(0).toString(16).padStart(4,'0'));
-  const u=addText(new Uint8Array(await raw.arrayBuffer()),'frdesign',j);return new Blob([u],{type:'image/png'})}catch(e){return raw}};
-$('#dl').onclick=async()=>{const b=await blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(($('#nm').value||'badge').trim().replace(/[^\w-]+/g,'-')||'badge')+'.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
-/* robot check, only when a Turnstile key is set in config.js */
-let tsTok='';
-if(window.FR_TURNSTILE){const s=document.createElement('script');s.src='https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';s.async=true;s.onload=()=>{window.turnstile.render('#ts',{sitekey:window.FR_TURNSTILE,action:'badge',callback:t=>{tsTok=t;const r=$('#res');if(r&&r.textContent.startsWith('Robot check'))r.hidden=true},'expired-callback':()=>tsTok='','error-callback':code=>{tsTok='';const r=$('#res');r.hidden=false;r.className='pr bad';r.textContent='Robot check problem (code '+code+'). Check that farizmohd70.github.io is listed as a hostname in the Turnstile widget, turn off any blocker for this page, then reload.';return true}})};document.head.appendChild(s)}
-const b64=async b=>{const u=new Uint8Array(await b.arrayBuffer());let s='';for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode(...u.subarray(i,i+8192));return btoa(s)};
-$('#sub').onclick=async()=>{
- const res=$('#res');res.hidden=false;
- const name=$('#nm').value.trim(),pat=$('#pat').value.trim();
- if(!name){res.className='pr bad';res.textContent='Give the badge a name.';return}
- if(!check()){res.className='pr bad';res.textContent='Fix the pattern first.';return}
- if(window.FR_TURNSTILE&&!tsTok){res.className='pr bad';res.textContent='Please complete the robot check first.';return}
- if(/YOUR-/.test(window.FR_WORKER||'')){res.className='pr bad';res.textContent='Sharing is not set up yet.';return}
- $('#sub').disabled=true;res.className='pr no';res.textContent='Sharing...';
- try{
-  const b=await blob();if(b.size>90000)throw new Error('The image is too big. Use a smaller size or fewer effects.');
-  const key=[...crypto.getRandomValues(new Uint8Array(16))].map(x=>x.toString(16).padStart(2,'0')).join(''),kh=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(key)))].map(x=>x.toString(16).padStart(2,'0')).join('');
-  const r=await fetch(window.FR_WORKER.replace(/\/$/,'')+'/submit',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({n:name,p:pat,g:$('#gp').value,png:await b64(b),ts:tsTok,kh,u:await window.frUid()})});
-  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||'Could not share the badge.');
-  if(!j.existed)try{const o=JSON.parse(localStorage.getItem('fr_owned')||'{}');o[j.id]=key;localStorage.setItem('fr_owned',JSON.stringify(o))}catch(e){}
-  res.className='pr ok';res.innerHTML='Shared. It can take a few minutes to show on the Community made page. You can edit or delete it there later, from this browser. <button class="b2 sm" id="addm">Add to my pack</button> <a class="b2 sm" href="community" style="text-decoration:none">See community</a>';
-  $('#addm').onclick=()=>{try{const l=JSON.parse(localStorage.getItem('fr_com_pick')||'[]');if(!l.some(x=>x.id===j.id))l.push({id:j.id,n:j.n,p:j.p,g:j.g});localStorage.setItem('fr_com_pick',JSON.stringify(l));toast('Added. Open Make a pack to see it.')}catch(e){toast('Could not save in this browser')}};
- }catch(e){res.className='pr bad';res.textContent=e.message||'Could not share the badge.'}
- $('#sub').disabled=false;
-};
-if(window.FR_TURNSTILE===undefined)0;
+function setAll(o){setD({...NEWD,...o});MIDS.forEach(k=>{if(o[k]!==undefined)set(k,o[k])});const n=$('#nm');if(n){if(o.nt)n.dataset.t=1;else delete n.dataset.t}render()}
+/* FR-INTEGRATION (Task 594): the drawn-PNG download / community share / robot-check lane is
+   removed with the Share tab (the app stores the design and renders it on demand). */
 
 
 /* icon list, image upload, contrast, swatches */
@@ -130,41 +114,11 @@ function contrast(o){const w=$('#cw');if(!w)return;let t='';
  $('#sw').onclick=e=>{const b=e.target.closest('[data-c]');if(!b)return;set($('#swt').value,b.dataset.c);render();sched()};
  if(window.EyeDropper){$('#eyed').hidden=false;$('#eyed').onclick=()=>{new EyeDropper().open().then(r=>{set($('#swt').value,r.sRGBHex);render();sched()}).catch(()=>{})}}}
 
-/* share tab: preview in the pack, real size, duplicate warning */
-const PACK_RAW='https://raw.githubusercontent.com/farizmohd70/FR-Badges/main/Badges/';
-let comIdx=null;
-const comList=()=>comIdx||(comIdx=fetch(window.FR_COMMUNITY+'index.json').then(r=>r.json()).then(j=>j.badges||[]).catch(()=>[]));
-const norm=s=>String(s).toLowerCase().replace(/\(\?i\)/g,'').replace(/\\b/g,'').replace(/[^a-z0-9]+/g,'');
-function refreshShare(){
- const g=v('gp'),url=$('#cv').toDataURL('image/png'),w=$('#cv').width,h=$('#cv').height,near=(window.CAT?window.CAT.badges:[]).filter(b=>b.g===g).slice(0,5);
- const row=hpx=>`<div class="pkr">${near.map(b=>`<img src="${PACK_RAW}${b.f}" alt="" style="height:${hpx}px" onerror="this.remove()">`).join('')}<img src="${url}" alt="Your badge" style="height:${hpx}px;outline:1px dashed rgba(255,255,255,.55);outline-offset:2px"></div>`;
- $('#pk').innerHTML='<div class="pkl">Real size (16dp tall)</div>'+row(16)+'<div class="pkl">Zoomed</div>'+row(32);
- const dp=Math.round(16*w/h);
- $('#pkn').textContent=`Your badge is ${dp}dp wide at 16dp tall. Nuvio shows up to about 92dp. The dashed outline marks your badge.`+(dp>86?' It is close to the limit, so shorten the text if it looks cut off.':'');
- dupCheck()}
-let dT=0;
-function dupCheck(){clearTimeout(dT);dT=setTimeout(async()=>{
- const n=norm(v('nm')),p=norm(v('pat'));if(!n&&!p){$('#dup').hidden=true;return}
- const f=[];f.push=function(x){if(!this.includes(x))Array.prototype.push.call(this,x)};(window.CAT?window.CAT.badges:[]).forEach(b=>{if(f.length>=3)return;
-  if(p&&norm(b.p)===p)f.push(`The pack already has <b>${esc(b.n)}</b> with the same pattern.`);
-  else if(n&&norm(b.n)===n)f.push(`The pack already has a badge called <b>${esc(b.n)}</b>.`)});
- (await comList()).forEach(b=>{if(f.length>=3)return;
-  if(p&&norm(b.p)===p)f.push(`Someone already shared <b>${esc(b.n)}</b> with the same pattern. <a href="create?remix=${b.id}">Remix it</a> instead?`);
-  else if(n&&norm(b.n)===n)f.push(`Someone already shared a badge called <b>${esc(b.n)}</b>.`)});
- const d=$('#dup');d.hidden=!f.length;d.innerHTML=f.length?'<b>Heads up.</b> '+f.join(' ')+' You can still share yours.':''},300)}
-['nm','pat'].forEach(i=>$('#'+i).addEventListener('input',()=>{if($('.cr-p.on').dataset.p==='share')dupCheck()}));
-$('#gp').addEventListener('change',()=>{if($('.cr-p.on').dataset.p==='share')refreshShare()});
+/* FR-INTEGRATION (Task 594): the whole Share-tab machinery — the real-size pack preview,
+   the community duplicate check and its fetch of the FR community index — is removed with
+   the Share tab. */
 
-/* design code: copy or load a whole design */
-const enc=s=>{const u=new TextEncoder().encode(s);let t='';u.forEach(x=>t+=String.fromCharCode(x));return btoa(t)};
-const dec=s=>{const t=atob(s),u=new Uint8Array(t.length);for(let i=0;i<t.length;i++)u[i]=t.charCodeAt(i);return new TextDecoder().decode(u)};
-$('#dcc').onclick=()=>{const o=getAll();delete o.tt;const code='frb1:'+enc(JSON.stringify(o));$('#dc').value=code;
- (navigator.clipboard?navigator.clipboard.writeText(code):Promise.reject()).then(()=>toast('Design code copied')).catch(()=>{$('#dc').select();toast('Select the code and copy it')})};
-$('#dcl').onclick=()=>{try{const t=$('#dc').value.trim();if(!t.startsWith('frb1:'))throw 0;const o=JSON.parse(dec(t.slice(5)));if(!o||typeof o!=='object')throw 0;
- const safe={};[...DIDS,'pat','nm','gp','nt'].forEach(k=>{if(o[k]!==undefined&&typeof o[k]!=='object')safe[k]=o[k]});
- if(!$('#gp').querySelector('option[value="'+String(safe.gp).replace(/"/g,'')+'"]'))delete safe.gp;
- clearImg();setAll(safe);pushH();toast('Design loaded.')}catch(e){toast('That is not a valid design code.')}};
-/* easy pattern builder */
+/* easy regex builder */
 const rxEsc=s=>s.replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&');
 function buildPat(){const ws=v('pw').split(/[,\n]/).map(s=>s.trim()).filter(Boolean);if(!ws.length)return;
  const parts=ws.map(w=>{let e=w.split(/\s+/).map(rxEsc).join(v('pws')?'[ ._-]?':'\\s');if(v('pwb')){if(/^\w/.test(w))e='\\b'+e;if(/\w$/.test(w))e+='\\b'}return e});
@@ -192,16 +146,14 @@ function mine(){const l=drafts();$('#minebox').hidden=!l.length;
  $('#mine').innerHTML=l.map(d=>`<div class="mc"><div class="mi"><img src="${d.t}" alt=""></div><div class="mn2">${esc(d.n)}</div><div class="bar"><button class="b2 sm pri" data-o="${d.id}">Open</button><button class="b2 sm" data-x="${d.id}">Delete</button></div></div>`).join('');
  $('#mine').querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{const d=drafts().find(x=>x.id===b.dataset.o);if(d){clearImg();setAll(d.s);pushH();toast('Opened. Keep editing.')}});
  $('#mine').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{putD(drafts().filter(x=>x.id!==b.dataset.x));mine()})}
-$('#savem').onclick=()=>{const s=getAll(),l=drafts();l.unshift({id:Date.now().toString(36),n:(v('nm').trim()||v('txt')||'Badge').slice(0,40),t:thumb(),s});if(putD(l)){mine();toast('Saved to My saved badges (Looks tab).')}};
+$('#savem').onclick=()=>{const s=getAll(),l=drafts();l.unshift({id:Date.now().toString(36),n:(v('txt').trim()||'Badge').slice(0,40),t:thumb(),s});if(putD(l)){mine();toast('Saved to My saved badges (Looks tab).')}};
 mine();
 /* keep the last design when the page is closed */
 try{const s=localStorage.getItem('fr_cur');if(s)setAll(JSON.parse(s))}catch(e){}
-/* remix a community badge: ?remix=<id> */
-(async()=>{const id=new URLSearchParams(location.search).get('remix');if(!/^[0-9a-f]{12}$/.test(id||''))return;
- try{const B=window.FR_COMMUNITY,idx=await (await fetch(B+'index.json')).json(),b=(idx.badges||[]).find(x=>x.id===id);if(!b)throw 0;
-  const png=new Uint8Array(await (await fetch(B+'badges/'+id+'.png')).arrayBuffer());let d=null;try{d=JSON.parse(readText(png,'frdesign')||'null')}catch(e){}
-  clearImg();if(d)setD({...NEWD,...d});else set('txt',b.n.slice(0,24));
-  set('pat',b.p);set('nm',(b.n+' (remix)').slice(0,40));$('#nm').dataset.t=1;if([...$('#gp').options].some(o=>o.value===b.g))set('gp',b.g);
-  render();pushH();toast(d?'Loaded. Change anything you like.':'Loaded the pattern and name. The look was not saved with this badge.')}catch(e){toast('Could not load that badge.')}})();
+/* FR-INTEGRATION (Task 594): the ?remix= community lane reached the removed Share-tab fields — retired with it. */
+/* FR-INTEGRATION (Task 594): the parent Stream Badge app drives Save/Cancel and reads the
+   design over the same-origin DOM. The uploaded image is the one thing the DOM cannot carry,
+   so the decoded pixels are exposed as a PNG data URI (the caller applies its own size gate). */
+if(window.parent!==window){window.FRDESIGNIMG=function(){if(!IMG)return null;try{const c=document.createElement('canvas');c.width=IMG.naturalWidth||IMG.width;c.height=IMG.naturalHeight||IMG.height;c.getContext('2d').drawImage(IMG,0,0);return c.toDataURL('image/png')}catch(e){return null}}}
 render().then(()=>{cur=snap();btns()});
 })();

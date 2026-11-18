@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="54">
+<html lang="en" data-v="55">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -39,8 +39,8 @@
   window.addEventListener('unhandledrejection', function (e) { window.chipBanner('Something went wrong: ' + ((e.reason && e.reason.message) || e.reason || 'unknown') + '.'); });
 })();
 </script>
-<script src="embed-bridge.js?v=54"></script>
-<link rel="stylesheet" href="style.css?v=54">
+<script src="embed-bridge.js?v=55"></script>
+<link rel="stylesheet" href="style.css?v=55">
 </head>
 <body>
 
@@ -112,6 +112,31 @@
       <div class="seg" id="tone" role="group" aria-label="Tone"></div>
       <label class="lctl inl" id="mono-row" hidden><span>Mono color</span><input type="color" id="mono-color" value="#8fb4ff"></label>
       <p class="hint" id="tone-note"></p>
+
+      <!-- Task 594 (owner: "for my stylish pack in style section only show those packs which
+           user has custom made from the start tabs of create a stylish pack and users own
+           import json or packs from the start tabs not our addon prebuilt addon, if user
+           still imports which we have already in pre built but still imports then also show
+           in my stylish pack. After user saves for create a stylish pack and after user
+           import the json file or pastes the json."): MY STYLISH PACK — only the user's own
+           packs (saved in Create a stylish pack or imported here) ever appear beside B/W;
+           nothing prebuilt is inserted, and an imported pack shows even when an identical
+           prebuilt exists. Import takes a style-pack JSON (file or paste) or a ready
+           badge-pack file whose badges carry image URLs. -->
+      <div class="lbl">My stylish pack <span class="tagline">your own packs · made or imported</span></div>
+      <div class="box" id="mypack-box">
+        <p class="hint">Packs you save in Create a stylish pack and packs you import here sit beside the B/W tone. Nothing prebuilt shows here. Import takes a style-pack JSON or a ready badge-pack file whose badges carry image URLs.</p>
+        <div class="tools-grid">
+          <label class="btn file">Import pack file<input type="file" id="mypack-file" accept=".json,application/json" hidden></label>
+          <button class="btn" id="btn-mypack-paste" aria-expanded="false" aria-controls="mypack-paste-box">Paste pack JSON</button>
+        </div>
+        <div id="mypack-paste-box" class="box" hidden>
+          <label class="lbl" for="mypack-text">Paste the pack JSON</label>
+          <textarea id="mypack-text" rows="5" spellcheck="false" placeholder='{"def":{"look":{…},"ids":[…]}}  or  {"groups":[…],"filters":[…]}'></textarea>
+          <div class="row"><button class="btn" id="btn-mypack-import">Import pasted pack</button></div>
+        </div>
+        <p class="hint" id="mypack-status" role="status"></p>
+      </div>
 
       <div class="lbl">Color by <span class="tagline">works with every palette and design</span></div>
       <div class="seg" id="colorby" role="group" aria-label="Color by"></div>
@@ -360,7 +385,7 @@
 
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="catalog.js?v=54"></script>
-<script src="app.js?v=54"></script>
+<script src="catalog.js?v=55"></script>
+<script src="app.js?v=55"></script>
 </body>
 </html>
