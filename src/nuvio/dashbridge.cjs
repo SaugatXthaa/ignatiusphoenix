@@ -104,7 +104,10 @@ function parseDASH(text, mpdUrl) {
     const mpdHead = /<MPD\b[^>]*>/i.exec(text)?.[0] || '';
     const type = xmlAttr(mpdHead, 'type') || 'static';
     if (type !== 'static') return { error: 'dynamic' };
-    if (/<SegmentTimeline/i.test(text)) return { error: 'segment-timeline' };
+    // Task 592: SegmentTimeline is now a SUPPORTED shape (the real
+    // hakunaymatata MPDs use per-segment <S t/d/r> entries — parseSegmentTemplate
+    // expands them; unrepresentable timelines still fail closed there). The
+    // old blanket reject would have refused every real payload.
     const periods = text.match(/<Period\b[\s\S]*?<\/Period>/gi) || [];
     if (periods.length !== 1) return { error: 'multi-period' };
     const period = periods[0];
@@ -154,9 +157,36 @@ function parseDASH(text, mpdUrl) {
     const videoReps = sets.filter(s => s.kind === 'video').flatMap(s => s.reps);
     const audioSet = sets.find(s => s.kind === 'audio');
     if (!videoReps.length || !audioSet) return { error: 'missing-tracks' };
-    const segDurS = videoReps[0].tmpl.durationS;
+    // Task 592: timeline vs fixed shapes must agree across ALL sets (a mixed
+    // manifest cannot be represented honestly — one rep's playlist would lie
+    // about segment boundaries). All sets share the shape in BOTH measured
+    // families (hakunaymatata = all-timeline, chione = all-fixed).
+    const hasTimeline = !!videoReps[0].tmpl.timeline;
+    const allReps = [...videoReps, ...audioSet.reps];
+    if (allReps.some(r => !!r.tmpl.timeline !== hasTimeline)) return { error: 'mixed-template' };
+    let segDurS;
+    let total;
+    if (hasTimeline) {
+      segDurS = videoReps[0].tmpl.durationS; // max segment duration (TARGETDURATION)
+      total = videoReps[0].tmpl.timeline.length;
+      // honest duration check: EVERY timeline (video + audio) must add up to
+      // the declared mediaPresentationDuration (± max(2s, 2%) tolerance) — a
+      // mismatch means the template is not the manifest's real full timeline.
+      // (audio tracks may drift slightly shorter than video — the tolerance
+      // absorbs it; a half-length audio timeline is a broken manifest.)
+      const check = (tl) => {
+        const sumS = tl.reduce((a, b) => a + b, 0);
+        return Math.abs(sumS - durationS) <= Math.max(2, durationS * 0.02);
+      };
+      if (!check(videoReps[0].tmpl.timeline)) return { error: 'duration' };
+      for (const a of audioSet.reps) {
+        if (a.tmpl.timeline && !check(a.tmpl.timeline)) return { error: 'duration' };
+      }
+    } else {
+      segDurS = videoReps[0].tmpl.durationS;
+      total = Math.min(MAX_SEGMENTS, Math.ceil(durationS / segDurS - 1e-6));
+    }
     if (!(segDurS > 0)) return { error: 'seg-duration' };
-    const total = Math.min(MAX_SEGMENTS, Math.ceil(durationS / segDurS - 1e-6));
     if (total < 1) return { error: 'seg-count' };
 
     videoReps.sort((a, b) => b.height - a.height || b.bandwidth - a.bandwidth);
@@ -168,6 +198,7 @@ function parseDASH(text, mpdUrl) {
         durationS,
         segDurS,
         total,
+        timeline: hasTimeline,
         videoReps,
         audioReps,
         audioLangDash: audioSet.lang || 'und',
@@ -184,9 +215,16 @@ function parseSegmentTemplate(scope) {
   // LAST <SegmentTemplate> in the scope wins (innermost). XML-unescape the
   // URL attributes — the CloudFront query rides &amp; entities in the XML
   // (measured: requesting the un-unescaped URL 403s).
-  const all = [...String(scope || '').matchAll(/<SegmentTemplate\b([^>]*)>/gi)];
+  // Task 592: the element may carry a BODY with <SegmentTimeline> (the REAL
+  // hakunaymatata MPD shape — per-segment <S t/d/r> entries) instead of a
+  // fixed duration attr; both shapes supported, body element matched by the
+  // same LAST-wins rule.
+  const s = String(scope || '');
+  const all = [...s.matchAll(/<SegmentTemplate\b([^>]*?)(?:\/>|>([\s\S]*?)<\/SegmentTemplate>)/gi)];
   if (!all.length) return null;
-  const a = all[all.length - 1][1];
+  const m = all[all.length - 1];
+  const a = m[1];
+  const body = m[2] || '';
   const timescale = parseInt(xmlAttr(a, 'timescale'), 10) || 1;
   const duration = parseInt(xmlAttr(a, 'duration'), 10) || 0;
   const startNumber = parseInt(xmlAttr(a, 'startNumber'), 10) || 1;
@@ -196,7 +234,7 @@ function parseSegmentTemplate(scope) {
   if (!init.includes('$RepresentationID$') || !media.includes('$RepresentationID$')) return null;
   const numM = /\$Number(?:%0(\d+)d)?\$/.exec(media);
   if (!numM) return null; // $Time$ addressing → not the measured shape
-  return {
+  const out = {
     timescale,
     durationS: duration / timescale,
     startNumber,
@@ -204,9 +242,36 @@ function parseSegmentTemplate(scope) {
     init,
     media,
   };
+  // Task 592 — SegmentTimeline expansion: <S t=".." d=".." r=".."/> entries,
+  // each contributing (r||0)+1 consecutive segments of d/timescale seconds
+  // ($Number$ addresses them sequentially — measured real MPD). Capped at
+  // MAX_SEGMENTS; a timeline exceeding the cap fails closed upstream (the
+  // caller rejects rather than silently truncating a real tree).
+  const tl = /<SegmentTimeline([\s\S]*?)<\/SegmentTimeline>/i.exec(body);
+  if (tl) {
+    const segs = [];
+    for (const sm of tl[1].matchAll(/<S\b([^>]*?)\/>/gi)) {
+      const d = parseInt(xmlAttr(sm[1], 'd'), 10) || 0;
+      if (d <= 0) return null; // a timeline without durations is unrepresentable
+      const r = parseInt(xmlAttr(sm[1], 'r'), 10) || 0;
+      if (r < 0 || r > 100000) return null;
+      const cnt = r + 1;
+      if (segs.length + cnt > MAX_SEGMENTS) return null; // fail closed, never truncate
+      const ds = d / timescale;
+      for (let i = 0; i < cnt; i++) segs.push(ds);
+    }
+    if (!segs.length) return null;
+    out.timeline = segs;
+    out.durationS = Math.max(...segs);
+  }
+  return out;
 }
 
 // Upstream URL for one segment (num=0 → initialization segment).
+// Task 592: when the plan carries cfAuth (the CloudFront Policy/Signature/
+// Key-Pair-Id query unwrapped from an mbox/mpd payload), EVERY upstream URL
+// — init, chunks, audio — must carry it (the policy Resource is the whole
+// <d>/* prefix, one signature authorizes the full tree; measured live).
 function dashUpstreamUrl(plan, repId, num) {
   const rep = [...plan.videoReps, ...plan.audioReps].find(r => r.id === String(repId));
   if (!rep) return null;
@@ -220,7 +285,9 @@ function dashUpstreamUrl(plan, repId, num) {
     u = t.media.replace('$RepresentationID$', encodeURIComponent(String(repId))).replace(/\$Number(?:%0\d+d)?\$/, numStr);
   }
   if (!u) return null;
-  return /^https?:\/\//i.test(u) ? u : new URL(u, plan.base).href;
+  let out = /^https?:\/\//i.test(u) ? u : new URL(u, plan.base).href;
+  if (plan.cfAuth) out += (out.includes('?') ? '&' : '?') + plan.cfAuth;
+  return out;
 }
 
 // ── plan cache (token → parsed plan) ────────────────────────────────────────
@@ -301,9 +368,16 @@ function buildDashMaster(plan, mk) {
 function buildDashMedia(plan, repId, mk) {
   const rep = [...plan.videoReps, ...plan.audioReps].find(r => r.id === String(repId));
   if (!rep) return null;
-  const lines = ['#EXTM3U', '#EXT-X-VERSION:7', `#EXT-X-TARGETDURATION:${Math.ceil(plan.segDurS)}`, '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-MEDIA-SEQUENCE:1', `#EXT-X-MAP:URI="${mk('seg', repId, 0)}"`];
-  for (let n = 1; n <= plan.total; n++) {
-    const d = n === plan.total ? Math.max(0.5, plan.durationS - (plan.total - 1) * plan.segDurS) : plan.segDurS;
+  // Task 592: timeline plans carry the REAL per-segment durations (each rep
+  // its own — the audio timeline may differ from the video's); fixed plans
+  // keep the constant duration + the last-segment remainder rule.
+  const tl = rep.tmpl && Array.isArray(rep.tmpl.timeline) ? rep.tmpl.timeline : null;
+  const total = tl ? tl.length : plan.total;
+  const target = tl ? Math.max(...tl) : plan.segDurS;
+  const lines = ['#EXTM3U', '#EXT-X-VERSION:7', `#EXT-X-TARGETDURATION:${Math.ceil(target)}`, '#EXT-X-PLAYLIST-TYPE:VOD', '#EXT-X-MEDIA-SEQUENCE:1', `#EXT-X-MAP:URI="${mk('seg', repId, 0)}"`];
+  for (let n = 1; n <= total; n++) {
+    const d = tl ? tl[n - 1]
+      : (n === plan.total ? Math.max(0.5, plan.durationS - (plan.total - 1) * plan.segDurS) : plan.segDurS);
     lines.push(`#EXTINF:${d.toFixed(4)},`);
     lines.push(mk('seg', repId, n));
   }

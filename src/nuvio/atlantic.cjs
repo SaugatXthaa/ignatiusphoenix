@@ -241,12 +241,47 @@ const VIDBOX_REF_X = `${ATLANTIC_ORIGIN}/?x=movy.sx`;
 //   NOT ADDED (measured, documented so no audit re-adds them):
 //   Vespera — stream.hls.lol/shegu: 503 {"error":"disabled"} from sandbox AND
 //     the Tik hm-decoy from Render egress → lane disabled upstream.
+//     [SUPERSEDED 2026-11-18, Task 592: the lane RELOCATED to shegu.hls.lol
+//     with a new shape and serves REAL bytes to datacenter egress — SHIPPED,
+//     see the SHEGU_BASE block below.]
 //   Helios-v2 — the bundle's NEW POST /helios/decode flow needs
 //     api.wecollege.net/seed which CF-403s BOTH egresses (measured via
 //     /proxy from Render) → the legacy GET /helios (still answering,
 //     production-verified at v1.9.295) stays our Helios path.
 //   Aurora — X-Febbox-Token login-bound (Task 493); Andromeda —
 //     X-Download-Key user-bound; Horcrux — CF-1027 datacenter-gated (Task 493).
+//
+// Task 592 (owner: "check and fix Atlantic source and make it work, do verdict
+// first each servers streams if it real playable or just vpn and dns plays. Here
+// is one of the streams playable from atlantic source." + a REAL mbox/mpd URL).
+// FULL LAN VERDICT, measured 2026-11-18 from sandbox + Render + a REAL Chromium
+// ON the site's own page (atlantic.bz/watch/693134) — the anti-VPN gate is
+// IP-TYPE (datacenter → decoy/ad everywhere; residential → real), NOT header
+// or TLS fingerprint (the in-page browser got the same decoys):
+//   Lyra/Prism (mbox) — resolve → server:Prism tracks 100% schooling.cfd
+//     hm-decoy MPDs (0/20 real; was alternating at Task 495). The OWNER's
+//     residential-minted payload (sacdn.hakunaymatata.com CloudFront q blob)
+//     IS fully deliverable from datacenter egress: the wrapper IP-gates but
+//     the CDN is signature-only — /mbox/mpd?q= URLs are now UNWRAPPED and
+//     fetched DIRECT (<d>/index.mpd + Policy/Signature/Key-Pair-Id; measured
+//     MPD 200 61.8KB, init ftyp, chunks styp 1.7-2.3MB, Range 206). The real
+//     MPD shape (SegmentTimeline, 3×HEVC + per-lang AAC, no BaseURL) is now
+//     bridged (dashbridge Task 592). The lane activates the moment ANY real
+//     payload surfaces (alternation windows / upstream relaxation).
+//   Vespera/shegu — RELOCATED + SHIPPED (the working lane today; SHEGU_BASE).
+//   Vidbox — Tik decoy every try (prod 3/3 + sandbox + in-page Chromium).
+//   Amnesty — 404 no-stream per-title (catalog miss for the probed titles).
+//   Helios/Moscow/Silvia — resolve "ok", masters = static-ad bitrate trees
+//     (the Task-583 verdict refuses them, now with the Task 592 multi-segment
+//     probe so REAL varying trees — shegu's quiet 214 Kbps opener — pass).
+//   Theia — NotFoundError from both egresses (the /v1/session flow is NEW
+//     upstream; not replicated this task — the session POST shape is
+//     unmeasured beyond "bad_json", no guessed bodies per the only-add law).
+//   Chione — CF 502 weather (resolve alive in production debug windows).
+//   Aphrodite — gate[a] bootstrap 403 (turnstile) → unsigned fallback →
+//     decoy-guarded.
+//   play4u — NEW lane seen in the site session: {languages, qualities, url}
+//     97-byte pointer → schooling.cfd decoy for datacenter (NOT added).
 const MOSCOW_KEY_HEX = '55060a042823f51a94c296894a58a0db15f3baef807155140983083fa799ef47';
 const IT_BASE = 'https://it.hls.lol';
 const THEIA_BASE = 'https://lightspeed.hls.lol';
@@ -906,6 +941,30 @@ async function resolveAnimegg(anilist, episode, lang, fetcher, ctx) {
   };
 }
 
+// Task 592 — Vespera/shegu resolve (shape measured from the site's own player
+// session; see the SHEGU_BASE block for the full evidence trail).
+async function resolveShegu(id, type, season, episode, fetcher, ctx) {
+  const path = type === 'tv'
+    ? `/resolve/tv/${season || 1}/${episode || 1}/${id}`
+    : `/resolve/movie/${id}`;
+  const r = await ftext(`${SHEGU_BASE}${path}`, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'shegu' });
+  // 403/503/502 are REAL answers (header gate / weather / per-title miss) —
+  // returned as-is by ftext's law, mapped to an honest null here.
+  if (!r.ok || !r.data || r.data[0] !== '{') return null;
+  let j;
+  try { j = JSON.parse(r.data); } catch { return null; }
+  if (j?.found !== true || typeof j.url !== 'string' || !/^https?:\/\//.test(j.url)) return null;
+  try { if (new URL(j.url).hostname === 'atlantic.bz') return null; } catch { return null; }
+  return {
+    url: j.url,
+    server: 'Vespera',
+    // fileName is REAL upstream data ("Dune.Part.Two.2024.REPACK.2160p...")
+    // — kept for the log face only; the card quality comes from the MASTER's
+    // own ladder (the site transcodes 2160p sources to 1080-top ladders).
+    fileName: typeof j.fileName === 'string' ? j.fileName.slice(0, 120) : '',
+  };
+}
+
 // ─── Task 495: Chione + Lyra — DASH lanes through the addon's HLS bridge ───
 // Resolve shapes + the decoy law are documented in the header block above;
 // the manifests are parsed/validated/served by src/nuvio/dashbridge.cjs and
@@ -913,6 +972,22 @@ async function resolveAnimegg(anilist, episode, lang, fetcher, ctx) {
 // → per-language card, the SAME only-add-if-it-validates law as every lane.
 const CHIONE_BASE = 'https://dash.hls.lol';
 const MBOX_BASE = 'https://stream.hls.lol';
+// Task 592 — the Vespera lane (shegu) RELOCATED upstream: stream.hls.lol/shegu
+// answered 503 disabled at Task 494; live again 2026-11-18 at shegu.hls.lol
+// with a NEW shape captured from the site's own player session:
+//   movie: GET /resolve/movie/<tmdb>  → {found, tmdbId, type, title, fileName, url}
+//   tv:    GET /resolve/tv/<season>/<episode>/<tmdb>  (503 "unavailable" = the
+//          honest per-title miss, same class as Amnesty 404)
+// The token master (shegu.hls.lol/m/<tok>.m3u8) parses to a REAL ladder
+// (2592x1080 BANDWIDTH 3.4Mbps + ENG 5.1 AAC and EC3 audio groups — Dune 2
+// measured: child 200 with 961 real segments, init ftyp 783B, first chunk
+// moof 273KB, Range 206 — REAL BYTES from DATACENTER egress, the FIRST
+// Atlantic lane the anti-VPN wall does not hold). Header law measured:
+// UA+Origin+Referer alone → 403 forbidden; the FULL browser set (Accept,
+// Accept-Language, Sec-Fetch-*) → 200 8/8 — the scraper HEADERS already carry
+// it, and the /proxy's isAtlanticPayload set (hls.lol + totallyacdn.cc both
+// match) injects the same set at play time, so the wrapArtemis ship works.
+const SHEGU_BASE = 'https://shegu.hls.lol';
 // Per-server track cap (deadline law): original face first, then dubs, then
 // hardsub faces, each group quality-descending. Measured rosters: Iron Man
 // Chione 4 / GoT Chione 7 / Frieren Lyra 8 — the cap keeps the mpd+probe
@@ -1001,6 +1076,33 @@ async function resolveLyra(id, type, season, episode, fetcher, ctx) {
 // guarded parse (the decoy host law fires INSIDE parseDASH) → init+chunk
 // magic probe → plan stash → self-hosted master card. Runs INSIDE the
 // getStreams closures (needs wrapPlainProxy + the streams/seen sets).
+// Task 592 — pure + unit-pinned: unwrap an mbox/mpd track URL into the direct
+// CloudFront signed URL. q = b64url JSON {d, p, s, k, e}:
+//   d = the CDN resource prefix, p = the CloudFront Policy (b64), s = the
+//   Signature (CloudFront URL-safe alphabet, used AS-IS — measured),
+//   k = the Key-Pair-Id. Returns { mpdUrl, cfAuth, decoy, host }:
+//   mpdUrl = '<d>/index.mpd?<auth>' (the measured real-manifest location),
+//   decoy = true when the payload's d-host is NOT in the dash allowlist
+//   (schooling.cfd hm-decoy class) — the caller refuses before any fetch.
+function unwrapMboxPayload(url) {
+  const out = { mpdUrl: String(url || ''), cfAuth: '', decoy: false, host: '' };
+  let qj = null;
+  try {
+    const qRaw = new URL(out.mpdUrl).searchParams.get('q');
+    if (qRaw) {
+      let b64 = qRaw.replace(/-/g, '+').replace(/_/g, '/');
+      while (b64.length % 4) b64 += '=';
+      qj = JSON.parse(Buffer.from(b64, 'base64').toString('utf8'));
+    }
+  } catch { qj = null; }
+  if (!qj || typeof qj.d !== 'string' || !qj.p || !qj.s || !qj.k) return out; // not an unwrap-shape payload
+  try { out.host = new URL(qj.d).hostname.toLowerCase(); } catch { out.host = ''; }
+  if (!dash.dashHostAllowed(out.host)) { out.decoy = true; return out; }
+  out.cfAuth = `Policy=${encodeURIComponent(String(qj.p))}&Signature=${encodeURIComponent(String(qj.s))}&Key-Pair-Id=${encodeURIComponent(String(qj.k))}`;
+  out.mpdUrl = `${qj.d.replace(/\/+$/, '')}/index.mpd?${out.cfAuth}`;
+  return out;
+}
+
 async function buildDashLaneCards(serverName, tracks, subtitles, h) {
   const chosen = dashTrackPick(tracks);
   if (!chosen.length) return { cards: 0, decoy: false };
@@ -1011,11 +1113,26 @@ async function buildDashLaneCards(serverName, tracks, subtitles, h) {
     .map(s => ({ id: `${serverName.toLowerCase()}:${String(s.lang || s.label || '').slice(0, 24)}`, url: h.wrapPlainProxy(s.url), lang: String(s.lang || '').slice(0, 24) }));
   const verdicts = await Promise.all(chosen.map(async (t) => {
     try {
-      const r = await ftext(t.url, { headers: HEADERS, fetcher: h.fetcher, ctx: h.ctx, attempts: 1, tag: `${serverName.toLowerCase()}-mpd`, timeoutMs: 8000 });
+      // Task 592 — CloudFront unwrap (pure helper, unit-pinned): the wrapper
+      // (mbox/mpd) IP-gates datacenter egresses to the Tik decoy JSON, but
+      // the CDN itself is signature-gated ONLY (no IP condition in the
+      // measured policy) — fetching <d>/index.mpd DIRECTLY with the
+      // payload's own Policy/Signature/Key-Pair-Id works from our egress
+      // (verified end-to-end: MPD 200 61.8KB, init ftyp, chunks styp
+      // 1.7-2.3MB). Decoy payloads (schooling.cfd d-host) are refused
+      // BEFORE any fetch — the decoy law survives intact, the re-resolve
+      // logic still fires. Non-unwrap URLs (chione index.mpd) ride the
+      // original path unchanged.
+      const unwrapped = unwrapMboxPayload(String(t.url || ''));
+      const mpdUrl = unwrapped.mpdUrl;
+      const cfAuth = unwrapped.cfAuth;
+      if (unwrapped.decoy) return { t, plan: null, decoy: true };
+      const r = await ftext(mpdUrl, { headers: HEADERS, fetcher: h.fetcher, ctx: h.ctx, attempts: 1, tag: `${serverName.toLowerCase()}-mpd`, timeoutMs: 8000 });
       if (!r.ok || !r.data || r.data[0] !== '<') return { t, plan: null, decoy: false };
-      const parsed = dash.parseDASH(r.data, t.url);
+      const parsed = dash.parseDASH(r.data, mpdUrl);
       if (parsed.error === 'decoy-host') return { t, plan: null, decoy: true };
       if (!parsed.plan) return { t, plan: null, decoy: false };
+      if (cfAuth) parsed.plan.cfAuth = cfAuth; // init+segments authenticate (dashUpstreamUrl appends)
       const ok = await dash.probeDashStart(parsed.plan, parsed.plan.videoReps[0].id);
       if (!ok) return { t, plan: null, decoy: false };
       return { t, plan: parsed.plan, decoy: false };
@@ -1211,6 +1328,15 @@ async function probeSegmentInfo(url) {
 // vidbox 4K face 15.3 Mbps). A static ad cannot exceed ~400 Kbps and real
 // video never falls below it — the threshold has 4× margin on both sides.
 // total <= 0 (unknown Content-Range) → NOT splash (fail-open law).
+// Task 592 (owner: 'make Atlantic work — here is one of the streams playable'):
+// the first-segment-only probe FALSE-POSITIVED the new REAL shegu lane (its
+// real child opens at 214 Kbps — a quiet scene of the same 1080p HEVC ladder
+// whose master declares BANDWIDTH 3.4Mbps). The measured splash law is
+// UNIFORMITY (the ad tree is one static frame loop, seg #0 → #600 identical),
+// so the verdict now probes up to THREE spread segments (first / middle /
+// last) and classifies splash only when EVERY probed segment is sub-400 Kbps
+// with magic; ANY ≥400 Kbps segment is real content. Probe failures and
+// unknown totals stay fail-open (never refuse a real card on a blip).
 const SPLASH_KBPS = 400;
 function isSplashBitrate(totalBytes, durationSec) {
   const total = Number(totalBytes) || 0;
@@ -1219,31 +1345,59 @@ function isSplashBitrate(totalBytes, durationSec) {
   return (total * 8) / dur / 1000 < SPLASH_KBPS;
 }
 
-// Splash verdict for a fetched playlist body: parse the first EXTINF + the
-// first segment URL, probe it, classify. Fetcher/ctx unused for the probe
-// (probeSegmentInfo rides guardedProbeFetch like the magic probe always did).
+// Shared multi-segment splash classifier (Task 592): body → EXTINF+URL pairs,
+// probe first/middle/last, splash iff every probed segment is sub-splash.
+function collectSegmentPairs(body) {
+  const lines = String(body || '').split('\n');
+  const durs = [];
+  const segs = [];
+  for (const raw of lines) {
+    const t = raw.trim();
+    if (!t || t.startsWith('#')) {
+      const m = /^#EXTINF:\s*([\d.]+)/.exec(t);
+      if (m) durs.push(parseFloat(m[1]) || 0);
+      continue;
+    }
+    segs.push({ url: t, dur: durs.length ? durs[durs.length - 1] : 0 });
+  }
+  return segs;
+}
 async function childIsSplash(body, baseUrl, _fetcher, _ctx) {
   try {
-    const lines = String(body || '').split('\n');
-    let dur = 0;
-    let segUrl = '';
-    for (let i = 0; i < lines.length; i++) {
-      const t = lines[i].trim();
-      if (!t || t.startsWith('#')) {
-        if (!dur) { const m = /^#EXTINF:\s*([\d.]+)/.exec(t); if (m) dur = parseFloat(m[1]) || 0; }
-        continue;
+    const segs = collectSegmentPairs(body);
+    if (!segs.length) return false;
+    const picks = [0, Math.floor(segs.length / 2), segs.length - 1]
+      .filter((v, i, a) => a.indexOf(v) === i && segs[v] && segs[v].dur > 0);
+    const probeOne = async (idx) => {
+      let segUrl = segs[idx].url;
+      if (!/^https?:\/\//i.test(segUrl)) {
+        try { segUrl = new URL(segUrl, baseUrl || undefined).href; } catch { return null; }
       }
-      segUrl = t;
-      break;
-    }
-    if (!segUrl || dur <= 0) return false;
-    if (!/^https?:\/\//i.test(segUrl)) {
-      try { segUrl = new URL(segUrl, baseUrl || undefined).href; } catch { return false; }
-    }
-    if (isPlaceholderSegmentUrl(segUrl)) return false; // placeholder paths already gate elsewhere
-    const info = await probeSegmentInfo(segUrl);
-    if (!info.magic) return false;
-    return isSplashBitrate(info.total, dur);
+      if (isPlaceholderSegmentUrl(segUrl)) return null; // placeholder paths gate elsewhere
+      const info = await probeSegmentInfo(segUrl);
+      if (!info.magic) return null; // probe blip → fail-open (skip)
+      if (info.total <= 0 || segs[idx].dur <= 0) return null; // unknown → fail-open
+      return (info.total * 8) / segs[idx].dur / 1000;
+    };
+    // First segment decides the fast path: ≥400 Kbps = real content, done
+    // (one probe, the old latency). Sub-400 → the uniformity check: the
+    // remaining spread probes run IN PARALLEL (deadline law — serial probes
+    // pushed the shegu verdict to the deadline edge locally).
+    // Verdict = MEDIAN of the probed kbps (Task 592, distribution-measured):
+    // shegu's REAL tree runs median 3080 Kbps (99% ≥1000, one quiet 214
+    // opener) while the mixed ad class (silvia's route.transcode.cfd child,
+    // 2504 segs measured 37-265 Kbps with rare 1369 spikes) and the uniform
+    // Task-583 ad tree (96-107 Kbps #0→#600) both sit median-sub-400. Any-
+    // one-high-pass was measured too lenient (it shipped the mixed ad); the
+    // median keeps real varying trees and refuses both ad classes.
+    const first = await probeOne(picks[0]);
+    if (first === null) return false;
+    if (first >= SPLASH_KBPS) return false;
+    const rest = await Promise.all(picks.slice(1).map(probeOne));
+    const probed = [first, ...rest.filter(v => v !== null)].sort((a, b) => a - b);
+    if (!probed.length) return false;
+    const median = probed[Math.floor(probed.length / 2)];
+    return median < SPLASH_KBPS;
   } catch { return false; } // fail-open
 }
 
@@ -1261,10 +1415,12 @@ async function flatSegmentVerdict(flatBody, baseUrl) {
   if (!segUrl || isPlaceholderSegmentUrl(segUrl)) return { ok: false, why: 'placeholder-seg' };
   const info = await probeSegmentInfo(segUrl);
   if (!info || !info.magic) return { ok: false, why: 'magic' };
-  const durM = /#EXTINF:\s*([\d.]+)/.exec(body);
-  const dur = durM ? parseFloat(durM[1]) : 0;
-  if (isSplashBitrate(info.total, dur)) {
-    return { ok: false, why: 'splash', kbps: Math.round((info.total * 8) / dur / 1000) };
+  // Task 592: the content verdict rides the SAME multi-segment classifier as
+  // the variant-child path (uniformity law) — one splash law everywhere.
+  if (await childIsSplash(body, baseUrl)) {
+    const durM = /#EXTINF:\s*([\d.]+)/.exec(body);
+    const dur = durM ? parseFloat(durM[1]) : 0;
+    return { ok: false, why: 'splash', kbps: dur > 0 ? Math.round((info.total * 8) / dur / 1000) : undefined };
   }
   return { ok: true, why: 'ok' };
 }
@@ -1482,6 +1638,30 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       return { ...v, body: r.data, parsed: parseMaster(r.data), flatBody: r.data };
     })();
 
+    // — Task 592: Vespera/shegu — the RELOCATED lane (shegu.hls.lol, new
+    // path shape; see SHEGU_BASE). The ONLY Atlantic lane measured serving
+    // REAL bytes to datacenter egress today — same master-parse + validate
+    // contract as every other lane (the master's children ride totallyacdn.cc
+    // with the headers blob embedded in the URL; the wrapArtemis matcher
+    // covers both hosts and the proxy injects the full browser header set).
+    const sheguChain = (async () => {
+      const v = await resolveShegu(id, type, season, episode, fetcher, ctx);
+      if (!v) return null;
+      const r = await ftext(v.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'shegu-master' });
+      if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
+      stashValidatedBody(v.url, r.data);
+      const parsed = parseMaster(r.data);
+      const out = { ...v, body: r.data, parsed, flatBody: r.data };
+      // Task 592: the master-card child validation runs INSIDE the chain —
+      // the assembly is serial (artemis's splash probes ahead of it pushed
+      // shegu's verdict to +10.5s locally, the deadline edge); from t0 the
+      // chain lands inside the same race as every other lane.
+      if (parsed.variants.length > 0 && (parsed.separateAudio || !isMuxedVariants(parsed)) && parsed.variants[0].uri) {
+        out.topChildOk = await validatePlaylistChild(parsed.variants[0].uri, fetcher, ctx);
+      }
+      return out;
+    })();
+
     // — Task 495: Chione + Lyra — resolve AND bridge inside these early
     // chains (production-measured law: an assembly-phase build landed at
     // +10.56s on Render, a hair past the shared 10.5s deadline — from t0 the
@@ -1536,7 +1716,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       return { sub, dub };
     })();
 
-    const [artemisMaster, aphroditeMaster, vidboxMaster, amnestyMaster, moscowMaster, silviaMaster, theiaMaster, animegg, chioneRes, lyraRes] = await Promise.all([
+    const [artemisMaster, aphroditeMaster, vidboxMaster, amnestyMaster, moscowMaster, silviaMaster, theiaMaster, sheguMaster, animegg, chioneRes, lyraRes] = await Promise.all([
       withDeadline(heliosChain).then(v => timed('helios', v)),
       withDeadline(aphroditeChain).then(v => timed('aphrodite', v)),
       withDeadline(vidboxChain).then(v => timed('vidbox', v)),
@@ -1544,6 +1724,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       withDeadline(moscowChain).then(v => timed('moscow', v)),
       withDeadline(silviaChain).then(v => timed('silvia', v)),
       withDeadline(theiaChain).then(v => timed('theia', v)),
+      withDeadline(sheguChain).then(v => timed('shegu', v)),
       withDeadline(animeggChain).then(v => timed('animegg', v)),
       withDeadline(chioneChain).then(v => timed('chione', v)),
       withDeadline(lyraChain).then(v => timed('lyra', v)),
@@ -1771,6 +1952,47 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       }
     }
 
+    // — Task 592: Vespera/shegu — identical validation law to the other
+    // master lanes (master card when audio separates — the measured Dune 2
+    // tree carries TWO audio groups (AAC 2ch + EC3 5.1) so the master card
+    // ships and players pick quality+audio natively; per-variant cards when
+    // the children are muxed; flat branch with the shared verdict).
+    if (sheguMaster && sheguMaster.parsed) {
+      const { variants, audioTracks, separateAudio } = sheguMaster.parsed;
+      if (variants.length > 0) {
+        const maxH = variants[0].h;
+        const audioNote = audioTracks.length > 1
+          ? `, ${audioTracks.length} audio tracks (player audio menu)`
+          : (audioTracks.length === 1 ? ', 1 audio track' : '');
+        if (separateAudio || !isMuxedVariants(sheguMaster.parsed)) {
+          // Task 592: the chain pre-computed the verdict (early-build law);
+          // fall back to the assembly race only when it is missing.
+          const topChildOk = sheguMaster.topChildOk !== undefined
+            ? sheguMaster.topChildOk
+            : (variants[0].uri ? await withDeadline(validatePlaylistChild(variants[0].uri, fetcher, ctx)) : false);
+          console.log(`[Atlantic] shegu top-child validation: ${topChildOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+          if (topChildOk) {
+            push(sheguMaster.url, qualityLabel(maxH), `${sheguMaster.server} — Auto (up to ${qualityLabel(maxH)})${audioNote}`);
+          }
+        } else {
+          const perH = new Map();
+          for (const v of variants) { if (!perH.has(v.h) || perH.get(v.h).bw < v.bw) perH.set(v.h, v); }
+          const top = [...perH.values()].sort((a, b) => b.h - a.h).slice(0, 4);
+          const verdicts = await Promise.all(top.map(v => withDeadline(validatePlaylistChild(v.uri, fetcher, ctx))));
+          top.forEach((v, i) => {
+            if (verdicts[i]) push(v.uri, qualityLabel(v.h), `${sheguMaster.server} — ${qualityLabel(v.h)}`);
+          });
+        }
+      } else if (/#EXTINF/.test(sheguMaster.flatBody || sheguMaster.body || '')) {
+        const segV = await withDeadline(flatSegmentVerdict(sheguMaster.flatBody || sheguMaster.body || '', sheguMaster.url));
+        const segOk = !!segV?.ok;
+        console.log(`[Atlantic] shegu media-playlist validation: ${segOk ? 'ok' : `FAIL (${segV?.why || 'deadline'})`} +${Date.now() - t0}ms`);
+        if (segOk) {
+          push(sheguMaster.url, 'Auto', `${sheguMaster.server} — Auto`);
+        }
+      }
+    }
+
     // — Task 493: Amnesty — same validation law (catalog lane, often 404 =
     // not cataloged; a REAL answer, not an error). Muxed-per-variant ship,
     // master card when audio separates.
@@ -1878,4 +2100,6 @@ module.exports = { getStreams, gateReset, takeValidatedBody, treeHasPlaceholderS
   // Task 583: the splash-class content verdict faces — the play-time /proxy
   // gate reuses probeSegmentInfo + isSplashBitrate so ship-time and play-time
   // share ONE law (and the unit battery pins the threshold both sides).
-  probeSegmentInfo, isSplashBitrate, SPLASH_KBPS };
+  probeSegmentInfo, isSplashBitrate, SPLASH_KBPS,
+  // Task 592: the unwrap + splash-unit pure faces.
+  unwrapMboxPayload, collectSegmentPairs };
