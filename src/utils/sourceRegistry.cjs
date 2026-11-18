@@ -72,6 +72,12 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   // "registration trap", Task 167 dexter). animecube ships Dailymotion/Rumble
   // HLS masters that need the /proxy referer wrap.
   'katdrama', 'animecube',
+  // Task 595: movies4u RE-REGISTERED (the r19 dead-seed sweep pruned the
+  // stale 'movies4u' seed because no source carried the id then; the Task-595
+  // lane DOES — hubcloud.mov page cards + googleusercontent direct rows both
+  // ride NuvioExtractor → HubExtractor routing, the Task-167 registration
+  // trap class: without the seed the cards ship 0 on the wire).
+  'movies4u',
   'vixsrc', 'persianstremio', 'imdbplay', 'animotvslash',
   // r19 audit fix (P0 — the Task-167 registration trap, THREE more victims):
   // movieblast / moviesmod / rogmovies / vegamovies2 all emit
@@ -228,6 +234,12 @@ const SOURCE_ADDED_AT = {
   // drama/anime/movie site; the site's server grid (VidSync shards + FrameX
   // API) resolved server-side, playability measured to MPEG-TS bytes.
   kdramain: '2026-11-16T00:00:00Z',
+  // Task 595 (2026-11-19): movies4u.gp integration — WordPress dual-audio
+  // download site (movies / web series / TV / Hindi-dubbed anime / dramas),
+  // prints up to 2160p; fastdl direct rows resolved server-side, hubcloud
+  // page cards resolved at play time by HubExtractor (extractor-proven to
+  // R2/PixelDrain finals with real MKV bytes).
+  movies4u: '2026-11-19T00:00:00Z',
   // Task 455 (2026-11-04): nekowatch.xyz integration — anime aggregator over
   // the site's own signed /proxy/hls gateway (5 measured live servers).
   nekowatch: '2026-11-04T00:00:00Z',

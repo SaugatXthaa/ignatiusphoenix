@@ -189,7 +189,11 @@ try {
     // measured dead — Task-569/570 evidence trails). No source added.
     // Task 571 re-pin 79→80: 'kdramain' ADDED (k-drama.in — KatDrama's own
     // TMDB-keyed drama/anime/movie site; VidSync shards + FrameX API).
-    t('health: 80 sources (Task 571 kdramain added)', (health.sources || []).length === 80, (health.sources || []).length);
+    // Task 595 re-pin 80→81: 'movies4u' ADDED (movies4u.gp — WordPress
+    // dual-audio download site, prints up to 2160p; fastdl direct rows +
+    // hubcloud play-time hub rows via HubExtractor).
+    t('health: 81 sources (Task 595 movies4u added)', (health.sources || []).length === 81, (health.sources || []).length);
+    t('health: movies4u in boot roster (Task 595)', (health.sources || []).includes('movies4u'), 'roster');
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
     t('health: animesalt in boot roster (Task 446)', (health.sources || []).includes('animesalt'), 'roster');
     t('health: gotaku in boot roster (Task 448)', (health.sources || []).includes('gotaku'), 'roster');
@@ -200,10 +204,15 @@ try {
     const sj = await (await fetch(`${BASE}/sources.json`)).json();
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
-    t('/sources.json: 80 rows (Task 571 kdramain added)', arr.length === 80, arr.length);
+    // Task 595 re-pin 80→81: 'movies4u' ADDED (movies4u.gp dual-audio download site).
+    t('/sources.json: 81 rows (Task 595 movies4u added)', arr.length === 81, arr.length);
     const kdi = arr.find((s) => s.id === 'kdramain');
     t('/sources.json: kdramain row present (Task 571)', !!kdi, 'row');
     t('/sources.json: kdramain carries the Anime tag', kdi && (kdi.tags || []).includes('Anime'), JSON.stringify(kdi?.tags));
+    const m4u = arr.find((s) => s.id === 'movies4u');
+    t('/sources.json: movies4u row present (Task 595)', !!m4u, 'row');
+    t('/sources.json: movies4u carries the Dual Audio tag', m4u && (m4u.tags || []).includes('Dual Audio'), JSON.stringify(m4u?.tags));
+    t('/sources.json: movies4u label is domain-free (Task 575 law)', m4u && m4u.label === 'Movies4u', JSON.stringify(m4u?.label));
     t('/sources.json: kdramain carries the Drama tag', kdi && (kdi.tags || []).includes('Drama'), JSON.stringify(kdi?.tags));
     const anv = arr.find((s) => s.id === 'anivibe');
     t('/sources.json: anivibe row present (Task 565)', !!anv, 'row');

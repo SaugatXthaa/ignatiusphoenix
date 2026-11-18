@@ -77,6 +77,10 @@ const SOURCE_TAGS = {
   // the site's server grid (VidSync shard family + FrameX API, real audio
   // tracks + subtitle channels; 1080p measured, 4K via the FrameX rungs)
   'kdramain':       ['HLS', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Drama', 'Anime'],
+  // Task 595 — movies4u.gp: WordPress dual-audio download site (movies / web
+  // series / TV / Hindi-dubbed anime / multi-country dramas), prints up to
+  // 2160p; fastdl direct rows + hubcloud play-time hub rows (HubExtractor)
+  'movies4u':       ['4K', '1080p', 'Hindi', 'Dual Audio', 'Direct', 'Drama', 'Anime'],
   // Task 489 — Antarctica direct-file aggregator (pixeldrain 206-seekable
   // direct files; One Pace seed sub+dub, self-grown index, env R2 lanes)
   'antarctica':     ['Direct', '1080p', 'Anime', 'Subtitles', 'Dub', 'OnePace'],

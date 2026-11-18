@@ -283,6 +283,11 @@ import { AsianTV } from './AsianTV.js';
 //   server grid rides the VidSync shard family + the FrameX API (both
 //   server-resolvable, playability measured to MPEG-TS bytes; Task 571)
 import { KDramaIn } from './KDramaIn.js';
+// movies4u.gp — WordPress dual-audio download site (movies / web series / TV /
+//   Hindi-dubbed anime / multi-country dramas), prints up to 2160p (Task 595):
+//   fastdl direct rows resolved server-side, hubcloud page cards resolved at
+//   play time by HubExtractor (extractor-proven to R2/PixelDrain finals)
+import { Movies4U } from './Movies4U.js';
 // anisnatch — anisnatch.top anime hub (Task 120): encrypted-API RE (clean
 //   cipher byte-verified against the site's own bundle), ~20 servers per
 //   episode across sub/dub/soft-sub, direct HLS/TS with per-family Referer,
@@ -649,6 +654,12 @@ export const createSources = (fetcher) => {
     //   (vidzee WASM, pvrplay, kisskh, modiplay, zxcstream — all measured)
     //   ship nothing, never a dead card.
     new KDramaIn(fetcher),
+    // movies4u.gp — WordPress dual-audio download site, up to 2160p prints
+    //   (Task 595): WP-REST discovery + scored title matching; fastdl.beer
+    //   "G-Direct" rows resolve server-side to googleusercontent directs,
+    //   hubcloud.mov rows ride the play-time HubExtractor (R2/PixelDrain
+    //   finals measured with real MKV bytes); CF-dead hosters never ship.
+    new Movies4U(fetcher),
   ].filter(source => !disabledSources.includes(source.id));
 
   // Task 575 (user: "make sure never show domain names to sources selection
