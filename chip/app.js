@@ -2,7 +2,15 @@
 (() => {
 'use strict';
 const C = window.CATALOG;
-if (document.documentElement.dataset.v !== window.CHIP_V && window.chipBanner) window.chipBanner('This page loaded mismatched files from an update. Hard-refresh (Ctrl+Shift+R, or Cmd+Shift+R on Mac).');
+/* Task 601 (owner: "fix its showing this error banner in streams badge section, do check
+   and fix the error and remove the error banner"): the mismatched-files banner check is
+   REMOVED. It fired falsely for a week of devices: the hand-edited ?v= literals in the
+   entry HTML drifted from the asset content (catalog.js?v=55 carried CHIP_V 57), so
+   devices holding a 7-day-immutable catalog.js saw dataset.v !== window.CHIP_V and
+   flagged a mismatch that did not exist. Root cause fixed server-side (src/index.js
+   serves the entry documents with byte-hash ?v= busters — the configure.html Task-354
+   law), and per the owner's order the banner trigger itself is gone. Genuine script
+   crashes still surface through the index.html error listener banner. */
 const KEY = 'chip:v1';
 const STYLES = ['filled', 'bordered', 'filled and bordered'];
 /* Task 514 (owner: "create its own tabs for each of the section like in formatter section"):

@@ -1979,6 +1979,29 @@ async function fetchResilient(url, opts = {}, { attempts = 8, timeoutMs = 30000,
     }
   }
 }
+
+// ── Task 601 (owner: "fix this circled loading shows after our loading anime
+// animation, remove that circled loading screen before showing the logging box
+// and before showing configuration ui for fresh and new"): the boot-critical
+// /sources.json fetch used to START inside the App's mount-time effect — i.e.
+// only AFTER the boot-eyes choreography handed off — so the sources-registry
+// spinner always painted between the splash and the dashboard. The fetch now
+// starts at BUNDLE EXECUTION (parallel with the ~7.6s eyes choreography), and
+// the splash's removal is HELD until this promise settles (boot-eyes.js
+// holdUntil): the app mounts BEHIND the opaque splash, the registry gate's
+// spinner renders where nobody can see it, and the dashboard/logging box
+// appear the moment data is ready. The first effect run consumes THIS promise
+// (no duplicate network call); a retry tick (honest error card → Try again)
+// re-fetches fresh.
+let REGISTRY_FETCH_TICK0 = null;
+function startRegistryFetchTick0() {
+  if (!REGISTRY_FETCH_TICK0) {
+    REGISTRY_FETCH_TICK0 = fetchResilient("/sources.json", { cache: "no-store" }, { attempts: 4, timeoutMs: 20000 })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("registry"))));
+  }
+  return REGISTRY_FETCH_TICK0;
+}
+startRegistryFetchTick0();
 // ── Task 384 (user: "Fix the sync properly like before"): the sync TRANSPORT
 // layer for UNLIMITED templates. Task 383 removed every character cap and made
 // the honest boundary the COMPRESSED durable row (512KB gzip-9), but the
@@ -5742,8 +5765,16 @@ function App() {
     // source keys FROM the registry, so a save under an empty registry would
     // drop every explicit source_<id> off-key and the server's fail-open
     // default would silently re-enable sources the user had turned OFF.
-    fetchResilient("/sources.json", { cache: "no-store" }, { attempts: 4, timeoutMs: 20000 })
-      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("registry"))))
+    // Task 601: the FIRST run (tick 0) consumes the module-level prefetch
+    // startRegistryFetchTick0() — the same fetch started at bundle execution
+    // (parallel with the boot-eyes choreography, whose removal is held until
+    // it settles) — so no second network call fires and the spinner gate
+    // resolves behind the splash; a RETRY tick re-fetches fresh.
+    const registryFetch = (sourcesRetryTick === 0)
+      ? startRegistryFetchTick0()
+      : fetchResilient("/sources.json", { cache: "no-store" }, { attempts: 4, timeoutMs: 20000 })
+          .then((r) => (r.ok ? r.json() : Promise.reject(new Error("registry"))));
+    registryFetch
       .then((entries) => {
         if (cancelled) return;
         REGISTRY = (Array.isArray(entries) ? entries : []).map((s) => ({
@@ -13044,6 +13075,16 @@ function mountPhoenixApp() {
 }
 const bootEyes = typeof window !== "undefined" ? window.__bootEyes : null;
 if (bootEyes && typeof bootEyes.handoff === "function") {
+  // Task 601: HOLD the splash until the sources registry settles — the app
+  // mounts BEHIND the opaque splash on the normal 10.6s cap, the registry
+  // gate's spinner renders invisibly, and the splash lifts straight into the
+  // ready dashboard/logging box (never the circled loading screen the owner
+  // ordered removed). Settle semantics: a rejected registry (honest error
+  // card + Try again) lifts the hold too; the 20s/45s watchdog contract in
+  // configure.html still owns a dead server.
+  if (typeof bootEyes.holdUntil === "function") {
+    try { bootEyes.holdUntil(startRegistryFetchTick0().catch(() => {})); } catch { /* hold is best-effort */ }
+  }
   Promise.race([
     Promise.resolve(bootEyes.handoff()).catch(() => {}),
     new Promise((res) => setTimeout(res, 10600)),

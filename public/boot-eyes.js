@@ -465,17 +465,39 @@
   }
 
   // ── handoff: wait for the choreography → welcome reveal → splash gone ──
+  // Task 601: HOLD GATE — configure.js arms holdUntil(promise) before handoff.
+  // While the hold is pending the splash stays OPAQUE (never fades, never
+  // lifts): the app mounts BEHIND it and every internal loading state it
+  // paints (the sources-registry spinner gate) is invisible — the owner's
+  // "remove that circled loading screen before showing the logging box and
+  // before showing configuration ui" order. When the hold settles the splash
+  // fades straight into the ready UI (no spinner frame, no black frame). The
+  // hold RELEASES on rejection too (settle semantics) so an honest error can
+  // surface, and the 20s/45s watchdog contract in configure.html still
+  // governs a dead server (label at 20s, error box at 45s) — the splash can
+  // never hang forever. The choreography/reveal timings are untouched.
+  var holdPromise = null;
+  function holdGate(fn) {
+    if (!holdPromise) return fn();
+    holdPromise.then(fn, fn); // settle-release: errors lift the hold too
+  }
   function afterFade(delayMs, fadeMs) {
     return new Promise(function (res) {
       setTimeout(function () {
-        if (splash) {
-          splash.style.transition = "opacity " + fadeMs + "ms ease";
-          splash.style.opacity = "0";
-        }
-        setTimeout(function () {
-          if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
-          res();
-        }, fadeMs + 40);
+        // Task 601: the hold gates the FADE ITSELF (not just the removal) —
+        // the splash stays OPAQUE while the app boots behind it, then fades
+        // straight into the ready UI (never a spinner frame, never a black
+        // frame). Settle semantics: errors lift the hold too.
+        holdGate(function () {
+          if (splash) {
+            splash.style.transition = "opacity " + fadeMs + "ms ease";
+            splash.style.opacity = "0";
+          }
+          setTimeout(function () {
+            if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+            res();
+          }, fadeMs + 40);
+        });
       }, delayMs);
     });
   }
@@ -493,12 +515,19 @@
     // start+10.4s for an early handoff, but never sooner than handoff+2.4s
     // (which covers the natural reveal 1.4s + fade 0.3s + margin on a late
     // handoff, so the belt can never cut the reveal short).
+    // Task 601: the belt's REMOVAL rides the hold gate too — the loop stops
+    // on schedule (the eyes freeze) but the opaque splash only lifts when the
+    // armed hold settles, so a slow /sources.json behind a waking server can
+    // never expose its loading spinner; the 45s watchdog still owns a dead
+    // server (it renders the honest error box above this splash).
     var belt = new Promise(function (res) {
       var wait = Math.max(2400, startAt + BELT_MS - performance.now());
       setTimeout(function () {
         stopLoop();
-        if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
-        res();
+        holdGate(function () {
+          if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+          res();
+        });
       }, wait);
     });
     return Promise.race([p.catch(function () {}), belt]);
@@ -507,6 +536,14 @@
   window.__bootEyes = {
     handoff: handoff,
     stop: stopLoop,
+    // Task 601: arm the splash-removal hold (see holdGate above). configure.js
+    // calls this BEFORE handoff with the boot-critical data promise; a
+    // settled/rejected promise releases the hold immediately.
+    holdUntil: function (p) {
+      holdPromise = (p && typeof p.then === "function")
+        ? Promise.resolve(p).then(function () {}, function () {})
+        : null;
+    },
     // read-only diagnostics for verification walks (no app behavior)
     debug: function () {
       return { W: W, H: H, bitmap: canvas.width + "x" + canvas.height,
