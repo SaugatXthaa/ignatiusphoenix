@@ -288,6 +288,11 @@ import { KDramaIn } from './KDramaIn.js';
 //   fastdl direct rows resolved server-side, hubcloud page cards resolved at
 //   play time by HubExtractor (extractor-proven to R2/PixelDrain finals)
 import { Movies4U } from './Movies4U.js';
+// Task 596 — vidbolt.xyz multi-server HLS (orion + callisto multi-language
+// bridge + quantum), TMDB-native; real bytes verified per lane before the
+// code landed (src/nuvio/vidbolt.cjs header). Anime rides the same TMDB path
+// (Frieren S1E1 measured 8 language faces incl. sub/dub classes).
+import { VidBolt } from './VidBolt.js';
 // anisnatch — anisnatch.top anime hub (Task 120): encrypted-API RE (clean
 //   cipher byte-verified against the site's own bundle), ~20 servers per
 //   episode across sub/dub/soft-sub, direct HLS/TS with per-family Referer,
@@ -660,6 +665,7 @@ export const createSources = (fetcher) => {
     //   hubcloud.mov rows ride the play-time HubExtractor (R2/PixelDrain
     //   finals measured with real MKV bytes); CF-dead hosters never ship.
     new Movies4U(fetcher),
+    new VidBolt(fetcher),
   ].filter(source => !disabledSources.includes(source.id));
 
   // Task 575 (user: "make sure never show domain names to sources selection

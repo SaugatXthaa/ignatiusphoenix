@@ -192,7 +192,11 @@ try {
     // Task 595 re-pin 80→81: 'movies4u' ADDED (movies4u.gp — WordPress
     // dual-audio download site, prints up to 2160p; fastdl direct rows +
     // hubcloud play-time hub rows via HubExtractor).
-    t('health: 81 sources (Task 595 movies4u added)', (health.sources || []).length === 81, (health.sources || []).length);
+    // Task 596 re-pin 81→82: 'vidbolt' ADDED (vidbolt.xyz — multi-server HLS:
+    // orion direct + callisto multi-language DASH-bridge + quantum; real
+    // bytes verified per lane before the code landed).
+    t('health: 82 sources (Task 596 vidbolt added)', (health.sources || []).length === 82, (health.sources || []).length);
+    t('health: vidbolt in boot roster (Task 596)', (health.sources || []).includes('vidbolt'), 'roster');
     t('health: movies4u in boot roster (Task 595)', (health.sources || []).includes('movies4u'), 'roster');
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
     t('health: animesalt in boot roster (Task 446)', (health.sources || []).includes('animesalt'), 'roster');
@@ -205,7 +209,12 @@ try {
     const rows = sj.sources || sj;
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
     // Task 595 re-pin 80→81: 'movies4u' ADDED (movies4u.gp dual-audio download site).
-    t('/sources.json: 81 rows (Task 595 movies4u added)', arr.length === 81, arr.length);
+    // Task 596 re-pin 81→82: 'vidbolt' ADDED (vidbolt.xyz multi-server HLS).
+    t('/sources.json: 82 rows (Task 596 vidbolt added)', arr.length === 82, arr.length);
+    const vb = arr.find((s) => s.id === 'vidbolt');
+    t('/sources.json: vidbolt row present (Task 596)', !!vb, 'row');
+    t('/sources.json: vidbolt carries the Multi-Audio tag', vb && (vb.tags || []).includes('Multi-Audio'), JSON.stringify(vb?.tags));
+    t('/sources.json: vidbolt label is domain-free (Task 575 law)', vb && vb.label === 'VidBolt', JSON.stringify(vb?.label));
     const kdi = arr.find((s) => s.id === 'kdramain');
     t('/sources.json: kdramain row present (Task 571)', !!kdi, 'row');
     t('/sources.json: kdramain carries the Anime tag', kdi && (kdi.tags || []).includes('Anime'), JSON.stringify(kdi?.tags));

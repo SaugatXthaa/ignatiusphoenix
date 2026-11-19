@@ -297,15 +297,36 @@ function scoreCandidate(requestedTitle, requestedYear, postTitle, isTV, requeste
 }
 
 function pickBestPost(searchResults, info, isTV, requestedSeason) {
+  const posts = pickBestPosts(searchResults, info, isTV, requestedSeason, 1);
+  return posts[0] || null;
+}
+
+// Task 596 (owner: "make sure to get all streams from all the servers and
+// providers from those sources"): the site uploads the SAME title as several
+// posts — the {Hindi-English} dual-audio post AND the Multi-Audio regional
+// post (measured: Obsession matched "Dual Audio {Hindi-English}" while a
+// separate multi-audio post exists). One post per resolve = the language
+// variants on the other posts never surface (the "only 2-3 streams" class).
+// Return EVERY confident post (score ≥ 0.6, strict title law unchanged),
+// best-score first, capped so the 26s sweep stays bounded.
+function pickBestPosts(searchResults, info, isTV, requestedSeason, cap = 2) {
   const requestedYear = info.year ? parseInt(info.year, 10) : null;
-  let best = null;
-  let bestScore = 0;
-  for (const r of searchResults) {
+  const scored = [];
+  for (const r of searchResults || []) {
     const s = scoreCandidate(info.title, requestedYear, r.title, isTV, requestedSeason);
-    if (s > bestScore) { best = r; bestScore = s; }
+    if (s >= 0.6) scored.push({ r, s });
   }
-  if (best && bestScore >= 0.6) return best;
-  return null; // refuse: zero wrong-title streams beats one wrong stream
+  scored.sort((a, b) => b.s - a.s);
+  const out = [];
+  const seenTitles = new Set();
+  for (const { r, s } of scored) {
+    if (out.length >= cap) break;
+    const key = String(r.title || '').toLowerCase();
+    if (seenTitles.has(key)) continue;
+    seenTitles.add(key);
+    out.push(r);
+  }
+  return out;
 }
 
 // ─── TMDB info (same shape as the other lanes) ─────────────────────────────
@@ -621,37 +642,51 @@ async function getStreams(tmdbId, type, season, episode, opts) {
 
   const base = await getBase();
 
-  // 1. search (query ladder: full title → short title before the colon)
-  let picked = pickBestPost(await searchPosts(base, info.title), info, isTV, season);
-  if (!picked) {
+  // 1. search (query ladder: full title → short title before the colon).
+  //    Task 596: EVERY confident post resolves (the multi-audio posts live on
+  //    separate URLs — one-post-per-resolve was the missing-variants class).
+  let pickedPosts = pickBestPosts(await searchPosts(base, info.title), info, isTV, season);
+  if (!pickedPosts.length) {
     const shortTitle = info.title.split(/[:–—-]/)[0].trim();
     if (shortTitle && shortTitle.toLowerCase() !== info.title.toLowerCase()) {
-      picked = pickBestPost(await searchPosts(base, shortTitle), info, isTV, season);
-      if (picked) console.log(`[movies4u] Short-title fallback "${shortTitle}" matched`);
+      pickedPosts = pickBestPosts(await searchPosts(base, shortTitle), info, isTV, season);
+      if (pickedPosts.length) console.log(`[movies4u] Short-title fallback "${shortTitle}" matched`);
     }
   }
-  if (!picked) {
+  if (!pickedPosts.length) {
     console.log(`[movies4u] No confident match for "${info.title}" — refusing wrong-title post (${Date.now() - t0}ms)`);
     return [];
   }
-  console.log(`[movies4u] Matched post: ${picked.title.slice(0, 70)}`);
+  for (const p of pickedPosts) console.log(`[movies4u] Matched post: ${p.title.slice(0, 70)}`);
 
-  // 2. post page → mdrive prints
-  const postHtml = await fetchText(picked.url, { referer: base + '/' });
-  if (!postHtml) { console.log('[movies4u] post fetch failed'); return []; }
-  const { postTitle, items } = parsePostPage(postHtml);
-  if (!items.length) { console.log('[movies4u] no mdrive links on post — honest zero'); return []; }
-  const printable = items.filter((it) => !/batch|zip/i.test(it.anchor));
-  if (!printable.length) { console.log('[movies4u] only batch/zip packs on post — honest zero'); return []; }
+  // 2. post pages → mdrive prints (all matched posts, deduped by mdriveId)
+  const printable = [];
+  const postTitles = [];
+  const seenPostIds = new Set();
+  for (const post of pickedPosts) {
+    if (Date.now() > _sweepDeadline - 6000) break;
+    const postHtml = await fetchText(post.url, { referer: base + '/' });
+    if (!postHtml) { console.log('[movies4u] post fetch failed'); continue; }
+    const { postTitle, items } = parsePostPage(postHtml);
+    if (!items.length) { console.log('[movies4u] no mdrive links on post — honest zero'); continue; }
+    postTitles.push(postTitle);
+    for (const it of items) {
+      if (/batch|zip/i.test(it.anchor)) continue;
+      if (seenPostIds.has(it.mdriveId)) continue;
+      seenPostIds.add(it.mdriveId);
+      printable.push(it);
+    }
+  }
+  if (!printable.length) { console.log('[movies4u] only batch/zip packs on posts — honest zero'); return []; }
 
-  // 3. resolve the mdrive prints (bounded pool of 3, quality-ranked after)
+  // 3. resolve the mdrive prints (deadline-bounded; quality-ranked after)
   const prints = [];
   const seenIds = new Set();
   for (const it of printable) {
     if (Date.now() > _sweepDeadline - 4000) break;
     if (seenIds.has(it.mdriveId)) continue;
     seenIds.add(it.mdriveId);
-    const p = await fetchMdrivePrint(it.mdriveId, it.section, postTitle);
+    const p = await fetchMdrivePrint(it.mdriveId, it.section, postTitles[0] || '');
     if (p && p.height) prints.push(p);
   }
   if (!prints.length) { console.log(`[movies4u] no resolvable prints (${Date.now() - t0}ms)`); return []; }
@@ -672,7 +707,7 @@ async function getStreams(tmdbId, type, season, episode, opts) {
   }
   if (!selected.length) { console.log(`[movies4u] no print for S${season} — honest zero`); return []; }
 
-  // 5. per print → cards (highest quality first; the pool is 3-wide)
+  // 5. per print → cards (highest quality first; 3-wide resolution concurrency)
   selected.sort((a, b) => (QUALITY_RANK[a.height] ?? 99) - (QUALITY_RANK[b.height] ?? 99));
   const results = [];
   const wantEpisode = isTV && episode ? parseInt(episode, 10) : null;
@@ -722,23 +757,28 @@ async function getStreams(tmdbId, type, season, episode, opts) {
       height: p.height,
     });
 
-    // fastdl first — the direct-play rung (one upstream embed fetch, cached)
+    // Task 596: ship the DIRECT row AND the hub page card BOTH (owner:
+    // "get all streams from all the servers and providers"). fastdl resolves
+    // server-side to a googleusercontent direct (instant play); the hubcloud
+    // page card fans out to its own hosters at play time (FSL/PixelDrain
+    // finals, proven) — two independent delivery paths per print.
+    // vegadrive/gdflix stay fallback-only (only when neither row exists).
+    const fastDirect = [];
     for (const f of fast) {
       if (Date.now() > _sweepDeadline - 2500) break;
       const id = (f.url.match(/download=([A-Za-z0-9]+)/) || [])[1];
       if (!id) continue;
       const direct = await resolveFastdlDirect(f.url);
       if (direct) {
-        out.push({ ...baseFields(), url: direct, family: 'fastdl', label: 'G-Direct' });
+        fastDirect.push({ ...baseFields(), url: direct, family: 'fastdl', label: 'G-Direct' });
         break; // one direct row per print is enough (same file)
       }
     }
+    out.push(...fastDirect);
     // hubcloud — the play-time hub rung (proven: FSLv2/FSL/PixelDrain rows)
-    if (!out.length) {
-      for (const h of hub) {
-        out.push({ ...baseFields(), url: h.url, family: 'hubcloud', label: 'Hub-Cloud' });
-        break; // one hub card per print (the extractor fans its own servers)
-      }
+    for (const h of hub) {
+      out.push({ ...baseFields(), url: h.url, family: 'hubcloud', label: 'Hub-Cloud' });
+      break; // one hub card per print (the extractor fans its own servers)
     }
     // vegadrive — the pixeldrain fallback rung (2-hop chain, measured)
     if (!out.length) {

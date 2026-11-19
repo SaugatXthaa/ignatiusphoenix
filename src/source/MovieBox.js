@@ -176,64 +176,115 @@ export class MovieBox extends Source {
 
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
 
-    // Step 1: Search for the title
+    // Step 1: Search for the title — Task 596 (owner: "movies box only
+    // returns 2 3 streams where it has multi language streams"): the site
+    // carries MULTIPLE upload subjects for the same title (measured: three
+    // "Obsession (2026)" subjects — the main 1080p/480p subject + two more
+    // upload variants carrying the /bt/ + /onetamilmv/ language files the
+    // owner's reference shows). Resolve EVERY exact-title match (cap 3) and
+    // merge — dedupe by URL keeps the union honest.
     const subjectType = tmdbId.season ? 2 : 1; // 1=movie, 2=series
-    const item = await this.findItem(name, year, subjectType);
-    if (!item) return [];
+    const items = await this.findItems(name, year, subjectType);
+    if (!items.length) return [];
 
-    // Step 2: Get play URLs
+    // Step 2: Get play URLs per subject (merged, deduped)
     const se = tmdbId.season || 0;
     const ep = tmdbId.episode || 0;
+    const merged = [];
+    const seenUrls = new Set();
+    for (const item of items) {
+      const play = await this.fetchPlay(item, se, ep, title);
+      if (!play || !play.length) continue;
+      for (const r of play) {
+        const key = r.url.href;
+        if (seenUrls.has(key)) continue;
+        seenUrls.add(key);
+        merged.push(r);
+      }
+    }
+    return merged;
+  }
+
+  // Task 596: one subject → raw play payload {streams[], dash[], hls[]},
+  // with the Task-285 measured rescue path preserved (the /subject/play
+  // endpoint self-mints a fresh x-user identity when the Bearer is absent —
+  // adopt it so the next /subject/search starts live).
+  async fetchPlay(item, se, ep, title) {
+    const hasRows = (d) => !!(d && ((Array.isArray(d.streams) && d.streams.length) ||
+      (Array.isArray(d.dash) && d.dash.length) || (Array.isArray(d.hls) && d.hls.length)));
     const playData = await apiGet(
       `/subject/play?subjectId=${item.subjectId}&se=${se}&ep=${ep}&detailPath=${item.detailPath}&streamSignType=1`
     );
-
-    // Note: The /subject/play endpoint requires a Referer header
-    // We need to re-fetch with the correct Referer
-    if (!playData?.data?.streams?.length) {
-      // Retry with Referer. Task 285 measured: /subject/play accepts a missing
-      // or invalid Bearer (200 — the API self-mints a fresh x-user identity on
-      // the response), so never bail just because the token mint failed.
-      const jwt = await getJwt();
-      const { gotScraping } = await import('got-scraping');
-      let r;
-      try {
-        assertPublicProbeEntry(`${API_BASE}/subject/play?subjectId=${item.subjectId}&se=${se}&ep=${ep}&detailPath=${item.detailPath}&streamSignType=1`);
-        r = await gotScraping.get(
-          `${API_BASE}/subject/play?subjectId=${item.subjectId}&se=${se}&ep=${ep}&detailPath=${item.detailPath}&streamSignType=1`,
-          {
-            headers: {
-              'User-Agent': UA, 'Accept': 'application/json',
-              ...(jwt && { 'Authorization': `Bearer ${jwt}` }),
-              'Referer': `${SITE_BASE}/movies/${item.detailPath}`,
-            },
-            timeout: { request: 15000 }, throwHttpErrors: false,
-          }
-        );
-        assertPublicFinalHopUrl(r && r.url);
-      } catch (e) {
-        if (e?.code === 'EGRESS_PRIVATE') return []; // refusal → honest zero, never re-dial
-        throw e;
-      }
-      // Adopt the self-minted identity so the next /subject/search (which DOES
-      // validate: 400 "invalid token") starts with a live token.
-      if (!jwt) adoptXUser(r.headers);
-      if (r.statusCode !== 200) return [];
-      try {
-        const data = JSON.parse(r.body);
-        if (!data?.data?.streams?.length) return [];
-        return this.buildStreams(data.data.streams, title);
-      } catch { return []; }
+    if (hasRows(playData?.data)) {
+      return this.buildStreams(playData.data, title);
     }
-
-    return this.buildStreams(playData.data.streams, title);
+    // Retry with Referer. Task 285 measured: /subject/play accepts a missing
+    // or invalid Bearer (200 — the API self-mints a fresh x-user identity on
+    // the response), so never bail just because the token mint failed.
+    const jwt = await getJwt();
+    const { gotScraping } = await import('got-scraping');
+    let r;
+    try {
+      assertPublicProbeEntry(`${API_BASE}/subject/play?subjectId=${item.subjectId}&se=${se}&ep=${ep}&detailPath=${item.detailPath}&streamSignType=1`);
+      r = await gotScraping.get(
+        `${API_BASE}/subject/play?subjectId=${item.subjectId}&se=${se}&ep=${ep}&detailPath=${item.detailPath}&streamSignType=1`,
+        {
+          headers: {
+            'User-Agent': UA, 'Accept': 'application/json',
+            ...(jwt && { 'Authorization': `Bearer ${jwt}` }),
+            'Referer': `${SITE_BASE}/movies/${item.detailPath}`,
+          },
+          timeout: { request: 15000 }, throwHttpErrors: false,
+        }
+      );
+      assertPublicFinalHopUrl(r && r.url);
+    } catch (e) {
+      if (e?.code === 'EGRESS_PRIVATE') return []; // refusal → honest zero, never re-dial
+      throw e;
+    }
+    // Adopt the self-minted identity so the next /subject/search (which DOES
+    // validate: 400 "invalid token") starts with a live token.
+    if (!jwt) adoptXUser(r.headers);
+    if (r.statusCode !== 200) return [];
+    try {
+      const data = JSON.parse(r.body);
+      if (!hasRows(data?.data)) return [];
+      return this.buildStreams(data.data, title);
+    } catch { return []; }
   }
 
-  buildStreams(streams, title) {
+  // Task 596: the play payload carries THREE stream families — the old wire
+  // read only `streams[]`:
+  //   streams[] — progressive MP4 rows (bcdnxw.hakunaymatata.com, Referer
+  //     gate is Referer-only from datacenter: 429 headerless / 206 with
+  //     Referer, Task 285/176 measured).
+  //   dash[]    — DASH manifests on sbcdnw.hakunaymatata.com (the owner's own
+  //     reference URL: 1732378050823619144_0_0_1080_h265_405/index_web.mpd =
+  //     the 1080p HEVC subject-side DASH row). sbcdnw 403s even a Referer
+  //     fetch from a DATACENTER IP (measured 2026-11-19) — a /proxy wrap is
+  //     guaranteed-dead, so the card ships DIRECT with requestHeaders and the
+  //     player's residential IP makes the request (the Task-49 peraspera
+  //     precedent; the owner's own device plays this exact URL).
+  //   hls[]     — HLS manifests (measured empty for the probed titles; mapped
+  //     for completeness when upstream serves them).
+  // audioTracks stamps come from the row's own fields only (codecName/languages
+  // when present) — nothing invented; the title face carries the raw tokens.
+  buildStreams(data, subjectTitle) {
     const results = [];
     const seenUrls = new Set();
 
-    for (const s of streams) {
+    const rows = [];
+    for (const s of (Array.isArray(data.streams) ? data.streams : [])) {
+      rows.push({ ...s, _family: 'mp4' });
+    }
+    for (const s of (Array.isArray(data.dash) ? data.dash : [])) {
+      rows.push({ ...s, _family: 'dash' });
+    }
+    for (const s of (Array.isArray(data.hls) ? data.hls : [])) {
+      rows.push({ ...s, _family: 'hls' });
+    }
+
+    for (const s of rows) {
       if (!s.url || s.vipLocked) continue;
       if (seenUrls.has(s.url)) continue;
       seenUrls.add(s.url);
@@ -242,21 +293,29 @@ export class MovieBox extends Source {
       try { parsed = new URL(s.url); } catch { continue; }
 
       const height = parseInt(s.resolutions) || undefined;
+      const family = s._family || 'mp4';
+      const isDash = family === 'dash' || /\.mpd(?:[?#]|$)/i.test(parsed.pathname);
+      const isHls = family === 'hls' || parsed.pathname.includes('.m3u8');
 
-      // hakunaymatata.com CDN returns 429 (Too Many Requests) when accessed
-      // without a Referer. Route through /proxy with movie-box.co Referer to
-      // avoid the rate limit.
+      // hakunaymatata.com CDN rows want the site Referer (Task 285: plain GET
+      // → 429 HTML, GET + Referer movie-box.co → 206 video/mp4 — same
+      // datacenter egress). Direct cards carry requestHeaders → the app sends
+      // them (Android); iOS rides the DirectStream extractor's headerless
+      // attempt and the CDN's soft 429 window (honest best, no /proxy — the
+      // proxy's datacenter fetch adds nothing for a Referer-gated CDN).
       const requestHeaders = parsed.hostname.endsWith('.hakunaymatata.com')
         ? { Referer: 'https://movie-box.co/' }
         : undefined;
 
+      const face = isDash ? 'DASH' : isHls ? 'HLS' : 'MP4';
       results.push({
         url: parsed,
-        format: Format.mp4,
+        format: isHls ? Format.hls : (isDash ? Format.unknown : Format.mp4),
         ...(requestHeaders && { requestHeaders }),
+        ...(isDash && { notWebReady: true }),
         meta: {
           countryCodes: [CountryCode.multi],
-          title: `${title} (${s.resolutions}p)`,
+          title: `${subjectTitle} (${s.resolutions ? `${s.resolutions}p ` : ''}${face})`,
           sourceId: this.id,
           sourceLabel: this.label,
           ...(height && { height }),
@@ -269,47 +328,58 @@ export class MovieBox extends Source {
 
   // Search MovieBox by name and return the best matching item
   async findItem(name, year, subjectType) {
+    const items = await this.findItems(name, year, subjectType, 1);
+    return items[0] || null;
+  }
+
+  // Task 596: multi-subject search — every subject whose normalized title
+  // matches exactly (the site uploads language/quality variants as separate
+  // subjects; the owner's reference carries files from THREE of them).
+  // Strict equality (no substring class — wrong-title streams beat none, the
+  // Task-143 law), year ±1 (upload dates drift), same subjectType, cap 3.
+  async findItems(name, year, subjectType, cap = 3) {
     const nameNorm = normalize(name);
+    if (!nameNorm) return [];
     const queries = [
       name,
       name.normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
       name.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim(),
     ].filter((q, i, arr) => q && arr.indexOf(q) === i);
 
+    const out = [];
+    const seenIds = new Set();
     for (const query of queries) {
       const data = await apiPost('/subject/search', {
         keyword: query, page: 1, perPage: 20, subjectType,
       });
       if (!data?.data?.items?.length) continue;
 
-      let best = null;
-      let bestScore = 0;
+      const scored = [];
       for (const item of data.data.items) {
         if (item.subjectType !== subjectType) continue;
+        if (seenIds.has(item.subjectId)) continue;
         const itemNorm = normalize(item.title);
-        if (!itemNorm) continue;
+        if (!itemNorm || itemNorm !== nameNorm) continue;
 
-        let score = 0;
-        if (itemNorm === nameNorm) score = 100;
-        else if (itemNorm.includes(nameNorm) || nameNorm.includes(itemNorm)) {
-          score = Math.min(itemNorm.length, nameNorm.length) / Math.max(itemNorm.length, nameNorm.length) * 90;
-        }
-
-        // Year bonus — helps distinguish remakes/sequels
-        if (score > 0 && year && item.releaseDate) {
+        let score = 100;
+        // Year proximity — helps distinguish remakes/sequels; ±1 drift OK
+        if (year && item.releaseDate) {
           const itemYear = parseInt(item.releaseDate.slice(0, 4));
-          if (itemYear === year) score += 10;
+          if (Math.abs(itemYear - year) <= 1) score += 10;
+          else score -= 40;
         }
-
-        if (score > bestScore) {
-          bestScore = score;
-          best = item;
-        }
+        scored.push({ item, score });
       }
-
-      if (best && bestScore >= 60) return best;
+      scored.sort((a, b) => b.score - a.score);
+      for (const { item, score } of scored) {
+        if (out.length >= cap) break;
+        if (score < 70) continue;
+        seenIds.add(item.subjectId);
+        out.push(item);
+      }
+      if (out.length >= cap) break;
     }
 
-    return null;
+    return out;
   }
 }

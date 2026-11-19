@@ -35,7 +35,7 @@ t('primary base is movies4u.gp (the measured working domain)', scraper.includes(
 t('discovery rides WP REST search (measured 200)', scraper.includes('/wp-json/wp/v2/search'), 'wp-json');
 t('classic /?s= HTML fallback present', scraper.includes("`${base}/?s="), 'html search');
 t('tracker candidate guarded (egress policy on tracker values)', scraper.includes('assertPublicDns'), 'guard');
-t('refuses wrong-title posts (score >= 0.6 gate)', scraper.includes('if (best && bestScore >= 0.6) return best;'), 'pick');
+t('refuses wrong-title posts (score >= 0.6 gate; Task 596 moved it into pickBestPosts)', scraper.includes('if (s >= 0.6) scored.push({ r, s });'), 'pick');
 t('batch/zip anchors skipped (archives, not streams)', scraper.includes('/batch|zip/i'), 'skip');
 t('hubcloud cards ship (play-time HubExtractor family)', scraper.includes("'hubcloud'"), 'hub');
 t('fastdl server-side resolve (measured gdrive contract)', scraper.includes('resolveFastdlDirect'), 'fastdl');

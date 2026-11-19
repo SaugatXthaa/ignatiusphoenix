@@ -286,6 +286,26 @@ const MOSCOW_KEY_HEX = '55060a042823f51a94c296894a58a0db15f3baef807155140983083f
 const IT_BASE = 'https://it.hls.lol';
 const THEIA_BASE = 'https://lightspeed.hls.lol';
 const ANIME_BASE = 'https://anime.hls.lol';
+// Task 596 (owner: "our Atlantic source streams is still not playing its stuck
+// on loading while other addons streams is playing instantly") — the CURRENT
+// bundle (index-DDae07iR.js, pulled 2026-11-19) added a NEW embed service lane:
+//   GET https://pal.hls.lol/fs/embed?title=<t>&year=<y>&type=movie|tv
+//       [&seasonId=<s>&episodeId=<e>]
+//     → {found:true, id, title, year, page, embeds:[{name,url}]}
+//   FileSuN (embedsun.cc/embed-*.html?sub.info=…) is the embed family the
+//   bundle's own master.m3u8 regex targets. MEASURED END-TO-END from BOTH
+//   egresses: embed page 200 (91KB) carries the prx-NN.vmget/vmpx.online hls2
+//   master URL inline → master 200 #EXTM3U (1620x1080 SDR ladder measured;
+//   the ?t=&s=&e=&asn=… signature is NOT ASN-enforced — the SAME URL 200s
+//   from the Render egress via /debug/rawfetch) → child 200 headerless →
+//   segment 206 REAL TS magic (47 40 00 10). The subdrc sub.info JSON
+//   measured EMPTY for the probed titles — not fetched (the universal
+//   subtitle engine covers cards); VOE/Dood embeds are JS-attested pages —
+//   unmeasured server-side, never shipped blind (only-add-if-it-works law).
+//   The vmget/vmpx hosts match NO wrapArtemis pattern → push() ships them
+//   DIRECT (headerless-playable, player-IP delivery — the anti-VPN wall
+//   never touches this lane).
+const PAL_FS_BASE = 'https://pal.hls.lol';
 // Legacy Task 86 key kept for old-payload windows (ns_ prefix).
 const NESTEROV_KEY_HEX = 'e4b8a1d6f2c9037b5a8e4d1c6f9b2085a7c3e9f6d1b4a8c2e5f7a0d3b6c9e2f5';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -1503,6 +1523,34 @@ async function getTmdbMeta(tmdbId, mediaType, fetcher, ctx) {
 // Returns nuvio stream objects for buildStreamResults. Cards carry NO
 // subtitles field — StreamResolver merges the unified granite+natsuki set
 // (the SAME providers the site uses) into every source's cards.
+// Task 596 — the pal.hls.lol Fs embed service (title+year search; the site
+// logs "server: asking pal.hls.lol for the embed"). Returns master-URL
+// candidates in the same shape the other lane resolvers hand their chains.
+// TV rides seasonId/episodeId params (the bundle's own query build).
+async function resolveFsEmbed(type, season, episode, title, year, fetcher, ctx) {
+  const t = String(title || '').trim();
+  const y = String(year || '').trim();
+  if (!t || !y) return [];
+  const qs = new URLSearchParams({ title: t, year: y, type });
+  if (type === 'tv') {
+    qs.set('seasonId', String(season || 1));
+    qs.set('episodeId', String(episode || 1));
+  }
+  const r = await ftext(`${PAL_FS_BASE}/fs/embed?${qs.toString()}`, { headers: HEADERS, fetcher, ctx, attempts: 1, timeoutMs: RESOLVE_TIMEOUT_MS, tag: 'fs-embed' });
+  if (!r.ok || !r.data) return [];
+  let j = null;
+  try { j = JSON.parse(r.data); } catch { return []; }
+  if (!j || j.found !== true || !Array.isArray(j.embeds)) return [];
+  // FileSuN only — the measured family (VOE/Dood are JS-attested; blind
+  // shipping is against the Task-60 law).
+  const fs = j.embeds.find(e => e && /embedsun\.cc/i.test(String(e.url || '')));
+  if (!fs) return [];
+  const page = await ftext(String(fs.url), { headers: HEADERS, fetcher, ctx, attempts: 1, timeoutMs: RESOLVE_TIMEOUT_MS, tag: 'fs-page' });
+  if (!page.ok || !page.data) return [];
+  const masters = [...page.data.matchAll(/https?:\/\/[^'"\s\\]+master\.m3u8[^'"\s\\]*/g)].map(m => m[0]);
+  return [...new Set(masters)].slice(0, 2).map(u => ({ server: 'Fs', url: u }));
+}
+
 async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
   try {
     const type = mediaType === 'tv' ? 'tv' : 'movie';
@@ -1695,6 +1743,45 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       return b;
     })();
 
+    // — Task 596: Fs (pal.hls.lol embed service) — title+year lane, the only
+    // current-bundle lane measured serving REAL bytes to datacenter egress
+    // today. Same master-parse + validate contract as every other chain.
+    // Task 592 early-build law: the child validations run INSIDE the chain
+    // from t0 (the assembly-phase probes of the failing ad-tree lanes eat the
+    // shared deadline — measured first run: the fs block expired behind
+    // artemis/silvia verdicts with zero cards).
+    const fsChain = (async () => {
+      const candidates = await resolveFsEmbed(type, season, episode, String(preloaded?.title || ''), String(preloaded?.year || ''), fetcher, ctx);
+      for (const a of candidates) {
+        const r = await ftext(a.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'fs-master' });
+        if (r.ok && r.data.startsWith('#EXTM3U')) {
+          stashValidatedBody(a.url, r.data);
+          const parsed = parseMaster(r.data);
+          const out = { ...a, body: r.data, parsed, flatBody: r.data };
+          if (parsed.variants.length > 0) {
+            if (parsed.separateAudio || !isMuxedVariants(parsed)) {
+              out.topChildOk = parsed.variants[0].uri ? await validatePlaylistChild(parsed.variants[0].uri, fetcher, ctx) : false;
+            } else {
+              const perH = new Map();
+              for (const v of parsed.variants) { if (!perH.has(v.h) || perH.get(v.h).bw < v.bw) perH.set(v.h, v); }
+              const top = [...perH.values()].sort((x, y) => y.h - x.h).slice(0, 4);
+              out.variantVerdicts = top.map(v => ({ v, ok: false }));
+              const verdicts = await Promise.all(top.map(v => validatePlaylistChild(v.uri, fetcher, ctx)));
+              out.variantVerdicts = top.map((v, i) => ({ v, ok: !!verdicts[i] }));
+            }
+            console.log(`[Atlantic] fs chain verdicts: ${out.topChildOk !== undefined ? `master ${out.topChildOk ? 'ok' : 'FAIL'}` : (out.variantVerdicts || []).filter(x => x.ok).length + '/' + (out.variantVerdicts || []).length + ' variants ok'}`);
+          } else if (/#EXTINF/.test(r.data)) {
+            const segV = await flatSegmentVerdict(r.data, a.url);
+            out.flatOk = !!segV?.ok;
+          }
+          return out;
+        }
+        console.log(`[Atlantic] fs master failed (${r ? r.status : 'no-response'}) — trying next embed`);
+      }
+      if (candidates.length > 0) console.log(`[Atlantic] fs: all ${candidates.length} embeds failed master validation — dropping`);
+      return null;
+    })();
+
     // — Task 494: AnimeGG sub/dub — guarded AniList mapping first (fail-open),
     // then both audio faces resolved in parallel; payloads validate by magic
     // probe before any card ships.
@@ -1716,7 +1803,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       return { sub, dub };
     })();
 
-    const [artemisMaster, aphroditeMaster, vidboxMaster, amnestyMaster, moscowMaster, silviaMaster, theiaMaster, sheguMaster, animegg, chioneRes, lyraRes] = await Promise.all([
+    const [artemisMaster, aphroditeMaster, vidboxMaster, amnestyMaster, moscowMaster, silviaMaster, theiaMaster, sheguMaster, fsMaster, animegg, chioneRes, lyraRes] = await Promise.all([
       withDeadline(heliosChain).then(v => timed('helios', v)),
       withDeadline(aphroditeChain).then(v => timed('aphrodite', v)),
       withDeadline(vidboxChain).then(v => timed('vidbox', v)),
@@ -1725,6 +1812,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       withDeadline(silviaChain).then(v => timed('silvia', v)),
       withDeadline(theiaChain).then(v => timed('theia', v)),
       withDeadline(sheguChain).then(v => timed('shegu', v)),
+      withDeadline(fsChain).then(v => timed('fs', v)),
       withDeadline(animeggChain).then(v => timed('animegg', v)),
       withDeadline(chioneChain).then(v => timed('chione', v)),
       withDeadline(lyraChain).then(v => timed('lyra', v)),
@@ -1989,6 +2077,51 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
         console.log(`[Atlantic] shegu media-playlist validation: ${segOk ? 'ok' : `FAIL (${segV?.why || 'deadline'})`} +${Date.now() - t0}ms`);
         if (segOk) {
           push(sheguMaster.url, 'Auto', `${sheguMaster.server} — Auto`);
+        }
+      }
+    }
+
+    // — Task 596: Fs (pal.hls.lol) — identical validation law to the other
+    // master lanes, with the Task-592 early-build law: the child verdicts
+    // pre-computed INSIDE the chain (assembly only pushes — zero probe time
+    // after the Promise.all). The vmget/vmpx delivery hosts match NO
+    // wrapArtemis pattern → push() ships DIRECT; master/child/segment
+    // measured headerless 200/200/206 real TS from datacenter AND Render.
+    if (fsMaster && fsMaster.parsed) {
+      const { variants, audioTracks } = fsMaster.parsed;
+      if (variants.length > 0) {
+        const maxH = variants[0].h;
+        const audioNote = audioTracks.length > 1
+          ? `, ${audioTracks.length} audio tracks (player audio menu)`
+          : (audioTracks.length === 1 ? ', 1 audio track' : '');
+        if (fsMaster.separateAudio || !isMuxedVariants(fsMaster.parsed)) {
+          const topChildOk = fsMaster.topChildOk !== undefined
+            ? fsMaster.topChildOk
+            : (variants[0].uri ? await withDeadline(validatePlaylistChild(variants[0].uri, fetcher, ctx)) : false);
+          console.log(`[Atlantic] fs top-child validation: ${topChildOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+          if (topChildOk) {
+            push(fsMaster.url, qualityLabel(maxH), `${fsMaster.server} — Auto (up to ${qualityLabel(maxH)})${audioNote}`);
+          }
+        } else if (Array.isArray(fsMaster.variantVerdicts)) {
+          fsMaster.variantVerdicts.forEach(({ v, ok }) => {
+            if (ok) push(v.uri, qualityLabel(v.h), `${fsMaster.server} — ${qualityLabel(v.h)}`);
+          });
+        } else {
+          const perH = new Map();
+          for (const v of variants) { if (!perH.has(v.h) || perH.get(v.h).bw < v.bw) perH.set(v.h, v); }
+          const top = [...perH.values()].sort((a, b) => b.h - a.h).slice(0, 4);
+          const verdicts = await Promise.all(top.map(v => withDeadline(validatePlaylistChild(v.uri, fetcher, ctx))));
+          top.forEach((v, i) => {
+            if (verdicts[i]) push(v.uri, qualityLabel(v.h), `${fsMaster.server} — ${qualityLabel(v.h)}`);
+          });
+        }
+      } else if (/#EXTINF/.test(fsMaster.flatBody || fsMaster.body || '')) {
+        const segOk = fsMaster.flatOk !== undefined
+          ? fsMaster.flatOk
+          : !!(await withDeadline(flatSegmentVerdict(fsMaster.flatBody || fsMaster.body || '', fsMaster.url)))?.ok;
+        console.log(`[Atlantic] fs media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
+        if (segOk) {
+          push(fsMaster.url, 'Auto', `${fsMaster.server} — Auto`);
         }
       }
     }

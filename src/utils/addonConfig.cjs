@@ -81,6 +81,9 @@ const SOURCE_TAGS = {
   // series / TV / Hindi-dubbed anime / multi-country dramas), prints up to
   // 2160p; fastdl direct rows + hubcloud play-time hub rows (HubExtractor)
   'movies4u':       ['4K', '1080p', 'Hindi', 'Dual Audio', 'Direct', 'Drama', 'Anime'],
+  // Task 596 — vidbolt.xyz: multi-server HLS (orion 1080p + callisto
+  // multi-language DASH-bridge + quantum), native subs, anime via TMDB ids
+  'vidbolt':        ['HLS', '1080p', 'Multi-Audio', 'Subtitles', 'Anime', 'Fast'],
   // Task 489 — Antarctica direct-file aggregator (pixeldrain 206-seekable
   // direct files; One Pace seed sub+dub, self-grown index, env R2 lanes)
   'antarctica':     ['Direct', '1080p', 'Anime', 'Subtitles', 'Dub', 'OnePace'],
