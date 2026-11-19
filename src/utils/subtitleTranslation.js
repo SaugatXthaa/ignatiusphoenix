@@ -1131,9 +1131,45 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
   // jobs pass neither option and keep the shipped 3-attempt/90s behavior.
   const laneTimeoutMs = Number(opts.timeoutMs) || 90_000;
   const laneAttempts = Math.max(1, Math.min(3, Number(opts.attempts) || 3));
+  // Task 599 (measured on prod): the owner's free-tier Gemini key runs the
+  // whole-file job at full batch cadence and hits "HTTP 429: Generate content
+  // requests per minute limit exceeded" — 3 attempts (4s/8s spacing) burn
+  // inside ONE saturated rolling window and the job errors, so the keyed
+  // lane never delivers a single subtitle. FIX: REACTIVE RPM LIMITER — the
+  // first 429 on a provider ARMS a client-side rolling window for that
+  // provider (≤10 calls per 60s, the free-tier wall measured on prod); while
+  // armed, a call that would exceed the window waits for the oldest call to
+  // age out (≤60s once — the burst must drain) and later calls space out to
+  // stay under the wall. Users whose keys are NOT per-minute limited never
+  // see the marker — full speed, byte-identical behavior. A 1,578-cue job
+  // lands in ~4-5 min (inside the 12-min stale-sweep window); the shared
+  // per-provider history means both workers count against ONE window.
+  const pace429 = new Map();      // provider id → epoch ms of the last 429
+  const rpmCalls = new Map();     // provider id → rolling call history while armed
+  const RPM_WINDOW_MS = 60_000;
+  const RPM_MAX_CALLS = 10;
+  const RPM_ARM_HOLD_MS = 150_000;
   const runBatch = async (batch, prov) => {
     let lastErr = null;
     for (let attempt = 0; attempt < laneAttempts; attempt++) {
+      // Task 599: the reactive rolling-window gate — armed ONLY by a measured
+      // 429 on THIS provider; a no-marker provider passes straight through.
+      // The call history records EVERY call (armed or not) so the moment the
+      // limiter arms it sees the TRUE recent window (the full-speed burst
+      // that caused the 429) and waits for it to drain instead of racing a
+      // wall it cannot count.
+      {
+        const hist = rpmCalls.get(prov.id) || [];
+        const now2 = Date.now();
+        while (hist.length && now2 - hist[0] > RPM_WINDOW_MS) hist.shift();
+        const armed = now2 - (pace429.get(prov.id) || 0) < RPM_ARM_HOLD_MS;
+        if (armed && hist.length >= RPM_MAX_CALLS) {
+          const waitMs = hist[0] + RPM_WINDOW_MS - now2 + 250;
+          if (waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+        }
+        hist.push(Date.now());
+        rpmCalls.set(prov.id, hist);
+      }
       try {
         if (prov.id === 'deepl' || prov.id === 'googletranslate' || prov.id === 'subtitlecat') {
           // Aligned-API providers: ids ride through the adapter and the
@@ -1160,7 +1196,11 @@ export async function translateCues(fetcher, ctx, cues, opts = {}) {
         // same throttle window and failed batches the next window would
         // have served (the owner's "again 429" reports). 4s/8s gives the
         // window a chance to clear; non-429 verdicts keep the snappy path.
+        // Task 599: a 429 ALSO arms the reactive rolling-window limiter
+        // (above) so the remaining batches of this job run under the
+        // provider's per-minute wall instead of failing the whole file.
         const throttled = /429/.test(String(e?.message || e));
+        if (throttled) pace429.set(prov.id, Date.now());
         if (attempt < laneAttempts - 1) await new Promise((r) => setTimeout(r, (throttled ? 4000 : 1200) * (attempt + 1)));
       }
     }
