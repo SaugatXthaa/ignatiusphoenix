@@ -220,6 +220,14 @@ const SUB_LANGUAGES_BASE = [
 ];
 
 const SUB_LANG_BASE_BY_CODE = Object.fromEntries(SUB_LANGUAGES_BASE.map((l) => [l.code, l]));
+
+// Task 599 (owner: "if not set or configured for subtitles languages, then
+// return all the available subtitles languages it has"): an install that
+// carries NO subtitle-language selection anywhere searches the WHOLE stocked
+// table (the 81 base languages every provider answers in) instead of the
+// old en-only default. The per-language best-picking + variant ceilings
+// already bound the result, so the response shape stays safe.
+const ALL_LANG_CODES = Object.freeze(SUB_LANGUAGES_BASE.map((l) => l.code));
 export const SUB_LANGUAGES = Object.freeze([
   ...SUB_LANGUAGES_BASE,
   ...TR_EXT_LANGUAGES
@@ -2128,7 +2136,16 @@ async function searchTsdb(fetcher, ctx, q, log) {
     path += `/season/${q.season}`;
     if (q.episode) path += `/episode/${q.episode}`;
   }
-  const url = `https://api.thesubtitledb.org${path}?lang=${encodeURIComponent(langs.join(','))}&limit=100`;
+  // Task 599 (measured): tsdb's `lang` filter silently answers ZERO items
+  // when the list is long (81 stocked codes → items:0, 10 codes → items:60,
+  // NO param → the full inventory: en=28, id=10, ar=8 …). The all-languages
+  // fallback (unconfigured installs) hit exactly that wall. When the wanted
+  // set exceeds the param's usable width, DROP the param — tsdb then returns
+  // its whole inventory and the engine's own langSet filter scopes it
+  // client-side (already in the row loop below). Small configured sets keep
+  // the upstream-side filter byte-identically.
+  const langParam = langs.length > 12 ? null : langs.join(',');
+  const url = `https://api.thesubtitledb.org${path}?${langParam ? `lang=${encodeURIComponent(langParam)}&` : ''}limit=100`;
   try {
     const r = await fget(fetcher, ctx, url, { headers: { Accept: 'application/json' } });
     if (r.status !== 200) { log(`tsdb HTTP ${r.status}`); return []; }
@@ -2354,6 +2371,10 @@ const SEARCHERS = {
 // scrapers + anonymous OpenSubtitles"; Task 426: + The Subtitle Database,
 // Stremio Community Subtitles, and the OpenSubtitles V3 public mirror).
 const KEYLESS_SEARCHERS = [searchGranite, searchNatsuki, searchSubtitleCat, searchOpenSubtitlesWrapper, searchTsdb, searchScs, searchOpenSubtitlesV3];
+// Task 599: per-index id map for the keyless instrumentation — settled[active.length + i]
+// is the i-th keyless run; its outcome rides perProvider under this id (the
+// same id space KEYLESS_PROVIDER_IDS uses, so refs + ship counts line up).
+const KEYLESS_IDS = ['granite', 'natsuki', 'subtitlecat', 'osub', 'tsdb', 'scs', 'osv3'];
 // The /subtitle-file route validates ref.p against this set too — keyless
 // refs materialize exactly like the keyed providers' refs.
 export const KEYLESS_PROVIDER_IDS = Object.freeze(['granite', 'natsuki', 'subtitlecat', 'osub', 'tsdb', 'scs', 'osv3']);
@@ -2873,10 +2894,16 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
   // granite/natsuki/subtitlecat/anonymous OpenSubtitles answer on every
   // install regardless of the toggle.
   const keys = opts.keysDisabled ? {} : { ...envProviderKeys(), ...(opts.keys || {}) };
-  const primary = (Array.isArray(opts.primaryLangs) ? opts.primaryLangs : []).filter((c) => SUB_LANG_BY_CODE[c]);
-  const secondary = (Array.isArray(opts.secondaryLangs) ? opts.secondaryLangs : []).filter((c) => SUB_LANG_BY_CODE[c]);
+  // Task 599: BOTH lists ABSENT (null/undefined — the unconfigured install;
+  // callers no longer pre-fill ['en']) → ALL stocked languages. Explicitly
+  // EMPTY arrays keep meaning "no languages" → the en floor (debug probes).
+  const primary = (opts.primaryLangs == null ? [] : (Array.isArray(opts.primaryLangs) ? opts.primaryLangs : [])).filter((c) => SUB_LANG_BY_CODE[c]);
+  const secondary = (opts.secondaryLangs == null ? [] : (Array.isArray(opts.secondaryLangs) ? opts.secondaryLangs : [])).filter((c) => SUB_LANG_BY_CODE[c]);
   const wanted = [...new Set([...primary, ...secondary])];
-  if (!wanted.length) wanted.push('en');
+  if (!wanted.length) {
+    if (opts.primaryLangs == null && opts.secondaryLangs == null) wanted.push(...ALL_LANG_CODES);
+    else wanted.push('en');
+  }
   const langSet = new Set(wanted);
   // Task 267: subtitle preferences — Subtitle Type gates (machine/forced are
   // hard filters, translated/retail rank) + Hearing Impairment mode.
@@ -2977,9 +3004,15 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // tell "searched slow" from "never searched" from "searched fast, 0 hits".
     const pMs = {};
     const active = SUB_PROVIDERS.filter((p) => keys[p.configKey] && SEARCHERS[p.id]);
+    // Task 599: keyless layers get the SAME per-provider instrumentation the
+    // keyed providers have had since Task 401 — candidates/ms/error ride
+    // perProvider so the /subtitles debug header and /debug/subs can say WHY
+    // a keyless layer contributed nothing (timeout / upstream rot / honest
+    // zero inventory). Counts only — never any secret.
+    const kMs = {};
     const settled = await Promise.allSettled([
       ...active.map((p) => { const t0 = Date.now(); return SEARCHERS[p.id](fetcher, ctx, q, log).finally(() => { pMs[p.id] = Date.now() - t0; }); }),
-      ...KEYLESS_SEARCHERS.map((run) => run(fetcher, ctx, q, log)),
+      ...KEYLESS_SEARCHERS.map((run, i) => { const t0 = Date.now(); return run(fetcher, ctx, q, log).finally(() => { kMs[KEYLESS_IDS[i]] = Date.now() - t0; }); }),
     ]);
     // Task 286: per-provider outcome summary — rides the result so the
     // /subtitles debug header can show WHY a keyed provider contributed
@@ -2998,6 +3031,15 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       else if (s.status === 'rejected') { perProvider[p.id] = { candidates: 0, error: String(s.reason?.status ?? s.reason?.message ?? 'error').slice(0, 40) }; }
       else perProvider[p.id] = { candidates: cands };
       if (Number.isFinite(pMs[p.id])) perProvider[p.id].ms = pMs[p.id];
+    });
+    // Task 599: the keyless outcome rows (same shape; keyedAuthIssue stays a
+    // keyed-only concept — a keyless failure never cools the cache TTL).
+    KEYLESS_IDS.forEach((pid, j) => {
+      const s = settled[active.length + j];
+      const cands = s?.status === 'fulfilled' && Array.isArray(s.value) ? s.value.length : 0;
+      const e = perProvider[pid] = { candidates: cands };
+      if (Number.isFinite(kMs[pid])) e.ms = kMs[pid];
+      if (s?.status === 'rejected') e.error = String(s.reason?.status ?? s.reason?.message ?? 'error').slice(0, 40);
     });
     const candidates = [];
     for (const s of settled) {
@@ -3182,7 +3224,11 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // a plain ordinal ("English (SubDL) #2") so the Task 278 multi-
     // candidate sync doctrine (a bad-sync track has an alternate one tap
     // away) stays usable without leaking release-name garbage.
-    for (const code of [...new Set([...primary, ...secondary])]) {
+    // Task 599: the singles ship order — explicit selections first (their
+    // order preserved), then the REST of the wanted set (the all-languages
+    // fallback fills the unselected codes; ALL_LANG_CODES starts with en so
+    // the unconfigured face still leads with English).
+    for (const code of [...new Set([...primary, ...secondary, ...wanted])]) {
       // Task 402 (user: "tune the en-only jimaku behavior — its anime ladder
       // currently answers 0 candidates without ja selected"): candidates with
       // ALT codes (jimaku bilingual "Japanese + English" files claim their

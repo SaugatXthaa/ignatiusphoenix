@@ -182,8 +182,12 @@ function subtitleEngineOpts(ctx, id, type, hostUrl) {
     episode,
     hostUrl,
     syncId: ctx?.subSyncId || '',
-    primaryLangs: ac.subPrimaryLangs || ['en'],
-    secondaryLangs: ac.subSecondaryLangs || [],
+    // Task 599: NULL passthrough (same law as the /subtitles route) — no
+    // configured language lists reaches the engine as null and the engine
+    // serves ALL stocked languages; the old `|| ['en']` pre-fill narrowed
+    // every unconfigured card set to English-only.
+    primaryLangs: ac.subPrimaryLangs,
+    secondaryLangs: ac.subSecondaryLangs,
     dual: Boolean(ac.subDual),
     subTypes: ac.subTypes,
     subHi: ac.subHi,

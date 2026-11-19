@@ -280,13 +280,17 @@ chain('sub_langs_primary', {
   emit: ['config.sub_langs_primary = subPrimaryLangs.join(",")'],
   manifest: "key: 'sub_langs_primary'",
   parse: ['langList(raw.sub_langs_primary)', 'cfg.subPrimaryLangs = primaryLangs'],
-  consume: ['primaryLangs: ac.subPrimaryLangs || [\'en\']', 'primaryLangs: ac.subPrimaryLangs || [\'en\'],\n        secondaryLangs: ac.subSecondaryLangs || [],\n        dual: Boolean(ac.subDual),'],
+  // Task 599: the consumers are the NULL-passthrough shapes now — an
+  // unconfigured install hands the engine null lists and the engine serves
+  // ALL stocked languages (the `|| ['en']` pre-fills are gone; the old pin
+  // would re-introduce the English-only narrowing the owner ordered away).
+  consume: ['primaryLangs: ac.subPrimaryLangs,', 'primaryLangs: ac.subPrimaryLangs,\n        secondaryLangs: ac.subSecondaryLangs,\n        dual: Boolean(ac.subDual),'],
 });
 chain('sub_langs_secondary', {
   emit: ['config.sub_langs_secondary = subSecondaryLangs.join(",")'],
   manifest: "key: 'sub_langs_secondary'",
   parse: ['langList(raw.sub_langs_secondary)', 'cfg.subSecondaryLangs = secondaryLangs'],
-  consume: ['secondaryLangs: ac.subSecondaryLangs || []'],
+  consume: ['secondaryLangs: ac.subSecondaryLangs,'],
 });
 chain('sub_dual', {
   emit: ['if (subDual) config.sub_dual = "on";'],
