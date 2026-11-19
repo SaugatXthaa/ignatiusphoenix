@@ -1074,12 +1074,14 @@ function closeFrStudio() {
 }
 function openFrStudio() {
   if (frStudioNode) { placeFrStudio(); return; }
-  const closeBtn = el('button', { className: 'frstudio-x', type: 'button', 'aria-label': 'Close the style pack editor', onclick: () => closeFrStudio() }, xSvg(XED_X, 16));
-  const head = el('header', { className: 'frstudio-head' },
-    el('div', null, el('b', null, 'CREATE A STYLISH PACK'), el('small', null, 'Design one look, pick the badges, save the pack — it appears beside B/W in Style.')),
-    closeBtn);
-  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/stylepack.html?v=20261148', title: 'Create a stylish pack — badge style editor' });
-  const sheet = el('section', { className: 'frstudio', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Create a stylish pack' }, head, frame);
+  /* Task 597 (owner: "Remove this create a stylish badge banner from top completely"): the
+     overlay's own header band — the CREATE A STYLISH PACK title, its description line and
+     the ✕ button — is GONE. The sheet is the editor itself, edge to edge. Every tab's bottom
+     row now carries Cancel (the vendored pages' own [data-cancel] rows, Task 597) and
+     Escape still closes, so the exit paths the ✕ used to own are covered without the
+     banner. */
+  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/stylepack.html?v=20261150', title: 'Create a stylish pack — badge style editor' });
+  const sheet = el('section', { className: 'frstudio', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Create a stylish pack' }, frame);
   const bd = el('div', { className: 'frstudio-backdrop' }, sheet);
   frStudioNode = bd;
   document.body.append(bd);
@@ -1384,7 +1386,7 @@ function openBadgeEditor(b, opener) {
   const head = el('header', { className: 'frstudio-head' },
     el('div', null, el('b', null, 'Editing: ' + b.n), el('small', null, 'Design the badge in the editor below. Cancel closes without changing anything; Save applies everything to this badge.')),
     el('button', { className: 'frstudio-x', type: 'button', 'aria-label': 'Close the badge editor (Cancel)', onclick: () => closeBadgeEditor() }, xSvg(XED_X, 16)));
-  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/create.html?v=20261148', title: 'Badge design editor (FR Badges)' });
+  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/create.html?v=20261150', title: 'Badge design editor (FR Badges)' });
   const sheet = el('section', { className: 'frstudio', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Edit badge ' + b.n }, head, frame);
   const bd = el('div', { className: 'frstudio-backdrop' }, sheet);
   xedNode = bd;
@@ -1436,6 +1438,11 @@ function openBadgeEditor(b, opener) {
     const sbx = q('#sbx'), canx = q('#canx');
     if (sbx) sbx.addEventListener('click', () => { try { frApplyDesign(d, frame); } catch (err) { msg('Could not save the design: ' + ((err && err.message) || err) + '.', true); } });
     if (canx) canx.addEventListener('click', () => { closeBadgeEditor(); msg('Cancelled — nothing was changed.'); });
+    /* Task 597 (owner: "add cancel options beside of next and after pressing next show cancel
+       beside of back for both create a stylish pack and badge editor"): every tab's bottom
+       row carries its own Cancel ([data-cancel] rows in fr/create.html) — all of them close
+       without applying anything, exactly like #canx. */
+    d.querySelectorAll('[data-cancel]').forEach(n => n.addEventListener('click', () => { closeBadgeEditor(); msg('Cancelled — nothing was changed.'); }));
   });
 }
 function closeBadgeEditor() {

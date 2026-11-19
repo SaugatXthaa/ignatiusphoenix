@@ -1,5 +1,6 @@
 // src/nuvio/gotaku.cjs
-// gotaku.to — anime movies + series via the gotakudl.top embed player stack
+// gotaku.to — anime movies + series via the gotakuplay.nl embed player stack
+// (embed host moved from gotakudl.top — Task 597 measured)
 // (Task 448, owner: "add this new source make it work and return direct
 // playable streams upto 4k streams if available with enriched metadata with
 // subtitles and multiple audio languages, it has more than 4 audio languages,
@@ -23,7 +24,7 @@
 //     - ep detail   GET /episodes/<id>?k=9                 SEALED
 //       (→ {hard_sub, soft_sub, dub} server flags)
 //     - embed       GET /episodes/<id>/embed?type=<t>&k=9  SEALED
-//       (→ {url: https://gotakudl.top/embed/<token>, skip:{intro,outro}})
+//       (→ {url: https://gotakuplay.nl/embed/<token>, skip:{intro,outro}})
 //
 //   SEAL (measured via in-page crypto.subtle hooks — task448_gotaku_keycap):
 //     response = [ version(1B) | AES-256-GCM IV(12B) | ct+tag ]
@@ -31,7 +32,7 @@
 //                            info="api-seal|v1")
 //     plaintext= zlib → JSON.  Measured decrypt offline = byte-exact.
 //
-//   EMBED (gotakudl.top, own crypto — also fully measured in-page):
+//   EMBED (gotakuplay.nl — was gotakudl.top; own crypto — also fully measured in-page):
 //     1. GET the embed page → data-manifest-base + data-manifest-stamp
 //     2. client builds a request token: AES-GCM(key=<32B static embed IKM>,
 //        iv=rand12, pt=JSON{nonce:b64url(rand16), stamp}) → b64url(iv|ct|tag)
@@ -79,7 +80,15 @@ const { loadGotScraping } = require('./got_scraping_helper.cjs');
 const { assertPublicProbeEntry, assertPublicProbeHop } = require('../utils/guardedProbe.cjs');
 
 const SITE_BASE = 'https://gotaku.to';
-const EMBED_HOST = 'gotakudl.top';
+// Task 597: the embed host MOVED — the sealed embed API now answers
+// gotakuplay.nl URLs (measured live 2026-11-19: apiFetch succeeds, the
+// gotakuplay.nl embed page carries data-manifest-base/stamp, the token
+// handshake decrypts, and the playlist blob opens a real 360/720/1080
+// ladder; the old gotakudl.top host no longer appears in responses —
+// every probe logged "embed url missing/unexpected" because the host
+// check below rejected the new URL). Chain re-verified end-to-end on the
+// new host before this one-line class move.
+const EMBED_HOST = 'gotakuplay.nl';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const REQUEST_TIMEOUT_MS = 12000;
 
@@ -190,10 +199,10 @@ async function resolveSession(epId, type) {
 }
 
 async function fetchBlobText(url, plKey) {
-  const r = await guardedBuffer(url, { headers: { Referer: 'https://gotakudl.top/' } });
+  const r = await guardedBuffer(url, { headers: { Referer: 'https://gotakuplay.nl/' } });
   if (r.status !== 200 || !r.buf.length) throw new Error(`gotaku blob HTTP ${r.status}`);
   // MEASURED shapes: CDN playlist blobs are RAW binary [iv(12)|ct+tag]; the
-  // manifest endpoint (gotakudl.top/embed/<id>/manifest/...) answers b64url
+  // manifest endpoint (gotakuplay.nl/embed/<id>/manifest/...) answers b64url
   // TEXT. Try raw first, then the b64url-text shape (defensive, both seen).
   const tryDecrypt = (data) => {
     if (data.length < 29) return null;
@@ -210,7 +219,7 @@ async function fetchBlobText(url, plKey) {
 // Segment fetch for the /gotaku/seg route: raw (NOT base64 — segments are
 // plain obfuscated files, measured). Referer rides the embed host.
 async function fetchSegmentBuffer(url) {
-  return guardedBuffer(url, { headers: { Referer: 'https://gotakudl.top/' }, timeout: 20000 });
+  return guardedBuffer(url, { headers: { Referer: 'https://gotakuplay.nl/' }, timeout: 20000 });
 }
 
 // ── segment de-obfuscation (measured) ────────────────────────────────────────
@@ -521,7 +530,7 @@ async function validateTree(session) {
   if (!variant.includes('#EXTM3U')) return { ok: false, reason: 'variant not-hls' };
   const segLine = variant.split('\n').map((l) => l.trim()).find((l) => l && !l.startsWith('#'));
   if (!segLine) return { ok: false, reason: 'variant has no segments' };
-  const seg = await guardedBuffer(segLine, { headers: { Referer: 'https://gotakudl.top/' } });
+  const seg = await guardedBuffer(segLine, { headers: { Referer: 'https://gotakuplay.nl/' } });
   if (seg.status !== 200 || !seg.buf.length) return { ok: false, reason: `segment ${seg.status}` };
   const fname = (segLine.split('/').pop() || '').replace(/\.[a-z0-9]+$/i, '');
   const deobf = deobfSegmentWithFname(seg.buf, cfg.keySeed, fname);
@@ -530,8 +539,8 @@ async function validateTree(session) {
 }
 
 // ── public API: getStreams (raw rows for the source) ─────────────────────────
-// Returns per-server rows: {url: <gotakudl embed page>, _gotakuType, _quality}
-// The GotakuExtractor claims gotakudl.top/embed/* by URL shape and turns them
+// Returns per-server rows: {url: <gotakuplay embed page>, _gotakuType, _quality}
+// The GotakuExtractor claims gotakuplay.nl/embed/* by URL shape and turns them
 // into final /gotaku/hls cards at request time (fresh session, ctx.hostUrl).
 async function getStreams({ mediaType, season, episode, title, year } = {}) {
   const isSeries = mediaType === 'series' || (season !== undefined && season !== null);

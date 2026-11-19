@@ -11,7 +11,21 @@ const GR=(window.CAT?window.CAT.groups:[]).filter(g=>!['oneline','lang-code','la
    keeps its own category. The GR list above dies with the select. */
 $('#font').innerHTML=FONTS.map(f=>`<option value="${f}" style="font-family:'${f}'">${f}</option>`).join('');
 const pf=p=>({...DEF,...p});
-$('#pre').innerHTML=PRE.map((p,i)=>{const q=pf(p),bgc=q.tr?'transparent':(q.gd==='none'?q.bg1:`linear-gradient(${q.gd==='h'?'90deg':'180deg'},${q.bg1},${q.bg2})`);return `<button class="b2 sm" data-p="${i}" style="background:${q.tr?'#4a4e57':bgc};opacity:1;color:${q.fg};border:${Math.min(q.bw,3)||1}px solid ${q.bw?q.bc:'transparent'};-webkit-text-stroke:0">${p.n}</button>`}).join('');
+/* FR-INTEGRATION (Task 597, owner: "check and fix most of the labels are not visible … in
+   create stylish badge tabs for looks"): the look chips label themselves in the LOOK's own
+   text colour — "Text black" (fg #000000) on the transparent-look chip's fixed #4a4e57
+   surface measured ratio 1.7 (unreadable); the same class as the studio's Frost/Text black.
+   The chip keeps the look's own fg whenever it is readable (same-to-same with the repo) and
+   only flips to an auto-contrast colour when it is not. (Helpers live before the builder —
+   the map below runs at load.) */
+const rlum=h=>{const n=parseInt(h.slice(1),16),f=x=>{x/=255;return x<=.03928?x/12.92:Math.pow((x+.055)/1.055,2.4)};return .2126*f(n>>16&255)+.7152*f(n>>8&255)+.0722*f(n&255)};
+const rcr=(a,b)=>{const x=rlum(a),y=rlum(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+function chipFg(q){let bg;
+ if(q.tr)bg='#4a4e57';
+ else if(q.gd==='none')bg=q.bg1;
+ else{const a=parseInt(q.bg1.slice(1),16),b=parseInt(q.bg2.slice(1),16),m=i=>Math.round(((a>>i&255)+(b>>i&255))/2);bg='#'+[m(16),m(8),m(0)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+ return rcr(q.fg,bg)<3?(rlum(bg)>0.5?'#14161b':'#ffffff'):q.fg}
+$('#pre').innerHTML=PRE.map((p,i)=>{const q=pf(p),bgc=q.tr?'transparent':(q.gd==='none'?q.bg1:`linear-gradient(${q.gd==='h'?'90deg':'180deg'},${q.bg1},${q.bg2})`);return `<button class="b2 sm" data-p="${i}" style="background:${q.tr?'#4a4e57':bgc};opacity:1;color:${chipFg(q)};border:${Math.min(q.bw,3)||1}px solid ${q.bw?q.bc:'transparent'};-webkit-text-stroke:0">${p.n}</button>`}).join('');
 const v=id=>{const e=$('#'+id);return e.type==='checkbox'?e.checked:e.value};
 const set=(id,x)=>{const e=$('#'+id);if(e.type==='checkbox')e.checked=!!x;else e.value=x};
 let cvW=0;

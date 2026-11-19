@@ -48,6 +48,16 @@ export class KinoGer extends Source {
     this.fetcher = fetcher;
   }
 
+  // Task 597: Task-416 probeNote lane — the source diagnoses its own down.
+  // MEASURED 2026-11-19: the site (kinoger.beer → kinoger.blog, both live)
+  // answers 200 from ordinary egress but Cloudflare 403s the addon server's
+  // datacenter IP on every transport (got-scraping browser fingerprint incl.).
+  // The note only ever renders on a down row (SourceMonitor finalizeBasket);
+  // the verdict math is untouched.
+  probeNote() {
+    return 'KinoGer\u2019s Cloudflare refuses the addon server\u2019s datacenter IP \u2014 the site works in normal browsers. Auto-rechecks every sweep.';
+  }
+
   async handleInternal(ctx, _type, id) {
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
 

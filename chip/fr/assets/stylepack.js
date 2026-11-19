@@ -57,7 +57,22 @@ $$('.cr-tabs [data-t]').forEach(b=>b.onclick=()=>tab(b.dataset.t));
 $$('[data-go]').forEach(b=>b.onclick=()=>{tab(b.dataset.go);const y=$('.cr-tabs').getBoundingClientRect().top+scrollY-$('#pvbox').offsetHeight-12;scrollTo({top:Math.max(0,y),behavior:'smooth'})});
 $('#font').innerHTML=FONTS.map(f=>`<option value="${f}" style="font-family:'${f}'">${f}</option>`).join('');
 const pf=p=>({...DEF,...p});
-$('#pre').innerHTML=PRE.map((p,i)=>{const q=pf(p),bgc=q.tr?'transparent':(q.gd==='none'?q.bg1:`linear-gradient(${q.gd==='h'?'90deg':'180deg'},${q.bg1},${q.bg2})`);return `<button class="b2" data-p="${i}" style="background:${bgc};color:${q.fg};border:${q.bw?'2px solid '+q.bc:'1px solid var(--line)'}">${esc(p.n)}</button>`}).join('');
+/* FR-INTEGRATION (Task 597, owner: "check and fix most of the labels are not visible … in
+   create stylish badge tabs for looks"): the look chips label themselves in the LOOK's own
+   text colour (q.fg) — several looks carry fg against a background of (almost) the same
+   colour, so their labels literally disappear (measured on the live build: Frost = white on
+   white (ratio 1.0), Text black = black on the transparent chip's dark page (1.12); the
+   Light family and every gradient chip stay readable). The chip keeps the look's own fg
+   whenever it is readable (same-to-same with the repo) and only flips to an auto-contrast
+   colour when it is not. */
+const rlum=h=>{const n=parseInt(h.slice(1),16),f=x=>{x/=255;return x<=.03928?x/12.92:Math.pow((x+.055)/1.055,2.4)};return .2126*f(n>>16&255)+.7152*f(n>>8&255)+.0722*f(n&255)};
+const rcr=(a,b)=>{const x=rlum(a),y=rlum(b);return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)};
+function chipFg(q){let bg;
+ if(q.tr)bg='#15181e';
+ else if(q.gd==='none')bg=q.bg1;
+ else{const a=parseInt(q.bg1.slice(1),16),b=parseInt(q.bg2.slice(1),16),m=i=>Math.round(((a>>i&255)+(b>>i&255))/2);bg='#'+[m(16),m(8),m(0)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+ return rcr(q.fg,bg)<3?(rlum(bg)>0.5?'#14161b':'#ffffff'):q.fg}
+$('#pre').innerHTML=PRE.map((p,i)=>{const q=pf(p),bgc=q.tr?'transparent':(q.gd==='none'?q.bg1:`linear-gradient(${q.gd==='h'?'90deg':'180deg'},${q.bg1},${q.bg2})`);return `<button class="b2" data-p="${i}" style="background:${bgc};color:${chipFg(q)};border:${q.bw?'2px solid '+q.bc:'1px solid var(--line)'}">${esc(p.n)}</button>`}).join('');
 $('#pre').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;const q=pf(PRE[+b.dataset.p]);Object.keys(DEF).forEach(k=>{if(LOOK.includes(k))set(k,q[k])});update();save()};
 $('#pxr').onclick=()=>{set('px',72);update();save()};
 const vals=()=>{const m={sz:'szv',ls:'lsv',bw:'bwv',rd:'rdv',px:'pxv',mg:'mgv',bgo:'bgov',tow:'towv',s2:'s2v',shs:'shsv',gw:'gwv'};Object.keys(m).forEach(k=>{$('#'+m[k]).textContent=v(k)+(k==='bgo'||k==='s2'?'%':'')})};
@@ -237,7 +252,12 @@ refreshSel();markEdited();vals();preview();refreshMake();
 if(window.parent!==window){(()=>{
  const canx=$('#canx'),sbx=$('#sbx'),zr=$('#zr');
  if(!canx||!sbx)return;
- canx.addEventListener('click',()=>{try{window.parent.postMessage({type:'fr-studio-cancel'},'*')}catch(e){}});
+ const cancel=()=>{try{window.parent.postMessage({type:'fr-studio-cancel'},'*')}catch(e){}};
+ canx.addEventListener('click',cancel);
+ /* FR-INTEGRATION (Task 597, owner: "add cancel options beside of next and after pressing
+    next show cancel beside of back"): every tab's bottom row carries its own Cancel
+    ([data-cancel] rows in stylepack.html) — all of them close the studio without saving. */
+ document.querySelectorAll('[data-cancel]').forEach(n=>n.addEventListener('click',cancel));
  sbx.addEventListener('click',async()=>{
   if(!guard())return;
   sbx.disabled=true;running=true;

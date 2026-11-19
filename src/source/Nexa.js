@@ -500,6 +500,14 @@ export class Nexa extends Source {
     this.usesNuvioExtractor = true; // registry self-registers (Task 110)
   }
 
+  // Task 597: Task-416 probeNote lane. MEASURED 2026-11-19: every server lane
+  // (orion/onyx/nova/flux/sylver) served the banned placeholder — the
+  // upstream IP-ban window that has flapped all along. Honest note only;
+  // the verdict math is untouched.
+  probeNote() {
+    return 'The upstream servers are refusing the addon\u2019s server IP in this window \u2014 auto-rechecks every sweep and recovers on its own.';
+  }
+
   async handleInternal(ctx, type, id) {
     const hostUrl = ctx.hostUrl instanceof URL ? ctx.hostUrl : new URL(`https://${ctx.hostUrl}`);
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);

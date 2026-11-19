@@ -35,7 +35,7 @@
   <select id="base" aria-label="Existing badge"></select>
   <!-- FR-INTEGRATION (Task 594, owner: "when user search in this search badge like 4k and show all the lists that matches same like the way when user searches the sources provider names in sources section"): the matches render as a visible list under the search — every hit, tap one to start from it. -->
   <div id="bql" class="fr-bqlist" hidden></div>
-  <div class="cr-nx"><button class="b2 pri" data-go="text">Next: Text</button></div>
+  <div class="cr-nx"><!-- FR-INTEGRATION (Task 597, owner: "add cancel options beside of next"): Cancel rides every tab. --> <button class="b2" data-cancel type="button">Cancel</button><button class="b2 pri" data-go="text">Next: Text</button></div>
  </section>
 
  <section class="cr-p" data-p="text" role="tabpanel">
@@ -51,7 +51,7 @@
   <label class="cr-ck"><input type="checkbox" id="sh" checked> Soft shadow behind the text</label>
   <label class="f s">Shadow strength <span id="shsv"></span><input type="range" id="shs" min="10" max="90" value="35"></label>
   <div class="cr-2"><label class="f s">Glow <span id="gwv"></span><input type="range" id="gw" min="0" max="60" value="0"></label><label class="f">Glow colour<input type="color" id="gc" value="#ffffff"></label></div>
-  <div class="cr-nx"><button class="b2" data-go="looks">Back</button><button class="b2 pri" data-go="icon">Next: Icon</button></div>
+  <div class="cr-nx"><button class="b2" data-go="looks">Back</button><button class="b2" data-cancel type="button">Cancel</button><button class="b2 pri" data-go="icon">Next: Icon</button></div>
  </section>
 
  <section class="cr-p" data-p="icon" role="tabpanel">
@@ -61,7 +61,7 @@
   <div><button type="button" class="b2 sm" id="imgx" hidden>Remove image</button></div>
   <label class="f s">Image size <span id="imzv"></span><input type="range" id="imz" min="30" max="90" value="56"></label>
   <p class="hint">Only use images you have the right to share. Pictures are not kept in My saved badges.</p>
-  <div class="cr-nx"><button class="b2" data-go="text">Back</button><button class="b2 pri" data-go="bg">Next: Colours</button></div>
+  <div class="cr-nx"><button class="b2" data-go="text">Back</button><button class="b2" data-cancel type="button">Cancel</button><button class="b2 pri" data-go="bg">Next: Colours</button></div>
  </section>
 
  <section class="cr-p" data-p="bg" role="tabpanel">
@@ -77,7 +77,7 @@
   <label class="f">Apply a tapped colour to<select id="swt"><option value="bg1">Colour</option><option value="bg2">Second colour</option><option value="fg">Text colour</option><option value="bc">Border colour</option></select></label>
   <div class="sw" id="sw"></div>
   <div><button type="button" class="b2 sm" id="eyed" hidden>Pick from screen</button></div>
-  <div class="cr-nx"><button class="b2" data-go="icon">Back</button><button class="b2 pri" data-go="shape">Next: Shape</button></div>
+  <div class="cr-nx"><button class="b2" data-go="icon">Back</button><button class="b2" data-cancel type="button">Cancel</button><button class="b2 pri" data-go="shape">Next: Shape</button></div>
  </section>
 
  <section class="cr-p" data-p="shape" role="tabpanel">
@@ -85,7 +85,7 @@
   <p class="hint">90 matches Nuvio's own badges (6dp). 120 is a full pill.</p>
   <label class="f s">Space on the left and right <span id="pxv"></span><input type="range" id="px" min="0" max="160" value="72"></label>
   <div><button type="button" class="b2 sm" id="pxr">Reset space to 72</button></div>
-  <div class="cr-nx"><button class="b2" data-go="bg">Back</button><button class="b2 pri" data-go="pat">Next: Regex</button></div>
+  <div class="cr-nx"><button class="b2" data-go="bg">Back</button><button class="b2" data-cancel type="button">Cancel</button><button class="b2 pri" data-go="pat">Next: Regex</button></div>
  </section>
 
  <section class="cr-p" data-p="pat" role="tabpanel">
@@ -112,5 +112,5 @@ Show S01E02 720p HDTV</textarea></label>
 <script src="assets/config.js?v=20261147"></script>
 <script src="assets/catalog.js"></script>
 <script src="assets/draw.js?v=20261147"></script>
-<script src="assets/create.js?v=20261147"></script>
+<script src="assets/create.js?v=20261150"></script>
 </body></html>

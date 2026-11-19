@@ -1,9 +1,10 @@
 // src/extractor/GotakuExtractor.js
-// gotakudl.top embed pages (Gotaku source, Task 448) — the final-mile
+// gotakuplay.nl embed pages (Gotaku source, Task 448; host moved from
+// gotakudl.top — Task 597 measured) — the final-mile
 // resolver for the measured gotaku player crypto chain.
 //
 // The Gotaku source emits RAW rows whose url is the site's own embed page
-// (https://gotakudl.top/embed/<token>) — the same megaplay-row contract the
+// (https://gotakuplay.nl/embed/<token>) — the same megaplay-row contract the
 // Anikoto source uses. This extractor claims those URLs by shape and, at
 // REQUEST time, re-resolves the session (fresh embed → manifest → config)
 // and ships the playable card: <hostUrl>/gotaku/hls/<signed payload>
@@ -24,7 +25,7 @@ import { Format } from '../types.js';
 import { Extractor } from './Extractor.js';
 import { getSession, validateTree, encodePayload } from '../nuvio/gotaku.cjs';
 
-const EMBED_HOST = 'gotakudl.top';
+const EMBED_HOST = 'gotakuplay.nl';
 
 export class GotakuExtractor extends Extractor {
   constructor(fetcher, logger) {

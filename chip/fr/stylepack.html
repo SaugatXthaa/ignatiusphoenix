@@ -27,7 +27,7 @@
  <section class="cr-p on" data-p="looks" role="tabpanel">
   <h3>Pick a look</h3><p class="hint">The same look is used for every badge in your pack. Change anything on the next tabs.</p>
   <div class="cr-pre" id="pre"></div>
-  <div class="cr-nx"><button class="b2 pri" data-go="text">Next: Text</button></div>
+  <div class="cr-nx"><!-- FR-INTEGRATION (Task 597, owner: "add cancel options beside of next and after pressing next show cancel beside of back"): Cancel rides EVERY tab's bottom row. --> <button class="b2" data-cancel type="button">Cancel</button><button class="b2 pri" data-go="text">Next: Text</button></div>
  </section>
 
  <section class="cr-p" data-p="text" role="tabpanel">
@@ -43,7 +43,7 @@
   <label class="cr-ck"><input type="checkbox" id="sh" checked> Soft shadow behind the text</label>
   <label class="f s">Shadow strength <span id="shsv"></span><input type="range" id="shs" min="10" max="90" value="35"></label>
   <div class="cr-2"><label class="f s">Glow <span id="gwv"></span><input type="range" id="gw" min="0" max="60" value="0"></label><label class="f">Glow colour<input type="color" id="gc" value="#ffffff"></label></div>
-  <div class="cr-nx"><button class="b2" data-go="looks">Back</button><button class="b2 pri" data-go="bg">Next: Colours</button></div>
+  <div class="cr-nx"><button class="b2" data-go="looks">Back</button><button class="b2" data-cancel type="button">Cancel</button><button class="b2 pri" data-go="bg">Next: Colours</button></div>
  </section>
 
  <section class="cr-p" data-p="bg" role="tabpanel">
@@ -55,7 +55,7 @@
   <div class="cr-2"><label class="f">Border colour<input type="color" id="bc" value="#ffffff"></label><label class="f s">Border width <span id="bwv"></span><input type="range" id="bw" min="0" max="14" value="0"></label></div>
   <label class="cr-ck"><input type="checkbox" id="bgr"> Gradient border</label>
   <label class="f">Border end colour<input type="color" id="bc2" value="#ffffff"></label>
-  <div class="cr-nx"><button class="b2" data-go="text">Back</button><button class="b2 pri" data-go="shape">Next: Shape</button></div>
+  <div class="cr-nx"><button class="b2" data-go="text">Back</button><button class="b2" data-cancel type="button">Cancel</button><button class="b2 pri" data-go="shape">Next: Shape</button></div>
  </section>
 
  <section class="cr-p" data-p="shape" role="tabpanel">
@@ -65,7 +65,7 @@
   <div><button type="button" class="b2 sm" id="pxr">Reset space to 72</button></div>
   <label class="f s">Margin on the left and right <span id="mgv"></span><input type="range" id="mg" min="0" max="40" value="0"></label>
   <p class="hint">Empty space added on the left and right of the badge so a glow, shadow or outline is not cut off at the sides. The badge keeps its full height.</p>
-  <div class="cr-nx"><button class="b2" data-go="bg">Back</button><button class="b2 pri" data-go="pick">Next: Badges</button></div>
+  <div class="cr-nx"><button class="b2" data-go="bg">Back</button><button class="b2" data-cancel type="button">Cancel</button><button class="b2 pri" data-go="pick">Next: Badges</button></div>
  </section>
 
  <section class="cr-p" data-p="pick" role="tabpanel">
@@ -80,7 +80,7 @@
    <div class="bar"><button type="button" class="b2 sm" id="ber">Reset this badge</button><button type="button" class="b2 sm pri" id="bed">Done</button></div></div>
   <input type="search" id="sq" placeholder="Search badges" aria-label="Search badges">
   <div id="grp"></div>
-  <div class="cr-nx"><button class="b2" data-go="shape">Back</button><button class="b2 pri" data-go="make">Next: Make</button></div>
+  <div class="cr-nx"><button class="b2" data-go="shape">Back</button><button class="b2" data-cancel type="button">Cancel</button><button class="b2 pri" data-go="make">Next: Make</button></div>
  </section>
 
  <section class="cr-p" data-p="make" role="tabpanel">
@@ -109,5 +109,5 @@
 <script src="assets/labels.js?v=20261147"></script>
 <script src="assets/core.js?v=20261147"></script>
 <script src="assets/draw.js?v=20261147"></script>
-<script src="assets/stylepack.js?v=20261147"></script>
+<script src="assets/stylepack.js?v=20261150"></script>
 </body></html>

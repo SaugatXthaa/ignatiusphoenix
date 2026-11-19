@@ -274,6 +274,15 @@ function processVidlinkResponse(data, mediaInfo) {
   const streams = [];
   try {
     console.log(`[Vidlink] Processing response data`);
+    // Task 597: vidlink.pro answers a literal `null` JSON body for titles it does
+    // not carry (boundedFetchJson → JSON.parse("null") → null) — the old
+    // unguarded data.stream read crashed into the catch and logged
+    // "Cannot read properties of null (reading 'stream')" for a HEALTHY empty
+    // answer. An empty/non-object body is an honest zero, not an error.
+    if (!data || typeof data !== "object") {
+      console.log("[Vidlink] Empty response body — nothing to process");
+      return [];
+    }
     const streamTitle = createStreamTitle(mediaInfo);
     if (data.stream && data.stream.qualities) {
       console.log(`[Vidlink] Processing qualities from stream object`);

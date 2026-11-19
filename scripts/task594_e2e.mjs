@@ -54,7 +54,7 @@ try {
     fetch(base + '/chip/fr/assets/create.js').then((r) => r.text()),
     fetch(base + '/chip/fr/assets/stylepack.js').then((r) => r.text()),
   ]);
-  t('P1 chip page rides v=55 family', chipHtml.includes('data-v="55"') && chipHtml.includes('app.js?v=55'));
+  t('P1 chip page rides v=57 family', chipHtml.includes('data-v="57"') && chipHtml.includes('app.js?v=57'));
   t('P2 create.html: no Share tab, Regex tab, Cancel/Save, shim first',
     !createHtml.includes('data-t="share"') && createHtml.includes('>Regex<') && createHtml.includes('id="canx"') && createHtml.includes('id="sbx"')
     && createHtml.indexOf('fr-embed.js') < createHtml.indexOf('assets/ui.js'));

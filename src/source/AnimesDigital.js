@@ -34,6 +34,16 @@ export class AnimesDigital extends Source {
     this.ttl = 10 * 60 * 1000; // 10min
   }
 
+  // Task 597: Task-416 probeNote lane. MEASURED 2026-11-19: the site serves
+  // pages fine, but the real lane (the api.anivideo.net player embed inside
+  // the episode page) refuses ALL server-side access — 403 from every egress
+  // with browser headers; the episode page no longer carries the direct
+  // ?d= / cdn-s01 streams the extraction law reads. The note only renders on
+  // a down row; the verdict math is untouched.
+  probeNote() {
+    return 'The site\u2019s video player refuses server-side access (it works in browsers) \u2014 auto-rechecks every sweep.';
+  }
+
   async handleInternal(ctx, _type, id) {
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
