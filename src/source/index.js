@@ -87,11 +87,7 @@ import { Antarctica } from './Antarctica.js';
 // subs ride /proxy+subsan (see src/nuvio/nekowatch.cjs header)
 import { Nekowatch } from './Nekowatch.js';
 import { AnimeCube } from './AnimeCube.js';
-// Task 220 — animelover (now anime.hideout.rip per the owner, Task 570): anime
-// sub+dub via the site's own /api/stream
-// resolvers (tsuki HLS + gigi MP4 + rai megaplay), AniList-keyed with
-// multi-language subtitle files on the HLS server.
-import { AnimeLover } from './AnimeLover.js';
+// (AnimeLover REMOVED Task 598 — owner order; site-side "no live servers" + IP-gated upstream, measured Task 597.)
 import { CineLite } from './CineLite.js';
 import { Gogo } from './Gogo.js';
 // Task 178 (revives the Task 177 dormant class): Movix ONBOARDED —
@@ -211,14 +207,8 @@ import { DesiFlix } from './DesiFlix.js';
 //   /proxy (relative /api/v/ trees need UA injection + CORS), site-synced
 //   VTT subtitles on every card. Non-anime TV is embed-only there → honest [].
 import { Dexter } from './Dexter.js';
-// nexa.mov — Task 485: WASM-sealed provider plane (providers.nexa.mov):
-//   5 TMDB-platform servers (nova/orion up to 4K, flux, sylver + subs) +
-//   4 AniList-platform anime servers (kyoto/tokyo SUB+DUB, embedded
-//   multi-language soft subs). Runtime vendored in src/vendor/nexa/ and
-//   self-updating via /v1/runtime.json configVersion. Cards ride
-//   nuvioReferer (nova's CDN is empty without Referer) through the
-//   NuvioExtractor /proxy whole-tree wrap.
-import { Nexa } from './Nexa.js';
+// (Nexa REMOVED Task 598 — owner order; the sealed plane served the banned
+//   placeholder through the Task-597 audit window and its runtime is gone.)
 // Task 487 (owner: "Check this repo, and add and integrate all the working
 // sources it has … https://github.com/krouu-x/pmor.git"): the pmor provider
 // set audited provider-by-provider with liveness+extraction+playability probes
@@ -240,11 +230,8 @@ import { Nexa } from './Nexa.js';
 // self-hosted m3u8 rewriter — strictly a subset of our /proxy → nothing to
 // integrate.
 import { OneTouchTV } from './OneTouchTV.js';
-// persianstremio — Persian-language movies/TV with dual-audio (🇺🇸|🇮🇷)
-//   Direct MP4/MKV from cinamadownload.top, aslmd.sbs, abrtech.top
-// Task 97: RESTORED at user request — the vercel.app CF gate has cleared
-//   (user confirms it works perfectly); zero code drift vs pre-Task-96.
-import { PersianStremio } from './PersianStremio.js';
+// (PersianStremio REMOVED Task 598 — owner order; the vercel.app host answers
+//   HTTP 402 plan-limit on every route from every egress, measured Task 597.)
 // MultiShows REMOVED Task 264 — dead from BOTH egresses: search returns 0,
 // sitemaps cold-timeout, trending times out, slug-guess misses (16s → 0 cards
 // locally AND on prod); the relay ladder is drowning (allorigins NETERR
@@ -308,8 +295,8 @@ import { DeVideoSRC } from './DeVideoSRC.js';
 // conventions; getTmdbId arg order + TmdbId static helper adapted, no
 // shared file touched). All are DE-labeled (CountryCode.de) and join the
 // pool neutrally (no priority override — see per-file headers):
-//   KinoGer      kinoger.beer      movies+series, data-link hosters
-//                + legacy .show() fallback, auto domain learning
+//   (KinoGer REMOVED Task 598 — owner order; CF 403s the Render datacenter IP
+//                on every transport, measured Task 597.)
 //   Filmpalast   filmpalast.to     movies+series, currentStreamLinks
 //                data-player-url + STREAMING_HOSTS href filter
 //   MegaKino     megakino20.com    movies, DLE search → nested player pages,
@@ -322,7 +309,6 @@ import { DeVideoSRC } from './DeVideoSRC.js';
 //                by TMDB id — direct playable entries, 4-mirror failover
 //   Moflix       moflix-stream.xyz movies+series, window.bootstrapData
 //                (balanced-brace), premium-locked skipped, meta.height ≤4K
-import { KinoGer } from './KinoGer.js';
 import { FilmpalastTO } from './FilmpalastTO.js';
 import { MegaKino } from './MegaKino.js';
 import { VavooVod } from './VavooVod.js';
@@ -481,10 +467,7 @@ export const createSources = (fetcher) => {
     // dexter.pw — movies 4K direct CDN tiers + anime SUB/DUB proxied masters
     //   (Task 166 RE: /api/{movie,tv,subs/*}, UA-gated /api/v/ trees)
     new Dexter(fetcher),
-    // nexa.mov — Task 485: sealed-envelope provider plane, 9 servers, 4K
-    //   (nova/orion) + anime sub/dub (kyoto/tokyo) via the vendored WASM
-    //   runtime; whole-tree /proxy referer wrap on every card.
-    new Nexa(fetcher),
+    // (nexa REMOVED Task 598 — owner order.)
     // onetouchtv — Task 487: api3.devcorp.me AES-256 armoured vod API,
     //   k-dramas/anime/anime-movies, per-episode multi-server lanes,
     //   card-level works bar (dead masters skipped honestly), subtitle
@@ -496,8 +479,7 @@ export const createSources = (fetcher) => {
     //   uqload embeds extract to signed HLS through /proxy; the remaining
     //   embed hosts drop in the registry until their extractors land.
     new Movix(fetcher),
-    // persianstremio — Persian dual-audio movies/TV (cinamadownload.top, aslmd.sbs)
-    new PersianStremio(fetcher),
+    // (persianstremio REMOVED Task 598 — owner order.)
     // anichan.net — anime sub+dub HLS (AniList ID, /api/watch/m3u8, 1080p)
     new AniChan(fetcher),
     // animesuge.at — anime sub+dub HLS via megaplay.buzz (1080p)
@@ -575,9 +557,7 @@ export const createSources = (fetcher) => {
     // AnimeCube — anime via animecube.live (Dailymotion/Rumble, 4K + goodSub,
     // Task 209) — ANIME_ONLY: skipped on non-anime movie requests
     new AnimeCube(fetcher),
-    // AnimeLover — anime sub+dub via anime.hideout.rip /api/stream resolvers
-    // (Task 220; domain moved from animelover.site, Task 570) — ANIME_ONLY, series-only
-    new AnimeLover(fetcher),
+    // (animelover REMOVED Task 598 — owner order.)
     // CineLite — anime via the cinelite.wtf embed player's ungated chain
     // (Task 222): vidnest direct HLS + megaplay embeds, sub+dub, multi-subs
     // — ANIME_ONLY, series-only (core CineLite API is Turnstile-gated)
@@ -627,9 +607,7 @@ export const createSources = (fetcher) => {
     //   (honest zeros outside the ~34k-title catalog)
     new DeVideoSRC(fetcher),
     // ─── Task 380: German wave from user-supplied Sources.zip (additive) ───
-    // kinoger — kinoger.beer movies+series (data-link hosters → vidara/dood/
-    //   voe/mixdrop/… extractor chain; legacy .show() fallback kept)
-    new KinoGer(fetcher),
+    // (kinoger REMOVED Task 598 — owner order.)
     // filmpalast — filmpalast.to movies+series (currentStreamLinks player
     //   URLs + STREAMING_HOSTS-filtered hrefs)
     new FilmpalastTO(fetcher),

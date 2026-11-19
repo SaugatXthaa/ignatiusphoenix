@@ -236,6 +236,24 @@ const ASIAN_PROBES = [
   { raw: 'tmdb:154825:1:1', label: 'Business Proposal S1E1', type: 'series', tmdb: 154825 },
 ];
 
+// Task 598: KATDRAMA probes — katdrama is a DUAL-catalog source (kdrama series
+// on new.katdrama.my + Hindi dual-audio movies on new.katmoviehd.top), so the
+// general basket (Dune 2/Inception/Shawshank + Breaking Bad/GoT) structurally
+// zeroed every sweep and painted a DELIVERING source down: production
+// 2026-11-19 showed status down while /debug/source delivered 3 cards on Iron
+// Man and 6 on Squid Game S1E1 through the real chain (the Task-416 asian-pool
+// class). All four ids delivery-proven on prod katdrama THIS window (Squid
+// Game S1E1 6 cards, Squid Game S3E1 1 card, Iron Man 3, Dune 2 3); Business
+// Proposal measured honest-zero (episodeRef parse gap on that page class) —
+// NOT pinned (the Task-174 doctrine: never pin an unproven title). The pool
+// probes BOTH catalog lanes (2 kdrama series + 2 dual-audio movies).
+const KATDRAMA_PROBES = [
+  { raw: 'tmdb:93405:1:1', label: 'Squid Game S1E1', type: 'series', tmdb: 93405 },
+  { raw: 'tmdb:93405:3:1', label: 'Squid Game S3E1', type: 'series', tmdb: 93405 },
+  { raw: 'tmdb:1726', label: 'Iron Man', type: 'movie', tmdb: 1726 },
+  { raw: 'tmdb:438695', label: 'Dune 2', type: 'movie', tmdb: 438695 },
+];
+
 // Task 490: ONE PACE probes — Antarctica is a content-scoped source: it
 // carries ONLY the One Pace (One Piece fan recut) pixeldrain direct files,
 // so the general/anime baskets structurally zeroed on every sweep (measured
@@ -329,6 +347,11 @@ function basketFor(source, isAnimeOnly, sweepN) {
   // One Pace pool — same class as the Asian pool above.
   if (tags.includes('OnePace')) {
     return [...pick(ONEPACE_PROBES, 2, sweepN)];
+  }
+  // Task 598: the katdrama dual-catalog pool rides before the general
+  // assembly (same per-class precedent as the Asian/OnePace pools above).
+  if (source.id === 'katdrama') {
+    return [...pick(KATDRAMA_PROBES, 4, sweepN)];
   }
   const basket = [
     ...pick(MOVIE_PROBES, 3, sweepN),

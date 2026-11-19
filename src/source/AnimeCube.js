@@ -77,6 +77,13 @@ export class AnimeCube extends Source {
     // verdict fires (Task 69 semantics — same class as anipm/animo).
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.ja, CountryCode.en];
+    // Task 598: instance tags — the monitor's basketFor() reads source.tags
+    // (NOT the curated addonConfig rows), and without an 'Anime' tag the
+    // donghua-only catalog rode the general western basket, which structurally
+    // zeroed every sweep (the Task-301 donghua class). 'Anime' switches the
+    // mixed basket's anime picks on — Demon Hunter/Swallowed Star are
+    // delivery-proven donghua titles (Task 301/304 probes).
+    this.tags = ['Anime', 'HLS', 'Dub'];
     this.baseUrl = 'https://animecube.live';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000;

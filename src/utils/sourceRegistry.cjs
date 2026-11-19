@@ -78,7 +78,8 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   // ride NuvioExtractor → HubExtractor routing, the Task-167 registration
   // trap class: without the seed the cards ship 0 on the wire).
   'movies4u',
-  'vixsrc', 'persianstremio', 'imdbplay', 'animotvslash',
+  // ('persianstremio' REMOVED Task 598 — source removed by owner order.)
+  'vixsrc', 'imdbplay', 'animotvslash',
   // r19 audit fix (P0 — the Task-167 registration trap, THREE more victims):
   // movieblast / moviesmod / rogmovies / vegamovies2 all emit
   // meta.nuvioProvider cards via buildStreamResults but were NOT in this

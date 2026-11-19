@@ -136,7 +136,7 @@ const SOURCE_TAGS = {
   'hindmoviez':     ['4K', '1080p', 'Hindi', 'Regional', 'Series'],
   'hindmovie':      ['4K', 'Hindi', 'Regional', 'Anime'],
   'desiflix':       ['Multi-Provider', 'Regional', 'Series', 'Anime'],
-  'persianstremio': ['Regional', 'Persian', 'Dual Audio', '4K'],
+  // (persianstremio tags REMOVED Task 598 — source removed by owner order.)
   'cinehdplus':     ['Regional', 'Series Only', 'HLS'],
   'verhdlink':      ['1080p', 'Direct', 'Movies Only'],
   // (movielinkbd tags REMOVED Task 264 — source removed: CF managed-auto gate.)

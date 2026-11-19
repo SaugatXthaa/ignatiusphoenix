@@ -44,7 +44,7 @@ check('branch sits BEFORE the general basket build', MON.indexOf('ANIME_STATUS_S
 check('anime-only basket unchanged (3 series + 2 movies per sweep)', /\.\.\.pick\(ANIME_PROBES, 3, sweepN\),\s*\.\.\.pick\(ANIME_MOVIE_PROBES, 2, sweepN\)/.test(MON));
 
 // ③ general aggregators deliberately NOT in the set
-for (const g of ['dexter', 'nexa', 'tenies', 'cinecat', 'castle', 'onetouchtv']) { // (vidly/vidy removed Task 570)
+for (const g of ['dexter', 'tenies', 'cinecat', 'castle', 'onetouchtv']) { // (vidly/vidy removed Task 570; nexa removed Task 598)
   check(`general aggregator '${g}' NOT in ANIME_STATUS_SOURCE_IDS`, !ids.includes(g));
 }
 

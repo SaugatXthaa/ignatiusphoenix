@@ -69,15 +69,15 @@ console.log('§1 per-file guard pins');
   t('animesdigital helpers entry-assert', (ad.match(/assertPublicProbeEntry\(url\)/g) || []).length >= 2);
   t('animesdigital helpers final-hop-check', (ad.match(/assertPublicFinalHopUrl\(r && r\.url\)/g) || []).length >= 2);
 
-  const ps = read('src/nuvio/persianstremio.cjs');
-  t('persianstremio fetchJson entry-asserts', /assertPublicProbeEntry\(url\)/.test(ps));
-  t('persianstremio fetchJson final-hop-checks', /assertPublicFinalHopUrl\(res && res\.url\)/.test(ps));
+  // (persianstremio assertions REMOVED Task 598 — src/nuvio/persianstremio.cjs
+  //   deleted with the source per owner order.)
 
   // (vidly assertions REMOVED Task 570 — src/nuvio/vidly.cjs deleted with the
   // source; the AniList resolver it shared lives in anilistResolve.cjs, which
   // rides the SAME guardedProbe policy, asserted in the task565 suite.)
 
-  for (const [f, dials] of [['src/source/AnimeLover.js', 3], ['src/source/CineLite.js', 4]]) {
+  // (AnimeLover pair REMOVED Task 598 — src/source/AnimeLover.js deleted with the source.)
+  for (const [f, dials] of [['src/source/CineLite.js', 4]]) {
     const s = read(f);
     t(`${path.basename(f)} imports the probe guards`, s.includes("from '../utils/guardedProbe.cjs'"));
     t(`${path.basename(f)} carries ${dials}+ entry asserts`, (s.match(/assertPublicProbeEntry\(/g) || []).length >= dials);
@@ -108,13 +108,7 @@ console.log('§2 census closure');
   t('census script ships (the sweep is re-runnable)', census.includes('UNGUARDED files with outbound dials'));
   // The ONLY acceptable unguarded files after the wave — the audit's blocked
   // unit (obfuscated) + the wasm loader. Anything else re-opens the backlog.
-  // Task 486 re-aim: source/Nexa.js + vendor/nexa/sources.mjs join the
-  // documented blocked set — Nexa (Task 485 r2) dials providers.nexa.mov /
-  // backend.nexa.mov (the anibridge mapping) / graphql.anilist.co with bare
-  // fetch by design (the WASM-sealed playlist plane and the vendored verbatim
-  // runtime — Task 484 keep-verbatim — cannot take the guarded Fetcher
-  // without editing the vendored tree), and its data-plane targets are all
-  // public nexa/anilist origins pinned by URL construction.
+  // (Task 486 Nexa/vendor entries REMOVED Task 598 — source + vendored runtime deleted per owner order.)
   // Task 487 re-aim: source/OneTouchTV.js joins for the same class — the
   // api3.devcorp.me armoured vod API is a self-contained verified chain
   // (fixed host, pinned by URL construction; bare-200 measured from both
@@ -132,11 +126,9 @@ console.log('§2 census closure');
     'nuvio/hindmoviez.cjs',
     'nuvio/movieblast.cjs',
     'nuvio/playimdb.cjs',
-    'source/Nexa.js',
     'source/OneTouchTV.js',
     'utils/antarcticaHarvest.cjs',
     'utils/antarcticaLibrary.cjs',
-    'vendor/nexa/sources.mjs',
   ];
   const { execSync } = await import('child_process');
   let out = '';

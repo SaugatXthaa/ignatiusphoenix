@@ -40,7 +40,9 @@ function t(name, ok, got) {
   // in the registry; zero merged-round deliveries measured before promotion).
   // Task 570 re-pin 33→32: 'cineby' REMOVED from the wave list with the
   // source (owner order, verified dead — filmu API 301s to vidly.pro).
-  t('wave-0 roster: 32 members (Task 570 removal wave)', ids.length === 32, ids.length);
+  // Task 598 re-pin 32→31: 'nexa' REMOVED from the wave list with the source
+  // (owner order; the sealed plane + vendored runtime deleted).
+  t('wave-0 roster: 31 members (Task 598 nexa removal wave)', ids.length === 31, ids.length);
   // Task 410: movieshuntv2 REVIVED into the measured 4K group (position 16).
   t('wave-0: movieshuntv2 revived', ids.includes('movieshuntv2'), ids.join(','));
   // Task 497 re-pin: atlantic PROMOTED to the first-6 start batch (queueMs
@@ -63,7 +65,7 @@ function t(name, ok, got) {
   // first-6 start batch; 12 members now), pushing anisnatch→animecube down
   // one; cinecat follows at 13 and the 4K group at 14-18.
   t('wave-0: light batch (positions 1-12, atlantic promoted Task 497)',
-    JSON.stringify(light) === JSON.stringify(['moviebox', 'vidlink2', 'vidfast', 'vidsrcsbs', 'atlantic', 'anisnatch', 'devideosrc', 'dexter', 'nexa', 'onetouchtv', 'antarctica', 'animecube']),
+    JSON.stringify(light) === JSON.stringify(['moviebox', 'vidlink2', 'vidfast', 'vidsrcsbs', 'atlantic', 'anisnatch', 'devideosrc', 'dexter', 'onetouchtv', 'antarctica', 'animecube', 'cinecat']),
     light.join(','));
   // Task 465 re-pin: uhdmovies rides the light tail now; movieshuntv2 (Task 410
   // revival) rides the measured 4K group (after atlantic, before cinewave).
@@ -78,7 +80,9 @@ function t(name, ok, got) {
   // onetouchtv's insertions shifted everything +1 each).
   // Task 489 re-pin: antarctica's insertion shifts the group one more
   // (0-based 13-17 → 14-18; 1-based 15-19).
-  t('wave-0: 4K group occupies positions 14-18 (shifted +3 by nexa+onetouchtv+antarctica)', fourKGroup.every((g) => idx(g) >= 11 && idx(g) <= 17), fourKGroup.map((g) => idx(g)).join(','));
+  // Task 598 re-pin: nexa's removal shifts the group back one (0-based 12-16;
+  // 1-based 13-17).
+  t('wave-0: 4K group occupies positions 13-17 (shifted back by the Task-598 nexa removal)', fourKGroup.every((g) => idx(g) >= 12 && idx(g) <= 16), fourKGroup.map((g) => idx(g)).join(','));
   t('wave-0: bollyflix at the TAIL (after hindmoviez)', idx('bollyflix') > idx('hindmoviez'), `${idx('bollyflix')} vs ${idx('hindmoviez')}`);
   t('wave-0: bollyflix still wave-0 (in-request)', idx('bollyflix') !== -1, idx('bollyflix'));
   t('wave-0: no duplicate entries', ids.length === new Set(ids).size, 'dups');
@@ -195,7 +199,9 @@ try {
     // Task 596 re-pin 81→82: 'vidbolt' ADDED (vidbolt.xyz — multi-server HLS:
     // orion direct + callisto multi-language DASH-bridge + quantum; real
     // bytes verified per lane before the code landed).
-    t('health: 82 sources (Task 596 vidbolt added)', (health.sources || []).length === 82, (health.sources || []).length);
+    // Task 598 re-pin 82→78: animelover/kinoger/nexa/persianstremio REMOVED
+    // (owner order; measured-dead lanes documented in the worklog).
+    t('health: 78 sources (Task 598 four-source removal)', (health.sources || []).length === 78, (health.sources || []).length);
     t('health: vidbolt in boot roster (Task 596)', (health.sources || []).includes('vidbolt'), 'roster');
     t('health: movies4u in boot roster (Task 595)', (health.sources || []).includes('movies4u'), 'roster');
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
@@ -210,7 +216,7 @@ try {
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
     // Task 595 re-pin 80→81: 'movies4u' ADDED (movies4u.gp dual-audio download site).
     // Task 596 re-pin 81→82: 'vidbolt' ADDED (vidbolt.xyz multi-server HLS).
-    t('/sources.json: 82 rows (Task 596 vidbolt added)', arr.length === 82, arr.length);
+    t('/sources.json: 78 rows (Task 598 four-source removal)', arr.length === 78, arr.length);
     const vb = arr.find((s) => s.id === 'vidbolt');
     t('/sources.json: vidbolt row present (Task 596)', !!vb, 'row');
     t('/sources.json: vidbolt carries the Multi-Audio tag', vb && (vb.tags || []).includes('Multi-Audio'), JSON.stringify(vb?.tags));

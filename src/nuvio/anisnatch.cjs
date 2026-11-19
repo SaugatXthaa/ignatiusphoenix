@@ -442,12 +442,51 @@ function challengeGateDecision(now, lastOk, lastFail, force) {
 }
 function isVideoChallenge(body) {
   const s = Buffer.isBuffer(body) ? body.toString('utf8') : String(body || '');
-  return s.length > 0 && s.length < 65536 && /Wait a moment/.test(s) && /session\.js\?/.test(s);
+  // Task 598: the v1.4.8 gate re-worded its title "Wait a moment" → "Wait a
+  // second..." (same session.js solve protocol; the VM runner, the __snatch
+  // fingerprint read and the /video/<ts> POST shape are unchanged — measured:
+  // solver verified + player page + z0r0.top blob on the new shell). Accept
+  // both wordings so the gate walk fires again.
+  return s.length > 0 && s.length < 65536 && /Wait a (?:moment|second)/.test(s) && /session\.js\?/.test(s);
 }
 // Pure (offline) VM runner — exported for the fixture unit. Returns the
 // captured {url, opts} the site's own challenge script wanted to POST.
+// Task 598: the gate now ships TWO shell generations — the small auto-verify
+// one (POST fires at parse) and a "puzzle" build (39-61KB, polymorphic per
+// render) that draws an SVG piece grid on window load and only POSTs from
+// `solveCaptcha(pieceId)` — invoked when ANY placed piece is clicked (measured:
+// the piece id, not a solved layout, is the whole answer; the puzzle canvas is
+// a click-gate, not a captcha). The VM now: (a) gives elements a canvas-2D +
+// getBoundingClientRect surface so the puzzle code runs (the old elStub
+// crashed `canvas[getContext]` — the "canvas[...] is not a function" class),
+// (b) records window/element listeners, dispatches `load` (~400ms) and then a
+// synthetic piece click (~1s, at the first grid slot) so solveCaptcha fires,
+// (c) prefers captures that carry a POST body (session.js beacons are
+// body-less and previously poisoned the capture), (d) contains async throw-ups
+// (Image-draw callbacks) so a puzzle render can never crash the worker.
 function runChallengeInVM(sjBody, inlineScript, { snatchToken = null, animeId = 0, pageUrl = BASE + '/video/', referrer = BASE + '/home' } = {}) {
-  const elStub = () => ({ innerHTML: '', textContent: '', hidden: true, classList: { add() { }, remove() { } }, addEventListener() { }, setAttribute() { } });
+  const _els = new Map();
+  const ctxStub = () => new Proxy(
+    { measureText: () => ({ width: 10 }), getImageData: () => ({ data: new Uint8ClampedArray(4), width: 1, height: 1 }), createLinearGradient: () => ({ addColorStop() { } }), createRadialGradient: () => ({ addColorStop() { } }), createPattern: () => ({}) },
+    { get: (t, k) => (k in t ? t[k] : () => { }), set: () => true },
+  );
+  const dataURI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+  const elStub = (id) => {
+    if (!_els.has(id)) _els.set(id, {
+      id, innerHTML: '', textContent: '', hidden: true, style: {},
+      classList: { add() { }, remove() { }, contains() { return false; } },
+      setAttribute() { },
+      _handlers: {},
+      addEventListener(t, f) { (this._handlers[t] = this._handlers[t] || []).push(f); },
+      removeEventListener() { },
+      dispatch(t, ev) { for (const f of (this._handlers[t] || []).slice()) { try { f(ev); } catch { /* drawing/UI noise never kills the solve */ } } },
+      getContext: ctxStub,
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 300, height: 150 }),
+      toDataURL: () => dataURI,
+      width: 300, height: 150,
+    });
+    return _els.get(id);
+  };
   const navProps = {
     userAgent: UA,
     appVersion: '5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
@@ -461,6 +500,7 @@ function runChallengeInVM(sjBody, inlineScript, { snatchToken = null, animeId = 
     // typeof 'undefined' is the real-browser answer here, not a bot hole.
   };
   const screenProps = { width: 1920, height: 1080, availWidth: 1920, availHeight: 1040, screenX: 0, screenY: 0, colorDepth: 24, pixelDepth: 24, orientation: { type: 'landscape-primary', angle: 0 } };
+  const _winHandlers = {};
   const winTarget = {
     innerWidth: 772, innerHeight: 432, outerWidth: 1550, outerHeight: 830,
     screenX: 0, screenY: 0, devicePixelRatio: 1, onLine: true,
@@ -468,8 +508,20 @@ function runChallengeInVM(sjBody, inlineScript, { snatchToken = null, animeId = 
     ResizeObserver: function () { }, MutationObserver: function () { }, Promise,
     indexedDB: {}, crypto: require('crypto').webcrypto,
     location: { href: pageUrl, pathname: '/video/', reload() { } },
+    addEventListener(t, f) { (_winHandlers[t] = _winHandlers[t] || []).push(f); },
+    removeEventListener() { }, dispatchEvent: () => true, postMessage() { },
+    requestAnimationFrame: (f) => setTimeout(() => { try { f(Date.now()); } catch { } }, 16),
+    // Image: the puzzle variant draws its SVG pieces through new Image().src —
+    // fire onload on a microtask so placedItems populate for the click.
+    Image: function () {
+      this.onload = null; this.onerror = null;
+      Object.defineProperty(this, 'src', { set(v) { this._src = v; setTimeout(() => { try { this.onload && this.onload(); } catch { } }, 2); } });
+    },
+    getComputedStyle: () => ({ getPropertyValue: () => '' }),
+    performance: { now: () => Date.now() },
+    history: { pushState() { }, replaceState() { }, state: null, length: 1 },
   };
-  const docProps = { doctype: { name: 'html' }, characterSet: 'UTF-8', compatMode: 'CSS1Compat', visibilityState: 'visible', hidden: false, name: '', contentType: 'text/html', referrer, getElementById: elStub, querySelector: elStub };
+  const docProps = { doctype: { name: 'html' }, characterSet: 'UTF-8', compatMode: 'CSS1Compat', visibilityState: 'visible', hidden: false, name: '', contentType: 'text/html', referrer, getElementById: elStub, querySelector: elStub, createElement: elStub };
   const sandbox = {
     navigator: new Proxy(navProps, { has: () => true, get: (t, k) => (k in t ? t[k] : undefined) }),
     screen: new Proxy(screenProps, { has: () => true, get: (t, k) => (k in t ? t[k] : undefined) }),
@@ -478,7 +530,11 @@ function runChallengeInVM(sjBody, inlineScript, { snatchToken = null, animeId = 
       if (!/^[()\s:a-z-:#]+$/.test(q) || !/\(/.test(q)) throw new TypeError('invalid media query');
       return { matches: /hover: hover|pointer: fine/.test(q) ? true : /pointer: coarse|reduced-motion/.test(q) ? false : /dark/.test(q) ? true : false, media: q };
     },
-    Intl, Date, Math, JSON, Object, Array, String, Number, parseInt, Uint8Array, setTimeout, clearTimeout,
+    // sandbox-level setTimeout catches: a puzzle timer that throws must not
+    // surface as an unhandled rejection (Node 15+ would kill the worker).
+    setTimeout: (f, ms, ...rest) => setTimeout(() => { try { f(...rest); } catch { } }, ms),
+    clearTimeout,
+    Intl, Date, Math, JSON, Object, Array, String, Number, parseInt, Uint8Array, Uint8ClampedArray,
     location: winTarget.location,
   };
   sandbox.window = new Proxy(winTarget, {
@@ -493,18 +549,30 @@ function runChallengeInVM(sjBody, inlineScript, { snatchToken = null, animeId = 
   sandbox.parent = parentStub;
   sandbox.top = parentStub;
   sandbox.globalThis = sandbox.window;
+  sandbox.Image = winTarget.Image;
   nodeVM.createContext(sandbox);
   nodeVM.runInContext(sjBody, sandbox, { timeout: 5000 }); // publishes window.__snatch (+fp under that name)
   const snatchName = winTarget.__snatch;
   const snatch = (typeof snatchName === 'string' && winTarget[snatchName]) ? winTarget[snatchName] : snatchName;
   if (!snatch || typeof snatch !== 'object' || !Object.keys(snatch).length) throw new Error('challenge VM: no snatch fingerprint');
   let captured = null;
-  sandbox.fetch = async (url, opts) => { captured = { url: String(url), opts: JSON.parse(JSON.stringify(opts)) }; return { ok: true, status: 200, json: async () => ({ success: true }) }; };
+  sandbox.fetch = async (url, opts) => {
+    // prefer a body-carrying call: session.js fires body-less beacons on some
+    // builds and the verification POST is always the body-carrying one
+    if (!captured || (opts && opts.body)) captured = { url: String(url), opts: JSON.parse(JSON.stringify(opts || {})) };
+    return { ok: true, status: 200, json: async () => ({ success: true }) };
+  };
   nodeVM.runInContext(inlineScript, sandbox, { timeout: 5000 });
   return new Promise((resolve, reject) => {
     let n = 0;
     const tick = () => {
       if (captured) return resolve(captured);
+      // Task 598 puzzle builds: the verification POST only fires from
+      // solveCaptcha(pieceId) — a piece click. Timeline measured against the
+      // live build: pieces populate from Image.onloads ~200ms after `load`,
+      // so load is dispatched at ~400ms and the synthetic click at ~1s.
+      if (n === 4) { for (const f of (_winHandlers['load'] || []).slice()) { try { f({ type: 'load', target: sandbox.window }); } catch { } } for (const f of (_winHandlers['DOMContentLoaded'] || []).slice()) { try { f({ type: 'DOMContentLoaded', target: sandbox.window }); } catch { } } }
+      if (n === 10) { for (const el of _els.values()) if (el._handlers && el._handlers.click) el.dispatch('click', { clientX: 60, clientY: 140, target: el }); }
       if (++n > 30) return reject(new Error('challenge VM: no verification fetch captured'));
       setTimeout(tick, 100);
     };

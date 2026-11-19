@@ -57,7 +57,7 @@ if (registry.isNuvioRouted('nxsha')) { console.log('nxsha nuvio-routing STILL PR
 // 2. Seed integrity: NUVIO routed set size + spot checks
 console.log('\n── seed integrity ──');
 console.log('NUVIO routed set size:', registry.NUVIO_ROUTED_SOURCE_IDS.size);
-for (const id of ['hindmoviez', 'atlantic', 'streamxtv', 'imdbplay', 'animotvslash', 'vixsrc', 'persianstremio']) { // raflix family removed Task 148; videasyto removed (user request); stellar removed 2026-10 (user request); cineby REMOVED Task 570 (hindmoviez took its seed slot)
+for (const id of ['hindmoviez', 'atlantic', 'streamxtv', 'imdbplay', 'animotvslash', 'vixsrc']) { // (persianstremio removed Task 598 — owner order) // raflix family removed Task 148; videasyto removed (user request); stellar removed 2026-10 (user request); cineby REMOVED Task 570 (hindmoviez took its seed slot)
   if (!registry.isNuvioRouted(id)) { console.log(`SEED MISSING nuvio: ${id} ✗`); bad++; }
 }
 console.log('anime-only set size:', registry.ANIME_ONLY_SOURCE_IDS.size);

@@ -1454,16 +1454,7 @@ const WAVE1_SOURCE_ORDER = [
   // exact anisnatch Task-120 starvation signature. Wave-0 light batch →
   // first free slots, sub-2s work lands inside any budget.
   'dexter',
-  // Task 485 r2: nexa.mov — light API chain (runtime plan() is local WASM;
-  // the envelope POSTs + master probes run in parallel, measured 3-14s
-  // isolated across movie/series/anime with 4-9 cards incl 4K ladders and
-  // SUB/DUB lanes). Left unclassified it took the Task-120 starvation
-  // signature IDENTICALLY: merged 80-source round measured queueMs 17.4s
-  // (nexa status ok count 4 durationMs 4.0s in the /debug/stream echo)
-  // before the budget cut — bare /stream shipped zero nexa cards while
-  // every /debug/source isolated run passed. Wave-0 light batch → first
-  // free slots, sub-2s POST work lands inside any budget.
-  'nexa',
+  // (nexa wave-0 entry REMOVED Task 598 — source removed by owner order.)
   // Task 487: onetouchtv — light API chain (search+detail+episode AES calls,
   // measured 4-7s isolated on Vincenzo S1E1 / Solo Leveling ReAwakening with
   // multi-server lanes + subtitle files). Same starvation signature as nexa:
@@ -1694,19 +1685,8 @@ const WAVE2_SOURCE_IDS = new Set([
   // request, Task 360: datacenter-egress CF/timeout gates.)
   // netlio REMOVED Task 126 (Watchout2025/api GitHub data provider wiped)
   'rivestream', 'cinehdplus',
-  // Task 61: persianstremio promoted BACKGROUND_ONLY → wave 2 — same
-  // class and same evidence standard as desiflix above. Isolated fresh
-  // measurement: 21 cards @11.3s for Inception (persianstremio.vercel.app
-  // aggregation chain) — comfortably inside the 40s client budget, but as
-  // a background-only source it ran AFTER the budget expired, so on the
-  // multi-instance Render deployment its background cache was routinely
-  // invisible to the next request → registered yet never visible. Wave-2
-  // start (~13s queue) + 11.3s chain lands it IN-request.
-  // persianstremio REMOVED Task 96 (CF 503 challenge on vercel.app from
-  //   Render egress — zero prod deliveries; source + provider deleted).
-  // Task 97: RESTORED at user request — upstream gate cleared (user confirms
-  //   it works perfectly); back in wave-2, same slot as pre-Task-96.
-  'persianstremio',
+  // (persianstremio wave-2 entry REMOVED Task 598 — source removed by owner
+  //   order; the vercel.app host answers HTTP 402 plan-limit from every egress.)
 ]);
 const BACKGROUND_ONLY_SOURCE_IDS = new Set([
   // never land within the 15s budget (measured) or known-dead upstreams;

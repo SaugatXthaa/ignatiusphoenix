@@ -120,6 +120,9 @@ export class KatDrama extends Source {
     this.label = 'KatDrama';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
+    // Task 598: instance tags mirror the curated SOURCE_TAGS row (the monitor
+    // and any future class branch read the instance, not addonConfig).
+    this.tags = ['Hindi', 'Dual Audio', 'Series', 'Direct'];
     this.baseUrl = 'https://new.katmoviehd.top';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000;

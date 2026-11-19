@@ -42,6 +42,11 @@ export class AniMoTVSlash extends Source {
     this.label = 'AniMoTVSlash';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.ja, CountryCode.en];
+    // Task 598: instance tags — same monitor-basket class as animecube above:
+    // the anime lane (Frieren measured 2 cards live) was invisible to the
+    // status monitor without an instance 'Anime' tag, painting an honest
+    // catalog gap as a whole-basket down.
+    this.tags = ['Anime', '1080p'];
     this.baseUrl = 'https://animotvslash.org';
     this.fetcher = fetcher;
     this.ttl = 5 * 60 * 1000; // 5min — HLS masters are short-lived
