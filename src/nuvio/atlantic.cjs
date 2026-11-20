@@ -1376,7 +1376,16 @@ async function probeSegmentInfo(url) {
     if (!value || value.length < 4) return { magic: false, total };
     let magic = false;
     if (value[0] === 0x47 && value[188] === 0x47) magic = true; // MPEG-TS
-    else { const m4 = value.subarray(4, 8).toString('latin1'); magic = m4 === 'ftyp' || m4 === 'styp' || m4 === 'moov'; } // fMP4/MP4
+    // Task 607 FIX: the mp4 box check was DEAD since Task 386 — `value` is a
+    // plain Uint8Array (undici body reader chunk), and TypedArray.prototype
+    // .toString() IGNORES the encoding argument (Array.prototype.toString:
+    // comma-joined numbers — measured live: subarray(4,8).toString('latin1')
+    // === '102,116,121,112', never 'ftyp'). Every ftyp/styp/moov probe has
+    // answered magic:false since — the animegg mp4 faces (and any other mp4
+    // payload this probe gates) could never ship even when the payload
+    // answered 206 video/mp4 with a perfect ftyp header (measured end-to-end
+    // this task). Buffer.from(uint8array) copies; Buffer.toString decodes.
+    else { const m4 = Buffer.from(value.subarray(4, 8)).toString('latin1'); magic = m4 === 'ftyp' || m4 === 'styp' || m4 === 'moov'; } // fMP4/MP4
     return { magic, total };
   } catch { return { magic: false, total: 0 }; } finally { clearTimeout(timer); }
 }
@@ -1826,6 +1835,29 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     // — Task 494: AnimeGG sub/dub — guarded AniList mapping first (fail-open),
     // then both audio faces resolved in parallel; payloads validate by magic
     // probe before any card ships.
+    // Task 607: the magic probe moved INSIDE the chain (the Task-605b
+    // streaming-face law). Measured failure mode: the ship block ran AFTER
+    // Promise.all collected all 12 chains (past the 10.5s deadline on every
+    // real round — the chains' own validations consumed the budget), so
+    // withDeadline(probeSegmentInfo(...)) raced a 250ms timer that ALWAYS won
+    // (remainingMs() ≤ 0) and every animegg face read "failed magic probe —
+    // dropped" even though the SAME probe answered 206 video/mp4 ftyp on a
+    // raw tap (sandbox + Render /debug/rawfetch both 206). The chain now
+    // validates each face the moment it resolves, with ONE 1.5s-delayed retry
+    // for the indiacdn 429 burst class (the shared-resolution memo's vidora
+    // faces hit the same payload host in the same round); a genuinely dead
+    // payload still drops honestly.
+    const animeggValidateFace = async (v) => {
+      if (!v) return null;
+      let ok = false;
+      try { ok = (await probeSegmentInfo(v.url))?.magic || false; } catch { ok = false; }
+      if (!ok) {
+        await new Promise((r) => setTimeout(r, 1500));
+        try { ok = (await probeSegmentInfo(v.url))?.magic || false; } catch { ok = false; }
+      }
+      if (!ok) console.log('[Atlantic] animegg face failed magic probe (in-chain, +retry) — dropped');
+      return ok ? v : null;
+    };
     const animeggChain = (async () => {
       if (type !== 'tv') return null;
       const anilist = await resolveAnilistForTmdb(id, type, season, preloaded, fetcher, ctx);
@@ -1838,8 +1870,8 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
         return null;
       }
       const [sub, dub] = await Promise.all([
-        resolveAnimegg(anilist, ep, 'sub', fetcher, ctx).catch(() => null),
-        resolveAnimegg(anilist, ep, 'dub', fetcher, ctx).catch(() => null),
+        resolveAnimegg(anilist, ep, 'sub', fetcher, ctx).then(animeggValidateFace).catch(() => null),
+        resolveAnimegg(anilist, ep, 'dub', fetcher, ctx).then(animeggValidateFace).catch(() => null),
       ]);
       return { sub, dub };
     })();
@@ -2237,14 +2269,10 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     if (animegg && (animegg.sub || animegg.dub)) {
       for (const [face, v] of [['Sub', animegg.sub], ['Dub', animegg.dub]]) {
         if (!v) continue;
-        // Task 583: probeSegmentInfo replaces the retired probeSegmentMagic —
-        // magic-only verdict for the mp4 payloads (no splash law invented for
-        // a lane with zero measured splash evidence; magic stays the gate).
-        const magicOk = (await withDeadline(probeSegmentInfo(v.url)))?.magic || false;
-        if (!magicOk) {
-          console.log(`[Atlantic] animegg ${face} payload failed magic probe — dropped`);
-          continue;
-        }
+        // Task 607: the magic probe lives INSIDE animeggChain now (streaming-
+        // face law) — the ship block only pushes pre-validated faces. The
+        // old post-Promise.all probe always raced a dead deadline and
+        // dropped every face (see the chain's Task-607 note).
         const qLabel = v.quality ? qualityLabel(parseInt(String(v.quality), 10) || 0) : 'Auto';
         const langName = AUDIO_LANG_LABEL[v.audioLang] || v.audioLang || '';
         push(v.url, qLabel, `AnimeGG — ${face}${langName ? ` · ${langName} audio` : ''}`, false, true);

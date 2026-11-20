@@ -39,3 +39,4 @@
 {"at":"2026-11-16T20:45:55.489Z","gate":{"reachable":false,"status":400,"ms":211,"checkedAt":"2026-11-16T20:45:55.858Z"},"verdict":"BLOCKED"}
 {"at":"2026-11-19T20:24:02.397Z","gate":{"reachable":false,"status":400,"ms":2211,"checkedAt":"2026-11-19T20:24:05.953Z"},"verdict":"BLOCKED"}
 {"at":"2026-11-19T21:19:27.696Z","gate":{"reachable":false,"status":400,"ms":1892,"checkedAt":"2026-11-19T21:19:30.084Z"},"verdict":"BLOCKED"}
+{"at":"2026-11-20T22:05:43.653Z","gate":{"reachable":true,"candidates":5,"sample":154587,"ms":183,"checkedAt":"2026-11-20T22:05:44.015Z"},"verdict":"REACHABLE","animegg":{"count":0,"bridgedLogs":["[Atlantic] anilist match: 154587 \\"],"animeggCards":"mentioned"}}

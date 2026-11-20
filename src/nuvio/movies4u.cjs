@@ -1,7 +1,7 @@
 // src/nuvio/movies4u.cjs
-// movies4u.gp — the WordPress dual-audio download site (movies / web series /
-// TV shows / Hindi-dubbed anime / multi-country dramas), up to 2160p prints.
-// Task 595.
+// movies4u.vet (ex .gp) — the WordPress dual-audio download site (movies /
+// web series / TV shows / Hindi-dubbed anime / multi-country dramas), up to
+// 2160p prints. Task 595.
 //
 // Owner: "Here is movies4u https://movies4u.gp/ Do everything that it need to
 // do same like those new sources every that we need. Upto 4kstreams, correct
@@ -19,6 +19,16 @@
 //   anchors (measured on the Dune Part Two post). movies4u.gp is the only
 //   domain with the live chain, so it is PRIMARY; the tracker value joins
 //   the candidate ladder only through the same wp-json validation probe.
+//
+//   Task 607 (2026-11-21): movies4u.gp now 301s every route to
+//   movies4u.vet (measured: /, /?s=, /wp-json — all 301 → .vet 200).
+//   Production evidence: the Render probe answered "No confident match for
+//   Dune: Part Two — refusing wrong-title post" (the .gp hop served a
+//   search page whose results did not match, while the same flow from the
+//   sandbox matched the post at score>100 and minted 3 cards). PRIMARY_BASE
+//   re-pinned to the canonical .vet (wp-json validated live, same WP shape,
+//   same slug grammar) — the redirect hop is skipped entirely and the
+//   tracker ladder still rides the same wp-json validation probe.
 //
 //   POST SHAPE — two generations measured:
 //     • Series/anime/drama posts: quality sections as h3/h4 headings
@@ -87,7 +97,10 @@ const { boundedFetchText } = require('../utils/bounded-read.cjs');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36';
 const PROVIDER_NAME = 'Movies4u';
-const PRIMARY_BASE = 'https://movies4u.gp';
+// Task 607: .gp 301s every route to movies4u.vet now — pin the CANONICAL so
+// Render skips the redirect hop whose search page misbehaved (measured
+// "No confident match" on prod vs a clean local match on the same flow).
+const PRIMARY_BASE = 'https://movies4u.vet';
 const DOMAINS_URL = 'https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json';
 
 const SWEEP_DEADLINE_MS = 26000;
@@ -523,7 +536,7 @@ function mdriveCacheSet(id, parsed) {
 async function fetchMdrivePrint(mdriveId, sectionLabel, postTitle) {
   const cached = mdriveCacheGet(mdriveId);
   if (cached) return cached.parsed;
-  const html = await fetchText(`https://mdrive.sbs/mdisk/${mdriveId}`, { referer: 'https://movies4u.gp/' });
+  const html = await fetchText(`https://mdrive.sbs/mdisk/${mdriveId}`, { referer: 'https://movies4u.vet/' });
   if (!html) return null;
   const rawTitle = decodeWpEntities((html.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '')
     .replace(/\s*[–-]\s*NEX DRIVE\s*$/i, '')

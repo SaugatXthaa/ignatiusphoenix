@@ -595,8 +595,18 @@ async function resolveEpisode(episodeUrl, ctx, doodExtractor, { capPlayerFetches
     console.log(`[gogoanime] ep page ${epHtml ? 'no player rows' : 'fetch failed'}: ${episodeUrl}`);
     return null;
   }
-  const rows = [...epHtml.matchAll(/<li[^>]*player-type-link[^>]*data-src="([^"]+)"[^>]*>\s*([^<]+?)\s*</g)]
-    .map((m) => [m[2].trim(), decodeEntities(m[1])])
+  // Task 607: the 2026-11 rebuild wraps the row label in <span class="ws-t">
+  // (`<li … data-src="…"><span class="ws-t">Mega</span><span class="ws-q">HD</span></li>`)
+  // — the old bare-text tail (`>\s*Label\s*<`) matched 0 rows on every episode
+  // page (measured live: sousou-no-frieren-2nd-season-episode-10-english-subbed/
+  // carries 2 <li> rows, both span-wrapped). Capture the row's inner HTML and
+  // pull the label from the first span, falling back to tag-stripped text.
+  const rows = [...epHtml.matchAll(/<li[^>]*player-type-link[^>]*data-src="([^"]+)"[^>]*>([\s\S]{0,300}?)<\/li>/g)]
+    .map((m) => {
+      const label = m[2].match(/<span[^>]*>\s*([^<]+?)\s*<\/span>/)?.[1]
+        || m[2].replace(/<[^>]+>/g, ' ');
+      return [label.trim(), decodeEntities(m[1])];
+    })
     .filter(([, src]) => /^https?:\/\//.test(src));
   console.log(`[gogoanime] ${episodeUrl.split('.by/')[1]} rows: ${rows.map(([l]) => l).join(',') || '(none)'}`);
 
