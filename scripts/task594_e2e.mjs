@@ -12,6 +12,15 @@
 //   ④ the save law: embedded, the chip NEVER writes its pack to localStorage (incl. the
 //     pagehide flush racing teardown) and a reload without Save Configuration discards;
 //   ⑤ storage: the saved pack rides the state WITHOUT a single data:image URI.
+//   ⑥ Task 603 (owner: "fix this long imported name, remove the import from the phoenix,
+//     and rename it to My Stylish Pack, and only show this when user import or create
+//     through the create a stylish pack, and only show the imported and created in stream
+//     badge with rename, delete and edit options. And don't show any inbuilt badges in my
+//     stylish pack section."): the tone row carries ONE generic "My Stylish Pack" chip —
+//     never a pack name (a PHOENIX_BADGE_LANGUAGE_SUBTITLE_FIXED_TASK559-sized import can
+//     not warp the row) — and ONLY while a user pack exists; every row carries
+//     Use / Edit / Rename / ✕; Rename commits inline; Edit re-opens the studio preloaded
+//     and Save there updates THAT pack in place (no second pack).
 // Run: node scripts/task594_e2e.mjs [BASE]   (boots its own server when BASE is absent)
 import { spawn } from 'child_process';
 import { readFileSync } from 'node:fs';
@@ -54,14 +63,11 @@ try {
     fetch(base + '/chip/fr/assets/create.js').then((r) => r.text()),
     fetch(base + '/chip/fr/assets/stylepack.js').then((r) => r.text()),
   ]);
-  /* P1 re-aimed at Task 602 (the documented re-pin law, last used at Task 597 v55→v57):
-     Task 601 moved the chip entry documents to the Task-354 content-sha buster law —
-     sendChipHtml rewrites EVERY asset tag's ?v= to the sha1-12 of the asset bytes at
-     serve time, so a hand-edited literal like app.js?v=57 can never survive on the SERVED
-     page this suite fetches. The intent (the page carries a versioned app.js tag) is now
-     asserted against the buster contract itself: a 12-hex buster on app.js + the static
-     data-v="57" document marker that sendChipHtml never touches. */
-  t('P1 chip page rides the content-sha buster family', chipHtml.includes('data-v="57"') && /app\.js\?v=[0-9a-f]{12}/.test(chipHtml));
+  /* P1 re-aimed at Task 603 (the documented re-pin law, last used at Task 602 v56→v57): the
+     static data-v document marker rides the file literal (sendChipHtml never touches it)
+     while every asset tag's ?v= is rewritten to the sha1-12 of the asset bytes at serve
+     time — the intent (a versioned app.js tag) is asserted against the buster contract. */
+  t('P1 chip page rides the content-sha buster family', chipHtml.includes('data-v="58"') && /app\.js\?v=[0-9a-f]{12}/.test(chipHtml));
   t('P2 create.html: no Share tab, Regex tab, Cancel/Save, shim first',
     !createHtml.includes('data-t="share"') && createHtml.includes('>Regex<') && createHtml.includes('id="canx"') && createHtml.includes('id="sbx"')
     && createHtml.indexOf('fr-embed.js') < createHtml.indexOf('assets/ui.js'));
@@ -77,6 +83,9 @@ try {
   /* ── ② the studio path (standalone chip page) ── */
   await page.goto(base + '/chip/', { waitUntil: 'networkidle' });
   t('P7 zero console errors at boot', consoleErrors.length === 0, consoleErrors.slice(0, 2));
+  const bootChips = await page.evaluate(() => [...document.querySelectorAll('#tone button')].map((b) => b.textContent));
+  t('P7b NO My Stylish Pack chip before any pack exists (the only-when-created law)',
+    !bootChips.includes('My Stylish Pack') && bootChips.join(',') === 'Color,Mono,B/W', bootChips);
   await page.evaluate(() => localStorage.clear());
   await page.evaluate(() => document.querySelector('button.preset.pack.frpack-card').click());
   await sleep(2200);
@@ -106,9 +115,64 @@ try {
       tone: s.tone, chips: [...document.querySelectorAll('#tone button')].map((b) => b.textContent), closed: !document.querySelector('.frstudio-frame'),
     };
   });
-  t('P10 studio Save: instant, def-only, PhoeniX, beside B/W, auto-selected, overlay closed',
+  t('P10 studio Save: instant, def-only, PhoeniX, ONE generic chip beside B/W, auto-selected, overlay closed',
     saved.hasDef && saved.ids > 0 && !saved.images && saved.name === 'PhoeniX' && saved.tone === 'frpack'
-    && saved.chips[saved.chips.length - 1] === 'PhoeniX' && saved.closed && saved.bytes < 20000, JSON.stringify({ ids: saved.ids, bytes: saved.bytes, chips: saved.chips }));
+    && saved.chips.length === 4 && saved.chips[3] === 'My Stylish Pack' && !saved.chips.includes('PhoeniX')
+    && saved.closed && saved.bytes < 20000, JSON.stringify({ ids: saved.ids, bytes: saved.bytes, chips: saved.chips }));
+
+  /* ── ②b Task 603: the My-stylish-pack rows — Use / Edit / Rename / ✕ + edit-in-place ── */
+  const rows0 = await page.evaluate(() => [...document.querySelectorAll('#mypack-list .mypack-row')].map((r) => ({
+    name: (r.querySelector('.mp-main b') || {}).textContent || '',
+    btns: [...r.querySelectorAll('button')].map((b) => b.textContent || b.title),
+  })));
+  t('P10b the pack row carries Use / Edit / Rename / ✕ (the owner option set)',
+    rows0.length === 1 && rows0[0].name === 'PhoeniX'
+    && (rows0[0].btns.includes('Use') || rows0[0].btns.includes('Using')) && rows0[0].btns.includes('Edit') && rows0[0].btns.includes('Rename')
+    && rows0[0].btns.includes('✕'), JSON.stringify(rows0));
+  await page.evaluate(() => { document.querySelector('#mypack-list .mypack-row .mp-ren').click(); });
+  await sleep(400);
+  const renOpen = await page.evaluate(() => {
+    const row = document.querySelector('#mypack-list .mypack-row');
+    const inp = row.querySelector('input');
+    if (!inp) return { has: false };
+    inp.value = 'PhoeniX Prime';
+    row.querySelector('.sq[title="Save name"]').click();
+    return { has: true };
+  });
+  await sleep(700);
+  const renAfter = await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('chip:v1'));
+    const b = (document.querySelector('#mypack-list .mypack-row .mp-main b') || {}).textContent || '';
+    return { name: s.frPacks[0].name, row: b, chips: [...document.querySelectorAll('#tone button')].map((x) => x.textContent) };
+  });
+  t('P10c Rename: the inline input commits to the state and the row; the tone chip stays generic',
+    renOpen.has && renAfter.name === 'PhoeniX Prime' && renAfter.row === 'PhoeniX Prime'
+    && renAfter.chips[renAfter.chips.length - 1] === 'My Stylish Pack' && !renAfter.chips.includes('PhoeniX Prime'), JSON.stringify(renAfter));
+  await page.evaluate(() => { document.querySelector('#mypack-list .mypack-row .mp-edit').click(); });
+  await sleep(2400);
+  const edit = await page.evaluate(() => {
+    const f = document.querySelector('.frstudio-frame');
+    if (!f) return null;
+    const d = f.contentDocument;
+    return { pn: d.querySelector('#pn').value, checked: d.querySelectorAll('#grp input:checked').length };
+  });
+  t('P10d Edit opens the studio PRELOADED (the pack name + its picked badges restored)',
+    edit && edit.pn === 'PhoeniX Prime' && edit.checked > 0, JSON.stringify(edit));
+  await page.evaluate(() => {
+    const d = document.querySelector('.frstudio-frame').contentDocument;
+    const rd = d.querySelector('#rd');
+    rd.value = '24';
+    rd.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await sleep(300);
+  await page.evaluate(() => { document.querySelector('.frstudio-frame').contentDocument.querySelector('#sbx').click(); });
+  await sleep(900);
+  const edited = await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('chip:v1'));
+    return { count: s.frPacks.length, name: s.frPacks[0].name, rd: s.frPacks[0].def.look.rd, tone: s.tone, closed: !document.querySelector('.frstudio-frame') };
+  });
+  t('P10e Edit Save updates the SAME pack in place (no second pack, look applied, overlay closed)',
+    edited.count === 1 && edited.name === 'PhoeniX Prime' && edited.rd === 24 && edited.tone === 'frpack' && edited.closed, JSON.stringify(edited));
   t('P11 STORAGE LAW: the saved pack holds ZERO data URIs', saved.bytes < 20000, saved.bytes + ' bytes');
   await sleep(5200); // the renderer draws the pack images
   const painted = await page.evaluate(() => {
@@ -213,8 +277,8 @@ try {
     const last = s.frPacks[s.frPacks.length - 1];
     return { status: document.querySelector('#mypack-status').textContent, name: last.name, def: !!last.def, chips: [...document.querySelectorAll('#tone button')].map((b) => b.textContent) };
   });
-  t('P20 My stylish pack: a definition pack imports and shows (nothing prebuilt inserted)',
-    imp1.status.includes('Imported "ImportedDef"') && imp1.def && imp1.chips.includes('ImportedDef'), JSON.stringify(imp1));
+  t('P20 My stylish pack: a definition pack imports and shows (nothing prebuilt inserted, chip stays generic)',
+    imp1.status.includes('Imported "ImportedDef"') && imp1.def && imp1.chips[imp1.chips.length - 1] === 'My Stylish Pack' && !imp1.chips.includes('ImportedDef'), JSON.stringify(imp1));
   await page.evaluate(() => {
     document.querySelector('#mypack-text').value = JSON.stringify({
       groups: [{ id: 'g1', name: 'Quality' }],
@@ -236,7 +300,29 @@ try {
     };
   });
   t('P21 My stylish pack: a URL pack imports (bytes stay remote), honest match count, still shows',
-    imp2.status.includes('1 of 2 badges matched') && imp2.urls[0] === 'res-4k' && imp2.chips.includes('Imported pack'), JSON.stringify(imp2));
+    imp2.status.includes('1 of 2 badges matched') && imp2.urls[0] === 'res-4k' && imp2.chips[imp2.chips.length - 1] === 'My Stylish Pack' && !imp2.chips.includes('Imported pack'), JSON.stringify(imp2));
+  /* Task 603: the owner's own long imported name — the row may carry it, the tone row may not. */
+  await page.evaluate(() => {
+    document.querySelector('#mypack-text').value = JSON.stringify({
+      name: 'PHOENIX_BADGE_LANGUAGE_SUBTITLE_FIXED_TASK559',
+      def: { look: { font: 'Inter', wt: '700', sz: 120, fg: '#ffffff', bg1: '#0a0a0a', bg2: '#0a0a0a', gd: 'none', sh: true, rd: 90, px: 72, ln: '2', ics: '1' }, ov: {}, ids: ['res-4k'], isz: 240 },
+    });
+    document.querySelector('#btn-mypack-import').click();
+  });
+  await sleep(900);
+  const longName = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#mypack-list .mypack-row')];
+    return {
+      chips: [...document.querySelectorAll('#tone button')].map((b) => b.textContent),
+      rows: rows.map((r) => (r.querySelector('.mp-main b') || {}).textContent || ''),
+      hasOpts: rows.map((r) => ({ use: !!r.querySelector('.mp-use'), edit: !!r.querySelector('.mp-edit'), ren: !!r.querySelector('.mp-ren'), del: !!r.querySelector('.mp-del') })),
+    };
+  });
+  t('P21b the LONG imported name lives on its row only — the tone chip stays "My Stylish Pack"',
+    longName.rows.includes('PHOENIX_BADGE_LANGUAGE_SUBTITLE_FIXED_TASK559')
+    && longName.chips.includes('My Stylish Pack')
+    && !longName.chips.some((c) => c.includes('PHOENIX_BADGE'))
+    && longName.hasOpts.every((o) => o.use && o.edit && o.ren && o.del), JSON.stringify(longName));
 
   /* ── ⑤ the localStorage shim + no-FR-leak law ── */
   const leak = await page.evaluate(() => {

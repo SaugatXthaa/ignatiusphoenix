@@ -257,6 +257,26 @@ if(window.parent!==window){(()=>{
     next show cancel beside of back"): every tab's bottom row carries its own Cancel
     ([data-cancel] rows in stylepack.html) — all of them close the studio without saving. */
  document.querySelectorAll('[data-cancel]').forEach(n=>n.addEventListener('click',cancel));
+ /* FR-INTEGRATION (Task 603, owner: "only show the imported and created in stream badge
+    with rename, delete and edit options"): Edit on a My-stylish-pack row re-opens THIS
+    editor for an EXISTING pack. The parent posts the pack's own definition the moment
+    this frame has loaded; the handshake applies the saved look (the ics select stores
+    booleans back as its own '1'/'0'), the per-badge text edits, the picked badges and
+    the pack name — so the editor shows exactly what was saved, and the parent's
+    saveFrPack keys on the same session to update THAT pack in place. A partial or
+    foreign message is ignored; a half definition just keeps the editor's current state. */
+ addEventListener('message',e=>{
+  const d=e.data||{};
+  if(!d||d.type!=='fr-pack-edit'||!d.def||typeof d.def!=='object')return;
+  try{
+   const lk=d.def.look||{};
+   LOOK.forEach(k=>{const x=lk[k];if(x===undefined||x===null||x==='')return;if(k==='ics')set(k,(x===true||x==='1')?'1':'0');else set(k,x)});
+   if(d.def.ov&&typeof d.def.ov==='object'){OV={};for(const[i,x]of Object.entries(d.def.ov))if(byId[i]&&x&&typeof x==='object')OV[i]={...(typeof x.m==='string'?{m:x.m.slice(0,30)}:{}),...(typeof x.s==='string'?{s:x.s.slice(0,30)}:{}),...(+x.k>=50&&+x.k<=130&&+x.k!==100?{k:+x.k}:{}),...(x.i==='0'?{i:'0'}:{})}}
+   if(Array.isArray(d.def.ids)){const ok=d.def.ids.filter(i=>byId[i]);if(ok.length)P.commit(()=>{P.S.sel=new Set(ok)},'all')}
+   if(d.name&&$('#pn'))set('pn',String(d.name).replace(/[<>]/g,'').trim().slice(0,40)||'PhoeniX');
+   update();refreshSel();markEdited();refreshMake();save()
+  }catch(err){}
+ });
  sbx.addEventListener('click',async()=>{
   if(!guard())return;
   sbx.disabled=true;running=true;

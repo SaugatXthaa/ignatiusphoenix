@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="57">
+<html lang="en" data-v="58">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -40,7 +40,7 @@
 })();
 </script>
 <script src="embed-bridge.js?v=55"></script>
-<link rel="stylesheet" href="style.css?v=57">
+<link rel="stylesheet" href="style.css?v=58">
 </head>
 <body>
 
@@ -126,10 +126,15 @@
            Task 602 (owner: "After saving show in my stylish pack, don't show anything in my
            stylish pack only the saved or imported"): the packs are now LISTED IN the section
            (#mypack-list) — exactly the saved/imported set and nothing else; the list stays
-           empty until the first save or import. -->
+           empty until the first save or import.
+           Task 603 (owner: "...rename it to My Stylish Pack... only show the imported and
+           created in stream badge with rename, delete and edit options"): every row carries
+           Use / Edit / Rename / ✕ — Edit re-opens the pack in the badge style editor and a
+           Save there updates the pack in place — and the tone row beside B/W shows ONE
+           generic "My Stylish Pack" chip (no pack names), only while a pack exists. -->
       <div class="lbl">My stylish pack <span class="tagline">your own packs · made or imported</span></div>
       <div class="box" id="mypack-box">
-        <p class="hint">Only your own packs live here — packs you save in Create a stylish pack and packs you import with the buttons below. They also sit beside the B/W tone. Nothing prebuilt is ever listed, and the list stays empty until you save or import one.</p>
+        <p class="hint">Only your own packs live here — packs you save in Create a stylish pack and packs you import with the buttons below. Use one with Use, re-open it in the editor with Edit, change its name with Rename, or remove it with ✕. They also sit beside the B/W tone as the My Stylish Pack chip. Nothing prebuilt is ever listed, and the list stays empty until you save or import one.</p>
         <div id="mypack-list" role="list"></div>
         <div class="tools-grid">
           <label class="btn file">Import pack file<input type="file" id="mypack-file" accept=".json,application/json" hidden></label>
@@ -391,6 +396,6 @@
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
 <script src="catalog.js?v=55"></script>
-<script src="app.js?v=57"></script>
+<script src="app.js?v=58"></script>
 </body>
 </html>

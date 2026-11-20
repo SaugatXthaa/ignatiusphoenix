@@ -144,6 +144,10 @@ input[type=color]::-webkit-color-swatch{border:0}
 .mp-use.on{background:var(--white);color:var(--ink);border-color:var(--white)}
 .mp-use.on:hover{background:transparent;color:var(--text)}
 .mp-del{flex:none}
+/* Task 603: the full per-row option set — Use / Edit / Rename / ✕ — compact so a long
+   pack name keeps its ellipsized room on phones. */
+.mp-edit,.mp-ren{flex:none;padding:6px 9px;font-size:11px}
+.mp-rename{flex:1}
 
 .seg{display:inline-flex;border:1px solid var(--line2)}
 .seg button{background:transparent;color:var(--mut);border:0;padding:8px 14px;font-size:12px;letter-spacing:.06em;text-transform:uppercase}

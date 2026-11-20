@@ -779,17 +779,30 @@ function renderTone() { // upstream chip: keep a shape, change its colors
     onclick: () => { S.tone = v; renderAll(); save(); } }));
   /* Task 593 (owner: "After user creates his own badges pack and after saving make it
      appear in this style section beside of the B/W option. When user chooses that make
-     it show in badges sections same like other pre build badges"): every saved style
-     pack (the Create-a-stylish-pack editor) rides the Tone row DIRECTLY BESIDE B/W —
-     selecting one makes the Badges tab render its badges with the pack's own images,
-     exactly like the prebuilt styles; badges the pack does not cover keep their own
-     look. Selecting a base tone leaves the pack untouched. */
-  for (const p of (S.frPacks || [])) seg.append(el('button', {
+     it show in badges sections same like other pre build badges"): a saved style pack
+     (the Create-a-stylish-pack editor) rides the Tone row DIRECTLY BESIDE B/W —
+     selecting it renders the Badges tab with the pack's own images, exactly like the
+     prebuilt styles; badges the pack does not cover keep their own look. Selecting a
+     base tone leaves the pack untouched.
+     Task 603 (owner: "fix this long imported name, remove the import from the phoenix,
+     and rename it to My Stylish Pack, and only show this when user import or create
+     through the create a stylish pack"): the row used to carry ONE CHIP PER PACK, each
+     labelled with the pack's own name — an imported pack named
+     PHOENIX_BADGE_LANGUAGE_SUBTITLE_FIXED_TASK559 rendered a chip wider than the row.
+     The row now carries ONE chip, named "My Stylish Pack", ONLY while S.frPacks holds
+     at least one user-saved or user-imported pack (nothing prebuilt ever enters
+     S.frPacks, so a fresh user sees no chip at all). WHICH pack is applied is picked by
+     the Use buttons in the My stylish pack list; pack names live only there, with the
+     per-row rename / edit / remove options. */
+  if ((S.frPacks || []).length) seg.append(el('button', {
     type: 'button',
-    className: S.tone === 'frpack' && S.frPackId === p.id ? 'on' : '',
-    textContent: p.name || 'PhoeniX',
-    title: 'Your saved style pack — ' + ((p.def && p.def.ids.length) || Object.keys(p.urls || {}).length || Object.keys(p.images || {}).length) + ' badge(s). Selecting it applies the pack look in the Badges tab.',
-    onclick: () => { S.tone = 'frpack'; S.frPackId = p.id; renderAll(); save(); kickFrPack(p); },
+    className: S.tone === 'frpack' ? 'on' : '',
+    textContent: 'My Stylish Pack',
+    title: 'The pack you saved or imported — selecting it applies its look in the Badges tab. Use, rename, edit or remove packs in the My stylish pack list.',
+    onclick: () => {
+      const cur = (S.frPacks || []).find(p => p.id === S.frPackId) || S.frPacks[S.frPacks.length - 1];
+      S.tone = 'frpack'; S.frPackId = cur.id; renderAll(); save(); kickFrPack(cur);
+    },
   }));
   $('#mono-row').hidden = S.tone !== 'mono'; $('#mono-color').value = S.mono;
   $('#tone-note').textContent = S.tone === 'frpack'
@@ -1073,6 +1086,7 @@ function sheetKey(e, bd) { // Escape + the focus trap for the full-screen sheets
 function closeFrStudio() {
   if (!frStudioNode) return;
   frStudioNode.remove();
+  frEditPack = null; // Task 603: an edit session ends with the overlay — a later Save creates a new pack
   if (frStudioKey) { removeEventListener('keydown', frStudioKey); frStudioKey = null; }
   for (const [, ev, fn] of frStudioResize) { try { window.removeEventListener(ev, fn); } catch (e) { /* detached */ } }
   try { if (window.parent && window.parent !== window) { for (const [, ev, fn] of frStudioResize) window.parent.removeEventListener(ev, fn); } } catch (e) { /* cross-origin */ }
@@ -1081,16 +1095,34 @@ function closeFrStudio() {
   frStudioUnlock = [];
   frStudioNode = null;
 }
-function openFrStudio() {
+/* Task 603 (owner: "only show the imported and created in stream badge with rename,
+   delete and edit options"): openFrStudio(pack) re-opens the editor for an EXISTING My
+   stylish pack. The pack's DEFINITION is handed to the editor the moment its iframe has
+   loaded (postMessage fr-pack-edit — the adapter listener at the end of the vendored
+   stylepack.js applies look, per-badge text edits, picked badges and the name), and
+   saveFrPack keys on frEditPack to update THAT pack in place instead of creating a new
+   one. openFrStudio() without a pack keeps the exact create-a-new-pack flow. */
+let frEditPack = null;
+function openFrStudio(pack) {
   if (frStudioNode) { placeFrStudio(); return; }
+  /* A definition pack hands its full def over; an imported URL pack has no look of its
+     own — the editor keeps its current look and just pre-picks the pack's badges, and a
+     Save there converts the pack to a definition (its URLs retire, storage shrinks). */
+  frEditPack = pack && pack.id ? pack : null;
+  const editing = !!frEditPack;
   /* Task 597 (owner: "Remove this create a stylish badge banner from top completely"): the
      overlay's own header band — the CREATE A STYLISH PACK title, its description line and
      the ✕ button — is GONE. The sheet is the editor itself, edge to edge. Every tab's bottom
      row now carries Cancel (the vendored pages' own [data-cancel] rows, Task 597) and
      Escape still closes, so the exit paths the ✕ used to own are covered without the
      banner. */
-  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/stylepack.html?v=20261151', title: 'Create a stylish pack — badge style editor' });
-  const sheet = el('section', { className: 'frstudio', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Create a stylish pack' }, frame);
+  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/stylepack.html?v=20261152', title: editing ? 'Edit pack — badge style editor' : 'Create a stylish pack — badge style editor' });
+  frame.addEventListener('load', () => { // the editor's adapter listener exists by load — hand the definition over
+    if (!frEditPack) return;
+    const hand = frEditPack.def || { ids: Object.keys(frEditPack.urls || frEditPack.images || {}) };
+    try { frame.contentWindow.postMessage({ type: 'fr-pack-edit', name: frEditPack.name || 'PhoeniX', def: hand }, '*'); } catch (e) { /* cross-origin */ }
+  });
+  const sheet = el('section', { className: 'frstudio', role: 'dialog', 'aria-modal': 'true', 'aria-label': editing ? 'Edit pack' : 'Create a stylish pack' }, frame);
   const bd = el('div', { className: 'frstudio-backdrop' }, sheet);
   frStudioNode = bd;
   document.body.append(bd);
@@ -1126,6 +1158,26 @@ function saveFrPack(data) {
   const ids = sanFrPackIds(def.ids);
   if (!ids.length) return msg('None of the picked badges match this catalog — nothing was saved.', true);
   const name = String((data && data.name) || 'PhoeniX').replace(/[<>]/g, '').trim().slice(0, 60) || 'PhoeniX';
+  /* Task 603: an edit session (Edit on a My-stylish-pack row → openFrStudio(pack)) updates
+     THAT pack in place — same id, same slot, same name unless the user changed it in the
+     editor's Pack name field. Nothing new is created, the five-pack cap is untouched, and
+     the pack stays selected (tone frpack). A pack removed while its editor was open falls
+     through and saves as a new one. */
+  if (frEditPack) {
+    const cur = (S.frPacks || []).find(p => p.id === frEditPack.id);
+    frEditPack = null;
+    if (cur) {
+      cur.name = name; cur.ts = Date.now();
+      cur.def = { look, ov: sanFrOvMapped(def.ov), ids, isz: def.isz === 160 ? 160 : 240 };
+      delete cur.urls; delete cur.images; // a saved definition is the truth — no imported bytes ride along
+      S.tone = 'frpack'; S.frPackId = cur.id;
+      closeFrStudio();
+      renderAll(); save();
+      kickFrPack(cur); // warm the updated pack's images right away (memory only)
+      msg(`Updated "${name}" — ${ids.length} badge(s).`);
+      return;
+    }
+  }
   const pack = { id: 'frp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, ts: Date.now(), def: { look, ov: sanFrOvMapped(def.ov), ids, isz: def.isz === 160 ? 160 : 240 } };
   S.frPacks = [...(S.frPacks || []), pack].slice(-5); // keep the newest five (the normalize law mirrors this cap)
   S.tone = 'frpack'; S.frPackId = pack.id;
@@ -1219,19 +1271,48 @@ function importStylishPackText(text, nameHint) {
    first save or import. Each row carries Use (the same law the tone chip beside B/W
    carries) and ✕ (removed after the Task-554 confirm-dialog law; removing the selected
    pack falls back to the Color tone). renderStyle calls this on every render, so a Save
-   in the studio (renderAll → renderStyle) makes the pack appear immediately. */
+   in the studio (renderAll → renderStyle) makes the pack appear immediately.
+   Task 603 (owner: "only show the imported and created in stream badge with rename,
+   delete and edit options"): every row now carries the FULL set — Use, Edit (the pack
+   re-opens in the Create-a-stylish-badge editor with its own definition applied; Save
+   there updates THIS pack in place), Rename (an inline input on the row itself) and the
+   ✕ remove. The pack names live ONLY here — the tone chip beside B/W is the single
+   generic "My Stylish Pack" chip (renderTone), so a long imported name can never warp
+   the tone row again. */
+let mpRenameId = null; // the pack currently showing its inline rename input
+function commitMpRename(p, v) {
+  const name = String(v || '').replace(/[<>]/g, '').trim().slice(0, 60) || (p.def ? 'PhoeniX' : 'Imported pack');
+  p.name = name;
+  mpRenameId = null;
+  renderAll(); save(); // the persistence law: staged for the parent / standalone storage — DB only on Save Configuration
+  msg('Renamed the pack to "' + name + '".');
+}
 function renderMyPack() {
   const box = $('#mypack-list'); if (!box) return;
   box.replaceChildren();
   for (const p of (S.frPacks || [])) {
     const n = (p.def && p.def.ids && p.def.ids.length) || Object.keys(p.urls || {}).length || Object.keys(p.images || {}).length || 0;
     const on = S.tone === 'frpack' && S.frPackId === p.id;
+    if (mpRenameId === p.id) { // the inline rename row — input + ✓ / ✕, the category-rename law
+      const inp = el('input', { type: 'text', value: p.name || 'PhoeniX', 'aria-label': 'Pack name', maxlength: '60', spellcheck: false,
+        onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); commitMpRename(p, inp.value); } else if (e.key === 'Escape') { mpRenameId = null; renderMyPack(); } } });
+      box.append(el('div', { className: 'mypack-row' + (on ? ' on' : ''), role: 'listitem' },
+        el('div', { className: 'grp-rename mp-rename' }, inp,
+          el('button', { className: 'sq', type: 'button', title: 'Save name', 'aria-label': 'Save pack name', textContent: '✓', onclick: () => commitMpRename(p, inp.value) }),
+          el('button', { className: 'sq', type: 'button', title: 'Cancel rename', 'aria-label': 'Cancel pack rename', textContent: '✕', onclick: () => { mpRenameId = null; renderMyPack(); } }))));
+      setTimeout(() => { try { inp.focus(); inp.select(); } catch (e) { /* detached */ } }, 0);
+      continue;
+    }
     box.append(el('div', { className: 'mypack-row' + (on ? ' on' : ''), role: 'listitem' },
       el('span', { className: 'mp-main' },
         el('b', { textContent: p.name || 'PhoeniX' }),
         el('small', { textContent: n + ' badge' + (n === 1 ? '' : 's') + ' · ' + (p.def ? 'made' : 'imported') })),
       el('button', { type: 'button', className: 'btn mp-use' + (on ? ' on' : ''), textContent: on ? 'Using' : 'Use',
         onclick: () => { S.tone = 'frpack'; S.frPackId = p.id; renderAll(); save(); kickFrPack(p); } }),
+      el('button', { type: 'button', className: 'btn mp-edit', title: 'Edit this pack in the badge style editor — Save there updates it', 'aria-label': 'Edit pack ' + (p.name || ''), textContent: 'Edit',
+        onclick: () => openFrStudio(p) }),
+      el('button', { type: 'button', className: 'btn mp-ren', title: 'Rename this pack', 'aria-label': 'Rename pack ' + (p.name || ''), textContent: 'Rename',
+        onclick: () => { mpRenameId = p.id; renderMyPack(); } }),
       el('button', { type: 'button', className: 'sq mp-del', title: 'Remove this pack', 'aria-label': 'Remove ' + (p.name || 'pack'), textContent: '✕',
         onclick: e => confirmDialog({ title: 'Remove pack?', copy: '"' + (p.name || 'PhoeniX') + '" leaves My stylish pack and the tone row. Your saved setup and badges are not touched.', action: 'Remove', btn: e.currentTarget, fn: () => {
           S.frPacks = (S.frPacks || []).filter(x => x.id !== p.id);
