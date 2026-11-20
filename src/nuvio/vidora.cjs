@@ -49,14 +49,26 @@
 //                (movie + tv, 2/2) → unvalidatable → per the only-add law
 //                NOT added.
 //   Vidbox/Play4u — schooling.cfd hm-decoy for datacenter (2/2) — the same
-//                decoy law atlantic measured; vidbox ships via atlantic.
-//   Shegu(Vespera)/Moscow/Silvia/Theia/Aphrodite(cdn.hls.lol/content — the
-//                per-title GET answers plain, the athenaxo challenge guards
-//                only the /content/index POST route)/Lyra(mbox)/Chione/
-//                FileSuN(fs/embed) — the IDENTICAL hls.lol endpoints the
-//                Atlantic source already serves (measured same hosts, same
-//                payload shapes, same CDNs). NOT duplicated here; adding them
-//                twice would double resolver load for identical cards.
+//                decoy law atlantic measured; the lane resolves through
+//                atlantic's decoy-busting chain instead (below).
+//   SHARED WITH ATLANTIC (surfaced under Vidora's name TOO — Task 606):
+//   Shegu(Vespera)/Moscow/Silvia/Theia/Aphrodite(cdn.hls.lol/content)/Lyra
+//   (mbox)/Chione/FileSuN(fs/embed)/Abigail(vidbox) — the IDENTICAL hls.lol
+//   endpoints the Atlantic source already serves (measured same hosts, same
+//   payload shapes, same CDNs). Task 605 left them out to avoid double
+//   resolver load; the owner CONFIRMED they must surface under the Vidora
+//   source too ("Yes want the 4K-tagged lanes surfaced under Vidora's name
+//   too (they currently ship via Atlantic)") — the 4K class lives exactly
+//   here (Theia measured 3840x2160 on the GoT master, Abigail 4K HDR10 PQ
+//   @15.3Mbps on Iron Man, Aphrodite single-2160p masters). They are NOT
+//   re-implemented here: the sharedChain below rides atlantic's OWN
+//   getStreams through the getStreamsShared memo (in-flight join + 60s
+//   non-empty TTL keyed by hostUrl — one upstream pass when both sources are
+//   enabled) and ships relabeled COPIES of the validated cards, so Vidora
+//   inherits the proven validation/wrap/decoy laws with zero diverged code.
+//   The atlantic-only lanes (Helios·*, Amnesty) and AnimeGG (vidora's own
+//   anime chain above) are filtered out — only the site's shared lane set
+//   crosses the relabel (VOR_SHARED_LANES below, unit-pinned).
 //
 // Subtitles: cards carry NO subtitles field of their own — StreamResolver
 //   merges the unified natsuki+granite set (the SAME providers the vidora
@@ -82,6 +94,11 @@
 
 const { boundedFetchText } = require('../utils/bounded-read.cjs');
 const atl = require('./atlantic.cjs'); // additive shared faces (Task 605)
+// Task 606: the no-fetcher fallback in vtext dials through the SAME egress
+// entry policy the Fetcher path enforces (Fetcher.fetchWithTimeout asserts
+// every entry host) — the census law (task394): a scraper-tier bare dial
+// never bypasses the guard fleet (EGRESS_PRIVATE → caught → fail-closed).
+const { assertPublicProbeEntry } = require('../utils/guardedProbe.cjs');
 
 const VOR_ORIGIN = 'https://vidora.ac';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -122,6 +139,7 @@ async function vtext(url, { headers = {}, timeoutMs = MASTER_TIMEOUT_MS, fetcher
       }
     }
     try {
+      assertPublicProbeEntry(url); // Task 606: census law — fail-closed entry guard on the bare-fetch fallback
       const res = await fetch(url, { method, body: data, headers, signal: AbortSignal.timeout(timeoutMs) });
       const text = await boundedFetchText(res);
       return { ok: res.ok, status: res.status, data: text };
@@ -203,6 +221,31 @@ function providerSubs(j) {
 }
 function providerSubsKey(u) {
   try { const h = new URL(u).hostname; return `${h}-${u.length.toString(36)}`; } catch { return String(u.length); }
+}
+
+// ─── Task 606: the shared hls.lol lanes surfaced under Vidora's name ────────
+// The lane allowlist = EXACTLY the Task-605 recon skip list (the lanes
+// vidora.ac's player fires that Atlantic also serves) + Abigail/vidbox (the
+// skip note "vidbox ships via atlantic" — the 4K HDR10/DV face). Excluded:
+// Helios·*/Amnesty (atlantic-only lanes, never measured on vidora.ac) and
+// AnimeGG (vidora's own anime chain above — a relabel would dupe it).
+// Atlantic's card titles are built `${lane} — …` by every push site (master
+// lanes, assemblePlainMasterCards, dashTrackTitle) — the prefix IS the lane
+// identity (unit-pinned).
+const VOR_SHARED_LANES = ['Abigail', 'Aphrodite', 'Moscow', 'Silvia', 'Theia', 'Vespera', 'Fs', 'Chione', 'Lyra'];
+const VOR_SHARED_LANE_SET = new Set(VOR_SHARED_LANES);
+// Pure face (unit-pinned): pick the shared-lane cards out of an atlantic
+// result array. Never mutates the input — the memoized array is SHARED with
+// the Atlantic source's own buildStreamResults pass; callers copy.
+function filterSharedLaneCards(streams) {
+  const out = [];
+  for (const s of (Array.isArray(streams) ? streams : [])) {
+    if (!s || typeof s.url !== 'string' || !/^https?:\/\//.test(s.url)) continue;
+    const lane = String(s.title || '').split(' — ')[0].trim();
+    if (!VOR_SHARED_LANE_SET.has(lane)) continue;
+    out.push(s);
+  }
+  return out;
 }
 
 // ─── Main ───
@@ -362,9 +405,40 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       return shipped.reduce((a, b) => a + b, 0);
     })();
 
-    const [dizipalMaster, animeCards] = await Promise.all([
+    // — Task 606: the shared hls.lol lanes (the 4K class) under Vidora's
+    //   name — atlantic's OWN validated resolution through the memo, filtered
+    //   to the site's shared lane set, shipped as relabeled copies. The race
+    //   carries a +1.2s GRACE over vidora's own deadline: atlantic enforces
+    //   its own 10.5s deadline internally, but its t0 starts a beat after
+    //   ours (an empty imdbId costs one TMDB meta call BEFORE its deadline
+    //   timer) — without the grace the outer race could null a run that is
+    //   about to return and drop every shared card on a few-ms edge.
+    const SHARED_LANE_GRACE_MS = 1200;
+    const sharedChain = (async () => {
+      if (typeof atl.getStreamsShared !== 'function') return 0;
+      const atlStreams = await atl.getStreamsShared(id, type, season, episode, preloaded);
+      const shared = filterSharedLaneCards(atlStreams);
+      let n = 0;
+      for (const s of shared) {
+        if (!s.url || seen.has(s.url)) continue;
+        seen.add(s.url);
+        // COPY — never mutate the memoized cards (Atlantic may be reading
+        // them concurrently); only the card's name flips to the source.
+        streams.push({ ...s, name: 'Vidora' });
+        n++;
+      }
+      console.log(`[Vidora] shared lanes: ${n}/${(Array.isArray(atlStreams) ? atlStreams.length : 0)} atlantic cards surfaced under the Vidora name`);
+      return n;
+    })();
+    const sharedRace = Promise.race([
+      sharedChain.catch(() => null),
+      new Promise((r) => setTimeout(() => r(null), Math.max(250, remainingMs() + SHARED_LANE_GRACE_MS))),
+    ]);
+
+    const [dizipalMaster, animeCards, sharedCards] = await Promise.all([
       withDeadline(dizipalChain).then((v) => timed('dizipal', v)),
       withDeadline(animeChain).then((v) => timed('anime', v)),
+      sharedRace.then((v) => timed('shared', v)),
     ]);
 
     // — Ship Dizipal (master card for separate-audio ladders, per-variant
@@ -379,6 +453,14 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
 
     // — Ship anime faces — DONE inside the streaming face chains above.
 
+    // Task 606: 4K first (the atlantic law — Stremio renders cards top-down).
+    // Stable sort: equal ranks keep their chain order (Dizipal/anime faces
+    // keep their relative order; the shared cards carry real heights).
+    streams.sort((a, b) => {
+      const rank = (q) => { const m = /(\d{3,4})/.exec(String(q)); return m ? parseInt(m[1], 10) : 0; };
+      return rank(b.quality) - rank(a.quality);
+    });
+
     console.log(`[Vidora] total ${streams.length} cards +${Date.now() - t0}ms`);
     return streams;
   } catch (e) {
@@ -387,4 +469,4 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
   }
 }
 
-module.exports = { getStreams };
+module.exports = { getStreams, filterSharedLaneCards, VOR_SHARED_LANES };

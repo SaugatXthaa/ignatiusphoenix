@@ -305,6 +305,19 @@ const ANIME_BASE = 'https://anime.hls.lol';
 //   The vmget/vmpx hosts match NO wrapArtemis pattern → push() ships them
 //   DIRECT (headerless-playable, player-IP delivery — the anti-VPN wall
 //   never touches this lane).
+//
+// Task 606 (owner: "Yes want the 4K-tagged lanes surfaced under Vidora's name
+// too (they currently ship via Atlantic)"): vidora.ac's player fires the SAME
+// hls.lol lanes this source serves (the Task-605 recon skip list: Abigail/
+// Aphrodite/Moscow/Silvia/Theia/Vespera-shegu/Fs/Chione/Lyra) — they were
+// left out of src/nuvio/vidora.cjs to avoid double resolver load. The owner
+// wants them under the Vidora source TOO, so vidora.cjs now re-runs THIS
+// scraper through getStreamsShared (below) and surfaces the validated cards
+// under the Vidora name; the memo (in-flight join + 60s non-empty TTL keyed
+// by id:type:season:episode:hostUrl) keeps it ONE upstream pass per title per
+// TTL window when both sources are enabled. Atlantic's own path, freshness
+// and behavior are untouched; the play-time ares re-resolve keeps calling
+// getStreams DIRECTLY on purpose (self-heals must always run fresh).
 const PAL_FS_BASE = 'https://pal.hls.lol';
 // Legacy Task 86 key kept for old-payload windows (ns_ prefix).
 const NESTEROV_KEY_HEX = 'e4b8a1d6f2c9037b5a8e4d1c6f9b2085a7c3e9f6d1b4a8c2e5f7a0d3b6c9e2f5';
@@ -2251,6 +2264,47 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
   }
 }
 
+// Task 606 — the shared-resolution memo (see the Task-606 header block).
+// memoizeStreams is a pure factory (exported for the unit battery): in-flight
+// join + a short TTL on NON-EMPTY results. Laws:
+//   • first caller runs, concurrent joiners await the SAME promise (one
+//     upstream pass for both sources);
+//   • EMPTY results are NEVER cached (the entry is dropped on settle — the
+//     sources' empty-retry stays live and an upstream blip never pins zero);
+//   • entries expire after ttlMs — 60s, the same freshness both Source
+//     classes already declare (their own per-source caches), so a joined
+//     result is never staler than what the atlantic source itself serves;
+//   • the key carries hostUrl because the /proxy wraps bake SELF_ORIGIN into
+//     every card URL (a cross-host join would mint wrong-origin wraps);
+//   • the map is bounded (max entries, oldest-first eviction + an amortized
+//     expired sweep on every miss).
+function memoizeStreams(fn, { ttlMs = 60 * 1000, max = 256, store = new Map() } = {}) {
+  const keyFor = (tmdbId, mediaType, season, episode, preloaded) =>
+    `${parseInt(tmdbId, 10) || 0}:${mediaType === 'tv' ? 'tv' : 'movie'}:${parseInt(season, 10) || 0}:${parseInt(episode, 10) || 0}:${String(preloaded?.hostUrl || '')}`;
+  return function memoized(tmdbId, mediaType, season, episode, preloaded) {
+    const key = keyFor(tmdbId, mediaType, season, episode, preloaded);
+    const now = Date.now();
+    const hit = store.get(key);
+    if (hit) {
+      if (now - hit.at < ttlMs) return hit.promise;
+      store.delete(key);
+    }
+    if (store.size) for (const [k, v] of store) { if (now - v.at >= ttlMs) store.delete(k); }
+    const p = (async () => {
+      const out = await fn(tmdbId, mediaType, season, episode, preloaded);
+      if (!Array.isArray(out) || out.length === 0) store.delete(key); // empty = never cached
+      return out;
+    })().catch((e) => { store.delete(key); throw e; });
+    store.set(key, { promise: p, at: now });
+    if (store.size > max) {
+      const oldest = store.keys().next();
+      if (!oldest.done && oldest.value !== key) store.delete(oldest.value);
+    }
+    return p;
+  };
+}
+const getStreamsShared = memoizeStreams(getStreams, { ttlMs: 60 * 1000, max: 256 });
+
 // Task 287: treeHasPlaceholderSegments/isPlaceholderSegmentUrl exported for
 // unit tests + the play-time proxy guard's documentation value (pure helpers).
 // Task 494: + the new-lane pure faces (ms_ decrypt, caption mapping, AniList
@@ -2270,4 +2324,8 @@ module.exports = { getStreams, gateReset, takeValidatedBody, treeHasPlaceholderS
   // master-ladder law, resolveAnilistForTmdb (cached AniList mapping, the
   // anime lanes' fail-open dependency), qualityLabel. Zero behavior change
   // for Atlantic itself — export-only.
-  assemblePlainMasterCards, resolveAnilistForTmdb, qualityLabel };
+  assemblePlainMasterCards, resolveAnilistForTmdb, qualityLabel,
+  // Task 606 (Vidora shared-lane surface): memoizeStreams (exported pure for
+  // the unit battery) + getStreamsShared — the memoized resolution the Vidora
+  // source's shared-lane chain rides (see the Task-606 header block above).
+  memoizeStreams, getStreamsShared };

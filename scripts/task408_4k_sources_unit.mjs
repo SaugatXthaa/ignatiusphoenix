@@ -201,7 +201,12 @@ try {
     // bytes verified per lane before the code landed).
     // Task 598 re-pin 82→78: animelover/kinoger/nexa/persianstremio REMOVED
     // (owner order; measured-dead lanes documented in the worklog).
-    t('health: 78 sources (Task 598 four-source removal)', (health.sources || []).length === 78, (health.sources || []).length);
+    // Task 605/606 re-pin 78→79: 'vidora' ADDED (vidora.ac — TMDB/MAL embed
+    // API, the same hls.lol backend family as atlantic: Dizipal + the anime
+    // trio + the shared 4K lanes surfaced under the Vidora name via the
+    // atlantic shared-resolution memo).
+    t('health: 79 sources (Task 605/606 vidora addition)', (health.sources || []).length === 79, (health.sources || []).length);
+    t('health: vidora in boot roster (Task 605)', (health.sources || []).includes('vidora'), 'roster');
     t('health: vidbolt in boot roster (Task 596)', (health.sources || []).includes('vidbolt'), 'roster');
     t('health: movies4u in boot roster (Task 595)', (health.sources || []).includes('movies4u'), 'roster');
     t('health: movieshuntv2 back in boot roster', (health.sources || []).includes('movieshuntv2'), 'roster');
@@ -216,7 +221,12 @@ try {
     const arr = Array.isArray(rows) ? rows : Object.values(rows);
     // Task 595 re-pin 80→81: 'movies4u' ADDED (movies4u.gp dual-audio download site).
     // Task 596 re-pin 81→82: 'vidbolt' ADDED (vidbolt.xyz multi-server HLS).
-    t('/sources.json: 78 rows (Task 598 four-source removal)', arr.length === 78, arr.length);
+    // Task 605/606 re-pin 78→79: 'vidora' ADDED (vidora.ac).
+    t('/sources.json: 79 rows (Task 605/606 vidora addition)', arr.length === 79, arr.length);
+    const vrow = arr.find((s) => s.id === 'vidora');
+    t('/sources.json: vidora row present (Task 605)', !!vrow, 'row');
+    t('/sources.json: vidora carries the Anime tag (Task 605)', vrow && (vrow.tags || []).includes('Anime'), JSON.stringify(vrow?.tags));
+    t('/sources.json: vidora label is domain-free (Task 575 law)', vrow && vrow.label === 'Vidora', JSON.stringify(vrow?.label));
     const vb = arr.find((s) => s.id === 'vidbolt');
     t('/sources.json: vidbolt row present (Task 596)', !!vb, 'row');
     t('/sources.json: vidbolt carries the Multi-Audio tag', vb && (vb.tags || []).includes('Multi-Audio'), JSON.stringify(vb?.tags));

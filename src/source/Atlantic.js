@@ -143,14 +143,23 @@ export class Atlantic extends Source {
     let streams;
     try {
       const t0 = Date.now();
-      let out = await mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null, preloaded);
+      // Task 606: ride the shared-resolution memo (getStreamsShared —
+      // in-flight join + 60s non-empty TTL). Zero behavior change for this
+      // source alone (its own StreamResolver cache already reuses results
+      // for the same 60s ttl): the memo exists so the Vidora source's
+      // shared-lane chain (src/nuvio/vidora.cjs Task 606 — the owner's
+      // "4K-tagged lanes surfaced under Vidora's name too") can JOIN this
+      // resolution instead of re-running every lane upstream. Fallback to
+      // the raw getStreams when the module predates the export.
+      const resolveStreams = typeof mod.getStreamsShared === 'function' ? mod.getStreamsShared : mod.getStreams;
+      let out = await resolveStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null, preloaded);
       for (let attempt = 0; Array.isArray(out) && out.length === 0 && attempt < EMPTY_RETRY_MAX; attempt++) {
         if (Date.now() - t0 > EMPTY_RETRY_MAX_FIRST_MS) {
           console.log(`[Atlantic] first attempt took ${Date.now() - t0}ms — skipping empty-retry (client budget)`);
           break;
         }
         await new Promise(r => setTimeout(r, EMPTY_RETRY_DELAY_MS));
-        out = await mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null, preloaded);
+        out = await resolveStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null, preloaded);
       }
       streams = out;
     } catch (e) {

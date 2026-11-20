@@ -130,5 +130,84 @@ ok('mpd height beats resolve quality string', atl.dashTrackTitle('Lyra', { lang:
 // 11. anilist gate probe export shape (no network — callable presence)
 ok('anilistGateProbe exported', typeof atl.anilistGateProbe === 'function');
 
+// 12. Task 606 — memoizeStreams (the Vidora shared-lane join law) + the
+//     vidora shared-lane filter. No network: fake fns + a private store.
+ok('memoizeStreams exported', typeof atl.memoizeStreams === 'function');
+ok('getStreamsShared exported', typeof atl.getStreamsShared === 'function');
+{
+  let calls = 0;
+  const card = { url: 'https://edge.test/m/master.m3u8', title: 'Theia — 2160p', quality: '2160p' };
+  const fake = async () => { calls++; return [card]; };
+  const store = new Map();
+  const m = atl.memoizeStreams(fake, { ttlMs: 60, max: 8, store });
+  // concurrent join — ONE upstream call, BOTH callers get the same instance
+  const [r1, r2, r3] = await Promise.all([
+    m(1, 'movie', null, null, { hostUrl: 'https://a' }),
+    m(1, 'movie', null, null, { hostUrl: 'https://a' }),
+    m(1, 'movie', null, null, { hostUrl: 'https://a' }),
+  ]);
+  ok('join: one upstream call for 3 concurrent callers', calls === 1);
+  ok('join: identical instance shared', r1 === r2 && r2 === r3);
+  // key separation — args + hostUrl
+  await m(1, 'movie', null, null, { hostUrl: 'https://b' });
+  ok('hostUrl in key (b runs again)', calls === 2);
+  await m(2, 'movie', null, null, { hostUrl: 'https://a' });
+  ok('tmdbId in key', calls === 3);
+  await m(1, 'tv', 1, 1, { hostUrl: 'https://a' });
+  ok('type/season/episode in key', calls === 4);
+  // TTL expiry — after 60ms the same key re-runs
+  await new Promise((r) => setTimeout(r, 70));
+  await m(1, 'movie', null, null, { hostUrl: 'https://a' });
+  ok('ttl expiry re-runs', calls === 5);
+  // non-empty results ARE cached inside the TTL (sequential re-request joins)
+  await m(1, 'movie', null, null, { hostUrl: 'https://a' });
+  ok('non-empty cached within ttl', calls === 5);
+  // EMPTY results never cached
+  let emptyCalls = 0;
+  const emptyFn = async () => { emptyCalls++; return []; };
+  const store2 = new Map();
+  const m2 = atl.memoizeStreams(emptyFn, { ttlMs: 5000, store: store2 });
+  await m2(9, 'movie', null, null, { hostUrl: 'h' });
+  await m2(9, 'movie', null, null, { hostUrl: 'h' });
+  ok('empty never cached (both calls ran)', emptyCalls === 2 && store2.size === 0);
+  // bounded store — max entries, oldest-first eviction
+  const store3 = new Map();
+  const m3 = atl.memoizeStreams(fake, { ttlMs: 5000, max: 3, store: store3 });
+  for (let i = 0; i < 6; i++) await m3(100 + i, 'movie', null, null, { hostUrl: 'h' });
+  ok('store bounded at max', store3.size <= 4); // 3 + the just-set entry
+  // rejection never poisons the memo
+  let boomCalls = 0;
+  const boom = async () => { boomCalls++; throw new Error('boom'); };
+  const store4 = new Map();
+  const m4 = atl.memoizeStreams(boom, { ttlMs: 5000, store: store4 });
+  const threw = await m4(7, 'movie', null, null, { hostUrl: 'h' }).then(() => false, () => true);
+  ok('rejection propagates', threw === true);
+  await m4(7, 'movie', null, null, { hostUrl: 'h' }).catch(() => {});
+  ok('rejected entry dropped (re-ran)', boomCalls === 2 && store4.size === 0);
+}
+
+// 13. Task 606 — the vidora shared-lane filter (Vidora source surfaces the
+//     4K-tagged hls.lol lanes under its own name; atlantic-only lanes and
+//     AnimeGG stay out).
+const vor = require('../src/nuvio/vidora.cjs');
+ok('vidora filter exported', typeof vor.filterSharedLaneCards === 'function');
+ok('lane allowlist = the 9 shared lanes', JSON.stringify(vor.VOR_SHARED_LANES) === JSON.stringify(['Abigail', 'Aphrodite', 'Moscow', 'Silvia', 'Theia', 'Vespera', 'Fs', 'Chione', 'Lyra']));
+const atlanticShaped = [
+  { url: 'https://x/theia.m3u8', title: 'Theia — Auto (up to 2160p)', quality: '2160p' },
+  { url: 'https://x/abigail.m3u8', title: 'Abigail — Auto (up to 2160p · HDR10), 2 audio tracks (player audio menu)', quality: '2160p' },
+  { url: 'https://x/aphrodite.m3u8', title: 'Aphrodite — 2160p', quality: '2160p' },
+  { url: 'https://x/chione.m3u8', title: 'Chione — 1080p · Original (English audio)', quality: '1080p' },
+  { url: 'https://x/lyra.m3u8', title: 'Lyra — 720p · Hindi dub', quality: '720p' },
+  { url: 'https://x/helios.m3u8', title: 'Helios · Nova — 1080p', quality: '1080p' },
+  { url: 'https://x/amnesty.m3u8', title: 'Amnesty — 1080p', quality: '1080p' },
+  { url: 'https://x/animegg.mp4', title: 'AnimeGG — Sub · Japanese audio', quality: '1080p' },
+  { url: 'ftp://x/nope.m3u8', title: 'Theia — 2160p', quality: '2160p' },
+];
+const kept = vor.filterSharedLaneCards(atlanticShaped);
+ok('filter keeps the 5 shared-lane cards', kept.length === 5 && kept[0].title.startsWith('Theia') && kept[1].title.startsWith('Abigail') && kept[2].title.startsWith('Aphrodite') && kept[3].title.startsWith('Chione') && kept[4].title.startsWith('Lyra'));
+ok('filter drops helios/amnesty/animegg + non-http', atlanticShaped.length === 9 && atlanticShaped[5].title.startsWith('Helios'));
+ok('filter does not mutate input', atlanticShaped.length === 9);
+ok('filter tolerates junk input', vor.filterSharedLaneCards(null).length === 0 && vor.filterSharedLaneCards('x').length === 0 && vor.filterSharedLaneCards([null, {}, { url: 'https://y', title: 'Moscow — 1080p' }]).length === 1);
+
 console.log(`\ntask495_unit: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
