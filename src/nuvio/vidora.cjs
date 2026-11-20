@@ -299,31 +299,55 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       }
       faces.push({ provider: 'animegg', lang: 'sub', kind: 'mp4' });
       faces.push({ provider: 'animegg', lang: 'dub', kind: 'mp4' });
-      const results = await Promise.all(faces.map(async (f) => {
+      // Task 605 (production-measured): STREAMING face chains — resolve AND
+      // validate inside each face's own promise, not resolve-all-then-
+      // validate. The first prod run showed why: animesalt's Render-egress
+      // resolve timed out at ~8s while zokoanime answered in ~2s, and the
+      // old await-all ordering pushed zoko's child validations past the
+      // 10.5s deadline (the dub face lost its window with a FAIL-by-deadline).
+      // Each face now lands its cards the moment ITS chain validates; a slow
+      // provider can only ever cost itself, never the others.
+      const faceJobs = faces.map(async (f) => {
         try {
           const j = await resolveAnimeProvider(f.provider, anilist, ep, f.lang, fetcher, ctx);
-          if (!j) return null;
+          if (!j) return 0;
           const langName = AUDIO_LANG_LABEL[j.audioLang] || (f.lang === 'dub' ? 'English' : 'Japanese');
           const subs = providerSubs(j);
+          // The providers' REAL audio rows when present (animesalt measured
+          // 5-audio groups); a single honest row derived from audioLang
+          // otherwise (zoko/animegg).
+          const audioTracks = (Array.isArray(j.audioTracks) && j.audioTracks.length)
+            ? j.audioTracks.map((a) => ({ lang: String(a?.lang || '').slice(0, 8), label: String(a?.label || '').slice(0, 24) }))
+            : [{ lang: j.audioLang || (f.lang === 'dub' ? 'en' : 'ja'), label: langName }];
+          const provLabel = f.provider === 'animesalt' ? 'AnimeSalt' : f.provider === 'zokoanime' ? 'ZokoAnime' : 'AnimeGG';
+          const face = f.lang === 'dub' ? 'Dub' : 'Sub';
           if (f.kind === 'mp4') {
             // animegg: mp4 byte relay — magic probe is the gate (the atlantic
             // animegg law; probeSegmentInfo carries its own header set, and
             // the payload CDNs are referer-agnostic — measured both).
             const magicOk = (await withDeadline(atl.probeSegmentInfo(j.url)))?.magic || false;
-            if (!magicOk) return null;
-            return { f, j, subs, magicOk };
+            if (!magicOk) return 0;
+            const qLabel = j.quality ? atl.qualityLabel(parseInt(String(j.quality), 10) || 0) : 'Auto';
+            push(j.url, qLabel, `${provLabel} ${face} — ${qLabel} (${langName} audio)`, subs, audioTracks);
+            return 1;
           }
           // hls providers: resolve → master parse → the shared ladder law.
           const r = await vtext(j.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: `${f.provider}-master` });
-          if (!r.ok || !r.data || !r.data.startsWith('#EXTM3U')) return null;
-          const parsed = atl.parseMaster(r.data);
-          return { f, j, subs, master: { url: j.url, server: '', parsed, flatBody: r.data } };
-        } catch { return null; }
-      }));
-      return results.filter(Boolean);
+          if (!r.ok || !r.data || !r.data.startsWith('#EXTM3U')) return 0;
+          const master = { url: j.url, server: `${provLabel} ${face}`, parsed: atl.parseMaster(r.data), flatBody: r.data };
+          if (!master.parsed) return 0;
+          // assemblePlainMasterCards builds "Auto (up to …)" titles from
+          // master.server — the Sub/Dub face + the embedded rows travel with
+          // the master card.
+          await assemble(master, { label: `${f.provider}-${f.lang}`, subs, audioTracks });
+          return 1;
+        } catch { return 0; }
+      });
+      const shipped = await Promise.all(faceJobs);
+      return shipped.reduce((a, b) => a + b, 0);
     })();
 
-    const [dizipalMaster, animeResults] = await Promise.all([
+    const [dizipalMaster, animeCards] = await Promise.all([
       withDeadline(dizipalChain).then((v) => timed('dizipal', v)),
       withDeadline(animeChain).then((v) => timed('anime', v)),
     ]);
@@ -335,32 +359,10 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     } else if (dizipalMaster) {
       console.log('[Vidora] dizipal master unparsed — dropping');
     }
+    // The anime faces ship inside their own streaming chains (animeCards is
+    // the landed-card count, logged by timed() above).
 
-    // — Ship anime faces —
-    if (Array.isArray(animeResults)) {
-      for (const res of animeResults) {
-        const { f, j, subs, master } = res;
-        const provLabel = f.provider === 'animesalt' ? 'AnimeSalt' : f.provider === 'zokoanime' ? 'ZokoAnime' : 'AnimeGG';
-        const face = f.lang === 'dub' ? 'Dub' : 'Sub';
-        const langName = AUDIO_LANG_LABEL[j.audioLang] || (f.lang === 'dub' ? 'English' : 'Japanese');
-        // The providers' REAL audio rows when present (animesalt measured
-        // 5-audio groups); a single honest row derived from audioLang
-        // otherwise (zoko/animegg).
-        const audioTracks = (Array.isArray(j.audioTracks) && j.audioTracks.length)
-          ? j.audioTracks.map((a) => ({ lang: String(a?.lang || '').slice(0, 8), label: String(a?.label || '').slice(0, 24) }))
-          : [{ lang: j.audioLang || (f.lang === 'dub' ? 'en' : 'ja'), label: langName }];
-        if (f.kind === 'mp4') {
-          const qLabel = j.quality ? atl.qualityLabel(parseInt(String(j.quality), 10) || 0) : 'Auto';
-          push(j.url, qLabel, `${provLabel} ${face} — ${qLabel} (${langName} audio)`, subs, audioTracks);
-        } else if (master && master.parsed) {
-          master.server = `${provLabel} ${face}`;
-          await assemble(master, { label: `${f.provider}-${f.lang}`, subs, audioTracks });
-          // assemblePlainMasterCards builds "Auto (up to …)" titles from
-          // master.server — the Sub/Dub face + the embedded rows travel with
-          // the master card.
-        }
-      }
-    }
+    // — Ship anime faces — DONE inside the streaming face chains above.
 
     console.log(`[Vidora] total ${streams.length} cards +${Date.now() - t0}ms`);
     return streams;
