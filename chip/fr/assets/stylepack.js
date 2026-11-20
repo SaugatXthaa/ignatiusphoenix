@@ -143,9 +143,8 @@ async function quantPng(cv){
 const slug=s=>(s||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'style-pack';
 const imgH=()=>+v('isz');
 function refreshMake(){const n=P.S.sel.size,kb=v("fq")?(imgH()===160?30:60):(imgH()===160?8:14);
- $('#est').textContent=n?`${n} badges, about ${(n*kb/1000).toFixed(1)} MB.`:'Pick some badges first on the Badges tab.';
- if(!$('#gf').dataset.t)set('gf',slug(v('pn')))}
-$('#pn').addEventListener('input',()=>{if(!$('#gf').dataset.t)set('gf',slug(v('pn')));save()});$('#gf').addEventListener('input',()=>$('#gf').dataset.t=1);$('#isz').addEventListener('change',()=>{genKey='';refreshMake()});$('#fq').addEventListener('change',()=>{genKey='';refreshMake()});
+ $('#est').textContent=n?`${n} badges, about ${(n*kb/1000).toFixed(1)} MB.`:'Pick some badges first on the Badges tab.'}
+$('#pn').addEventListener('input',()=>save());$('#isz').addEventListener('change',()=>{genKey='';refreshMake()});$('#fq').addEventListener('change',()=>{genKey='';refreshMake()});
 const prog=(i,n,msg)=>{$('#prg').hidden=false;$('#prgb').style.width=(n?i/n*100:0)+'%';$('#prgt').textContent=msg||''};
 const toBlob=cv=>new Promise(r=>cv.toBlob(r,'image/png'));
 async function generate(){
@@ -177,17 +176,17 @@ function zipBlob(files){const enc=new TextEncoder(),parts=[],cd=[];let off=0,cds
 function manifestFor(base){const m=P.manifest();m.filters.forEach(f=>{if(byId[f.id]&&byId[f.id].f)f.imageURL=base+byId[f.id].f});return m}
 const guard=()=>{if(!P.S.sel.size){toast('Pick some badges first.');tab('pick');return false}if(running){toast('Still working. Wait a moment.');return false}return true};
 
+/* FR-INTEGRATION (Task 602, owner: "remove this github name repo and folder name from create section, only keep until download zip"): the GitHub name / Repo / Folder name fields and the "type your GitHub name" gate are GONE. The ZIP keeps its full contract with no inputs: the image folder (named after the pack), badges.json with RELATIVE image links (./<file> resolves next to the JSON wherever the folder is hosted) and pack.json — the pack's own DEFINITION ({name, def:{look,ov,ids,isz}}), which imports straight into the Stream Badge app's My stylish pack (Import pack file) with zero hosting. */
 $('#zip').onclick=async()=>{if(!guard())return;
- const gu=v('gu').trim().replace(/[^\w-]/g,''),gr=v('gr').trim().replace(/[^\w.-]/g,'')||'FR-Styles',gf=slug(v('gf')),zr=$('#zr');
- if(!gu){zr.hidden=false;zr.className='pr bad';zr.textContent='Type your GitHub name so the pack file can point to your images.';return}
- running=true;$('#zip').disabled=true;zr.hidden=true;
- try{const g=await generate(),base=`https://raw.githubusercontent.com/${gu}/${gr}/main/${gf}/`;
+ running=true;$('#zip').disabled=true;const zr=$('#zr');zr.hidden=true;
+ try{const name=(v('pn').trim()||'PhoeniX').slice(0,40),gf=slug(name),g=await generate(),
+  o={};LOOK.forEach(k=>o[k]=v(k));
   const files=g.files.map(f=>({name:gf+'/'+f.f,data:f.data}));
-  files.push({name:gf+'/badges.json',data:new TextEncoder().encode(JSON.stringify(manifestFor(base),null,2))});
+  files.push({name:gf+'/badges.json',data:new TextEncoder().encode(JSON.stringify(manifestFor('./'),null,2))});
+  files.push({name:gf+'/pack.json',data:new TextEncoder().encode(JSON.stringify({name,def:{look:o,ov:OV,ids:g.ids,isz:imgH()}},null,2))});
   const bl=zipBlob(files),a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=gf+'.zip';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
-  const link=base+'badges.json';
-  zr.hidden=false;zr.className='pr ok';zr.innerHTML=`ZIP ready (${(bl.size/1e6).toFixed(1)} MB). Unzip it and upload the <b>${esc(gf)}</b> folder to your repo <b>${esc(gu)}/${esc(gr)}</b> on the main branch. Then use this link in Nuvio: <code style="word-break:break-all">${esc(link)}</code> <button class="b2 sm" id="zc">Copy link</button>`;
-  $('#zc').onclick=()=>P.copy(link,'Link copied');save()}
+  zr.hidden=false;zr.className='pr ok';zr.innerHTML=`ZIP ready (${(bl.size/1e6).toFixed(1)} MB): the <b>${esc(gf)}</b> image folder, <b>badges.json</b> (relative image links) and <b>pack.json</b> — the pack definition. Import <b>pack.json</b> under My stylish pack to restore this pack anywhere.`;
+  save()}
  catch(e){zr.hidden=false;zr.className='pr bad';zr.textContent='Something went wrong: '+(e.message||e)}
  running=false;$('#zip').disabled=false};
 

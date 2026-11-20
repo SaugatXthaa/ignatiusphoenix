@@ -110,8 +110,15 @@
         <div id="boot-welcome">Welcome to PhoeniX</div>
         <div class="lbl" id="boot-label">Loading PhoeniX…</div>
         <div class="err" id="boot-err">
-          The configuration page failed to load its app bundle.<br>
-          Check your connection and reload.
+          <!-- Task 602: this static box is displayed ONLY by the 20s+25s escalation — which
+               under the Task-601 hold law fires while the splash is STILL held, i.e. the
+               bundle executed and the app is waiting on a waking/dead server. The old
+               "failed to load its app bundle" wording LIED for that state (the bundle had
+               loaded); the box now says what is actually happening. The recreated box in
+               __bootFail591 below keeps the bundle-failure wording for ITS states (the
+               bundle error/crash/90s-stall verdicts). -->
+          Still not ready — the server is taking a long time to wake.<br>
+          Check your connection, keep waiting, or reload.
           <button onclick="window.location.reload()">Reload</button>
         </div>
       </div>
@@ -154,6 +161,8 @@
       //     onclick body, so the boot-derived CSP 'unsafe-hashes' pin still
       //     covers the reload click).
       function __bootFail591() {
+        var st45 = document.getElementById('boot-still');
+        if (st45) st45.remove(); // Task 602: the honest 45s label never outlives the verdict
         var lbl0 = document.getElementById('boot-label');
         var err0 = document.getElementById('boot-err');
         if (lbl0) lbl0.style.display = 'none';
@@ -179,6 +188,9 @@
         var splashVisible = s && root && root.contains(s);
         var emptyRoot = root && root.childElementCount === 0;
         if (emptyRoot && !splashVisible) {
+          // Task 602: a KNOWN bundle failure (the script element's own error event)
+          // is an honest verdict immediately — no 20s wait, no 45s wait.
+          if (window.__cfgBundleFailed === true) { __bootFail591(); return; }
           // The app mounted and then crashed — honest error (r19 law), now
           // actually visible (Task 591) and only after the bundle is known
           // to have executed, with a 2.5s grace for an in-flight mount.
@@ -211,13 +223,65 @@
       // Task 591: the final stall verdict — the old 45s escalation could only
       // fire while the splash was still present (it never is past the belt),
       // so a stalled boot after splash-removal had NO error path at all.
+      // Task 602 (owner: "fix this error while opening the configuration ui" — img 5735
+      // showed this failure box during a LEGITIMATE boot): at 45s the empty-root state
+      // is one of THREE things and only two of them are failures. FAILED (the bundle
+      // script's own error event) and EXECUTED-but-empty (mounted-then-crashed) get the
+      // failure box. DOWNLOADING (no error, no module badge — the 881KB bundle is still
+      // arriving behind a waking Render instance / phone-grade network) is a LEGITIMATE
+      // boot: it gets the honest "still loading" label and one final 90s check instead
+      // of a failure box that lies (measured on the live deploy: the app mounts clean
+      // the moment the bytes arrive; production walked mounted with zero errors). The
+      // label self-removes the moment React mounts (observer below) or when the 90s
+      // verdict replaces it with the honest failure box.
+      function __bootStill45() {
+        if (document.getElementById('boot-still')) return;
+        var n = document.createElement('div');
+        n.id = 'boot-still';
+        n.setAttribute('role', 'status');
+        n.style.cssText = 'position:fixed;left:0;right:0;bottom:5vh;text-align:center;font-size:.86rem;color:#9ca3af;letter-spacing:.04em;font-family:Inter,system-ui,-apple-system,sans-serif;z-index:9;';
+        n.textContent = 'Still loading — the app is large and your connection looks slow\u2026';
+        document.body.appendChild(n);
+      }
       window.setTimeout(function () {
         var rootB = document.getElementById('root');
-        if (rootB && rootB.childElementCount === 0) __bootFail591();
+        if (!rootB || rootB.childElementCount !== 0) return;
+        if (window.__cfgBundleFailed === true || typeof window.__phoenixBadges !== 'undefined') { __bootFail591(); return; }
+        __bootStill45(); // bundle still downloading at 45s — honest label, NOT a failure box
+        window.setTimeout(function () {
+          var rootC = document.getElementById('root');
+          if (!rootC || rootC.childElementCount !== 0) return; // mounted in the meantime
+          __bootFail591(); // 90s empty root: failed, crashed or genuinely stalled — Reload affordance
+        }, 45000);
       }, 45000);
     </script>
     <script src="/public/boot-eyes.js?v=1"></script>
     <script type="module" src="/public/configure.js?v=302"></script>
+    <script>
+      // Task 602: the bundle script reports its own network failure — the watchdog
+      // verdicts above read window.__cfgBundleFailed instead of GUESSING from an empty
+      // root (the old 45s verdict could not tell "still downloading" from "failed" and
+      // showed the failure box for both). Attached AFTER the module tag so the element
+      // exists; a module script fires `error` on any network failure. The mount
+      // observer removes the 45s honest label the moment React actually mounts, so a
+      // slow boot that succeeds never keeps the label over the ready UI.
+      (function () {
+        try {
+          var s = document.querySelector('script[type="module"][src*="configure.js"]');
+          if (s) {
+            window.__cfgBundleFailed = false;
+            s.addEventListener('error', function () { window.__cfgBundleFailed = true; });
+          }
+          var r0 = document.getElementById('root');
+          if (r0 && typeof MutationObserver !== 'undefined') {
+            new MutationObserver(function () {
+              var st = document.getElementById('boot-still');
+              if (st && r0.childElementCount > 0) st.remove();
+            }).observe(r0, { childList: true });
+          }
+        } catch (e) { /* best-effort — the watchdog's empty-root laws still hold */ }
+      })();
+    </script>
     <script>
       // r21 anti-502 pre-warm + bfcache heal: fire a lightweight /api/status
       // fetch the moment the page appears (and again on every bfcache

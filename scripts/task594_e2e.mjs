@@ -54,7 +54,14 @@ try {
     fetch(base + '/chip/fr/assets/create.js').then((r) => r.text()),
     fetch(base + '/chip/fr/assets/stylepack.js').then((r) => r.text()),
   ]);
-  t('P1 chip page rides v=57 family', chipHtml.includes('data-v="57"') && chipHtml.includes('app.js?v=57'));
+  /* P1 re-aimed at Task 602 (the documented re-pin law, last used at Task 597 v55→v57):
+     Task 601 moved the chip entry documents to the Task-354 content-sha buster law —
+     sendChipHtml rewrites EVERY asset tag's ?v= to the sha1-12 of the asset bytes at
+     serve time, so a hand-edited literal like app.js?v=57 can never survive on the SERVED
+     page this suite fetches. The intent (the page carries a versioned app.js tag) is now
+     asserted against the buster contract itself: a 12-hex buster on app.js + the static
+     data-v="57" document marker that sendChipHtml never touches. */
+  t('P1 chip page rides the content-sha buster family', chipHtml.includes('data-v="57"') && /app\.js\?v=[0-9a-f]{12}/.test(chipHtml));
   t('P2 create.html: no Share tab, Regex tab, Cancel/Save, shim first',
     !createHtml.includes('data-t="share"') && createHtml.includes('>Regex<') && createHtml.includes('id="canx"') && createHtml.includes('id="sbx"')
     && createHtml.indexOf('fr-embed.js') < createHtml.indexOf('assets/ui.js'));

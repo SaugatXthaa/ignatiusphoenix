@@ -130,6 +130,20 @@ input[type=color]::-webkit-color-swatch{border:0}
 .sq{background:transparent;color:var(--mut);border:1px solid var(--line);width:26px;height:26px;padding:0;font-size:13px;line-height:1;flex:none}
 .sq:hover,.sq.on{background:var(--white);color:var(--ink);border-color:var(--white)}
 .sq:disabled{opacity:.3;pointer-events:none}
+/* Task 602: My stylish pack — the user's own packs listed INSIDE the section. Rows read
+   name + count/kind, Use selects the pack (the tone chip's law), ✕ removes it after the
+   confirm-dialog law. Empty until the first save or import — nothing prebuilt renders. */
+#mypack-list{display:grid;gap:8px;margin-top:10px}
+#mypack-list:empty{display:none}
+.mypack-row{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel2)}
+.mypack-row.on{border-color:var(--accentInk,var(--white))}
+.mp-main{flex:1;min-width:0;display:grid;gap:1px}
+.mp-main b{font-size:13px;letter-spacing:.02em;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mp-main small{font-size:11px;color:var(--mut)}
+.mp-use{flex:none}
+.mp-use.on{background:var(--white);color:var(--ink);border-color:var(--white)}
+.mp-use.on:hover{background:transparent;color:var(--text)}
+.mp-del{flex:none}
 
 .seg{display:inline-flex;border:1px solid var(--line2)}
 .seg button{background:transparent;color:var(--mut);border:0;padding:8px 14px;font-size:12px;letter-spacing:.06em;text-transform:uppercase}

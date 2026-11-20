@@ -200,6 +200,14 @@ dialog::backdrop{background:#0009}
 .f input[type=color]{width:100%;height:42px;padding:3px;border-radius:10px;border:1px solid var(--line);background:var(--panel)}
 .f input[type=range],.cr-p input[type=range]{width:100%}
 .cr-p select,.cr-p input[type=text],.cr-p input[type=search],.cr-p textarea{width:100%}
+/* FR-INTEGRATION (Task 602, owner: "its glitching while typing any name or anything"):
+   iOS Safari auto-zooms the WHOLE page the moment an input with computed font-size
+   under 16px takes focus — every editor text field rides .f at 14px/13px, so each tap
+   into Pack name, badge Text or a search box zoom-jumped the sheet (measured live:
+   #pn/#gu/#bem computed 13px on the mobile breakpoint). Touch devices get 16px field
+   text so focus never triggers the zoom; desktop keeps the exact vendored 14/13px look. */
+@media (pointer: coarse) and (-webkit-touch-callout: none){
+ input[type=text],input[type=search],textarea{font-size:16px!important}}
 .cr-p textarea{font-family:var(--f-m,monospace);font-size:13px}
 .cr-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .cr-ck{display:flex;align-items:center;gap:10px;font-size:15px}

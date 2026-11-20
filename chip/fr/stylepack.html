@@ -5,7 +5,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;800&family=Poppins:wght@400;700;800&family=Oswald:wght@400;700&family=Bebas+Neue&family=Roboto+Mono:wght@400;700&family=Montserrat:wght@400;700;800&family=Anton&family=Space+Grotesk:wght@400;700&family=Playfair+Display:wght@400;700;800&family=Rubik:wght@400;700;800&family=Barlow+Condensed:wght@400;700;800&display=swap">
-<link rel="stylesheet" href="assets/site.css?v=20261147">
+<link rel="stylesheet" href="assets/site.css?v=20261151">
 <!-- FR-INTEGRATION (Task 594): the embedded Stream Badge runs obey the app's save law —
      drafts must never reach localStorage before the owner's Save Configuration. This shim
      loads FIRST so every vendored script below sees the in-memory storage. -->
@@ -92,9 +92,8 @@
   <div class="sp-prg" id="prg" hidden><i id="prgb"></i></div>
   <p class="hint" id="prgt"></p>
   <h3>Download</h3>
-  <p class="hint">You get a ZIP with every image and a ready pack file. Upload the folder to your own GitHub repo, then use the link below in Nuvio.</p>
-  <div class="cr-2"><label class="f">GitHub name<input type="text" id="gu" placeholder="yourname" autocapitalize="off" autocomplete="off"></label><label class="f">Repo<input type="text" id="gr" value="FR-Styles" autocapitalize="off" autocomplete="off"></label></div>
-  <label class="f">Folder name<input type="text" id="gf" autocapitalize="off" autocomplete="off"></label>
+  <!-- FR-INTEGRATION (Task 602, owner: "remove this github name repo and folder name from create section, only keep until download zip"): the GitHub name / Repo / Folder name fields are GONE — the ZIP carries the image folder, a badges.json with relative image links and pack.json (the pack definition, importable under My stylish pack); no GitHub details are asked or needed. -->
+  <p class="hint">You get a ZIP with every badge image, a badges.json pack file and pack.json — the pack definition. Import pack.json under My stylish pack to restore this pack anywhere.</p>
   <div class="bar"><button class="b2 pri" id="zip">Download ZIP</button></div>
   <div class="pr" id="zr" hidden></div>
   <!-- FR-INTEGRATION (Task 594, owner: "remove those share options from create a stylish badge editor … instead of back option show cancel and save option in bottom after make section"): the community share block is gone; the bottom row is Cancel / Save — Save stores the pack in the Stream Badge app (its saved name rides the Style tab beside B/W). -->
@@ -109,5 +108,5 @@
 <script src="assets/labels.js?v=20261147"></script>
 <script src="assets/core.js?v=20261147"></script>
 <script src="assets/draw.js?v=20261147"></script>
-<script src="assets/stylepack.js?v=20261150"></script>
+<script src="assets/stylepack.js?v=20261151"></script>
 </body></html>

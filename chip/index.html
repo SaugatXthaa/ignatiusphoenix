@@ -122,10 +122,15 @@
            packs (saved in Create a stylish pack or imported here) ever appear beside B/W;
            nothing prebuilt is inserted, and an imported pack shows even when an identical
            prebuilt exists. Import takes a style-pack JSON (file or paste) or a ready
-           badge-pack file whose badges carry image URLs. -->
+           badge-pack file whose badges carry image URLs.
+           Task 602 (owner: "After saving show in my stylish pack, don't show anything in my
+           stylish pack only the saved or imported"): the packs are now LISTED IN the section
+           (#mypack-list) — exactly the saved/imported set and nothing else; the list stays
+           empty until the first save or import. -->
       <div class="lbl">My stylish pack <span class="tagline">your own packs · made or imported</span></div>
       <div class="box" id="mypack-box">
-        <p class="hint">Packs you save in Create a stylish pack and packs you import here sit beside the B/W tone. Nothing prebuilt shows here. Import takes a style-pack JSON or a ready badge-pack file whose badges carry image URLs.</p>
+        <p class="hint">Only your own packs live here — packs you save in Create a stylish pack and packs you import with the buttons below. They also sit beside the B/W tone. Nothing prebuilt is ever listed, and the list stays empty until you save or import one.</p>
+        <div id="mypack-list" role="list"></div>
         <div class="tools-grid">
           <label class="btn file">Import pack file<input type="file" id="mypack-file" accept=".json,application/json" hidden></label>
           <button class="btn" id="btn-mypack-paste" aria-expanded="false" aria-controls="mypack-paste-box">Paste pack JSON</button>

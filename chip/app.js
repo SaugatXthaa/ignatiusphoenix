@@ -799,6 +799,7 @@ function renderTone() { // upstream chip: keep a shape, change its colors
 }
 function renderStyle() {
   renderTone();
+  renderMyPack(); // Task 602: the saved/imported packs listed INSIDE the My stylish pack section
   renderColorBy();
   renderPresets();
   renderFillStyle();
@@ -1088,7 +1089,7 @@ function openFrStudio() {
      row now carries Cancel (the vendored pages' own [data-cancel] rows, Task 597) and
      Escape still closes, so the exit paths the ✕ used to own are covered without the
      banner. */
-  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/stylepack.html?v=20261150', title: 'Create a stylish pack — badge style editor' });
+  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/stylepack.html?v=20261151', title: 'Create a stylish pack — badge style editor' });
   const sheet = el('section', { className: 'frstudio', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Create a stylish pack' }, frame);
   const bd = el('div', { className: 'frstudio-backdrop' }, sheet);
   frStudioNode = bd;
@@ -1208,6 +1209,37 @@ function importStylishPackText(text, nameHint) {
   const note = urlTotals ? ` (${urlTotals.matched} of ${urlTotals.total} badges matched this catalog)` : '';
   myPackStatus(`Imported "${name}"${note} — it is selected beside B/W now.`);
   msg(`Imported "${name}" into My stylish pack.`);
+}
+
+/* ═══ Task 602: the packs LISTED INSIDE the My stylish pack section ═══
+   Owner: "After saving show in my stylish pack, don't show anything in my stylish pack
+   only the saved or imported." The section now renders EXACTLY S.frPacks — the packs the
+   user saved in the studio (saveFrPack) or imported here (importStylishPackText) — and
+   nothing else: no prebuilt pack ever enters S.frPacks, so the list is EMPTY until the
+   first save or import. Each row carries Use (the same law the tone chip beside B/W
+   carries) and ✕ (removed after the Task-554 confirm-dialog law; removing the selected
+   pack falls back to the Color tone). renderStyle calls this on every render, so a Save
+   in the studio (renderAll → renderStyle) makes the pack appear immediately. */
+function renderMyPack() {
+  const box = $('#mypack-list'); if (!box) return;
+  box.replaceChildren();
+  for (const p of (S.frPacks || [])) {
+    const n = (p.def && p.def.ids && p.def.ids.length) || Object.keys(p.urls || {}).length || Object.keys(p.images || {}).length || 0;
+    const on = S.tone === 'frpack' && S.frPackId === p.id;
+    box.append(el('div', { className: 'mypack-row' + (on ? ' on' : ''), role: 'listitem' },
+      el('span', { className: 'mp-main' },
+        el('b', { textContent: p.name || 'PhoeniX' }),
+        el('small', { textContent: n + ' badge' + (n === 1 ? '' : 's') + ' · ' + (p.def ? 'made' : 'imported') })),
+      el('button', { type: 'button', className: 'btn mp-use' + (on ? ' on' : ''), textContent: on ? 'Using' : 'Use',
+        onclick: () => { S.tone = 'frpack'; S.frPackId = p.id; renderAll(); save(); kickFrPack(p); } }),
+      el('button', { type: 'button', className: 'sq mp-del', title: 'Remove this pack', 'aria-label': 'Remove ' + (p.name || 'pack'), textContent: '✕',
+        onclick: e => confirmDialog({ title: 'Remove pack?', copy: '"' + (p.name || 'PhoeniX') + '" leaves My stylish pack and the tone row. Your saved setup and badges are not touched.', action: 'Remove', btn: e.currentTarget, fn: () => {
+          S.frPacks = (S.frPacks || []).filter(x => x.id !== p.id);
+          if (S.frPackId === p.id) { S.tone = 'color'; S.frPackId = null; }
+          renderAll(); save();
+          msg('Removed "' + (p.name || 'PhoeniX') + '" from My stylish pack.');
+        } }) })));
+  }
 }
 
 /* ---------- rename + catalogue (Task 514) ---------- */
