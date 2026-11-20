@@ -878,7 +878,21 @@ function matchAnilistCandidate(cands, title) {
     .some(t => normTitle(t) === nt)) || null;
 }
 async function anilistSearchAnime(title, fetcher, ctx) {
-  const query = 'query ($s:String){ Page(perPage:8){ media(search:$s, type:ANIME, sort:SEARCH_MATCH){ id idMal romaji english native synonyms episodes format } } }';
+  // Task 605 FIX (owner ask carried in the Task-495 doctrine: "keep monitoring
+  // AnimeGG — it activates automatically if AniList unblocks Render"): the
+  // premise was WRONG — AniList was NEVER blocking our egress. The recurring
+  // 400s (sandbox AND Render, the Task-495 ledger's every BLOCKED verdict)
+  // were GraphQL SCHEMA validation errors: this query asked for `romaji`
+  // `english` `native` DIRECTLY on Media, but the AniList schema carries them
+  // under `Media.title { romaji english native }`. `Cannot query field
+  // \"romaji\" on type \"Media\"` — a malformed request, not an IP block.
+  // The query is corrected (titles nested) and the results FLATTENED back to
+  // the shape every consumer already reads (matchAnilistCandidate's
+  // m.romaji/m.english/m.native, resolveAnimegg's anilist.english/romaji/
+  // native, the resolveAnilistForTmdb log face) — zero downstream changes.
+  // Verified live: corrected query → 200 with Frieren (id 154587, idMal
+  // 52991, TV, ep28) from bare node fetch.
+  const query = 'query ($s:String){ Page(perPage:8){ media(search:$s, type:ANIME, sort:SEARCH_MATCH){ id idMal episodes format title { romaji english native } synonyms } } }';
   const r = await ftext('https://graphql.anilist.co', {
     method: 'POST',
     headers: { 'User-Agent': UA, 'Accept': 'application/json', 'Content-Type': 'application/json' },
@@ -886,7 +900,15 @@ async function anilistSearchAnime(title, fetcher, ctx) {
     timeoutMs: 9000, fetcher, ctx, attempts: 1, tag: 'anilist',
   });
   if (!r.ok || !r.data || r.data[0] !== '{') return [];
-  try { return JSON.parse(r.data)?.data?.Page?.media || []; } catch { return []; }
+  try {
+    const media = JSON.parse(r.data)?.data?.Page?.media || [];
+    return media.map((m) => ({
+      ...m,
+      romaji: m?.title?.romaji ?? null,
+      english: m?.title?.english ?? null,
+      native: m?.title?.native ?? null,
+    }));
+  } catch { return []; }
 }
 async function resolveAnilistForTmdb(id, type, season, preloaded, fetcher, ctx) {
   const key = `${id}:${type}:${season || 0}`;
@@ -920,7 +942,13 @@ const AUDIO_LANG_LABEL = { ja: 'Japanese', en: 'English' };
 // Served by /debug/anilist-gate; the recurring watcher records its verdicts.
 async function anilistGateProbe(fetcher, ctx) {
   const t0 = Date.now();
-  const query = 'query ($s:String){ Page(perPage:5){ media(search:$s, type:ANIME){ id romaji } } }';
+  // Task 605 FIX: the probe query had the same malformed shape as the search
+  // (romaji queried directly on Media → AniList answered 400 schema-error to
+  // EVERY egress — the "gate blocked" readings in the Task-495 ledger were
+  // this, not an IP block). Titles nested; the classification below only
+  // needs j.data.Page.media to be an array, so the shape change is
+  // transparent to it.
+  const query = 'query ($s:String){ Page(perPage:5){ media(search:$s, type:ANIME){ id title { romaji } } } }';
   const r = await ftext('https://graphql.anilist.co', {
     method: 'POST',
     headers: { 'User-Agent': UA, 'Accept': 'application/json', 'Content-Type': 'application/json' },
@@ -2235,4 +2263,11 @@ module.exports = { getStreams, gateReset, takeValidatedBody, treeHasPlaceholderS
   // share ONE law (and the unit battery pins the threshold both sides).
   probeSegmentInfo, isSplashBitrate, SPLASH_KBPS,
   // Task 592: the unwrap + splash-unit pure faces.
-  unwrapMboxPayload, collectSegmentPairs };
+  unwrapMboxPayload, collectSegmentPairs,
+  // Task 605 (Vidora source, src/nuvio/vidora.cjs): ADDITIVE shared faces —
+  // the vidora lanes ride the SAME validation/assembly/anilist-mapping law
+  // instead of a second diverging copy. assemblePlainMasterCards + the
+  // master-ladder law, resolveAnilistForTmdb (cached AniList mapping, the
+  // anime lanes' fail-open dependency), qualityLabel. Zero behavior change
+  // for Atlantic itself — export-only.
+  assemblePlainMasterCards, resolveAnilistForTmdb, qualityLabel };

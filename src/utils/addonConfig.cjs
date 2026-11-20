@@ -100,6 +100,9 @@ const SOURCE_TAGS = {
   'framextv':       ['HLS', '4K', '1080p', 'Anime', 'Subtitles'],
   'cinejoyaio':     ['HLS', '4K', '1080p', 'Subtitles', 'Series', 'Anime'],
   'atlantic':       ['HLS', '4K', '1080p', 'Multi-Audio', 'Anime'],
+  // Task 605: vidora.ac — measured tags only (Dizipal 720p/1080p + anime
+  // 1080p multi-audio; no 4K lane measured, so none claimed).
+  'vidora':         ['HLS', '1080p', 'Multi-Audio', 'Anime', 'Subtitles'],
   // (mapple tags REMOVED 2026-10-26 — source removed by user request, Task 360:
   //  Render-egress CF-gate + Turnstile attestation, browser-attestation class.)
   // (stellar + stellarrip tags REMOVED 2026-10/2026-10-26 — sources removed by

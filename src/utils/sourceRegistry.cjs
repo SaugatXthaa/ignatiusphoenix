@@ -46,6 +46,11 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   'anichan',
   'uhdmovies', 'framextv', 'cinejoyaio',
   'nikastream', 'animesuge', 'streamxtv', 'atlantic',
+  // Task 605: vidora.ac — Dizipal + anime (animesalt/zokoanime/animegg)
+  // cards ride buildStreamResults meta.nuvioProvider routing; without this
+  // line NuvioExtractor.supports() would drop every card (the documented
+  // Task-167 registration trap).
+  'vidora',
   // (stellar REMOVED 2026-10 — source removed by user request.)
   // (mapple REMOVED 2026-10-26 — user request, Task 360; its Referer/Origin
   // /proxy routing note is retained for the pattern: whole-tree header

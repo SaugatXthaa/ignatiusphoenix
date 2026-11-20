@@ -27,6 +27,10 @@ import { Tenies } from './Tenies.js';
 // atlantic.st — movies/TV/anime via Aphrodite (signed CDN) + Artemis (Orbit 4K
 //   / Nova anime) with granite+natsuki subtitles (Task 48 reverse engineering)
 import { Atlantic } from './Atlantic.js';
+// vidora.ac — TMDB/MAL embed API sharing atlantic's hls.lol backend family;
+//   adds the Dizipal lane + the animesalt/zokoanime/animegg sub+dub anime
+//   faces (Task 605; measured lane verdict in src/nuvio/vidora.cjs)
+import { Vidora } from './Vidora.js';
 // mapple.fun REMOVED 2026-10-26 (Task 360, user request) — Render-egress
 //   CF-gated at entry (403 "Just a moment" on every transport, Tasks 357/359
 //   verified with the full TLS ladder) + Turnstile-class request-token
@@ -584,6 +588,10 @@ export const createSources = (fetcher) => {
     // (Orbit 4K multi-audio / Nova muxed), granite+natsuki subtitles, all
     // cards live-validated before shipping (Task 48)
     new Atlantic(fetcher),
+    // vidora.ac — Dizipal (multi-audio 720p/1080p) + AnimeSalt/ZokoAnime/
+    // AnimeGG sub+dub anime faces; measured lanes only, /proxy-wrapped ships
+    // (Task 605)
+    new Vidora(fetcher),
     // mapple.fun REMOVED 2026-10-26 (Task 360, user request) — CF-gated
     // entry + Turnstile attestation; registration + files deleted.
     // beta.cinecat.eu — ZCDN + febbox (public SuperStream proxy) + 13 xprime
