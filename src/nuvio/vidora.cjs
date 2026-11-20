@@ -239,12 +239,22 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     // All measured masters/payloads are referer-gated (bare-UA 403/429) —
     // every card rides /proxy with the vidora identity injected; the proxy
     // re-attaches it onto the whole rewritten tree (the atlantic Task-60 law,
-    // proven on the same CDN families).
-    const wrapPlainProxy = (u) => {
+    // proven on the same CDN families). `hls` appends hls=1 for the ANIME HLS
+    // faces: their indiacdn.sbs URLs carry NO .m3u8 in the path, so without
+    // the marker the proxy plain-pipes the master with RAW children that the
+    // player then fetches headerless → 429 (measured). hls=1 switches the
+    // master to the buffered-rewrite path — children get origin/referer/hls
+    // stamped and the whole tree authenticates (the Animo law, Task 150).
+    // Dizipal's route.transcode.cfd masters keep the plain wrap (m3u8 in path
+    // → rewrite by URL pattern + the atlantic payload tier already covers
+    // transcode.cfd), and the animegg mp4 relays keep the plain wrap too (the
+    // Task-493 "no hls=1 on an mp4 byte relay" law).
+    const wrapPlainProxy = (u, hls) => {
       if (!SELF_ORIGIN || !u) return u;
       return `${SELF_ORIGIN}/proxy?url=${encodeURIComponent(u)}` +
         `&origin=${encodeURIComponent(VOR_ORIGIN)}` +
-        `&referer=${encodeURIComponent(`${VOR_ORIGIN}/`)}`;
+        `&referer=${encodeURIComponent(`${VOR_ORIGIN}/`)}` +
+        (hls ? '&hls=1' : '');
     };
 
     // push — the SAME card shape atlantic ships (headers carried for the
@@ -254,9 +264,9 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     // by nuvioHelpers). `audioTracks` passes the providers' REAL audio rows
     // (animesalt measured: jpn/eng/tel/tam/hin; zoko/animegg audioLang) —
     // buildStreamResults uses them as the authoritative audio face.
-    const push = (url, quality, title, subs, audioTracks) => {
+    const push = (url, quality, title, subs, audioTracks, hls) => {
       if (!url || !/^https?:\/\//.test(url)) return;
-      const finalUrl = wrapPlainProxy(url);
+      const finalUrl = wrapPlainProxy(url, hls);
       if (seen.has(finalUrl)) return;
       seen.add(finalUrl);
       const card = { url: finalUrl, quality, title, name: 'Vidora', headers: HEADERS };
@@ -328,10 +338,12 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
             const magicOk = (await withDeadline(atl.probeSegmentInfo(j.url)))?.magic || false;
             if (!magicOk) return 0;
             const qLabel = j.quality ? atl.qualityLabel(parseInt(String(j.quality), 10) || 0) : 'Auto';
-            push(j.url, qLabel, `${provLabel} ${face} — ${qLabel} (${langName} audio)`, subs, audioTracks);
+            push(j.url, qLabel, `${provLabel} ${face} — ${qLabel} (${langName} audio)`, subs, audioTracks, false);
             return 1;
           }
           // hls providers: resolve → master parse → the shared ladder law.
+          // The face's cards wrap with hls=1 (the indiacdn ambiguous-URL law
+          // — see wrapPlainProxy above): the push closure binds the flag.
           const r = await vtext(j.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: `${f.provider}-master` });
           if (!r.ok || !r.data || !r.data.startsWith('#EXTM3U')) return 0;
           const master = { url: j.url, server: `${provLabel} ${face}`, parsed: atl.parseMaster(r.data), flatBody: r.data };
@@ -339,7 +351,10 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
           // assemblePlainMasterCards builds "Auto (up to …)" titles from
           // master.server — the Sub/Dub face + the embedded rows travel with
           // the master card.
-          await assemble(master, { label: `${f.provider}-${f.lang}`, subs, audioTracks });
+          await atl.assemblePlainMasterCards(master, {
+            push: (u, q, t) => push(u, q, t, subs, audioTracks, true),
+            withDeadline, fetcher, ctx, t0, label: `${f.provider}-${f.lang}`,
+          });
           return 1;
         } catch { return 0; }
       });
