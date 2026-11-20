@@ -1,4 +1,4 @@
-// src/source/Vidora.js — vidora.ac (Task 605)
+// src/source/Vidora.js — vidora.ac (Task 605; Task 606 shared 4K lanes)
 //
 // https://vidora.ac/ is a TMDB/MAL-driven embed API whose React player is the
 // SAME hls.lol backend family the Atlantic source serves. This source adds
@@ -12,6 +12,13 @@
 //                tam/hin + embedded subs)
 //   AnimeGG    — anime.hls.lol/animegg (mp4 ladder; the site's own provider
 //                order is animesalt → zokoanime → animegg)
+// Task 606 (owner-confirmed): the SHARED hls.lol lanes (Abigail/Aphrodite/
+// Moscow/Silvia/Theia/Vespera/Fs/Chione/Lyra — the 4K class: Theia 2160p,
+// Abigail 4K HDR10 PQ, Aphrodite 2160p masters) now surface under this
+// source's name TOO — vidora.cjs's shared chain rides atlantic's own
+// getStreams through the getStreamsShared memo (one upstream pass per title
+// per TTL window when both sources are enabled) and ships relabeled COPIES
+// of the validated cards; cards sort 4K-first (the atlantic law).
 // The anime lanes ride atlantic's resolveAnilistForTmdb (additive Task-605
 // export): exact-match AniList mapping, fail-open when the Render AniList
 // gate is blocked (the Task-495 instrument tracks it).
