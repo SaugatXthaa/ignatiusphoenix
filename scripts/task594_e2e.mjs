@@ -21,6 +21,15 @@
 //     not warp the row) — and ONLY while a user pack exists; every row carries
 //     Use / Edit / Rename / ✕; Rename commits inline; Edit re-opens the studio preloaded
 //     and Save there updates THAT pack in place (no second pack).
+//   ⑦ Task 604 (owner: "Use same like formatter saved section imported and created stylish
+//     badges to show the list of and all settings and options. Also add option for activate
+//     and deactivate so user can know if its activated or not. And also remove all the
+//     descriptions texts from my stylish pack."): the rows are the configure-UI Formatter's
+//     Saved tab same-to-same — numbered ("1. ✓ Name"), ✓ + accent border + bold when
+//     activated, per-row Move up / Move down / Rename(✎) / Export(⬇) / Edit / Remove(✕) and
+//     the Activate / Deactivate switch (deactivate = tone color, the pack STAYS). All three
+//     export shapes (def / filters / images) round-trip through the section's own importer,
+//     and the section's hint paragraphs + label tagline are GONE.
 // Run: node scripts/task594_e2e.mjs [BASE]   (boots its own server when BASE is absent)
 import { spawn } from 'child_process';
 import { readFileSync } from 'node:fs';
@@ -46,7 +55,7 @@ const base = BASE || 'http://127.0.0.1:7789';
 for (let i = 0; i < 90; i++) { try { const r = await fetch(base + '/health'); if (r.ok) break; } catch {} await sleep(500); }
 
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
 const consoleErrors = [];
 page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(m.text()); });
 page.on('pageerror', (e) => consoleErrors.push(String(e)));
@@ -67,7 +76,7 @@ try {
      static data-v document marker rides the file literal (sendChipHtml never touches it)
      while every asset tag's ?v= is rewritten to the sha1-12 of the asset bytes at serve
      time — the intent (a versioned app.js tag) is asserted against the buster contract. */
-  t('P1 chip page rides the content-sha buster family', chipHtml.includes('data-v="58"') && /app\.js\?v=[0-9a-f]{12}/.test(chipHtml));
+  t('P1 chip page rides the content-sha buster family', chipHtml.includes('data-v="59"') && /app\.js\?v=[0-9a-f]{12}/.test(chipHtml));
   t('P2 create.html: no Share tab, Regex tab, Cancel/Save, shim first',
     !createHtml.includes('data-t="share"') && createHtml.includes('>Regex<') && createHtml.includes('id="canx"') && createHtml.includes('id="sbx"')
     && createHtml.indexOf('fr-embed.js') < createHtml.indexOf('assets/ui.js'));
@@ -122,14 +131,18 @@ try {
 
   /* ── ②b Task 603: the My-stylish-pack rows — Use / Edit / Rename / ✕ + edit-in-place ── */
   const rows0 = await page.evaluate(() => [...document.querySelectorAll('#mypack-list .mypack-row')].map((r) => ({
-    name: (r.querySelector('.mp-main b') || {}).textContent || '',
+    name: (r.querySelector('.mp-main') || {}).textContent || '',
     btns: [...r.querySelectorAll('button')].map((b) => b.textContent || b.title),
   })));
-  t('P10b the pack row carries Use / Edit / Rename / ✕ (the owner option set)',
-    rows0.length === 1 && rows0[0].name === 'PhoeniX'
-    && (rows0[0].btns.includes('Use') || rows0[0].btns.includes('Using')) && rows0[0].btns.includes('Edit') && rows0[0].btns.includes('Rename')
+  /* Task 604 re-aim (the documented re-pin law): rows are the Formatter Saved-tab rows —
+     numbered + ✓ when activated, and the option set is Move up / Move down / Rename(✎) /
+     Export(⬇) / Edit / Remove(✕) + the Activate / Deactivate switch. */
+  t('P10b the pack row carries Activate-Deactivate / Edit / Rename / Export / Move / ✕ (the owner option set)',
+    rows0.length === 1 && rows0[0].name === '1. ✓ PhoeniX'
+    && (rows0[0].btns.includes('Deactivate') || rows0[0].btns.includes('Activate')) && rows0[0].btns.includes('Edit')
+    && rows0[0].btns.includes('✎') && rows0[0].btns.includes('⬇') && rows0[0].btns.includes('↑') && rows0[0].btns.includes('↓')
     && rows0[0].btns.includes('✕'), JSON.stringify(rows0));
-  await page.evaluate(() => { document.querySelector('#mypack-list .mypack-row .mp-ren').click(); });
+  await page.evaluate(() => { document.querySelector('#mypack-list .mypack-row .sq[title=Rename]').click(); });
   await sleep(400);
   const renOpen = await page.evaluate(() => {
     const row = document.querySelector('#mypack-list .mypack-row');
@@ -142,11 +155,11 @@ try {
   await sleep(700);
   const renAfter = await page.evaluate(() => {
     const s = JSON.parse(localStorage.getItem('chip:v1'));
-    const b = (document.querySelector('#mypack-list .mypack-row .mp-main b') || {}).textContent || '';
+    const b = (document.querySelector('#mypack-list .mypack-row .mp-main') || {}).textContent || '';
     return { name: s.frPacks[0].name, row: b, chips: [...document.querySelectorAll('#tone button')].map((x) => x.textContent) };
   });
   t('P10c Rename: the inline input commits to the state and the row; the tone chip stays generic',
-    renOpen.has && renAfter.name === 'PhoeniX Prime' && renAfter.row === 'PhoeniX Prime'
+    renOpen.has && renAfter.name === 'PhoeniX Prime' && renAfter.row === '1. ✓ PhoeniX Prime'
     && renAfter.chips[renAfter.chips.length - 1] === 'My Stylish Pack' && !renAfter.chips.includes('PhoeniX Prime'), JSON.stringify(renAfter));
   await page.evaluate(() => { document.querySelector('#mypack-list .mypack-row .mp-edit').click(); });
   await sleep(2400);
@@ -314,15 +327,116 @@ try {
     const rows = [...document.querySelectorAll('#mypack-list .mypack-row')];
     return {
       chips: [...document.querySelectorAll('#tone button')].map((b) => b.textContent),
-      rows: rows.map((r) => (r.querySelector('.mp-main b') || {}).textContent || ''),
-      hasOpts: rows.map((r) => ({ use: !!r.querySelector('.mp-use'), edit: !!r.querySelector('.mp-edit'), ren: !!r.querySelector('.mp-ren'), del: !!r.querySelector('.mp-del') })),
+      rows: rows.map((r) => (r.querySelector('.mp-main') || {}).textContent || ''),
+      hasOpts: rows.map((r) => ({ act: !!r.querySelector('.mp-act'), edit: !!r.querySelector('.mp-edit'), ren: !!r.querySelector('.sq[title=Rename]'), exp: !!r.querySelector('.sq[title^=Export]'), up: !!r.querySelector('.sq[title="Move up"]'), down: !!r.querySelector('.sq[title="Move down"]'), del: !!r.querySelector('.mp-del') })),
     };
   });
   t('P21b the LONG imported name lives on its row only — the tone chip stays "My Stylish Pack"',
-    longName.rows.includes('PHOENIX_BADGE_LANGUAGE_SUBTITLE_FIXED_TASK559')
+    longName.rows.some((r) => r.includes('PHOENIX_BADGE_LANGUAGE_SUBTITLE_FIXED_TASK559'))
     && longName.chips.includes('My Stylish Pack')
     && !longName.chips.some((c) => c.includes('PHOENIX_BADGE'))
-    && longName.hasOpts.every((o) => o.use && o.edit && o.ren && o.del), JSON.stringify(longName));
+    && longName.hasOpts.every((o) => o.act && o.edit && o.ren && o.exp && o.up && o.down && o.del), JSON.stringify(longName));
+
+  /* ── ④b Task 604: the Saved-tab law — numbered ✓ rows, Move, Export round-trip, Activate / Deactivate,
+        and the description texts are GONE ── */
+  const noDesc = await page.evaluate(() => {
+    const hint = document.querySelector('#mypack-box p.hint:not(#mypack-status)');
+    const lbls = [...document.querySelectorAll('.lbl')].filter((l) => l.textContent.includes('My stylish pack'));
+    return { hint: hint ? hint.textContent : null, tagline: lbls.map((l) => !!l.querySelector('.tagline')) };
+  });
+  t('P24 the section carries NO description texts (the hint paragraph and the label tagline are gone)',
+    (noDesc.hint || '').trim() === '' && noDesc.tagline.length >= 1 && noDesc.tagline.every((t2) => !t2), JSON.stringify(noDesc));
+  /* Deactivate the ACTIVATED pack (the last import auto-selects its own pack — find the
+     row whose switch reads Deactivate): tone falls back to Color, the pack STAYS, the row
+     loses its ✓. */
+  const deact = await page.evaluate(() => {
+    const row = [...document.querySelectorAll('#mypack-list .mypack-row')].find((r) => r.querySelector('.mp-act').textContent === 'Deactivate');
+    if (!row) return null;
+    row.querySelector('.mp-act').click();
+    return { was: (row.querySelector('.mp-main') || {}).textContent };
+  });
+  await sleep(500);
+  const deactAfter = await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('chip:v1'));
+    const rows = [...document.querySelectorAll('#mypack-list .mypack-row')];
+    return {
+      tone: s.tone, packCount: s.frPacks.length,
+      noActive: !rows.some((r) => r.querySelector('.mp-act').textContent === 'Deactivate'),
+      noCheck: !rows.some((r) => r.querySelector('.mp-main').textContent.includes('✓')),
+      stays: s.frPacks.length >= 4,
+      firstLabel: rows[0].querySelector('.mp-act').textContent,
+      chips: [...document.querySelectorAll('#tone button')].map((b) => b.textContent),
+    };
+  });
+  t('P24b Deactivate: tone falls back to Color, every row loses its ✓, the pack stays listed and the switch flips to Activate',
+    deact && deactAfter.tone === 'color' && deactAfter.noActive && deactAfter.noCheck && deactAfter.stays
+    && deactAfter.firstLabel === 'Activate' && deactAfter.chips.includes('My Stylish Pack'), JSON.stringify({ deact, deactAfter }));
+  /* Re-activate from the row's NAME click — the Saved-tab law (the name applies the format). */
+  await page.evaluate(() => { document.querySelector('#mypack-list .mypack-row .mp-main').click(); });
+  await sleep(500);
+  const react = await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('chip:v1'));
+    const r0 = document.querySelector('#mypack-list .mypack-row');
+    return { tone: s.tone, pinned: s.frPackId === s.frPacks[0].id, rowText: (r0.querySelector('.mp-main') || {}).textContent, actLabel: r0.querySelector('.mp-act').textContent };
+  });
+  t('P24c Activate (name click): the ✓ + accent border return, the switch flips to Deactivate',
+    react.tone === 'frpack' && react.pinned && react.rowText === '1. ✓ PhoeniX Prime' && react.actLabel === 'Deactivate', JSON.stringify(react));
+  /* Move row 1 down — the order swaps in the state and the rows renumber. */
+  await page.evaluate(() => { document.querySelector('#mypack-list .mypack-row .sq[title="Move down"]').click(); });
+  await sleep(500);
+  const moved = await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('chip:v1'));
+    return {
+      order: s.frPacks.map((p) => p.name),
+      rows: [...document.querySelectorAll('#mypack-list .mypack-row .mp-main')].map((b) => b.textContent),
+    };
+  });
+  t('P25 Move down: the pack order swaps in the state and the rows renumber',
+    moved.order[0] !== 'PhoeniX Prime' && moved.order[1] === 'PhoeniX Prime' && moved.rows[1] === '2. ✓ PhoeniX Prime', JSON.stringify(moved));
+  await page.evaluate(() => { [...document.querySelectorAll('#mypack-list .mypack-row')][1].querySelector('.sq[title="Move up"]').click(); });
+  await sleep(400);
+  /* Export round-trip — the three shapes each export a file the section re-imports. */
+  const grabDownload = (findText) => Promise.all([
+    page.waitForEvent('download'),
+    page.evaluate((needle) => {
+      [...document.querySelectorAll('#mypack-list .mypack-row')]
+        .find((r) => r.querySelector('.mp-main').textContent.includes(needle))
+        .querySelector('.sq[title^=Export]').click();
+    }, findText),
+  ]).then((p) => p[0]);
+  const defExport = JSON.parse(readFileSync(await (await grabDownload('PhoeniX Prime')).path(), 'utf8'));
+  await page.evaluate(() => {
+    document.querySelector('#btn-mypack-paste').click();
+    document.querySelector('#mypack-text').value = JSON.stringify({ name: 'LegacyImages', images: { 'res-4k': 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==' } });
+    document.querySelector('#btn-mypack-import').click();
+  });
+  await sleep(700);
+  const legacyImp = await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('chip:v1'));
+    const last = s.frPacks[s.frPacks.length - 1];
+    return { status: document.querySelector('#mypack-status').textContent, name: last.name, imgs: Object.keys(last.images || {}).length };
+  });
+  t('P26 the exported inline-image shape imports (the images round-trip lane)',
+    legacyImp.status.includes('Imported "LegacyImages"') && legacyImp.name === 'LegacyImages' && legacyImp.imgs === 1, JSON.stringify(legacyImp));
+  const imagesExport = JSON.parse(readFileSync(await (await grabDownload('LegacyImages')).path(), 'utf8'));
+  const urlExport = JSON.parse(readFileSync(await (await grabDownload('Imported pack')).path(), 'utf8'));
+  t('P26b the three export shapes are exactly what the importer eats (def / filters / images)',
+    defExport.name === 'PhoeniX Prime' && !!defExport.def && Array.isArray(defExport.def.ids)
+    && urlExport.name === 'Imported pack' && Array.isArray(urlExport.filters) && urlExport.filters[0].imageURL.startsWith('https://')
+    && imagesExport.name === 'LegacyImages' && !!imagesExport.images && imagesExport.images['res-4k'].startsWith('data:image/png'), JSON.stringify({ def: !!defExport.def, filters: (urlExport.filters || []).length, images: !!imagesExport.images }));
+  /* the def export re-imports as a NEW pack — the formatter's Export law */
+  await page.evaluate((txt) => {
+    document.querySelector('#mypack-text').value = txt;
+    document.querySelector('#btn-mypack-import').click();
+  }, JSON.stringify(defExport));
+  await sleep(700);
+  const reimp = await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('chip:v1'));
+    const last = s.frPacks[s.frPacks.length - 1];
+    return { status: document.querySelector('#mypack-status').textContent, name: last.name, ids: last.def ? last.def.ids.length : 0, rd: last.def && last.def.look.rd };
+  });
+  t('P26c the exported def pack re-imports whole (name, look, ids)',
+    reimp.status.includes('Imported "PhoeniX Prime"') && reimp.name === 'PhoeniX Prime' && reimp.ids > 0 && reimp.rd === 24, JSON.stringify(reimp));
 
   /* ── ⑤ the localStorage shim + no-FR-leak law ── */
   const leak = await page.evaluate(() => {

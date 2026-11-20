@@ -130,23 +130,25 @@ input[type=color]::-webkit-color-swatch{border:0}
 .sq{background:transparent;color:var(--mut);border:1px solid var(--line);width:26px;height:26px;padding:0;font-size:13px;line-height:1;flex:none}
 .sq:hover,.sq.on{background:var(--white);color:var(--ink);border-color:var(--white)}
 .sq:disabled{opacity:.3;pointer-events:none}
-/* Task 602: My stylish pack — the user's own packs listed INSIDE the section. Rows read
-   name + count/kind, Use selects the pack (the tone chip's law), ✕ removes it after the
-   confirm-dialog law. Empty until the first save or import — nothing prebuilt renders. */
+/* Task 602: My stylish pack — the user's own packs listed INSIDE the section. Empty until
+   the first save or import — nothing prebuilt renders. Task 604 (owner: same like the
+   Formatter's Saved tab): numbered rows, the ✓ + accent border + bold name mark the
+   ACTIVATED pack, per-row Move up / Move down / Rename / Export / Remove icons, Edit kept,
+   and the Activate / Deactivate switch whose .on state mirrors the old Use state. */
 #mypack-list{display:grid;gap:8px;margin-top:10px}
 #mypack-list:empty{display:none}
-.mypack-row{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel2)}
+.mypack-row{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel2)}
 .mypack-row.on{border-color:var(--accentInk,var(--white))}
-.mp-main{flex:1;min-width:0;display:grid;gap:1px}
-.mp-main b{font-size:13px;letter-spacing:.02em;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mp-main small{font-size:11px;color:var(--mut)}
-.mp-use{flex:none}
-.mp-use.on{background:var(--white);color:var(--ink);border-color:var(--white)}
-.mp-use.on:hover{background:transparent;color:var(--text)}
+.mp-main{flex:1;min-width:0;background:none;border:none;padding:0;color:var(--text);font-size:13px;letter-spacing:.02em;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mypack-row.on .mp-main{font-weight:700;color:var(--white)}
+.mp-ops{display:flex;gap:4px;align-items:center;flex-shrink:0}
 .mp-del{flex:none}
-/* Task 603: the full per-row option set — Use / Edit / Rename / ✕ — compact so a long
-   pack name keeps its ellipsized room on phones. */
-.mp-edit,.mp-ren{flex:none;padding:6px 9px;font-size:11px}
+/* Task 604: the Activate / Deactivate switch — the state the owner reads at a glance. */
+.mp-act{flex:none;padding:6px 10px;font-size:11px}
+.mp-act.on{background:var(--white);color:var(--ink);border-color:var(--white)}
+.mp-act.on:hover{background:transparent;color:var(--text)}
+/* Task 603: Edit stays a compact text chip so a long pack name keeps its ellipsized room on phones. */
+.mp-edit{flex:none;padding:5px 8px;font-size:11px}
 .mp-rename{flex:1}
 
 .seg{display:inline-flex;border:1px solid var(--line2)}

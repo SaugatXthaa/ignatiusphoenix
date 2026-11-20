@@ -1215,10 +1215,11 @@ addEventListener('message', e => {
    create a stylish pack and after user import the json file or pastes the json."
    The tone row carries ONLY S.frPacks — packs the user saved in the studio or imported
    here; nothing prebuilt is ever inserted, and an imported pack shows even when an
-   identical prebuilt exists (imports are the user's own copies, never deduped away). Two
-   import flavors, both tiny in storage: a style-pack DEFINITION JSON (the studio's own
-   shape) and a ready badge-pack file whose filters carry image URLs (the FR Download-ZIP
-   badges.json shape — the bytes stay on their server). */
+   identical prebuilt exists (imports are the user's own copies, never deduped away). Three
+   import flavors, all tiny in storage: a style-pack DEFINITION JSON (the studio's own
+   shape), a ready badge-pack file whose filters carry image URLs (the FR Download-ZIP
+   badges.json shape — the bytes stay on their server) and Task 604's exported inline-image
+   shape ({name, images} — the round-trip of this section's own Export). */
 function myPackStatus(t, err) {
   const s = $('#mypack-status');
   if (s) { s.textContent = t || ''; s.classList.toggle('bad', !!err); }
@@ -1251,6 +1252,12 @@ function importStylishPackText(text, nameHint) {
     if (!order.length) return myPackStatus('No badge in that file carries a usable https image URL for this catalog.', true);
     body = { urls, ids: order };
     var urlTotals = { matched: order.length, total };
+  } else if (data.images && typeof data.images === 'object' && !Array.isArray(data.images)) { // ③ Task 604: an exported inline-image pack (exportFrPackFile's images shape)
+    const imgs = {};
+    for (const [id, u] of Object.entries(data.images).slice(0, 4000))
+      if (typeof id === 'string' && id && id.length <= 120 && typeof u === 'string' && u.startsWith('data:image/png')) imgs[id] = u;
+    if (!Object.keys(imgs).length) return myPackStatus('That pack file carries no usable badge image.', true);
+    body = { images: imgs };
   } else return myPackStatus('That JSON is neither a style pack nor a badge pack with image URLs.', true);
   const name = String(data.name || nameHint || 'Imported pack').replace(/[<>]/g, '').trim().slice(0, 60) || 'Imported pack';
   const p = { id: 'frp-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, ts: Date.now(), ...body };
@@ -1287,11 +1294,59 @@ function commitMpRename(p, v) {
   renderAll(); save(); // the persistence law: staged for the parent / standalone storage — DB only on Save Configuration
   msg('Renamed the pack to "' + name + '".');
 }
+/* ═══ Task 604: the My Stylish Pack list is the configure-UI Formatter's Saved tab ═══
+   Owner: "Use same like formatter saved section imported and created stylish badges to show
+   the list of and all settings and options. Also add option for activate and deactivate so
+   user can know if its activated or not. And also remove all the descriptions texts from my
+   stylish pack." The rows are the Saved-formats rows, same to same: numbered ("1. ✓ Name"),
+   the ✓ prefix + accent border + bold name mark the ACTIVATED pack, the name click applies
+   it, and the option set matches that section exactly — Move up / Move down (the pack's own
+   order), Rename (the inline input), Export (a re-importable pack file), Remove — while the
+   Task-603 Edit (re-open in the badge style editor) stays, and the owner's new Activate /
+   Deactivate switch joins it: activate = the law so far (tone frpack + the image warm-up);
+   deactivate = the remove law's fallback (tone color) with the pack STAYING in the list.
+   The per-row badge-count/kind metadata line is gone (a description text). */
+function exportFrPackFile(p) {
+  /* One file, three shapes — every shape re-imports through importStylishPackText below:
+     a definition pack exports {name, def} (the studio's pack.json contract); a URL pack
+     exports the FR badges.json shape {name, filters:[{id, imageURL}]} (the ids are OURS —
+     the importer passes unknown ids through C.frIdMap untouched, so the round-trip is
+     exact); a legacy inline-image pack exports {name, images}. */
+  let body;
+  if (p.def) body = { name: p.name || 'PhoeniX', def: p.def };
+  else if (p.urls) body = { name: p.name || 'Imported pack', filters: Object.entries(p.urls).map(([id, u]) => ({ id, imageURL: u })) };
+  else if (p.images) body = { name: p.name || 'Imported pack', images: p.images };
+  else return myPackStatus('That pack carries nothing exportable.', true);
+  const url = URL.createObjectURL(new Blob([JSON.stringify(body, null, 2)], { type: 'application/json' }));
+  const a = el('a', { href: url, download: (((p.name || 'pack').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')) || 'pack') + '.pack.json' });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1500);
+  myPackStatus('Exported "' + (p.name || 'PhoeniX') + '".');
+}
+function moveFrPack(p, dir) {
+  const list = S.frPacks || [];
+  const i = list.findIndex(x => x.id === p.id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  renderAll(); save();
+}
+function activateFrPack(p) {
+  S.tone = 'frpack'; S.frPackId = p.id;
+  renderAll(); save();
+  kickFrPack(p); // warm the pack's images right away (memory only)
+}
+function deactivateFrPack(p) {
+  if (S.tone !== 'frpack' || S.frPackId !== p.id) return;
+  S.tone = 'color'; S.frPackId = null; // the remove law's fallback — the pack itself STAYS in the list
+  renderAll(); save();
+  msg('Deactivated "' + (p.name || 'PhoeniX') + '" — the Color tone is back and the pack stays here.');
+}
 function renderMyPack() {
   const box = $('#mypack-list'); if (!box) return;
   box.replaceChildren();
-  for (const p of (S.frPacks || [])) {
-    const n = (p.def && p.def.ids && p.def.ids.length) || Object.keys(p.urls || {}).length || Object.keys(p.images || {}).length || 0;
+  const list = S.frPacks || [];
+  for (let i = 0; i < list.length; i++) {
+    const p = list[i];
     const on = S.tone === 'frpack' && S.frPackId === p.id;
     if (mpRenameId === p.id) { // the inline rename row — input + ✓ / ✕, the category-rename law
       const inp = el('input', { type: 'text', value: p.name || 'PhoeniX', 'aria-label': 'Pack name', maxlength: '60', spellcheck: false,
@@ -1304,22 +1359,27 @@ function renderMyPack() {
       continue;
     }
     box.append(el('div', { className: 'mypack-row' + (on ? ' on' : ''), role: 'listitem' },
-      el('span', { className: 'mp-main' },
-        el('b', { textContent: p.name || 'PhoeniX' }),
-        el('small', { textContent: n + ' badge' + (n === 1 ? '' : 's') + ' · ' + (p.def ? 'made' : 'imported') })),
-      el('button', { type: 'button', className: 'btn mp-use' + (on ? ' on' : ''), textContent: on ? 'Using' : 'Use',
-        onclick: () => { S.tone = 'frpack'; S.frPackId = p.id; renderAll(); save(); kickFrPack(p); } }),
-      el('button', { type: 'button', className: 'btn mp-edit', title: 'Edit this pack in the badge style editor — Save there updates it', 'aria-label': 'Edit pack ' + (p.name || ''), textContent: 'Edit',
-        onclick: () => openFrStudio(p) }),
-      el('button', { type: 'button', className: 'btn mp-ren', title: 'Rename this pack', 'aria-label': 'Rename pack ' + (p.name || ''), textContent: 'Rename',
-        onclick: () => { mpRenameId = p.id; renderMyPack(); } }),
-      el('button', { type: 'button', className: 'sq mp-del', title: 'Remove this pack', 'aria-label': 'Remove ' + (p.name || 'pack'), textContent: '✕',
-        onclick: e => confirmDialog({ title: 'Remove pack?', copy: '"' + (p.name || 'PhoeniX') + '" leaves My stylish pack and the tone row. Your saved setup and badges are not touched.', action: 'Remove', btn: e.currentTarget, fn: () => {
-          S.frPacks = (S.frPacks || []).filter(x => x.id !== p.id);
-          if (S.frPackId === p.id) { S.tone = 'color'; S.frPackId = null; }
-          renderAll(); save();
-          msg('Removed "' + (p.name || 'PhoeniX') + '" from My stylish pack.');
-        } }) })));
+      el('button', { type: 'button', className: 'mp-main', title: on ? 'Activated — this pack is applied beside B/W' : 'Activate this pack',
+        'aria-label': (p.name || 'Pack') + (on ? ' (activated)' : ''),
+        textContent: (i + 1) + '. ' + (on ? '✓ ' : '') + (p.name || 'PhoeniX'),
+        onclick: () => { if (!on) activateFrPack(p); } }),
+      el('span', { className: 'mp-ops' },
+        el('button', { type: 'button', className: 'sq', textContent: '↑', disabled: i === 0, title: 'Move up', 'aria-label': 'Move ' + (p.name || 'pack') + ' up', onclick: () => moveFrPack(p, -1) }),
+        el('button', { type: 'button', className: 'sq', textContent: '↓', disabled: i === list.length - 1, title: 'Move down', 'aria-label': 'Move ' + (p.name || 'pack') + ' down', onclick: () => moveFrPack(p, 1) }),
+        el('button', { type: 'button', className: 'sq', textContent: '✎', title: 'Rename', 'aria-label': 'Rename pack ' + (p.name || ''), onclick: () => { mpRenameId = p.id; renderMyPack(); } }),
+        el('button', { type: 'button', className: 'sq', textContent: '⬇', title: 'Export this pack as a JSON file', 'aria-label': 'Export pack ' + (p.name || ''), onclick: () => exportFrPackFile(p) }),
+        el('button', { type: 'button', className: 'btn mp-edit', title: 'Edit this pack in the badge style editor — Save there updates it', 'aria-label': 'Edit pack ' + (p.name || ''), textContent: 'Edit',
+          onclick: () => openFrStudio(p) }),
+        el('button', { type: 'button', className: 'sq mp-del', title: 'Remove this pack', 'aria-label': 'Remove ' + (p.name || 'pack'), textContent: '✕',
+          onclick: e => confirmDialog({ title: 'Remove pack?', copy: '"' + (p.name || 'PhoeniX') + '" leaves My stylish pack and the tone row. Your saved setup and badges are not touched.', action: 'Remove', btn: e.currentTarget, fn: () => {
+            S.frPacks = (S.frPacks || []).filter(x => x.id !== p.id);
+            if (S.frPackId === p.id) { S.tone = 'color'; S.frPackId = null; }
+            renderAll(); save();
+            msg('Removed "' + (p.name || 'PhoeniX') + '" from My stylish pack.');
+          } }) })),
+      el('button', { type: 'button', className: 'btn mp-act' + (on ? ' on' : ''), textContent: on ? 'Deactivate' : 'Activate', 'aria-pressed': on ? 'true' : 'false',
+        title: on ? 'Deactivate — the Color tone is back and the pack stays here' : 'Activate — its badges apply beside B/W',
+        onclick: () => { if (on) deactivateFrPack(p); else activateFrPack(p); } })));
   }
 }
 

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-v="58">
+<html lang="en" data-v="59">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
@@ -131,15 +131,24 @@
            created in stream badge with rename, delete and edit options"): every row carries
            Use / Edit / Rename / ✕ — Edit re-opens the pack in the badge style editor and a
            Save there updates the pack in place — and the tone row beside B/W shows ONE
-           generic "My Stylish Pack" chip (no pack names), only while a pack exists. -->
-      <div class="lbl">My stylish pack <span class="tagline">your own packs · made or imported</span></div>
+           generic "My Stylish Pack" chip (no pack names), only while a pack exists.
+           Task 604 (owner: "Use same like formatter saved section imported and created
+           stylish badges to show the list of and all settings and options. Also add option
+           for activate and deactivate so user can know if its activated or not. And also
+           remove all the descriptions texts from my stylish pack."): the list is the
+           configure-UI Formatter's Saved tab same-to-same — numbered rows ("1. ✓ Name"),
+           Move up / Move down / Rename / Export / Remove icons per row, Edit kept, and the
+           Activate / Deactivate switch with the ✓ + accent border marking the activated
+           pack. The section's hint paragraphs and the label tagline are GONE (the owner:
+           remove all the descriptions texts) — the Import buttons sit above the list like
+           the Formatter's Import sits above its list. -->
+      <div class="lbl">My stylish pack</div>
       <div class="box" id="mypack-box">
-        <p class="hint">Only your own packs live here — packs you save in Create a stylish pack and packs you import with the buttons below. Use one with Use, re-open it in the editor with Edit, change its name with Rename, or remove it with ✕. They also sit beside the B/W tone as the My Stylish Pack chip. Nothing prebuilt is ever listed, and the list stays empty until you save or import one.</p>
-        <div id="mypack-list" role="list"></div>
         <div class="tools-grid">
           <label class="btn file">Import pack file<input type="file" id="mypack-file" accept=".json,application/json" hidden></label>
           <button class="btn" id="btn-mypack-paste" aria-expanded="false" aria-controls="mypack-paste-box">Paste pack JSON</button>
         </div>
+        <div id="mypack-list" role="list"></div>
         <div id="mypack-paste-box" class="box" hidden>
           <label class="lbl" for="mypack-text">Paste the pack JSON</label>
           <textarea id="mypack-text" rows="5" spellcheck="false" placeholder='{"def":{"look":{…},"ids":[…]}}  or  {"groups":[…],"filters":[…]}'></textarea>

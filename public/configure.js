@@ -10533,18 +10533,32 @@ function App() {
     // Task 549: the badge_pack_url restore (Task 548) is GONE with the option.
     // Task 169: a version activation IS an apply path for the formatter pair —
     // it re-bases the editor's dirty baseline (the stale one would light the
-    // Modified pill against a pair the user never touched), clears the
-    // applied marker and the saved-format provenance (no saved format owns
-    // the editor's pair after the snapshot overwrote it).
+    // Modified pill against a pair the user never touched).
+    // Task 604 (owner: "after active and reload the page and logging in again …
+    // doesnot show the activated box and does not properly activated" + "if i do
+    // changes for formats again without pressing it again it doesn't shows modify
+    // the saved"): the settings-only apply NO LONGER blind-wipes the applied-format
+    // marker and its provenance. The pair's VALUE decides (the Task-169 law the
+    // editor already follows): when the applied pair's bytes exactly match a saved
+    // template's bytes, THAT template is what's applied — the marker and the
+    // "Save modified" provenance re-derive to it. Every settings-only path rides
+    // this branch (the login's Task-240 version reactivation, a version-card
+    // activation, Deactivate, gear deep links), so a reload+login keeps the
+    // activated format activated — its ✓ and the modify pill return without the
+    // user re-tapping the row. A pair no template matches stays unmarked: honest,
+    // no saved format owns bytes the snapshot overwrote. (On the login path this
+    // re-derivation runs against the PRE-LOGIN library and the libraries branch
+    // below immediately overrides it with the persisted marker.)
     const pair = normaliseFormatterPair(config.formatter_name, config.formatter_description);
     const fmtName = pair.name;
     const fmtDesc = pair.description;
+    const matchedSaved = savedTemplates.find((t) => t.name === fmtName && t.description === fmtDesc) || null;
     setFormatterName(fmtName);
     setFormatterDescription(fmtDesc);
     setCommittedFormatter({ name: fmtName, description: fmtDesc }); // Task 170: activation IS a press — the snapshot's pair becomes live
     setFormatterPreset(detectFormatterPreset(fmtName, fmtDesc));
-    setActiveTemplateId(null);
-    rememberEditingSaved(null);
+    setActiveTemplateId(matchedSaved ? matchedSaved.id : null);
+    rememberEditingSaved(matchedSaved ? matchedSaved.id : null);
     setEditorBaseline({ name: fmtName, description: fmtDesc });
     // Task 508: the saved PREVIEW scenario restores on every apply path
     // (boot/login/version activation) — the committed mirror re-bases too,
@@ -10585,10 +10599,14 @@ function App() {
       // format stays applied until the user picks another one, exactly as
       // saved); the exact-match compare remains only as the fallback for
       // configs saved before the marker existed.
-      if (libs.activeTemplateId) setActiveTemplateId(libs.activeTemplateId);
+      // Task 604: the "Save modified" provenance rides the restored marker —
+      // after reload+login an edit to the applied format offers the modify
+      // pill immediately, without the user re-tapping the row first (the
+      // exact report). The exact-match fallback re-derives it the same way.
+      if (libs.activeTemplateId) { setActiveTemplateId(libs.activeTemplateId); rememberEditingSaved(libs.activeTemplateId); }
       else {
         const hit = libs.templates.find((t) => t.name === fmtName && t.description === fmtDesc);
-        if (hit) setActiveTemplateId(hit.id);
+        if (hit) { setActiveTemplateId(hit.id); rememberEditingSaved(hit.id); }
       }
     }
   }
