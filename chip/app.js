@@ -1116,18 +1116,20 @@ function openFrStudio(pack) {
      row now carries Cancel (the vendored pages' own [data-cancel] rows, Task 597) and
      Escape still closes, so the exit paths the ✕ used to own are covered without the
      banner. */
-  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/stylepack.html?v=20261152', title: editing ? 'Edit pack — badge style editor' : 'Create a stylish pack — badge style editor' });
+  const loading = el('div', { className: 'frstudio-loading' }, el('i', { className: 'frstudio-spin' }), 'Loading the editor…');
+  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/stylepack.html?v=20261161', title: editing ? 'Edit pack — badge style editor' : 'Create a stylish pack — badge style editor' });
   frame.addEventListener('load', () => { // the editor's adapter listener exists by load — hand the definition over
+    try { if (loading.isConnected) loading.remove(); } catch (e) { /* detached */ }
     if (!frEditPack) return;
     const hand = frEditPack.def || { ids: Object.keys(frEditPack.urls || frEditPack.images || {}) };
     try { frame.contentWindow.postMessage({ type: 'fr-pack-edit', name: frEditPack.name || 'PhoeniX', def: hand }, '*'); } catch (e) { /* cross-origin */ }
   });
-  const sheet = el('section', { className: 'frstudio', role: 'dialog', 'aria-modal': 'true', 'aria-label': editing ? 'Edit pack' : 'Create a stylish pack' }, frame);
+  const sheet = el('section', { className: 'frstudio', role: 'dialog', 'aria-modal': 'true', 'aria-label': editing ? 'Edit pack' : 'Create a stylish pack' }, frame, loading);
   const bd = el('div', { className: 'frstudio-backdrop' }, sheet);
   frStudioNode = bd;
   document.body.append(bd);
   frStudioUnlock = xedLockScroll(); // the same background-lock law the badge editor obeys
-  const repl = () => { if (frStudioNode) placeFrStudio(); };
+  const repl = () => { if (frStudioNode && !overlayTyping()) placeFrStudio(); }; // Task 608: a keyboard-driven resize never re-fits mid-typing
   repl();
   for (const [t, ev] of [[window, 'resize'], [window, 'orientationchange']]) {
     const fn = repl;
@@ -1367,7 +1369,7 @@ function renderMyPack() {
         el('button', { type: 'button', className: 'sq', textContent: '↑', disabled: i === 0, title: 'Move up', 'aria-label': 'Move ' + (p.name || 'pack') + ' up', onclick: () => moveFrPack(p, -1) }),
         el('button', { type: 'button', className: 'sq', textContent: '↓', disabled: i === list.length - 1, title: 'Move down', 'aria-label': 'Move ' + (p.name || 'pack') + ' down', onclick: () => moveFrPack(p, 1) }),
         el('button', { type: 'button', className: 'sq', textContent: '✎', title: 'Rename', 'aria-label': 'Rename pack ' + (p.name || ''), onclick: () => { mpRenameId = p.id; renderMyPack(); } }),
-        el('button', { type: 'button', className: 'sq', textContent: '⬇', title: 'Export this pack as a JSON file', 'aria-label': 'Export pack ' + (p.name || ''), onclick: () => exportFrPackFile(p) }),
+        el('button', { type: 'button', className: 'sq', title: 'Export this pack as a JSON file', 'aria-label': 'Export pack ' + (p.name || ''), onclick: () => exportFrPackFile(p) }, xSvg(XED_DL, 14)),
         el('button', { type: 'button', className: 'btn mp-edit', title: 'Edit this pack in the badge style editor — Save there updates it', 'aria-label': 'Edit pack ' + (p.name || ''), textContent: 'Edit',
           onclick: () => openFrStudio(p) }),
         el('button', { type: 'button', className: 'sq mp-del', title: 'Remove this pack', 'aria-label': 'Remove ' + (p.name || 'pack'), textContent: '✕',
@@ -1469,6 +1471,23 @@ let xedNode = null, xedKey = null, xedOpener = null, xedBadge = null, xedUnlock 
    the background physically unable to scroll, the one-shot placement is exact for the
    box's whole lifetime and the Task-532 every-frame glue loop (the glitch source) is
    GONE — re-placing happens only on real viewport events (resize / rotation / keyboard). */
+/* Task 608 (owner: "while typing its zooming and not able to type and check the typed words
+   and showing glitches"): while a text field inside a full-screen editor is focused, the
+   iOS keyboard-reveal/pan scrolls are DESIRED — the Task-533 pin answered every scroll
+   event with an instant re-pin to the open-time point and fought the reveal, so the focused
+   field kept sliding under the keyboard (the owner's 2026-11-21 recording films the fight).
+   The pin (and the viewport re-fit) stand down while the overlay — this document or its
+   same-origin editor iframe — holds a focused form control, and resume the instant focus
+   leaves; the overflow:hidden background lock itself is untouched. */
+function overlayTyping() {
+  const focused = d => { try { const a = d && d.activeElement; return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT'); } catch (e) { return false; } };
+  for (const node of [xedNode, frStudioNode]) {
+    if (!node) continue;
+    if (focused(document) && node.contains(document.activeElement)) return true;
+    try { const f = node.querySelector('iframe'); if (f && focused(f.contentDocument)) return true; } catch (e) { /* cross-origin iframe */ }
+  }
+  return false;
+}
 function xedLockScroll() {
   const locks = [];
   const lock = (doc, win) => {
@@ -1488,7 +1507,10 @@ function xedLockScroll() {
          meets this (its dialog is position:fixed, nothing to reveal), so while the box is
          open every scroll EVENT on this window is answered with an instant re-pin to the
          captured point. Event-driven — no per-frame loop. */
-      const pin = () => { if (win.scrollX !== sx || win.scrollY !== sy) win.scrollTo(sx, sy); };
+      const pin = () => {
+        if (overlayTyping()) return; // Task 608: the keyboard-reveal scroll is wanted while an editor field is focused
+        if (win.scrollX !== sx || win.scrollY !== sy) win.scrollTo(sx, sy);
+      };
       win.addEventListener('scroll', pin, { passive: true });
       locks.push(() => {
         win.removeEventListener('scroll', pin);
@@ -1554,9 +1576,9 @@ function frApplyDesign(d, frame) { // the Save button inside the FR editor
 }
 /* (The Task-535/537 swatch rows, the xedChip replica and the colour-row builder retired
    with the Task-529 box — the FR editor's own Colours tab rules the palette now.) */
-function xedRepaint() { // Task 594: the live surfaces live inside the FR editor iframe — the overlay title follows the badge name
-  if (!xedNode || !xedBadge) return;
-  const t = xedNode.querySelector('.frstudio-head b'); if (t) t.textContent = 'Editing: ' + xedBadge.n;
+function xedRepaint() { // Task 608: the "Editing: {name}" head banner is GONE (owner order) — nothing left to repaint
+  /* the head title rode the Task-594 overlay; the FR editor's own drawn-text law carries the
+     name now. The function stays as the rename-path hook the flush law calls. */
 }
 /* (xedColorRow, the Badge Gallery renderer and the Task-529 box builder are
    retired — the full-screen FR editor below is the whole badge editor now.) */
@@ -1564,11 +1586,20 @@ function openBadgeEditor(b, opener) {
   closeBadgeEditor();
   if (!b) return;
   xedBadge = b; xedOpener = opener || (document.activeElement && document.activeElement.nodeType ? document.activeElement : null);
-  const head = el('header', { className: 'frstudio-head' },
-    el('div', null, el('b', null, 'Editing: ' + b.n), el('small', null, 'Design the badge in the editor below. Cancel closes without changing anything; Save applies everything to this badge.')),
-    el('button', { className: 'frstudio-x', type: 'button', 'aria-label': 'Close the badge editor (Cancel)', onclick: () => closeBadgeEditor() }, xSvg(XED_X, 16)));
-  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/create.html?v=20261150', title: 'Badge design editor (FR Badges)' });
-  const sheet = el('section', { className: 'frstudio', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Edit badge ' + b.n }, head, frame);
+  /* Task 608 (owner: "remove this editor text and description banner from the top of every
+     badge editor"): the "Editing: {name}" title bar and its Cancel/Save hint sentence are
+     GONE — the sheet is the editor itself, edge to edge, the create-a-stylish-pack studio's
+     own Task-597 law. The ✕ stays as a floating chip in the sheet's top-right corner (it now
+     rides ABOVE the iframe, not in a head bar); every other exit path is unchanged (the
+     per-tab Cancel rows, #canx, Escape). The Task-533 scroll lock, the band placement and the
+     Task-608 loading veil (frstudio-loading — a dark sheet with a spinner until the editor
+     page has actually loaded; the iOS white iframe flash is gone with it, the pages
+     themselves also paint dark from their first pixel now) all still govern the overlay. */
+  const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/create.html?v=20261161', title: 'Badge design editor (FR Badges)' });
+  const loading = el('div', { className: 'frstudio-loading' }, el('i', { className: 'frstudio-spin' }), 'Loading the editor…');
+  const sheet = el('section', { className: 'frstudio', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Edit badge ' + b.n },
+    el('button', { className: 'frstudio-x', type: 'button', 'aria-label': 'Close the badge editor (Cancel)', onclick: () => closeBadgeEditor() }, xSvg(XED_X, 16)),
+    frame, loading);
   const bd = el('div', { className: 'frstudio-backdrop' }, sheet);
   xedNode = bd;
   document.body.append(bd);
@@ -1579,7 +1610,7 @@ function openBadgeEditor(b, opener) {
   bd.addEventListener('wheel', stopScroll, { passive: false });
   bd.addEventListener('touchmove', stopScroll, { passive: false });
   xedUnlock = xedLockScroll();
-  const repl = () => { if (xedNode) placeFrStudio(bd); };
+  const repl = () => { if (xedNode && !overlayTyping()) placeFrStudio(bd); }; // Task 608: a keyboard-driven resize never re-fits mid-typing
   repl();
   for (const [t, ev] of [[window, 'resize'], [window, 'orientationchange']]) {
     try { t.addEventListener(ev, repl); xedResize.push([t, ev, repl]); } catch (e) { /* detached */ }
@@ -1594,6 +1625,7 @@ function openBadgeEditor(b, opener) {
   xedKey = e => sheetKey(e, bd);
   addEventListener('keydown', xedKey);
   frame.addEventListener('load', () => {
+    try { if (loading.isConnected) loading.remove(); } catch (e) { /* detached */ }
     let d = null;
     try { d = frame.contentDocument; } catch (e) { return; }
     if (!d) return;
@@ -1840,6 +1872,10 @@ function attachSwipe(slider) {
 const XED_X = ['M18 6 6 18', 'm6 6 12 12']; // lucide x — the site's DialogContent close glyph
 const XED_COPY = ['M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1', 'M9 9h11a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z'];
 const XED_TRASH = ['M3 6h18', 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6', 'M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2', 'M10 11v6', 'M14 11v6'];
+/* Task 608 (owner: "use same to same download icon like in the formatter section saved tabs"):
+   the pack rows' Export button now draws the configure-UI Formatter Saved rows' exact lucide
+   "download" glyph (their Download icon paths verbatim, 14px) instead of the text ⬇. */
+const XED_DL = ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3']; // lucide download — the Formatter Saved rows' Export glyph
 function xSvg(paths, size) {
   const ns = 'http://www.w3.org/2000/svg';
   const s = document.createElementNS(ns, 'svg');

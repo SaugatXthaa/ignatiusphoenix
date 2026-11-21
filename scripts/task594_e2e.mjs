@@ -89,6 +89,28 @@ try {
     !styleJs.includes("$('#pub')") && !styleJs.includes('FR_TURNSTILE') && styleJs.includes("type:'fr-pack-save'") && styleJs.includes('def:{look:o,ov:OV,ids'));
   t('P6 render surfaces 200', renderHtml === 200 && renderJs === 200 && shimJs === 200);
 
+  /* ── ①b Task 608: the white-page / typing-zoom / pack-row laws (owner orders, measured) ── */
+  const [siteCss608, chipCss608, appJs608] = await Promise.all([
+    fetch(base + '/chip/fr/assets/site.css?v=20261161').then((r) => r.text()),
+    fetch(base + '/chip/style.css').then((r) => r.text()),
+    fetch(base + '/chip/app.js').then((r) => r.text()),
+  ]);
+  t('P6b both editor pages paint dark from the first pixel and carry the anti-zoom viewport',
+    [createHtml, styleHtml].every((h) => h.includes('<style>html{background:#0a0c10;color-scheme:dark}</style>')
+      && h.indexOf('<style>html{background') < h.indexOf('fonts.googleapis.com')
+      && h.includes('maximum-scale=1')), JSON.stringify([createHtml.includes('maximum-scale=1'), styleHtml.includes('maximum-scale=1')]));
+  t('P6c site.css: the 16px touch rule rides the standard (pointer: coarse) query and covers EVERY focusable control',
+    siteCss608.includes('@media (pointer: coarse){')
+    && siteCss608.includes('input[type=number],input[type=file],input[type=color],select,textarea{font-size:16px!important}}'), 'rule missing');
+  t('P6d style.css: loading veil + spinner + floating ✕ + the wrapping pack row',
+    chipCss608.includes('.frstudio-loading{position:absolute') && chipCss608.includes('@keyframes frstudioSpin')
+    && chipCss608.includes('.frstudio-x{position:absolute;top:8px;right:8px;z-index:5')
+    && chipCss608.includes('.mypack-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap'), 'css missing');
+  t('P6e app.js: the Formatter download glyph, the overlay-typing stand-down, the bumped editor busters',
+    appJs608.includes("const XED_DL = ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3']")
+    && appJs608.includes('function overlayTyping()')
+    && appJs608.includes('fr/create.html?v=20261161') && appJs608.includes('fr/stylepack.html?v=20261161'), 'app.js markers missing');
+
   /* ── ② the studio path (standalone chip page) ── */
   await page.goto(base + '/chip/', { waitUntil: 'networkidle' });
   t('P7 zero console errors at boot', consoleErrors.length === 0, consoleErrors.slice(0, 2));
@@ -136,12 +158,29 @@ try {
   })));
   /* Task 604 re-aim (the documented re-pin law): rows are the Formatter Saved-tab rows —
      numbered + ✓ when activated, and the option set is Move up / Move down / Rename(✎) /
-     Export(⬇) / Edit / Remove(✕) + the Activate / Deactivate switch. */
+     Export / Edit / Remove(✕) + the Activate / Deactivate switch. Task 608 re-aim (owner:
+     "use same to same download icon like in the formatter section saved tabs"): the Export
+     button now carries the Formatter Saved rows' lucide download SVG — the row map reads its
+     title fallback instead of the old ⬇ glyph. */
   t('P10b the pack row carries Activate-Deactivate / Edit / Rename / Export / Move / ✕ (the owner option set)',
     rows0.length === 1 && rows0[0].name === '1. ✓ PhoeniX'
     && (rows0[0].btns.includes('Deactivate') || rows0[0].btns.includes('Activate')) && rows0[0].btns.includes('Edit')
-    && rows0[0].btns.includes('✎') && rows0[0].btns.includes('⬇') && rows0[0].btns.includes('↑') && rows0[0].btns.includes('↓')
+    && rows0[0].btns.includes('✎') && rows0[0].btns.includes('Export this pack as a JSON file') && rows0[0].btns.includes('↑') && rows0[0].btns.includes('↓')
     && rows0[0].btns.includes('✕'), JSON.stringify(rows0));
+  /* Task 608 pins: the row wraps without horizontal overflow at any width, and the Export
+     button draws the Formatter Saved rows' exact lucide download paths (14px, 3 paths). */
+  const rowLaw608 = await page.evaluate(() => {
+    const r = document.querySelector('#mypack-list .mypack-row');
+    const svg = r && r.querySelector('.mp-ops svg');
+    return {
+      wrap: getComputedStyle(r).flexWrap,
+      overflow: r.scrollWidth - r.clientWidth,
+      svgD: svg ? [...svg.querySelectorAll('path')].map((p) => p.getAttribute('d')) : [],
+    };
+  });
+  t('P10b2 the pack row wraps without overflow and the Export icon is the Formatter download glyph',
+    rowLaw608.wrap === 'wrap' && rowLaw608.overflow <= 0
+    && rowLaw608.svgD.join('|') === 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4|M7 10l5 5 5-5|M12 15V3', JSON.stringify(rowLaw608));
   await page.evaluate(() => { document.querySelector('#mypack-list .mypack-row .sq[title=Rename]').click(); });
   await sleep(400);
   const renOpen = await page.evaluate(() => {
@@ -207,7 +246,10 @@ try {
     const sheet = bd.firstElementChild.getBoundingClientRect();
     return {
       vh: innerHeight, h: Math.round(sheet.height), w: Math.round(sheet.width), top: sheet.top,
-      title: document.querySelector('.frstudio-head b').textContent,
+      /* Task 608 re-aim (owner: "remove this editor text and description banner from the top
+         of every badge editor"): the frstudio-head title bar is GONE — the pin asserts its
+         absence and the floating ✕ chip in its place. */
+      banner: !!document.querySelector('.frstudio-head b'), floatingX: !!document.querySelector('.frstudio-x'),
       tabs: [...d.querySelectorAll('.cr-tabs [data-t]')].map((b) => b.textContent),
       pat: d.querySelector('#pat').value, txt: d.querySelector('#txt').value,
       share: !!d.querySelector('#res') || !!d.querySelector('#pub'),
@@ -215,8 +257,8 @@ try {
       meta: d.querySelector('#meta').textContent.slice(0, 12),
     };
   });
-  t('P13 editor opens FULL SCREEN with the FR page alive',
-    ed && ed.h >= ed.vh && ed.w >= 1280 && ed.top === 0 && ed.title === 'Editing: 8K' && ed.cvW > 0 && ed.cvH === 240 && ed.meta.length > 0, JSON.stringify(ed && { h: ed.h, w: ed.w, vh: ed.vh }));
+  t('P13 editor opens FULL SCREEN with the FR page alive — banner gone, floating ✕ in its place',
+    ed && ed.h >= ed.vh && ed.w >= 1280 && ed.top === 0 && !ed.banner && ed.floatingX && ed.cvW > 0 && ed.cvH === 240 && ed.meta.length > 0, JSON.stringify(ed && { h: ed.h, w: ed.w, vh: ed.vh, banner: ed.banner, floatingX: ed.floatingX }));
   t('P14 editor tabs: Looks/Text/Icon/Colours/Shape/Regex — no Share, pattern seeded, text seeded',
     ed && ed.tabs.join(',') === 'Looks,Text,Icon,Colours,Shape,Regex' && !ed.share && ed.pat.startsWith('(?i)\\b(?:8k') && ed.txt === '8K', JSON.stringify(ed && { tabs: ed.tabs, pat: ed.pat.slice(0, 16), txt: ed.txt }));
   const search = await page.evaluate(() => {

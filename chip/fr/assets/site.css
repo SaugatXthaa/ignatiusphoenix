@@ -205,9 +205,19 @@ dialog::backdrop{background:#0009}
    under 16px takes focus — every editor text field rides .f at 14px/13px, so each tap
    into Pack name, badge Text or a search box zoom-jumped the sheet (measured live:
    #pn/#gu/#bem computed 13px on the mobile breakpoint). Touch devices get 16px field
-   text so focus never triggers the zoom; desktop keeps the exact vendored 14/13px look. */
-@media (pointer: coarse) and (-webkit-touch-callout: none){
- input[type=text],input[type=search],textarea{font-size:16px!important}}
+   text so focus never triggers the zoom; desktop keeps the exact vendored 14/13px look.
+   FR-INTEGRATION (Task 608, owner: "fix this bugs while typing its zooming and not able
+   to type and check the typed words"): the Task-602 guard used
+   (pointer: coarse) and (-webkit-touch-callout: none) — -webkit-touch-callout is a CSS
+   PROPERTY, not a media feature, so the whole query evaluated false on the owner's
+   iPhone and the 16px rule never applied (the 2026-11-21 recordings still zoom-jump).
+   The rule now rides the standard (pointer: coarse) query and covers EVERY focusable
+   form control — selects (Font/Weight/Case/Gradient at .f's inherited 14px), colour
+   pickers and file inputs all zoom on iOS — with the pages' own maximum-scale=1
+   viewport (Task 608) as the categoric second guard. Desktop untouched. */
+@media (pointer: coarse){
+ input[type=text],input[type=search],input[type=tel],input[type=url],input[type=email],
+ input[type=number],input[type=file],input[type=color],select,textarea{font-size:16px!important}}
 .cr-p textarea{font-family:var(--f-m,monospace);font-size:13px}
 .cr-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .cr-ck{display:flex;align-items:center;gap:10px;font-size:15px}

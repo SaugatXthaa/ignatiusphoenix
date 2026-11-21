@@ -137,14 +137,14 @@ input[type=color]::-webkit-color-swatch{border:0}
    and the Activate / Deactivate switch whose .on state mirrors the old Use state. */
 #mypack-list{display:grid;gap:8px;margin-top:10px}
 #mypack-list:empty{display:none}
-.mypack-row{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel2)}
+.mypack-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--panel2)}
 .mypack-row.on{border-color:var(--accentInk,var(--white))}
 .mp-main{flex:1;min-width:0;background:none;border:none;padding:0;color:var(--text);font-size:13px;letter-spacing:.02em;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mypack-row.on .mp-main{font-weight:700;color:var(--white)}
 .mp-ops{display:flex;gap:4px;align-items:center;flex-shrink:0}
 .mp-del{flex:none}
 /* Task 604: the Activate / Deactivate switch — the state the owner reads at a glance. */
-.mp-act{flex:none;padding:6px 10px;font-size:11px}
+.mp-act{flex:none;padding:6px 10px;font-size:11px;margin-left:auto}
 .mp-act.on{background:var(--white);color:var(--ink);border-color:var(--white)}
 .mp-act.on:hover{background:transparent;color:var(--text)}
 /* Task 603: Edit stays a compact text chip so a long pack name keeps its ellipsized room on phones. */
@@ -687,13 +687,24 @@ html[data-look] .xed .xed-x,html[data-look] .xed .xed-btn,html[data-look] .xed .
   background:var(--panel,#17181b);border:0;box-shadow:none;
   animation:xedPop .1s ease}
 .frstudio.abs{position:absolute;top:auto;height:auto}
-.frstudio-head{flex:none;display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:14px 16px 10px;
-  border-bottom:1px solid rgba(255,255,255,.08)}
-.frstudio-head b{display:block;font-family:"Space Grotesk",var(--sans);font-size:15px;letter-spacing:.02em;color:#EBEBEE}
-.frstudio-head small{display:block;margin-top:3px;font-size:12px;line-height:1.45;color:#919298}
-.frstudio-x{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:8px!important;cursor:pointer;
-  background:transparent;border:1px solid rgba(255,255,255,.12);color:#EBEBEE}
-.frstudio-x:hover{background:rgba(255,255,255,.06)}
+/* Task 608 (owner: "remove this editor text and description banner from the top of every
+   badge editor"): the frstudio-head title bar is GONE — the ✕ now floats in the sheet's
+   top-right corner above the editor iframe, a solid dark chip so it reads over any content
+   the editor page paints under it. */
+.frstudio-x{position:absolute;top:8px;right:8px;z-index:5;display:grid;place-items:center;width:30px;height:30px;border-radius:8px!important;cursor:pointer;
+  background:rgba(10,12,16,.82);border:1px solid rgba(255,255,255,.16);color:#EBEBEE}
+.frstudio-x:hover{background:rgba(255,255,255,.1)}
+/* Task 608 (owner: "remove this white page and make it open fast and quicker without latency
+   and showing that white page again"): the loading veil — a dark sheet with a spinner and an
+   honest label from the FIRST frame the overlay exists, until the editor page's load event
+   fires. iOS paints a freshly-navigated iframe white for as long as the network takes (the
+   owner's recording shows 18+ seconds of white on a cold connection); the veil covers that
+   canvas completely and the FR pages now also paint dark from their own first pixel
+   (inline html background + color-scheme, Task 608). */
+.frstudio-loading{position:absolute;inset:0;z-index:4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+  background:#101318;color:#919298;font-size:13px;letter-spacing:.02em}
+.frstudio-spin{width:26px;height:26px;border-radius:50%;border:2px solid rgba(255,255,255,.12);border-top-color:#8aa0ff;animation:frstudioSpin .8s linear infinite}
+@keyframes frstudioSpin{to{transform:rotate(360deg)}}
 .frstudio-frame{flex:1;min-height:0;width:100%;border:0;background:#1b1d22;color-scheme:dark}
 .hint.bad{color:#e5484d}
 

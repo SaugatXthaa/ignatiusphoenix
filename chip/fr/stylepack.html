@@ -1,11 +1,14 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<!-- FR-INTEGRATION (Task 608, owner: "its showing this white page for both create a stylish pack and badge editor, remove this white page and make it open fast"): the page paints DARK from its very first pixel — this inline style ships in the head BEFORE every stylesheet, so even while site.css and the fonts are still travelling the document canvas is the app's dark surface, never the iOS white iframe flash (measured on the owner's iPhone recording: the editor sheet stayed white 18+ seconds on a cold network). color-scheme:dark also makes the UA paint dark form controls and scrollbars from the first frame. -->
+<style>html{background:#0a0c10;color-scheme:dark}</style>
+<!-- FR-INTEGRATION (Task 608, owner: "fix this bugs while typing its zooming"): maximum-scale=1 is the iOS kill-switch for the input-focus auto-zoom — Safari ignores user-scalable=no for pinch zoom but STILL honors maximum-scale for the focus zoom, so a tap into any field can never zoom-jump the sheet again (the 16px field rule in site.css is the second, redundant guard). -->
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <title>Make a style pack · FR Badges</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700;800&family=Poppins:wght@400;700;800&family=Oswald:wght@400;700&family=Bebas+Neue&family=Roboto+Mono:wght@400;700&family=Montserrat:wght@400;700;800&family=Anton&family=Space+Grotesk:wght@400;700&family=Playfair+Display:wght@400;700;800&family=Rubik:wght@400;700;800&family=Barlow+Condensed:wght@400;700;800&display=swap">
-<link rel="stylesheet" href="assets/site.css?v=20261151">
+<link rel="stylesheet" href="assets/site.css?v=20261161">
 <!-- FR-INTEGRATION (Task 594): the embedded Stream Badge runs obey the app's save law —
      drafts must never reach localStorage before the owner's Save Configuration. This shim
      loads FIRST so every vendored script below sees the in-memory storage. -->
