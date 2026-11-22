@@ -13,8 +13,11 @@
 // Usage: node scripts/task609_ui_e2e_local.mjs [port]   (server already booted)
 import { chromium } from 'playwright';
 
-const PORT = process.argv[2] || '7331';
-const BASE = `http://127.0.0.1:${PORT}`;
+const arg = process.argv[2] || '7331';
+const BASE = /^https?:\/\//.test(arg) ? arg.replace(/\/$/, '') : `http://127.0.0.1:${arg}`;
+// The purge law (task599b: production never keeps throwaways) — when the
+// run creates a save-dialog account on a REMOTE host, DELETE it afterwards.
+const IS_REMOTE = /^https?:\/\//.test(arg);
 let fails = 0;
 const ok = (m) => console.log('ok    ' + m);
 const bad = (m) => { console.log('FAIL  ' + m); fails++; };
@@ -41,9 +44,15 @@ await page.waitForSelector('button:has-text("Filtering")', { timeout: 60000 });
 
 // Capture the save POST payload while the clicks run.
 let savePayload = null;
+let saveResponseJson = null;
 page.on('request', (req) => {
   if (req.method() === 'POST' && /\/api\/config\/save/.test(req.url())) {
     try { savePayload = JSON.parse(req.postData() || '{}'); } catch { /* leave null */ }
+  }
+});
+page.on('response', async (resp) => {
+  if (/\/api\/config\/save/.test(resp.url()) && resp.status() === 200) {
+    try { saveResponseJson = await resp.json().catch(() => null); } catch { /* leave null */ }
   }
 });
 
@@ -160,6 +169,19 @@ const cspErrors = consoleErrors.filter((e) => /Content Security Policy| Refused 
 assert(cspErrors.length === 0, `zero CSP violations (got ${cspErrors.length})`);
 assert(otherErrors.length === 0, `zero console errors besides the no-DB save class (got ${otherErrors.length}: ${otherErrors[0] || ''})`);
 console.log(`      (no-DB save 503 console lines tolerated: ${saveNoDb.length} — sandbox has no store configured)`);
+
+// ⑥ the purge law: a REMOTE run that just created a save-dialog account
+// deletes it (task599b — production never keeps throwaways). The save
+// response carries userUUID; the delete endpoint takes the password.
+if (IS_REMOTE && savePayload?.config) {
+  const uuid = saveResponseJson?.userUUID || null;
+  if (uuid) {
+    const del = await fetch(`${BASE}/api/config/delete-user/${uuid}`, { method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: 'task609-verify' }) });
+    assert(del.status === 200, `throwaway account purged (${uuid.slice(0, 8)}… → HTTP ${del.status})`);
+  } else {
+    console.log('      (purge skipped — the save did not return a userUUID)');
+  }
+}
 
 await browser.close();
 console.log(fails ? `\n${fails} FAILURES` : '\nALL PASS');
