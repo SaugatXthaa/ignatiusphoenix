@@ -291,6 +291,11 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     hdrUnknown: null,
     minBitrateBps: null,
     maxBitrateBps: null,
+    // Task 610: the Unknown-bitrate toggle (pengu parity). null = the key is
+    // absent (legacy install) = the historical fail-open keep; 'keep'/'drop'
+    // = the user's explicit choice. Independent of the range bounds: the
+    // drop arms the filter chain on its own (hasAny).
+    keepUnknownBitrate: null,
     formatterName: null,
     formatterDescription: null,
     // Task 266: official subtitle providers (subsource/subdl/wyzie/jimaku;
@@ -411,6 +416,11 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   const maxMb = num(raw.max_bitrate_mbps);
   if (minMb != null) { cfg.minBitrateBps = Math.round(minMb * 1e6); cfg.hasAny = true; }
   if (maxMb != null) { cfg.maxBitrateBps = Math.round(maxMb * 1e6); cfg.hasAny = true; }
+  // Task 610: the Unknown-bitrate toggle — 'off'/false = the explicit drop of
+  // cards with no bitrate channel; 'on'/true = keep (default); absent = null
+  // = legacy fail-open keep (byte-identical). Presence arms the chain
+  // (hasAny) so the toggle alone hides unknowns even with no range set.
+  if (raw.keep_unknown_bitrate != null) { cfg.keepUnknownBitrate = (raw.keep_unknown_bitrate === 'off' || raw.keep_unknown_bitrate === false) ? 'drop' : 'keep'; cfg.hasAny = true; }
 
   if (raw.group_by === 'provider' || raw.group_by === 'quality') { cfg.groupBy = raw.group_by; cfg.hasAny = true; }
   if (raw.sort_by === 'size') { cfg.sortBy = 'size'; cfg.hasAny = true; }

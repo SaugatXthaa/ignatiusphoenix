@@ -13,7 +13,7 @@
 //     previously-classified title keeps its exact value, only previously-
 //     Untagged titles gain a class
 import { normalizeConfig } from '../src/utils/addonConfig.cjs';
-import { classifySourceType, classifyCodec, classifyHdr, enrichMeta } from '../src/utils/StreamResolver.js';
+import { classifySourceType, classifyCodec, classifyHdr, enrichMeta, bitrateUnknownDrops } from '../src/utils/StreamResolver.js';
 
 let fails = 0;
 const ok = (m) => console.log('ok    ' + m);
@@ -165,6 +165,42 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   // Explicit meta is never overwritten by the parsers.
   const explicit = enrichMeta({ url: { href: 'https://example.com/f.mkv' }, meta: { title: 'Movie.1080p.HDTV.x264', sourceType: 'BluRay', codec: 'HEVC' } });
   assert(explicit.meta.sourceType === 'BluRay' && explicit.meta.codec === 'HEVC', 'enrichMeta: explicit sourceType/codec win (fill-only law)');
+}
+
+// ── Task 610: the Unknown-bitrate toggle (keep_unknown_bitrate) ──
+{
+  // Legacy: absent key = null (fail-open keep) and the chain is NOT armed.
+  const legacy = normalizeConfig({});
+  assert(legacy.keepUnknownBitrate === null, 't610 legacy: keepUnknownBitrate null (fail-open keep)');
+  assert(legacy.hasAny === false, 't610 legacy: hasAny false');
+  // Explicit keep (the dashboard's default emission).
+  const onCfg = normalizeConfig({ keep_unknown_bitrate: 'on' });
+  assert(onCfg.keepUnknownBitrate === 'keep', 't610: "on" parses to keep');
+  assert(onCfg.hasAny === true, 't610: "on" arms hasAny');
+  // Explicit drop (owner: unknown-bitrate streams hidden when off) — and the
+  // toggle ALONE arms the chain (no range bounds needed).
+  const offCfg = normalizeConfig({ keep_unknown_bitrate: 'off' });
+  assert(offCfg.keepUnknownBitrate === 'drop', 't610: "off" parses to drop');
+  assert(offCfg.hasAny === true, 't610: "off" ALONE arms hasAny (toggle can hide unknowns with no range set)');
+  assert(offCfg.minBitrateBps === null && offCfg.maxBitrateBps === null, 't610: "off" alone leaves the range bounds null');
+  // Native-form shapes: boolean false / true and Stremio checkbox "on".
+  assert(normalizeConfig({ keep_unknown_bitrate: false }).keepUnknownBitrate === 'drop', 't610: boolean false = drop');
+  assert(normalizeConfig({ keep_unknown_bitrate: true }).keepUnknownBitrate === 'keep', 't610: boolean true = keep');
+  // The drop composes with a range: bounds stay independent.
+  const both = normalizeConfig({ keep_unknown_bitrate: 'off', min_bitrate_mbps: 1, max_bitrate_mbps: 20 });
+  assert(both.keepUnknownBitrate === 'drop' && both.minBitrateBps === 1e6 && both.maxBitrateBps === 20e6, 't610: drop composes with the Mbps→bps range (1-20 Mbps)');
+  // "on" with a range = keep + bounds.
+  const onRange = normalizeConfig({ keep_unknown_bitrate: 'on', min_bitrate_mbps: 2 });
+  assert(onRange.keepUnknownBitrate === 'keep' && onRange.minBitrateBps === 2e6, 't610: keep composes with the range');
+  // The REAL chain predicate (module-scope bitrateUnknownDrops — the same
+  // function the StreamResolver card filter calls, task175_unit doctrine):
+  // drop mode removes exactly the no-channel cards, everything else keeps.
+  assert(bitrateUnknownDrops('drop', 0) === true, 't610 predicate: drop + no channel → dropped');
+  assert(bitrateUnknownDrops('drop', 15e6) === false, 't610 predicate: drop + known bitrate → kept');
+  assert(bitrateUnknownDrops('drop', '15000000') === false, 't610 predicate: drop + numeric-string bitrate → kept');
+  assert(bitrateUnknownDrops('keep', 0) === false, 't610 predicate: keep + no channel → kept (default ON)');
+  assert(bitrateUnknownDrops(null, 0) === false, 't610 predicate: absent key + no channel → kept (legacy fail-open)');
+  assert(bitrateUnknownDrops(undefined, 0) === false, 't610 predicate: undefined mode → kept (never drops)');
 }
 
 console.log(fails ? `\n${fails} FAILURES` : '\nALL PASS');

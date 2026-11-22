@@ -4787,6 +4787,13 @@ function App() {
   const [selectedHdr, setSelectedHdr] = useState(initialSelectedHdr);
   const [minBitrateMbps, setMinBitrateMbps] = useState("");
   const [maxBitrateMbps, setMaxBitrateMbps] = useState("");
+  // Task 610 (owner: "add this option keep streams with unknown bitrates
+  // together with bitrate option" — pengu parity): the explicit Unknown tier
+  // for the bitrate range. Default ON = the historical fail-open law (cards
+  // with no bitrate channel always passed); OFF drops them even when the
+  // range itself is unset. Emitted on/off explicitly like the res_*/stype_*
+  // ladders; absent key (legacy) restores as ON.
+  const [keepUnknownBitrate, setKeepUnknownBitrate] = useState(true);
   // Task 285 r14 (user order: "When users create new configuration ui page
   // keep subtitles toggle off by default"): the master switch starts OFF.
   // Saved configurations are unaffected — applyServerConfig restores each
@@ -5757,7 +5764,7 @@ function App() {
   // so a Themes-tab-only edit or a FebBox-cookie-only edit IS a version diff
   // and MUST light "Save this change" in the same commit (the memos used to
   // return the cached false and the edit indicator silently lied).
-  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, selectedSourceTypes, selectedCodecs, selectedHdr, minBitrateMbps, maxBitrateMbps, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, look, theme, febboxToken]); // Task 537: trModels joins + Task 541: committedPreviewInput joins (buildConfig emits config.formatter_preview from it — a Preview-scenario-only edit must light the version verdict in the same commit) — buildConfig emits tr_model_<id>, so a model pick must light the version's dirty verdict (the Task-396 class)
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, selectedSourceTypes, selectedCodecs, selectedHdr, minBitrateMbps, maxBitrateMbps, keepUnknownBitrate, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, look, theme, febboxToken]); // Task 537: trModels joins + Task 541: committedPreviewInput joins (buildConfig emits config.formatter_preview from it — a Preview-scenario-only edit must light the version verdict in the same commit) — buildConfig emits tr_model_<id>, so a model pick must light the version's dirty verdict (the Task-396 class)
   // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
   // "reload + re-login must reset to the last-saved settings for the main
   // overview AND all config versions, with no save prompt for discarded
@@ -5806,7 +5813,7 @@ function App() {
   // Task 555: badgePackTick joins — buildConfig emits badge_pack from
   // window.__phoenixBadges (outside React), so this tick is what recomputes
   // the verdict when the chip stages a badge edit (or a Save commits it).
-  }, [savedBaseline, savedBaselineCompare, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, selectedSourceTypes, selectedCodecs, selectedHdr, minBitrateMbps, maxBitrateMbps, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken, badgePackTick]); // Task 537: trModels joins (configDirty — same Task-396 class) + Task 541: committedPreviewInput joins (same law) + Task 555: badgePackTick joins (badge_pack rides buildConfig from outside React) + Task 568: savedBaselineCompare joins (the canon-baseline the compare now runs against)
+  }, [savedBaseline, savedBaselineCompare, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, selectedSourceTypes, selectedCodecs, selectedHdr, minBitrateMbps, maxBitrateMbps, keepUnknownBitrate, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken, badgePackTick]); // Task 537: trModels joins (configDirty — same Task-396 class) + Task 541: committedPreviewInput joins (same law) + Task 555: badgePackTick joins (badge_pack rides buildConfig from outside React) + Task 568: savedBaselineCompare joins (the canon-baseline the compare now runs against)
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -5912,7 +5919,7 @@ function App() {
       setSavedBaseline(stableConfigJson(buildConfig()));
     } catch { /* keep the interim baseline */ }
   // Task 387: activeTemplateId joins the deps (buildConfig emits the marker).
-  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, selectedSourceTypes, selectedCodecs, selectedHdr, minBitrateMbps, maxBitrateMbps, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, savedTemplates, localVersions, activatedVersionId, activeTemplateId]); // Task 537: trModels joins the post-settle baseline rebuild (a model pick is a real diff) + Task 541: committedPreviewInput joins (it rides buildConfig too)
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, selectedSourceTypes, selectedCodecs, selectedHdr, minBitrateMbps, maxBitrateMbps, keepUnknownBitrate, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, savedTemplates, localVersions, activatedVersionId, activeTemplateId]); // Task 537: trModels joins the post-settle baseline rebuild (a model pick is a real diff) + Task 541: committedPreviewInput joins (it rides buildConfig too)
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -7313,9 +7320,10 @@ function App() {
   const parsedMaxRate = Number(maxBitrateMbps);
   const hasMinRate = minBitrateMbps !== "" && Number.isFinite(parsedMinRate) && parsedMinRate > 0;
   const hasMaxRate = maxBitrateMbps !== "" && Number.isFinite(parsedMaxRate) && parsedMaxRate > 0;
-  const bitrateLabel = hasMinRate && hasMaxRate
+  const bitrateLabel = (hasMinRate && hasMaxRate
     ? `${parsedMinRate}–${parsedMaxRate} Mbps`
-    : hasMinRate ? `≥ ${parsedMinRate} Mbps` : hasMaxRate ? `≤ ${parsedMaxRate} Mbps` : "Any";
+    : hasMinRate ? `≥ ${parsedMinRate} Mbps` : hasMaxRate ? `≤ ${parsedMaxRate} Mbps` : "Any")
+    + (keepUnknownBitrate ? "" : " · unknown hidden"); // Task 610: the panel row reflects the Unknown-bitrate drop
   const filterGroupLabel = (opts, sel) => {
     const n = opts.filter((o) => sel && sel[o.key]).length;
     return n === opts.length ? "All" : n ? `${n} / ${opts.length}` : "None";
@@ -7373,6 +7381,12 @@ function App() {
     // numbers only; ""/0/absent = the bound is unset).
     if (minBitrateMbps !== "" && Number(minBitrateMbps) > 0) config.min_bitrate_mbps = Number(minBitrateMbps);
     if (maxBitrateMbps !== "" && Number(maxBitrateMbps) > 0) config.max_bitrate_mbps = Number(maxBitrateMbps);
+    // Task 610: the Unknown-bitrate toggle rides the ladders' explicit law —
+    // emitted on/off ALWAYS so the saved config carries the exact state
+    // ("on" = keep cards with no bitrate channel — the default; "off" = the
+    // deliberate drop). Save-gated like every other key: only Save
+    // Configuration touches the server; no localStorage anywhere.
+    config.keep_unknown_bitrate = keepUnknownBitrate ? "on" : "off";
     if (subtitlesDisabled) config.subtitles_disabled = "on";
     // Task 266: subtitle provider settings ride the saved config exactly like
     // every other section (sync model: server touched ONLY by Save). Keys are
@@ -8908,7 +8922,7 @@ function App() {
       sourceTypes: selectedSourceTypes,
       codecs: selectedCodecs,
       hdr: selectedHdr,
-      minMb: minBitrateMbps, maxMb: maxBitrateMbps,
+      minMb: minBitrateMbps, maxMb: maxBitrateMbps, unknownBitrate: keepUnknownBitrate,
       noDirect: disableDirect,
       subsOff: subtitlesDisabled,
       keys: subKeys,
@@ -9085,7 +9099,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, selectedSourceTypes, selectedCodecs, selectedHdr, minBitrateMbps, maxBitrateMbps, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, committedPreviewInput, sourcesReady, accountTick, look, theme, activeTemplateId, trModels]); // Task 537: activeTemplateId (formatter_active_id) + trModels (tr_model_*) join — the anonymous install URL was frozen until an unrelated dep moved
+  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, selectedSourceTypes, selectedCodecs, selectedHdr, minBitrateMbps, maxBitrateMbps, keepUnknownBitrate, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, committedPreviewInput, sourcesReady, accountTick, look, theme, activeTemplateId, trModels]); // Task 537: activeTemplateId (formatter_active_id) + trModels (tr_model_*) join — the anonymous install URL was frozen until an unrelated dep moved
   // Task 226 (img 5086/5087): the copied overview URL and the Install
   // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
   // before the effect re-ran (or on a restored tab) handed out the giant
@@ -10564,6 +10578,9 @@ function App() {
     setSelectedHdr(restoreClassGroup(hdrOptions, onRaw));
     setMinBitrateMbps(config.min_bitrate_mbps != null && Number(config.min_bitrate_mbps) > 0 ? String(config.min_bitrate_mbps) : "");
     setMaxBitrateMbps(config.max_bitrate_mbps != null && Number(config.max_bitrate_mbps) > 0 ? String(config.max_bitrate_mbps) : "");
+    // Task 610: the Unknown-bitrate toggle — absent (legacy config) = ON (the
+    // historical fail-open keep), "off"/false = the explicit drop.
+    setKeepUnknownBitrate(config.keep_unknown_bitrate !== "off" && config.keep_unknown_bitrate !== false);
     setSubtitlesDisabled(config.subtitles_disabled === "on" || config.subtitles_disabled === true);
     // Task 266: restore the subtitle provider settings (same flat-map shape
     // they were emitted with).
@@ -11416,9 +11433,11 @@ function App() {
                 h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Unselected formats are hidden from every source — untick HDR and no HDR-tagged stream comes back. Unknown covers streams whose metadata carries no HDR tag; a multi-format card (DV + HDR10+) passes when any of its formats is selected."),
               ),
               h("section", { className: "section", style: { marginTop: "16px" } },
-                h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(ActivityPulse, { size: 14 }), "Bitrate")),
+                // Task 610 (owner: "remove this text keep streams in between from
+                // the bitrate option"): the label text is gone — the (?) tooltip
+                // rides the section title instead, the fields speak for themselves.
+                h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(ActivityPulse, { size: 14 }), "Bitrate", h("span", { className: "help-icon", "data-tooltip": "Hides streams whose measured bitrate (the HLS master BANDWIDTH, or size ÷ runtime when only bytes are known) falls outside this range." }, "?"))),
                 h("div", { className: "option-block" },
-                  h("span", { className: "option-label" }, "Keep streams between", h("span", { className: "help-icon", "data-tooltip": "Hides streams whose measured bitrate (the HLS master BANDWIDTH, or size ÷ runtime when only bytes are known) falls outside this range. Streams without any bitrate channel are always shown." }, "?")),
                   h("div", { className: "size-fields" },
                     h("div", { className: "size-field" },
                       h("label", { htmlFor: "min-bitrate-mbps" }, "Min (Mbps)"),
@@ -11429,6 +11448,17 @@ function App() {
                       h("input", { id: "max-bitrate-mbps", type: "number", min: "0", step: "any", inputMode: "decimal", placeholder: "No maximum", value: maxBitrateMbps, onChange: (e) => setMaxBitrateMbps(e.target.value) }),
                     ),
                   ),
+                ),
+                // Task 610 (owner: "add this option keep streams with unknown
+                // bitrates together with bitrate option" — pengu parity): the
+                // explicit Unknown tier. ON keeps cards with no measurable
+                // bitrate (no HLS BANDWIDTH and no size/runtime estimate);
+                // OFF hides them even when the range fields are empty.
+                // div-not-label option-row (Task 150): the switch responds ONLY
+                // to taps on the switch itself.
+                h("div", { className: "option-row" },
+                  h("span", { className: "option-label" }, "Keep streams with unknown bitrate", h("span", { className: "help-icon", "data-tooltip": "Streams without a measurable bitrate (no HLS BANDWIDTH and no size/runtime estimate) are shown when this is on and hidden when it is off." }, "?")),
+                  h("button", { type: "button", role: "switch", "aria-checked": keepUnknownBitrate, className: `switch${keepUnknownBitrate ? " is-on" : ""}`, onClick: () => setKeepUnknownBitrate((v) => !v) }),
                 ),
               ),
               h("section", { className: "section", style: { marginTop: "16px" } },
@@ -11556,11 +11586,19 @@ function App() {
                   ),
                   h("div", { style: { margin: "12px 0 4px" } },
                     h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Name Template"),
-                    h("textarea", { value: formatterName, onChange: (e) => { setFormatterName(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 8, spellCheck: false, placeholder: "Enter a template for the stream name", style: textareaStyle }),
+                    // Task 610 (owner: "fix it to stay selected and editable without
+                    // removing the selected formats until i change to other formats
+                    // or other templates or if i import other formats"): typing NO
+                    // LONGER un-marks the applied saved format — the check mark
+                    // stays while the user edits (the committed pair the addon
+                    // actually runs only changes on an apply/Save press, Task 170).
+                    // Presets/Default/import/other saved rows keep their own
+                    // un-mark/switch law unchanged.
+                    h("textarea", { value: formatterName, onChange: (e) => { setFormatterName(e.target.value); setFormatterPreset(null); setFormatterPreview(null); }, rows: 8, spellCheck: false, placeholder: "Enter a template for the stream name", style: textareaStyle }),
                   ),
                   h("div", { style: { margin: "12px 0 4px" } },
                     h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Description Template"),
-                    h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 10, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
+                    h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); }, rows: 10, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
                   ),
                   // Task 230 (user order): the long syntax paragraph is
                   // collapsed out of the editor — a one-line "Template syntax

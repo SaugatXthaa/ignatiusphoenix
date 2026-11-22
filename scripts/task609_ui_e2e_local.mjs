@@ -79,7 +79,11 @@ assert(sourcesCaps === 0, `Sources tab: per-source caps toggle removed (found ${
 await navClick('Filtering');
 await page.waitForSelector('h3:has-text("Resolutions")', { timeout: 30000 });
 const titles = await page.evaluate(() => [...document.querySelectorAll('h3.section-title')].map((el) => el.textContent.trim()));
-const idx = (name) => titles.findIndex((t) => t === name);
+// Task 610 re-aim (documented re-pin law): the Bitrate title now carries the
+// (?) tooltip icon the owner's label-text removal relocated there, so the
+// exact-match pin became startsWith. The intent (the section exists, in the
+// owner's order) is unchanged.
+const idx = (name) => titles.findIndex((t) => (name === 'Bitrate' ? t.startsWith(name) : t === name));
 assert(idx('Resolutions') !== -1, 'Filtering tab: Resolutions section present');
 assert(idx('Source types') !== -1, 'Filtering tab: Source types section present');
 assert(idx('Codecs') !== -1, 'Filtering tab: Codecs section present');

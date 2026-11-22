@@ -539,6 +539,14 @@ export const disableDirectDrops = (disableDirect, urlResult) => {
   return seekGate.verdictSync(urlResult.url.href) === 'linear';
 };
 
+// Task 610: the Unknown-bitrate drop (module scope for the task609 unit
+// battery, same guard law as disableDirectDrops) — the EXACT predicate the
+// card filter chain runs: 'drop' hides cards with no bitrate channel (no HLS
+// BANDWIDTH, no size/runtime estimate); absent/'keep' keeps them (the
+// historical fail-open law). A falsy/unknown mode NEVER drops.
+export const bitrateUnknownDrops = (keepUnknownBitrate, cardBitrate) =>
+  keepUnknownBitrate === 'drop' && !(Number(cardBitrate) > 0);
+
 // ── Task 609: quality-metadata classifiers (module scope for the task609
 // unit battery, same law as disableDirectDrops) ──
 // Map a card's ALREADY-ENRICHED meta onto the pengu.uk filter classes.
@@ -3353,10 +3361,16 @@ export class StreamResolver {
         // Bitrate bounds — a card's real bitrate is meta.bandwidth (HLS master
         // BANDWIDTH) when the probe measured one, else the size/runtime
         // estimate the resolver filled (bitrateEstimate). No channel → 0 =
-        // unknown → always kept (cannot be verified against the filter — the
-        // same card-level law as the filesize bounds above).
+        // unknown → the Unknown-bitrate toggle decides (Task 610): 'drop'
+        // hides it, absent/'keep' = the historical fail-open law (always
+        // kept — cannot be verified against the range — the same card-level
+        // law as the filesize bounds above).
         const cardBitrate = Number(r?.meta?.bandwidth) > 0 ? Number(r.meta.bandwidth)
           : Number(r?.meta?.bitrateEstimate) > 0 ? Number(r.meta.bitrateEstimate) : 0;
+        // Task 610: the Unknown-bitrate toggle — module-scope
+        // bitrateUnknownDrops (the task175_unit guard doctrine): 'drop' hides
+        // the no-channel cards, absent/'keep' = the historical fail-open law.
+        if (bitrateUnknownDrops(ac.keepUnknownBitrate, cardBitrate)) return false;
         if (ac.minBitrateBps != null && cardBitrate > 0 && cardBitrate < ac.minBitrateBps) return false;
         if (ac.maxBitrateBps != null && cardBitrate > 0 && cardBitrate > ac.maxBitrateBps) return false;
         // hide non-seekable: external player-page cards (web player pages) —

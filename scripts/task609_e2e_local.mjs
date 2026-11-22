@@ -135,5 +135,40 @@ if (noHevc) {
   assert(noHevc.every((c) => !/^hevc$/i.test(c.e)), `no card keeps an HEVC encode label (checked ${noHevc.length} cards)`);
 }
 
+// 6. Task 610: the Unknown-bitrate toggle (keep_unknown_bitrate).
+//    A card's bitrate label (B[...]) and the engine's cardBitrate read the
+//    SAME pair (meta.bandwidth || meta.bitrateEstimate — adapter.js line law),
+//    so "no real bps value in the label" ⇔ "unknown bitrate to the filter".
+const hasRealBitrate = (b) => {
+  const m = /([\d.]+)\s*([KMGT]?)bps/i.exec(b || '');
+  return Boolean(m) && Number(m[1]) > 0;
+};
+// 6a. keep_unknown_bitrate=off ALONE (no range bounds, no ladders) — the
+//     toggle arms the chain by itself and every no-channel card vanishes.
+const noUnknownRate = await probe('keep_unknown_bitrate=off alone', 'keep_unknown_bitrate=off');
+if (noUnknownRate) {
+  const survivors = noUnknownRate.filter((c) => !hasRealBitrate(c.b));
+  assert(survivors.length === 0, `unknown-bitrate OFF alone: every survivor carries a real bitrate (checked ${noUnknownRate.length}; unlabelled survivors ${survivors.length})`);
+  const unknownBefore = allOn.filter((c) => !hasRealBitrate(c.b)).length;
+  console.log(`      unknown-bitrate cards in the baseline: ${unknownBefore}/${allOn.length}`);
+  assert(noUnknownRate.length <= allOn.length, 'the Unknown-bitrate drop only ever removes cards');
+  assert(STRICT ? noUnknownRate.length === allOn.length - unknownBefore : noUnknownRate.length <= allOn.length,
+    `unknown OFF removed exactly the no-channel cards (${unknownBefore} unknown in baseline)`);
+}
+// 6b. keep_unknown_bitrate=on (the default emission) equals the no-filter set.
+const onUnknownRate = await probe('keep_unknown_bitrate=on', 'keep_unknown_bitrate=on');
+if (onUnknownRate && noFilter) {
+  const eqOn = STRICT ? onUnknownRate.length === noFilter.length : Math.abs(onUnknownRate.length - noFilter.length) <= 3;
+  assert(eqOn, `keep_unknown_bitrate=on returns the no-filter card set (${onUnknownRate.length} vs ${noFilter.length})`);
+}
+// 6c. The drop composes with a range: max 1 Mbps + unknown OFF must ALSO
+//     hide the no-channel cards the plain range probe kept (fail-open gone).
+const maxRateNoUnknown = await probe('max 1 Mbps + unknown OFF', `${ALL_STYPE}&${ALL_VCODEC}&${ALL_HDR}&max_bitrate_mbps=1&keep_unknown_bitrate=off`);
+if (maxRateNoUnknown && maxRate) {
+  const survivors = maxRateNoUnknown.filter((c) => !hasRealBitrate(c.b));
+  assert(survivors.length === 0, `range + unknown OFF: no unlabelled survivor (checked ${maxRateNoUnknown.length})`);
+  assert(maxRateNoUnknown.length <= maxRate.length, `adding unknown OFF to the range only removes more cards (${maxRateNoUnknown.length} vs ${maxRate.length})`);
+}
+
 console.log(fails ? `\n${fails} FAILURES` : '\nALL PASS');
 process.exit(fails ? 1 : 0);
