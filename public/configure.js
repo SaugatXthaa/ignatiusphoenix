@@ -123,6 +123,10 @@ const LayoutDashboard = (p) => _ic(["M3 3h7v9H3z", "M14 3h7v5h-7z", "M14 12h7v9h
 const Film = (p) => _ic(["M7 2v20", "M17 2v20", "M2 12h20", "M2 7h5", "M2 17h5", "M17 7h5", "M17 17h5", "M2 2h20v20H2z"], p);
 const WandIcon = (p) => _ic(["m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72Z", "m14 7 3 3", "M5 6v4", "M19 14v4", "M10 2v2", "M7 8H3", "M21 16h-4", "M11 3H9"], p);
 const FilterIcon = (p) => _ic(["M22 3H2l8 9.46V19l4 2v-8.54L22 3z"], p);
+// Task 609: the Filtering tab's quality-ladder section icons (lucide "cpu"
+// and "sun" — rects converted to path data since _ic takes path strings only).
+const CpuIcon = (p) => _ic(["M6 4h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M9 9h6v6H9z", "M15 2v2", "M15 20v2", "M9 2v2", "M9 20v2", "M2 9h2", "M2 15h2", "M20 9h2", "M20 15h2"], p);
+const SunIcon = (p) => _ic(["M12 12m-4 0a4 4 0 1 0 8 0 4 4 0 1 0-8 0", "M12 2v2", "M12 20v2", "m4.93 4.93 1.41 1.41", "m17.66 17.66 1.41 1.41", "M2 12h2", "M20 12h2", "m6.34 17.66-1.41 1.41", "m19.07 4.93-1.41 1.41"], p);
 const Settings2 = (p) => _ic(["M20 7H4", "M20 12H4", "M20 17H4"], p);
 const CaptionsIcon = (p) => _ic(["M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M7 15h4m4 0h2M7 11h2m4 0h4"], p);
 // Task 529 (owner: "Also use same badge logo for our stream badge section"): the Stream
@@ -645,6 +649,13 @@ function changeSnapshot(s) {
     timeout: Number(s.timeout) || 15,
     minGb: s.minGb == null ? "" : String(s.minGb),
     maxGb: s.maxGb == null ? "" : String(s.maxGb),
+    // Task 609: the quality-metadata filter ladders + bitrate range join the
+    // snapshot ("every loggable setting" — same law as the Task 537 TR join).
+    sourceTypes: { ...(s.sourceTypes || {}) },
+    codecs: { ...(s.codecs || {}) },
+    hdr: { ...(s.hdr || {}) },
+    minMb: s.minMb == null ? "" : String(s.minMb),
+    maxMb: s.maxMb == null ? "" : String(s.maxMb),
     noDirect: !!s.noDirect,
     subsOff: !!s.subsOff,
     keys: { ...(s.keys || {}) },
@@ -731,6 +742,23 @@ function describeChangeDiff(a, b) {
     msgs.push(has
       ? `File size range: ${b.minGb ? b.minGb + " GB" : "no min"} – ${b.maxGb ? b.maxGb + " GB" : "no max"}`
       : "File size range cleared");
+  }
+  // Task 609: the quality-metadata filter ladders + bitrate range — same
+  // wording family as the Resolutions message above.
+  const classMsg = (label, opts, av, bv) => {
+    const changed = opts.some((o) => !!(av || {})[o.key] !== !!(bv || {})[o.key]);
+    if (!changed) return;
+    const sel = opts.filter((o) => (bv || {})[o.key]).map((o) => o.label);
+    msgs.push(`${label}: ` + (sel.length ? sel.join(", ") : "none"));
+  };
+  classMsg("Source types", sourceTypeOptions, a.sourceTypes, b.sourceTypes);
+  classMsg("Codecs", codecOptions, a.codecs, b.codecs);
+  classMsg("HDR formats", hdrOptions, a.hdr, b.hdr);
+  if (a.minMb !== b.minMb || a.maxMb !== b.maxMb) {
+    const hasMb = (b.minMb != null && b.minMb !== "") || (b.maxMb != null && b.maxMb !== "");
+    msgs.push(hasMb
+      ? `Bitrate range: ${b.minMb ? b.minMb + " Mbps" : "no min"} – ${b.maxMb ? b.maxMb + " Mbps" : "no max"}`
+      : "Bitrate range cleared");
   }
   // Seekability + subtitles master.
   if (!!a.noDirect !== !!b.noDirect) msgs.push(b.noDirect ? "Non-seekable files hidden" : "Non-seekable files allowed");
@@ -1748,6 +1776,50 @@ const timeoutOptions = [
   { value: 15, label: "15s", hint: "Balanced" },
   { value: 30, label: "30s", hint: "Thorough" },
   { value: 45, label: "45s", hint: "Patient" },
+];
+
+// ── Task 609: quality-metadata FILTER ladders (the pengu.uk set, minus
+// Resolutions which keeps its own `qualities` array above) ──
+// Owner: "instead of preference make it filtering like our resolutions ... if
+// user doesn't select the blueray and webdl then don't show the streams which
+// is blueray and webdl ... add option for unknown for all those new options".
+// Same shape/laws as `qualities`: every option is emitted on/off explicitly,
+// the Unknown tier is the explicit class for cards whose metadata carries NO
+// tag of that ladder, and the server clones the res_* whitelist law
+// (addonConfig.cjs SOURCE_TYPE_CLASSES / CODEC_CLASSES / HDR_CLASSES — keep
+// the class tokens in sync with those tables and with StreamResolver's
+// classifiers).
+const sourceTypeOptions = [
+  { key: "stype_remux", label: "Remux", hint: "BluRay remux" },
+  { key: "stype_bluray", label: "BluRay", hint: "BluRay / BRRip / BDRip" },
+  { key: "stype_webdl", label: "WEB-DL", hint: "Streaming download" },
+  { key: "stype_webrip", label: "WEBRip", hint: "Streaming rip" },
+  { key: "stype_hdtv", label: "HDTV", hint: "TV capture" },
+  { key: "stype_hdrip", label: "HDRip", hint: "HD rip" },
+  { key: "stype_dvdrip", label: "DVDRip", hint: "DVD rip" },
+  { key: "stype_cam", label: "CAM", hint: "Theatre cam" },
+  { key: "stype_ts", label: "TS", hint: "Telesync" },
+  { key: "stype_tc", label: "TC", hint: "Telecine" },
+  { key: "stype_scr", label: "SCR", hint: "Screener" },
+  { key: "stype_unknown", label: "Unknown", hint: "No source-type tag" },
+];
+const codecOptions = [
+  { key: "vcodec_av1", label: "AV1", hint: "Next-gen" },
+  { key: "vcodec_hevc", label: "HEVC", hint: "H.265 / x265" },
+  { key: "vcodec_avc", label: "AVC", hint: "H.264 / x264" },
+  { key: "vcodec_vc1", label: "VC-1", hint: "SMPTE VC-1" },
+  { key: "vcodec_xvid", label: "XviD", hint: "MPEG-4 ASP" },
+  { key: "vcodec_divx", label: "DivX", hint: "MPEG-4 ASP" },
+  { key: "vcodec_mpeg4", label: "MPEG-4", hint: "Part 2 visual" },
+  { key: "vcodec_unknown", label: "Unknown", hint: "No codec tag" },
+];
+const hdrOptions = [
+  { key: "hdr_dv", label: "DV", hint: "Dolby Vision" },
+  { key: "hdr_hdr10p", label: "HDR10+", hint: "Dynamic metadata" },
+  { key: "hdr_hdr10", label: "HDR10", hint: "Static HDR" },
+  { key: "hdr_hdr", label: "HDR", hint: "Generic HDR / HLG" },
+  { key: "hdr_sdr", label: "SDR", hint: "Standard range" },
+  { key: "hdr_unknown", label: "Unknown", hint: "No HDR tag" },
 ];
 
 // ── Task 266: official subtitle providers (Subtitles tab) ──
@@ -2982,6 +3054,12 @@ function buildScenarioSample(input, scenarioLabel) {
 }
 
 const initialSelectedQualities = Object.fromEntries(qualities.map(({ key }) => [key, true]));
+// Task 609: the new filter ladders default to ALL options selected — the
+// same "all selected = everything passes" posture as the resolution grid's
+// initial state (a fresh install filters nothing until the user unchecks).
+const initialSelectedSourceTypes = Object.fromEntries(sourceTypeOptions.map(({ key }) => [key, true]));
+const initialSelectedCodecs = Object.fromEntries(codecOptions.map(({ key }) => [key, true]));
+const initialSelectedHdr = Object.fromEntries(hdrOptions.map(({ key }) => [key, true]));
 
 // ── clipboard helpers ──
 // Task 124: GESTURE-SAFE COPY. The old chain awaited the URL build before
@@ -4700,6 +4778,15 @@ function App() {
   // arrives (first-visit semantics preserved exactly).
   const [selectedSources, setSelectedSources] = useState(null);
   const [selectedQualities, setSelectedQualities] = useState(initialSelectedQualities);
+  // Task 609: quality-metadata filter states (Filtering tab) — Source types /
+  // Codecs / HDR formats ladders (all-selected default, the same "everything
+  // passes" posture as initialSelectedQualities) + the bitrate range pair
+  // ("" = unset, exactly like minSizeGb/maxSizeGb).
+  const [selectedSourceTypes, setSelectedSourceTypes] = useState(initialSelectedSourceTypes);
+  const [selectedCodecs, setSelectedCodecs] = useState(initialSelectedCodecs);
+  const [selectedHdr, setSelectedHdr] = useState(initialSelectedHdr);
+  const [minBitrateMbps, setMinBitrateMbps] = useState("");
+  const [maxBitrateMbps, setMaxBitrateMbps] = useState("");
   // Task 285 r14 (user order: "When users create new configuration ui page
   // keep subtitles toggle off by default"): the master switch starts OFF.
   // Saved configurations are unaffected — applyServerConfig restores each
@@ -5670,7 +5757,7 @@ function App() {
   // so a Themes-tab-only edit or a FebBox-cookie-only edit IS a version diff
   // and MUST light "Save this change" in the same commit (the memos used to
   // return the cached false and the edit indicator silently lied).
-  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, look, theme, febboxToken]); // Task 537: trModels joins + Task 541: committedPreviewInput joins (buildConfig emits config.formatter_preview from it — a Preview-scenario-only edit must light the version verdict in the same commit) — buildConfig emits tr_model_<id>, so a model pick must light the version's dirty verdict (the Task-396 class)
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, selectedSourceTypes, selectedCodecs, selectedHdr, minBitrateMbps, maxBitrateMbps, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, look, theme, febboxToken]); // Task 537: trModels joins + Task 541: committedPreviewInput joins (buildConfig emits config.formatter_preview from it — a Preview-scenario-only edit must light the version verdict in the same commit) — buildConfig emits tr_model_<id>, so a model pick must light the version's dirty verdict (the Task-396 class)
   // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
   // "reload + re-login must reset to the last-saved settings for the main
   // overview AND all config versions, with no save prompt for discarded
@@ -5719,7 +5806,7 @@ function App() {
   // Task 555: badgePackTick joins — buildConfig emits badge_pack from
   // window.__phoenixBadges (outside React), so this tick is what recomputes
   // the verdict when the chip stages a badge edit (or a Save commits it).
-  }, [savedBaseline, savedBaselineCompare, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken, badgePackTick]); // Task 537: trModels joins (configDirty — same Task-396 class) + Task 541: committedPreviewInput joins (same law) + Task 555: badgePackTick joins (badge_pack rides buildConfig from outside React) + Task 568: savedBaselineCompare joins (the canon-baseline the compare now runs against)
+  }, [savedBaseline, savedBaselineCompare, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, selectedSourceTypes, selectedCodecs, selectedHdr, minBitrateMbps, maxBitrateMbps, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken, badgePackTick]); // Task 537: trModels joins (configDirty — same Task-396 class) + Task 541: committedPreviewInput joins (same law) + Task 555: badgePackTick joins (badge_pack rides buildConfig from outside React) + Task 568: savedBaselineCompare joins (the canon-baseline the compare now runs against)
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -5825,7 +5912,7 @@ function App() {
       setSavedBaseline(stableConfigJson(buildConfig()));
     } catch { /* keep the interim baseline */ }
   // Task 387: activeTemplateId joins the deps (buildConfig emits the marker).
-  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, savedTemplates, localVersions, activatedVersionId, activeTemplateId]); // Task 537: trModels joins the post-settle baseline rebuild (a model pick is a real diff) + Task 541: committedPreviewInput joins (it rides buildConfig too)
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, trModels, disableDirect, qualityLimits, selectedSourceTypes, selectedCodecs, selectedHdr, minBitrateMbps, maxBitrateMbps, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, committedPreviewInput, savedTemplates, localVersions, activatedVersionId, activeTemplateId]); // Task 537: trModels joins the post-settle baseline rebuild (a model pick is a real diff) + Task 541: committedPreviewInput joins (it rides buildConfig too)
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -7219,6 +7306,20 @@ function App() {
   const fileSizeLabel = hasMinSize && hasMaxSize
     ? `${parsedMinSizeGb}–${parsedMaxSizeGb} GB`
     : hasMinSize ? `≥ ${parsedMinSizeGb} GB` : hasMaxSize ? `≤ ${parsedMaxSizeGb} GB` : "Any";
+  // Task 609: the bitrate-range pair gets the same label treatment as the
+  // file-size pair, and the three quality ladders get compact count labels
+  // for the "Active filters" panel (All = everything selected = no filtering).
+  const parsedMinRate = Number(minBitrateMbps);
+  const parsedMaxRate = Number(maxBitrateMbps);
+  const hasMinRate = minBitrateMbps !== "" && Number.isFinite(parsedMinRate) && parsedMinRate > 0;
+  const hasMaxRate = maxBitrateMbps !== "" && Number.isFinite(parsedMaxRate) && parsedMaxRate > 0;
+  const bitrateLabel = hasMinRate && hasMaxRate
+    ? `${parsedMinRate}–${parsedMaxRate} Mbps`
+    : hasMinRate ? `≥ ${parsedMinRate} Mbps` : hasMaxRate ? `≤ ${parsedMaxRate} Mbps` : "Any";
+  const filterGroupLabel = (opts, sel) => {
+    const n = opts.filter((o) => sel && sel[o.key]).length;
+    return n === opts.length ? "All" : n ? `${n} / ${opts.length}` : "None";
+  };
   const activeFilterCount = (hasMinSize ? 1 : 0) + (hasMaxSize ? 1 : 0) + (disableDirect ? 1 : 0); // Task 537: the non-seekable toggle is an active filter too (the pane card already counts it)
 
   function buildConfig() {
@@ -7253,6 +7354,25 @@ function App() {
     for (const quality of qualities) {
       config[quality.key] = selectedQualities[quality.key] ? "on" : "off";
     }
+    // Task 609: the quality-metadata filter ladders ride the exact res_* law —
+    // every key emitted explicitly (on AND off) so an unselected class is a
+    // deliberate EXCLUSION (the server's whitelist drops it), while an absent
+    // key always means "legacy install, this group never filtered" (fail-open).
+    // The *_unknown tiers emit off for the same reason res_unknown off does:
+    // absent = legacy fail-open keep, present-off = the explicit Unknown drop.
+    for (const opt of sourceTypeOptions) {
+      config[opt.key] = selectedSourceTypes[opt.key] ? "on" : "off";
+    }
+    for (const opt of codecOptions) {
+      config[opt.key] = selectedCodecs[opt.key] ? "on" : "off";
+    }
+    for (const opt of hdrOptions) {
+      config[opt.key] = selectedHdr[opt.key] ? "on" : "off";
+    }
+    // Bitrate range — the min/max_size_gb emit rule verbatim (positive
+    // numbers only; ""/0/absent = the bound is unset).
+    if (minBitrateMbps !== "" && Number(minBitrateMbps) > 0) config.min_bitrate_mbps = Number(minBitrateMbps);
+    if (maxBitrateMbps !== "" && Number(maxBitrateMbps) > 0) config.max_bitrate_mbps = Number(maxBitrateMbps);
     if (subtitlesDisabled) config.subtitles_disabled = "on";
     // Task 266: subtitle provider settings ride the saved config exactly like
     // every other section (sync model: server touched ONLY by Save). Keys are
@@ -8784,6 +8904,11 @@ function App() {
       groupBy, sortBy,
       timeout: maxTimeout,
       minGb: minSizeGb, maxGb: maxSizeGb,
+      // Task 609: the new filter ladders + bitrate range ride the feed too.
+      sourceTypes: selectedSourceTypes,
+      codecs: selectedCodecs,
+      hdr: selectedHdr,
+      minMb: minBitrateMbps, maxMb: maxBitrateMbps,
       noDirect: disableDirect,
       subsOff: subtitlesDisabled,
       keys: subKeys,
@@ -8960,7 +9085,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, committedPreviewInput, sourcesReady, accountTick, look, theme, activeTemplateId, trModels]); // Task 537: activeTemplateId (formatter_active_id) + trModels (tr_model_*) join — the anonymous install URL was frozen until an unrelated dep moved
+  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, trEnabled, trProvider, trKeys, trMulti, trProviders, trLearnEnabled, trLearnLangs, trTargets, trCustomUrl, trCustomModel, disableDirect, qualityLimits, selectedSourceTypes, selectedCodecs, selectedHdr, minBitrateMbps, maxBitrateMbps, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, committedPreviewInput, sourcesReady, accountTick, look, theme, activeTemplateId, trModels]); // Task 537: activeTemplateId (formatter_active_id) + trModels (tr_model_*) join — the anonymous install URL was frozen until an unrelated dep moved
   // Task 226 (img 5086/5087): the copied overview URL and the Install
   // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
   // before the effect re-ran (or on a restored tab) handed out the giant
@@ -10418,6 +10543,27 @@ function App() {
       selectedQualitiesObj[quality.key] = raw === "on" || raw === true;
     }
     setSelectedQualities(selectedQualitiesObj);
+    // Task 609: restore the quality-metadata filter ladders with the SAME
+    // absent-key law the res_* restore mirrors (the UI must display the
+    // server's REAL behavior): a legacy config carries no stype_*/vcodec_*/
+    // hdr_*/bitrate keys at all — the server's filters are INACTIVE (fail-
+    // open, everything passes) — so absent keys restore as SELECTED (all-on),
+    // which is exactly the posture that reproduces that behavior after a
+    // silent Save re-emits them explicitly.
+    const restoreClassGroup = (options, pick) => {
+      const out = {};
+      for (const opt of options) {
+        const raw = config[opt.key];
+        out[opt.key] = raw == null ? true : (pick(raw));
+      }
+      return out;
+    };
+    const onRaw = (v) => v === "on" || v === true;
+    setSelectedSourceTypes(restoreClassGroup(sourceTypeOptions, onRaw));
+    setSelectedCodecs(restoreClassGroup(codecOptions, onRaw));
+    setSelectedHdr(restoreClassGroup(hdrOptions, onRaw));
+    setMinBitrateMbps(config.min_bitrate_mbps != null && Number(config.min_bitrate_mbps) > 0 ? String(config.min_bitrate_mbps) : "");
+    setMaxBitrateMbps(config.max_bitrate_mbps != null && Number(config.max_bitrate_mbps) > 0 ? String(config.max_bitrate_mbps) : "");
     setSubtitlesDisabled(config.subtitles_disabled === "on" || config.subtitles_disabled === true);
     // Task 266: restore the subtitle provider settings (same flat-map shape
     // they were emitted with).
@@ -10779,7 +10925,7 @@ function App() {
 
   const subtitleFor = (tabId) => tabId === "overview" ? "Install status & your settings"
     : tabId === "sources" ? `${selectedProviderCount} sources · ${selectedQualityCount} qualities`
-    : tabId === "filtering" ? "Filesize bounds & stream filters"
+    : tabId === "filtering" ? "Resolutions, quality & stream filters"
     : tabId === "formatter" ? "Templates, saved formats & live preview"
     : tabId === "playback" ? "Grouping & timeouts"
     : tabId === "themes" ? "Looks, colors & motion"
@@ -11119,7 +11265,7 @@ function App() {
 
         activeTab === "sources" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Sources"), h("p", null, "Select providers and resolutions. The dot on each card is its live status.")),
+            h("div", null, h("h2", null, "Sources"), h("p", null, "Select providers. The dot on each card is its live status.")),
             h("div", { className: "tab-actions" }, h("button", { className: "clear-button", onClick: clearAll }, "Clear all")),
           ),
           // Task 268 (user): the extra Subtitles on/off switch that sat here
@@ -11166,23 +11312,13 @@ function App() {
               : h("p", { style: { margin: "10px 0", color: "var(--subtle)", fontSize: "0.84rem" } }, `No providers match "${providerSearch.trim()}" — clear the search to see all ${providers().length}.`),
             h("div", { style: { marginTop: "12px", color: "var(--subtle)", fontSize: "0.78rem" } }, "Tip: pick 4–7 sources for best speed vs coverage. Add more if you watch regional or anime."),
           ),
-          h("section", { className: "section", style: { marginTop: "16px" } },
-            h("div", { className: "section-header" },
-              h("h3", { className: "section-title" }, h(Gauge, { size: 14 }), "Resolutions"),
-              h("button", { className: "clear-button", type: "button", onClick: () => { const noQ = {}; for (const q of qualities) noQ[q.key] = false; setSelectedQualities(noQ); } }, "Clear"),
-            ),
-            h("div", { className: "provider-grid", style: { gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" } },
-              qualities.map((quality) => h(QualityOption, { key: quality.key, quality, selected: Boolean(selectedQualities[quality.key]), onToggle: () => setSelectedQualities((v) => ({ ...v, [quality.key]: !v[quality.key] })) })),
-            ),
-            selectedProvidersList.length ? h(React.Fragment, null,
-              h("button", { className: "quality-drawer-toggle", onClick: () => setQualityDrawerOpen((v) => !v) },
-                qualityDrawerOpen ? "Hide per-source caps" : "Per-source caps",
-                h(ChevronDown, { size: 14, style: { transform: qualityDrawerOpen ? "rotate(180deg)" : "none", transition: "transform 160ms var(--ease)" } }),
-                qualityDrawerOpen && Object.keys(qualityLimits).length ? h("span", { className: "count" }, "\u00b7 " + String(Object.keys(qualityLimits).length) + " set") : null,
-              ),
-              h(QualityDrawer, { open: qualityDrawerOpen, providers: selectedProvidersList, qualityLimits, onChange: handleQualityLimitChange }),
-            ) : h("p", { style: { marginTop: "12px", color: "var(--subtle)", fontSize: "0.84rem" } }, "Select at least one source to set per-source caps."),
-          ),
+          // Task 609 (owner: "move the resolution selection and per source
+          // resolution selection options and settings from sources section to
+          // filter section"): the Resolutions grid + the per-source caps drawer
+          // now LIVE at the top of the Filtering tab (above the file-size and
+          // bitrate range options). The section that sat here is gone — the
+          // states (selectedQualities / qualityLimits / qualityDrawerOpen) and
+          // their buildConfig/restore wiring are untouched by the move.
           // Task 318: deployment-level source credentials — the febbox ui
           // cookie powers the Aether / 2Peckle / cinecat-FEB class. Same
           // febbox_ui_token config key the native Stremio screen and the
@@ -11209,11 +11345,93 @@ function App() {
 
         activeTab === "filtering" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Filtering"), h("p", null, "Drop streams you never want to see.")),
+            h("div", null, h("h2", null, "Filtering"), h("p", null, "Drop streams you never want to see — resolutions, source types, codecs, HDR formats, bitrate and file size.")),
           ),
-          h("div", { className: "overview-grid" },
+          // Task 609 (owner: "move the resolution selection and per source
+          // resolution selection options and settings from sources section to
+          // filter section, move and place the option on top above of file size
+          // settings and option"): the Resolutions grid + the per-source caps
+          // drawer MOVED here from the Sources tab — the render is byte-equal,
+          // the states (selectedQualities / qualityLimits / qualityDrawerOpen)
+          // and their buildConfig/restore wiring untouched by the move.
+          h("section", { className: "section" },
+            h("div", { className: "section-header" },
+              h("h3", { className: "section-title" }, h(Gauge, { size: 14 }), "Resolutions"),
+              h("button", { className: "clear-button", type: "button", onClick: () => { const noQ = {}; for (const q of qualities) noQ[q.key] = false; setSelectedQualities(noQ); } }, "Clear"),
+            ),
+            h("div", { className: "provider-grid", style: { gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" } },
+              qualities.map((quality) => h(QualityOption, { key: quality.key, quality, selected: Boolean(selectedQualities[quality.key]), onToggle: () => setSelectedQualities((v) => ({ ...v, [quality.key]: !v[quality.key] })) })),
+            ),
+            selectedProvidersList.length ? h(React.Fragment, null,
+              h("button", { className: "quality-drawer-toggle", onClick: () => setQualityDrawerOpen((v) => !v) },
+                qualityDrawerOpen ? "Hide per-source caps" : "Per-source caps",
+                h(ChevronDown, { size: 14, style: { transform: qualityDrawerOpen ? "rotate(180deg)" : "none", transition: "transform 160ms var(--ease)" } }),
+                qualityDrawerOpen && Object.keys(qualityLimits).length ? h("span", { className: "count" }, "\u00b7 " + String(Object.keys(qualityLimits).length) + " set") : null,
+              ),
+              h(QualityDrawer, { open: qualityDrawerOpen, providers: selectedProvidersList, qualityLimits, onChange: handleQualityLimitChange }),
+            ) : h("p", { style: { marginTop: "12px", color: "var(--subtle)", fontSize: "0.84rem" } }, "Select at least one source to set per-source caps."),
+          ),
+          // Task 609: the pengu.uk quality-metadata FILTER groups — Source
+          // types / Codecs / HDR formats — sit ABOVE the file size and bitrate
+          // range options (owner placement: "Put these options above of the
+          // file size and bitrate selection options"). The semantics are the
+          // resolution whitelist law, NOT ranking preferences: an unselected
+          // class means that stream is never returned (owner: "if user doesn't
+          // select the blueray and webdl then don't show the streams which is
+          // blueray and webdl ... if user selects all options then returns
+          // all"), and each ladder's Unknown option governs the cards whose
+          // metadata carries no tag of that ladder (owner: "if user selects
+          // unknown then return all streams which doesn't provide those
+          // metadata").
+          h("div", { className: "overview-grid", style: { marginTop: "16px" } },
             h("div", { className: "stack" },
               h("section", { className: "section" },
+                h("div", { className: "section-header" },
+                  h("h3", { className: "section-title" }, h(FilterIcon, { size: 14 }), "Source types"),
+                  h("button", { className: "clear-button", type: "button", onClick: () => { const noT = {}; for (const o of sourceTypeOptions) noT[o.key] = false; setSelectedSourceTypes(noT); } }, "Clear"),
+                ),
+                h("div", { className: "provider-grid", style: { gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" } },
+                  sourceTypeOptions.map((opt) => h(QualityOption, { key: opt.key, quality: opt, selected: Boolean(selectedSourceTypes[opt.key]), onToggle: () => setSelectedSourceTypes((v) => ({ ...v, [opt.key]: !v[opt.key] })) })),
+                ),
+                h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Unselected types are hidden from every source. Unknown covers streams whose metadata names no source type."),
+              ),
+              h("section", { className: "section", style: { marginTop: "16px" } },
+                h("div", { className: "section-header" },
+                  h("h3", { className: "section-title" }, h(CpuIcon, { size: 14 }), "Codecs"),
+                  h("button", { className: "clear-button", type: "button", onClick: () => { const noC = {}; for (const o of codecOptions) noC[o.key] = false; setSelectedCodecs(noC); } }, "Clear"),
+                ),
+                h("div", { className: "provider-grid", style: { gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" } },
+                  codecOptions.map((opt) => h(QualityOption, { key: opt.key, quality: opt, selected: Boolean(selectedCodecs[opt.key]), onToggle: () => setSelectedCodecs((v) => ({ ...v, [opt.key]: !v[opt.key] })) })),
+                ),
+                h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Unselected codecs are hidden from every source. Unknown covers streams whose metadata names no video codec."),
+              ),
+              h("section", { className: "section", style: { marginTop: "16px" } },
+                h("div", { className: "section-header" },
+                  h("h3", { className: "section-title" }, h(SunIcon, { size: 14 }), "HDR formats"),
+                  h("button", { className: "clear-button", type: "button", onClick: () => { const noH = {}; for (const o of hdrOptions) noH[o.key] = false; setSelectedHdr(noH); } }, "Clear"),
+                ),
+                h("div", { className: "provider-grid", style: { gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))" } },
+                  hdrOptions.map((opt) => h(QualityOption, { key: opt.key, quality: opt, selected: Boolean(selectedHdr[opt.key]), onToggle: () => setSelectedHdr((v) => ({ ...v, [opt.key]: !v[opt.key] })) })),
+                ),
+                h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Unselected formats are hidden from every source — untick HDR and no HDR-tagged stream comes back. Unknown covers streams whose metadata carries no HDR tag; a multi-format card (DV + HDR10+) passes when any of its formats is selected."),
+              ),
+              h("section", { className: "section", style: { marginTop: "16px" } },
+                h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(ActivityPulse, { size: 14 }), "Bitrate")),
+                h("div", { className: "option-block" },
+                  h("span", { className: "option-label" }, "Keep streams between", h("span", { className: "help-icon", "data-tooltip": "Hides streams whose measured bitrate (the HLS master BANDWIDTH, or size ÷ runtime when only bytes are known) falls outside this range. Streams without any bitrate channel are always shown." }, "?")),
+                  h("div", { className: "size-fields" },
+                    h("div", { className: "size-field" },
+                      h("label", { htmlFor: "min-bitrate-mbps" }, "Min (Mbps)"),
+                      h("input", { id: "min-bitrate-mbps", type: "number", min: "0", step: "any", inputMode: "decimal", placeholder: "No minimum", value: minBitrateMbps, onChange: (e) => setMinBitrateMbps(e.target.value) }),
+                    ),
+                    h("div", { className: "size-field" },
+                      h("label", { htmlFor: "max-bitrate-mbps" }, "Max (Mbps)"),
+                      h("input", { id: "max-bitrate-mbps", type: "number", min: "0", step: "any", inputMode: "decimal", placeholder: "No maximum", value: maxBitrateMbps, onChange: (e) => setMaxBitrateMbps(e.target.value) }),
+                    ),
+                  ),
+                ),
+              ),
+              h("section", { className: "section", style: { marginTop: "16px" } },
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(FilterIcon, { size: 14 }), "File size")),
                 h("div", { className: "option-block" },
                   h("span", { className: "option-label" }, "Keep streams between", h("span", { className: "help-icon", "data-tooltip": "Hides streams whose reported file size falls outside this range. Streams without a known size are always shown." }, "?")),
@@ -11229,7 +11447,7 @@ function App() {
                   ),
                 ),
               ),
-              h("section", { className: "section" },
+              h("section", { className: "section", style: { marginTop: "16px" } },
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Zap, { size: 14 }), "Seekability")),
                 // div, not <label>: a wrapping label would forward clicks on the
                 // option name / (?) icon to the switch (implicit label-control
@@ -11246,6 +11464,11 @@ function App() {
               h("section", { className: "section" },
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Gauge, { size: 14 }), "Active filters")),
                 h("div", { style: { display: "grid", gap: "8px", fontSize: "0.86rem" } },
+                  h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", { style: { color: "var(--muted)" } }, "Resolutions"), h("strong", { style: { color: "var(--text)" } }, `${selectedQualityCount} / ${qualities.length}`)),
+                  h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", { style: { color: "var(--muted)" } }, "Source types"), h("strong", { style: { color: "var(--text)" } }, filterGroupLabel(sourceTypeOptions, selectedSourceTypes))),
+                  h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", { style: { color: "var(--muted)" } }, "Codecs"), h("strong", { style: { color: "var(--text)" } }, filterGroupLabel(codecOptions, selectedCodecs))),
+                  h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", { style: { color: "var(--muted)" } }, "HDR formats"), h("strong", { style: { color: "var(--text)" } }, filterGroupLabel(hdrOptions, selectedHdr))),
+                  h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", { style: { color: "var(--muted)" } }, "Bitrate"), h("strong", { style: { color: "var(--text)" } }, bitrateLabel)),
                   h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", { style: { color: "var(--muted)" } }, "File size"), h("strong", { style: { color: "var(--text)" } }, fileSizeLabel)),
                   h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", { style: { color: "var(--muted)" } }, "Non-seekable files"), h("strong", { style: { color: "var(--text)" } }, disableDirect ? "Hidden" : "Allowed")),
                 ),

@@ -539,16 +539,78 @@ export const disableDirectDrops = (disableDirect, urlResult) => {
   return seekGate.verdictSync(urlResult.url.href) === 'linear';
 };
 
+// ── Task 609: quality-metadata classifiers (module scope for the task609
+// unit battery, same law as disableDirectDrops) ──
+// Map a card's ALREADY-ENRICHED meta onto the pengu.uk filter classes.
+// enrichMeta (below) parses the release title into meta.sourceType /
+// meta.codec / meta.hdr; some sources stamp their own explicit values. The
+// classifiers read THOSE fields only — never re-parse titles here, so a card
+// displays and filters by exactly the same metadata. null ALWAYS means "the
+// card carries no such metadata" → the group's Unknown tier decides.
+const SOURCE_TYPE_CLASS_TESTS = [
+  ['remux', /remux/i],
+  // BRRip/BDRip/BD25/BD50 fold under the BluRay class (pengu's ladder has no
+  // separate BRRip option — they are BluRay-sourced releases).
+  ['bluray', /blu-?ray|bdrip|bd25|bd50|brrip/i],
+  ['webdl', /web-?\s?dl|webdl/i],
+  ['webrip', /web-?\s?rip|webrip/i],
+  ['hdtv', /hdtv/i],
+  ['hdrip', /hd-?rip/i],
+  ['dvdrip', /dvd-?rip/i],
+  ['cam', /\bcam\b|camrip/i],
+  ['ts', /\btelesync\b|\bhdts\b|\bts\b/i],
+  ['tc', /\btelecine\b|\btc\b/i],
+  ['scr', /screener|\bdvdscr\b|\bscr\b/i],
+];
+export function classifySourceType(meta) {
+  const v = String(meta?.sourceType || '').trim();
+  if (!v) return null;
+  for (const [cls, re] of SOURCE_TYPE_CLASS_TESTS) if (re.test(v)) return cls;
+  return null;
+}
+export function classifyCodec(meta) {
+  const codecsIn = Array.isArray(meta?.codecs) ? meta.codecs.join(',') : String(meta?.codecs || '');
+  const v = `${String(meta?.codec || '')},${codecsIn}`;
+  if (!v.replace(/,/g, '').trim()) return null;
+  // One video codec per card; ties broken by the enrichMeta title-ladder
+  // order (HEVC → AVC → AV1), matching what {stream.encode} shows.
+  if (/\bhevc\b|\bx265\b|\bh\.?265\b|hvc1|hev1/i.test(v)) return 'hevc';
+  if (/\bx264\b|\bh264\b|\bavc1?\b/i.test(v)) return 'avc';
+  if (/\bav1\b|\bav01\b/i.test(v)) return 'av1';
+  if (/\bvc-?1\b/i.test(v)) return 'vc1';
+  if (/\bxvid\b/i.test(v)) return 'xvid';
+  if (/\bdivx\b/i.test(v)) return 'divx';
+  if (/\bmpeg-?4\b|\bmp4v\b/i.test(v)) return 'mpeg4';
+  return null;
+}
+export function classifyHdr(meta) {
+  const v = String(meta?.hdr || '').trim();
+  if (!v) return null;
+  const classes = [];
+  for (const fam of v.split(/[,/]/)) {
+    const f = fam.trim().toLowerCase();
+    if (!f) continue;
+    if (f === 'dv' || f.includes('dolby vision')) classes.push('dv');
+    else if (f.includes('hdr10+') || f.includes('hdr10p')) classes.push('hdr10p');
+    else if (f.includes('hdr10')) classes.push('hdr10');
+    else if (f.includes('hlg')) classes.push('hdr'); // HLG has no pengu option — HDR family
+    else if (f.includes('hdr')) classes.push('hdr');
+    else if (f.includes('sdr')) classes.push('sdr');
+  }
+  return classes.length ? [...new Set(classes)] : null;
+}
+
 // Parse metadata from stream title and URL when the source doesn't provide it.
 // This enriches the display without modifying any source files or stream URLs.
 // Only fills in MISSING fields — never overwrites existing meta values.
 //
 // Parsed fields (from the user's metadata spec):
 //   - Quality: 2160p, 1080p, 720p, 480p
-//   - Source Type: BluRay Remux, BluRay, WebDL, WebRip, HDRip
-//   - Video Codecs: HEVC, x264, AVC, AV1
+//   - Source Type: BluRay Remux, BluRay, WebDL, WebRip, HDRip (+ Task 609:
+//     HDTV, TS, TC, SCR — the cam-family spellings previously left Unknown)
+//   - Video Codecs: HEVC, x264, AVC, AV1 (+ Task 609: VC-1, XviD, DivX, MPEG-4)
 //   - Audio Codecs: TrueHD, Atmos, DD+, DD, DTS, AAC, AC3
-//   - HDR: Dolby Vision, HDR10+, HDR
+//   - HDR: Dolby Vision, HDR10+, HDR (Task 515 also collects HDR10/HLG/SDR)
 //   - Bit Depth: 10-bit, 8-bit
 //   - Audio Language: hindi-english, english, hindi, etc.
 //   - Size: 64.04GB, 17.5GB, etc.
@@ -729,6 +791,14 @@ export function enrichMeta(urlResult) {
     if (/\bhevc\b|\bx265\b|\bh\.?265\b/i.test(title)) meta.codec = 'HEVC';
     else if (/\bx264\b|\bh264\b|\bavc\b/i.test(title)) meta.codec = 'AVC';
     else if (/\bav1\b/i.test(title)) meta.codec = 'AV1';
+    // Task 609: the pengu.uk codec ladder — VC-1 / XviD / DivX / MPEG-4
+    // previously fell through to Unknown. Same insert-after law as the new
+    // source-type branches below: only previously-Untagged titles gain a
+    // class; every existing classification stays byte-identical.
+    else if (/\bvc-?1\b/i.test(title)) meta.codec = 'VC-1';
+    else if (/\bxvid\b/i.test(title)) meta.codec = 'XviD';
+    else if (/\bdivx\b/i.test(title)) meta.codec = 'DivX';
+    else if (/\bmpeg-?4\b/i.test(title)) meta.codec = 'MPEG-4';
   }
 
   // 3. Parse source type from title (BluRay Remux, WebDL, etc.)
@@ -744,6 +814,19 @@ export function enrichMeta(urlResult) {
     else if (/hd\s*rip|hdrip/i.test(title)) meta.sourceType = 'HDRip';
     else if (/dvdrip/i.test(title)) meta.sourceType = 'DVDRip';
     else if (/cam|ts\s*rip|tsrip/i.test(title)) meta.sourceType = 'CAM';
+    // Task 609: the pengu.uk filter ladder's cam-family classes — HDTV, TS
+    // (telesync), TC (telecine), SCR (screener) previously fell through to
+    // Unknown. Inserted AFTER the CAM branch so every currently-classified
+    // title keeps its byte-identical value ("TS Rip" still rides the
+    // ts\s*rip arm above into CAM); only previously-Untagged titles gain a
+    // class. The \b…\b word boundaries keep DTS/PTS/1080TS-style tokens
+    // from stamping (no boundary inside those words), and dot-separated
+    // initials ("T.S. Spivet") can never match \bts\b — the dot sits
+    // BETWEEN the letters, so no adjacent "TS" substring exists.
+    else if (/\bhdtv\b/i.test(title)) meta.sourceType = 'HDTV';
+    else if (/\btelesync\b|\bhdts\b|\bts\b/i.test(title)) meta.sourceType = 'TS';
+    else if (/\btelecine\b|\btc\b/i.test(title)) meta.sourceType = 'TC';
+    else if (/screener|\bdvdscr\b|\bscr\b/i.test(title)) meta.sourceType = 'SCR';
     // Also catch "WEB" as a standalone word (e.g., "WEB h265", "NF WEB")
     // and "NF" (Netflix), "AMZN" (Amazon), "ATVP" (Apple TV+)
     else if (/\bWEB\b/i.test(title)) meta.sourceType = 'WebDL';
@@ -3236,6 +3319,46 @@ export class StreamResolver {
         const b = bytesOf(r);
         if (ac.minBytes != null && b > 0 && b < ac.minBytes) return false;
         if (ac.maxBytes != null && b > 0 && b > ac.maxBytes) return false;
+        // ── Task 609: quality-metadata FILTERS (pengu.uk ladder) + bitrate ──
+        // Owner: "instead of preference make it filtering like our resolutions
+        // ... if user doesn't select the blueray and webdl then don't show the
+        // streams which is blueray and webdl ... if user doesn't select the hdr
+        // then don't return any streams that has hdr ... add option for unknown
+        // for all those new options — if user selects unknown then return all
+        // streams which doesn't provide those metadata."
+        // Semantics (cloned from the height whitelist above):
+        //   • group INACTIVE (no keys of that ladder in the config) → nothing
+        //     here runs — byte-identical legacy behavior;
+        //   • group ACTIVE → a card passes when its class is selected; a card
+        //     with NO such metadata is the Unknown tier — kept when the group's
+        //     *_unknown toggle is 'keep' (or absent = legacy fail-open), dropped
+        //     when 'drop';
+        //   • multi-family cards (e.g. DV + HDR10+) pass when ANY family is
+        //     selected — the same any-of law the whitelist tiers use.
+        if (ac.sourceTypes) {
+          const cls = classifySourceType(r.meta);
+          if (cls == null) { if (ac.sourceTypesUnknown === 'drop') return false; }
+          else if (!ac.sourceTypes.includes(cls)) return false;
+        }
+        if (ac.codecTypes) {
+          const cls = classifyCodec(r.meta);
+          if (cls == null) { if (ac.codecUnknown === 'drop') return false; }
+          else if (!ac.codecTypes.includes(cls)) return false;
+        }
+        if (ac.hdrTypes) {
+          const cls = classifyHdr(r.meta);
+          if (cls == null) { if (ac.hdrUnknown === 'drop') return false; }
+          else if (!cls.some((c) => ac.hdrTypes.includes(c))) return false;
+        }
+        // Bitrate bounds — a card's real bitrate is meta.bandwidth (HLS master
+        // BANDWIDTH) when the probe measured one, else the size/runtime
+        // estimate the resolver filled (bitrateEstimate). No channel → 0 =
+        // unknown → always kept (cannot be verified against the filter — the
+        // same card-level law as the filesize bounds above).
+        const cardBitrate = Number(r?.meta?.bandwidth) > 0 ? Number(r.meta.bandwidth)
+          : Number(r?.meta?.bitrateEstimate) > 0 ? Number(r.meta.bitrateEstimate) : 0;
+        if (ac.minBitrateBps != null && cardBitrate > 0 && cardBitrate < ac.minBitrateBps) return false;
+        if (ac.maxBitrateBps != null && cardBitrate > 0 && cardBitrate > ac.maxBitrateBps) return false;
         // hide non-seekable: external player-page cards (web player pages) —
         // they open a web page, not an inline stream, so a player cannot
         // seek inside them — PLUS probed-linear cards (Task 175: upstream

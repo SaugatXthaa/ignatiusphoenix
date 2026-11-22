@@ -230,6 +230,31 @@ function configFromQuery(query) {
 // fail-open law (no-height cards kept) stays byte-identical; PRESENT key obeys the toggle.
 const RANKS = [2160, 1440, 1080, 720, 576, 480, 360, 240, 144];
 
+// ── Task 609: quality-metadata FILTER ladders (owner: pengu.uk-style Source
+// types / Codecs / HDR formats, "instead of preference make it filtering like
+// our resolutions"; Resolutions keeps its own res_* ladder) ──
+// UI key → resolver class token. The filter law is the res_* whitelist law
+// cloned: a group is ACTIVE only when ≥1 key of that ladder is present in the
+// config (the configure UI emits every key on/off explicitly, so "all
+// selected" == "everything passes" and an unselected class == "that stream is
+// never returned"); each ladder's *_unknown tier is the explicit Unknown class
+// (cards whose metadata carries NO such tag) and mirrors res_unknown's law:
+// ABSENT key = fail-open keep, PRESENT = obey.
+const SOURCE_TYPE_CLASSES = {
+  stype_remux: 'remux', stype_bluray: 'bluray', stype_webdl: 'webdl',
+  stype_webrip: 'webrip', stype_hdtv: 'hdtv', stype_hdrip: 'hdrip',
+  stype_dvdrip: 'dvdrip', stype_cam: 'cam', stype_ts: 'ts', stype_tc: 'tc',
+  stype_scr: 'scr',
+};
+const CODEC_CLASSES = {
+  vcodec_av1: 'av1', vcodec_hevc: 'hevc', vcodec_avc: 'avc', vcodec_vc1: 'vc1',
+  vcodec_xvid: 'xvid', vcodec_divx: 'divx', vcodec_mpeg4: 'mpeg4',
+};
+const HDR_CLASSES = {
+  hdr_dv: 'dv', hdr_hdr10p: 'hdr10p', hdr_hdr10: 'hdr10', hdr_hdr: 'hdr',
+  hdr_sdr: 'sdr',
+};
+
 // Normalize a raw config map into the resolved options the resolver and the
 // /stream route consume. Anything not explicitly configured stays "unset"
 // (falsy) → legacy behavior. Unknown source keys are IGNORED (fail-open if
@@ -253,6 +278,19 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     // res_unknown key; no-height cards stay fail-open kept, byte-identical),
     // 'keep' | 'drop' = the user's explicit Unknown toggle.
     unknownHeights: null,
+    // Task 609: quality-metadata filter groups — every field null = no key of
+    // that ladder present = the filter INACTIVE (legacy installs byte-
+    // identical). *Types are selected-class arrays; the *Unknown fields mirror
+    // unknownHeights' law exactly (null = fail-open keep). Bitrate bounds are
+    // bps, parsed from min/max_bitrate_mbps the same way min/max_size_gb is.
+    sourceTypes: null,
+    sourceTypesUnknown: null,
+    codecTypes: null,
+    codecUnknown: null,
+    hdrTypes: null,
+    hdrUnknown: null,
+    minBitrateBps: null,
+    maxBitrateBps: null,
     formatterName: null,
     formatterDescription: null,
     // Task 266: official subtitle providers (subsource/subdl/wyzie/jimaku;
@@ -336,6 +374,43 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   const maxGb = num(raw.max_size_gb);
   if (minGb != null) { cfg.minBytes = Math.round(minGb * 1024 ** 3); cfg.hasAny = true; }
   if (maxGb != null) { cfg.maxBytes = Math.round(maxGb * 1024 ** 3); cfg.hasAny = true; }
+
+  // ── Task 609: quality-metadata filter parsing — the res_* whitelist law
+  // cloned for the three new ladders. A group is ACTIVE only when ≥1 of its
+  // class keys is present (the custom UI emits every key on/off explicitly;
+  // a native-screen install that never touches the group sends nothing →
+  // inactive, byte-identical legacy). The *_unknown tier mirrors res_unknown
+  // byte-for-byte: ABSENT = the legacy fail-open keep (streams with no such
+  // metadata stay kept), PRESENT = obey ('keep' | 'drop'). The `on` helper
+  // is declared above this block (same shape as the res_unknown inline test).
+  const pickClassGroup = (table) => {
+    const picked = [];
+    let saw = false;
+    for (const [k, cls] of Object.entries(table)) {
+      const v = raw[k];
+      if (v == null) continue;
+      saw = true;
+      if (v === true || v === 'on' || v === '1' || v === 'true') picked.push(cls);
+    }
+    return { saw, picked };
+  };
+  const stPick = pickClassGroup(SOURCE_TYPE_CLASSES);
+  // The *_unknown key is part of its ladder — its PRESENCE alone arms the
+  // group (mirrors res_unknown alone setting sawRes: active with an empty
+  // class whitelist + the explicit unknown verdict).
+  if (stPick.saw || raw.stype_unknown != null) { cfg.sourceTypes = stPick.picked; cfg.hasAny = true; }
+  if (raw.stype_unknown != null) { cfg.sourceTypesUnknown = on(raw.stype_unknown) ? 'keep' : 'drop'; cfg.hasAny = true; }
+  const vcPick = pickClassGroup(CODEC_CLASSES);
+  if (vcPick.saw || raw.vcodec_unknown != null) { cfg.codecTypes = vcPick.picked; cfg.hasAny = true; }
+  if (raw.vcodec_unknown != null) { cfg.codecUnknown = on(raw.vcodec_unknown) ? 'keep' : 'drop'; cfg.hasAny = true; }
+  const hdrPick = pickClassGroup(HDR_CLASSES);
+  if (hdrPick.saw || raw.hdr_unknown != null) { cfg.hdrTypes = hdrPick.picked; cfg.hasAny = true; }
+  if (raw.hdr_unknown != null) { cfg.hdrUnknown = on(raw.hdr_unknown) ? 'keep' : 'drop'; cfg.hasAny = true; }
+  // Bitrate range — Mbps → bps, mirroring the GB → bytes filesize bounds.
+  const minMb = num(raw.min_bitrate_mbps);
+  const maxMb = num(raw.max_bitrate_mbps);
+  if (minMb != null) { cfg.minBitrateBps = Math.round(minMb * 1e6); cfg.hasAny = true; }
+  if (maxMb != null) { cfg.maxBitrateBps = Math.round(maxMb * 1e6); cfg.hasAny = true; }
 
   if (raw.group_by === 'provider' || raw.group_by === 'quality') { cfg.groupBy = raw.group_by; cfg.hasAny = true; }
   if (raw.sort_by === 'size') { cfg.sortBy = 'size'; cfg.hasAny = true; }
