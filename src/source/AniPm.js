@@ -37,15 +37,13 @@
 //      120/125/131 full UAs → 200; NO Referer needed). Master + variant +
 //      segment all verified from THIS datacenter egress: 1080p avc1 master
 //      with 8-10 VTT subtitle tracks, real MPEG-TS segments download
-//      (809KB measured). Task 617: cards now ride /proxy whole-tree
-//      (meta.nuvioForceHls → NuvioExtractor wraps /proxy?forceHls=1, the
-//      proxy sends the passing Chrome UA and rewrites every child) — the
-//      old raw-ship design broke in real players (Stremio cannot send a
-//      custom UA on the master OR the children, so the CF gate 403'd the
-//      first fetch and the player spun "loading" forever). The 307 re-sign
-//      is transparent under /proxy: undici follows the redirect chain
-//      server-side and the rewritten children re-sign the same way the
-//      raw design's players did.
+//      (809KB measured). Cards ship the RAW master + requestHeaders UA →
+//      DirectStream passthrough → behaviorHints.proxyHeaders — the PLAYER's
+//      own IP fetches the whole HLS tree with a real Chrome UA (Task 49
+//      workers.dev precedent). Task 617 MEASURED: /proxy forceHls wrap to
+//      media.settlar.io TARPITS from Render's egress (30s+ 0-byte) while
+//      sandbox + source-side got-scraping fetches pass — the §C#19
+//      datacenter-hostile class; NEVER /proxy this host.
 //      Subtitles: Stremio cannot send UA headers on subtitle fetches →
 //      in-source-proxied via /proxy (its default header set IS the passing
 //      Chrome UA + got-scraping; session subtitle URLs are direct VTT —
@@ -459,6 +457,19 @@ export class AniPm extends Source {
     this.countryCodes = [CountryCode.multi, CountryCode.ja];
     this.baseUrl = SITE_URL;
     this.fetcher = fetcher;
+    // Task 617 REVERT of this cycle's own forceHls experiment — measured on
+    // live production: /proxy?forceHls=1 to media.settlar.io TARPITS from
+    // Render's egress (2× 30s-timeout 0-byte walks vs the sandbox's instant
+    // 200s) — the exact §C#19 datacenter-hostile class DirectStream's
+    // cdn.4animo.xyz entry documents. The Task-150 raw-ship design is the
+    // CORRECT one: DirectStream claims media.settlar.io (registry order —
+    // nuvio is NOT registered for anipm, deliberately) and passthroughs the
+    // master + requestHeaders['User-Agent'] → StreamResolver ships DIRECT
+    // with behaviorHints.proxyHeaders — the PLAYER's own IP fetches the
+    // whole HLS tree (master + 307-re-signed children, same host) with the
+    // real Chrome UA (the Task-49 workers.dev precedent). The genuinely
+    // broken classes this task DID fix: the wrong-entry match, the CF burst
+    // challenge, and the missing mirror — see the Task-617 notes below.
     // media.settlar.io signed URLs live ~15min (embed session expiresAt).
     // 5min keeps stale tokens out of the player without hammering the
     // upstream on refreshes (same class as the AniKage/5min families).
@@ -580,18 +591,15 @@ export class AniPm extends Source {
       url: parsed,
       format: Format.hls,
       requestHeaders: { 'User-Agent': UA },
-      // Task 617 — the master MUST ride /proxy (nuvioForceHls: the
-      // extension-less token path is ambiguous, so NuvioExtractor wraps
-      // /proxy?forceHls=1 which HEAD-detects the manifest and whole-tree
-      // rewrites the children with the addon's passing Chrome UA). The old
-      // raw-ship design broke in real players: media.settlar.io is CF-UA
-      // gated (bare player UAs → 403 CF html — the owner's stuck-loading
-      // report) and iOS players never send custom headers, so the raw URL
-      // 403'd client-side no matter what. /proxy also serves the whole HLS
-      // tree deterministically (master 200 + variant + MPEG-TS measured
-      // through the addon path).
+      // Task 617 — the Task-150 raw-ship law RESTORED after this cycle's own
+      // /proxy experiment measured a Render-egress TARPIT on media.settlar.io
+      // (2× 30s 0-byte /proxy walks vs the sandbox's instant 200s — the
+      // §C#19 datacenter-hostile class). DirectStream claims the host and
+      // ships DIRECT + behaviorHints.proxyHeaders — the player's own IP +
+      // real Chrome UA fetches the whole tree (Task-49 precedent). The
+      // genuinely broken classes are fixed elsewhere (match contract,
+      // burst, mirror — see the Task-617 notes in the header).
       meta: {
-        nuvioForceHls: true,
         countryCodes: isDub
           ? [CountryCode.multi, CountryCode.en]
           : [CountryCode.multi, CountryCode.ja],

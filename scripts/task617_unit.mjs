@@ -155,8 +155,36 @@ const { normalizeTitle, scoreCandidate, buildSearchQueries } = await import(path
     src.includes("'https://ani.pm'") && src.includes("'https://anipm.pk'"));
   t('anipm: chains run sequentially (burst-challenge fix, no Promise.all over CHANNELS)',
     /for \(const channel of CHANNELS\)/.test(src) && !/Promise\.all\(\s*\n?\s*CHANNELS\.map/.test(src));
-  t('anipm: cards ride /proxy via nuvioForceHls (CF-UA gate law)',
-    /nuvioForceHls: true/.test(src));
+  // Task 617 REVERT pin — the forceHls experiment measured a Render-egress
+  // TARPIT on media.settlar.io (/proxy 30s+ 0-byte ×2 vs sandbox instant);
+  // the Task-150 raw-ship + behaviorHints.proxyHeaders law stands (DirectStream
+  // claims the host; Nuvio must NOT be registered for anipm).
+  t('anipm: NO nuvioForceHls meta (the /proxy wrap tarpits — raw+proxyHeaders law)',
+    !/nuvioForceHls/.test(src));
+  t('anipm: no usesNuvioExtractor registration (DirectStream claims settlar)',
+    !/usesNuvioExtractor/.test(src));
+  t('anipm: requestHeaders UA still rides the card (proxyHeaders channel)',
+    /requestHeaders: \{ 'User-Agent': UA \}/.test(src));
+}
+
+// ─────────────────────────── ③b Antarctica anchorless law ───────────────────────────
+{
+  // The measured class: the index bound Doraemon's MOVIE files under the
+  // series content_id and the old refinement kept them (no contradiction to
+  // fire — they parse no anchor at all). The parser shape pins the law.
+  const { parseSeasonEpisodeFromName } = require_(path.join(ROOT, 'src/utils/antarcticaParse.cjs'));
+  t('antarctica: the movie decoy parses NO anchor (this is why the old law kept it)',
+    (() => { const s = parseSeasonEpisodeFromName('Doraemon-Nobita.and.Castle.of.UnderSea.Devil.2026.1080p.BluRay.Hindi-Tamil-Line-Full-Movie.mkv'); return s.season == null && s.episode == null; })());
+  t('antarctica: real episode files DO parse anchors (SxxExx)',
+    (() => { const s = parseSeasonEpisodeFromName('Doraemon.S01E01.Hindi.1080p.WEB-DL.mkv'); return s.season === 1 && s.episode === 1; })());
+  t('antarctica: bare-EP files parse (EP 01)',
+    (() => { const s = parseSeasonEpisodeFromName('Doraemon - EP 01 [1080p].mkv'); return s.episode === 1; })());
+  t('antarctica: bracketed absolute parses ([003])',
+    (() => { const s = parseSeasonEpisodeFromName('Doraemon [003].mkv'); return s.episode === 3; })());
+  const src = fs.readFileSync(path.join(ROOT, 'src/source/Antarctica.js'), 'utf8');
+  const sites = (src.match(/se\.season == null && se\.episode == null/g) || []).length;
+  t('antarctica: anchorless honest-drop rides ALL THREE series sites (lane2 + 2 list lanes)',
+    sites === 3, `sites=${sites}`);
 }
 
 // ─────────────────────────── ④ formatter year wiring ───────────────────────────

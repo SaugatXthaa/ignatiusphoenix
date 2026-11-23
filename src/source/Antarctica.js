@@ -612,6 +612,18 @@ export class Antarctica extends Source {
               drop = false;
             }
           }
+          // Task 617 — the wrong-content class measured on Doraemon 65733: the
+          // index bound the title's MOVIE files ("…Castle.of.UnderSea.Devil.2026",
+          // "…Little.Star.Wars.2021") under the series content_id and the
+          // refinement kept them — they parse NO episode anchor, so neither
+          // contradiction branch could fire, and 12 movie cards shipped as
+          // "Doraemon S01E01" (with movie years as the parsed {stream.year}).
+          // A revealed name that parses NEITHER a season NOR an episode cannot
+          // evidence ANY episode — for a series request that is unbindable →
+          // honest drop (same doctrine as the contradiction law above: wrong
+          // content is worse than zero). Episode files always carry an anchor
+          // in this ecosystem (SxxExx / EP NN / Episodes NN / [abs] / "NN [").
+          if (!drop && se.season == null && se.episode == null) drop = true;
           if (drop) continue;
         }
         const card = buildCard({
@@ -755,6 +767,10 @@ export class Antarctica extends Source {
               const end = se.episodeEnd != null ? se.episodeEnd : start;
               if (Number(episode) < start || Number(episode) > end) continue;
             }
+            // Task 617 — same wrong-content law as lane 2: an anchorless
+            // revealed name cannot evidence an episode (the Doraemon movie-file
+            // class) — honest drop for series, movies untouched.
+            if (se.season == null && se.episode == null) continue;
           }
           seenFiles.add(f.id);
           remoteMatches.push({
@@ -859,6 +875,10 @@ export class Antarctica extends Source {
               const end = se.episodeEnd != null ? se.episodeEnd : start;
               if (Number(episode) < start || Number(episode) > end) continue;
             }
+            // Task 617 — same wrong-content law as lane 2: an anchorless
+            // revealed name cannot evidence an episode (the Doraemon movie-file
+            // class) — honest drop for series, movies untouched.
+            if (se.season == null && se.episode == null) continue;
           }
           seenFiles.add(f.id);
           listMatches.push({
