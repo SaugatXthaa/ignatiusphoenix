@@ -32,18 +32,20 @@
 //         source: <media.settlar.io signed master m3u8>,
 //         subtitles: [{url, label, srclang, default}]}
 //      (~0.23s; token minted per-request, invalid-or-expired → 401)
-//   6. Playback: media.settlar.io is CF-UA-GATED — a full browser User-Agent
-//      is required (no UA / bare "Mozilla/5.0" → 403 CF html; Chrome
-//      120/125/131 full UAs → 200; NO Referer needed). Master + variant +
-//      segment all verified from THIS datacenter egress: 1080p avc1 master
-//      with 8-10 VTT subtitle tracks, real MPEG-TS segments download
-//      (809KB measured). Cards ship the RAW master + requestHeaders UA →
-//      DirectStream passthrough → behaviorHints.proxyHeaders — the PLAYER's
-//      own IP fetches the whole HLS tree with a real Chrome UA (Task 49
-//      workers.dev precedent). Task 617 MEASURED: /proxy forceHls wrap to
-//      media.settlar.io TARPITS from Render's egress (30s+ 0-byte) while
-//      sandbox + source-side got-scraping fetches pass — the §C#19
-//      datacenter-hostile class; NEVER /proxy this host.
+//   6. Playback: media.settlar.io is CF-UA-GATED (full browser UA required;
+//      NO Referer needed) AND the signed tokens are IP-BOUND to the minting
+//      egress (measured 2026-11-24: a prod-minted token 404s from the
+//      sandbox; a sandbox-minted token 200s twice from the sandbox; the
+//      session's expiresAt field reads ~6h). The ONLY playable shape is the
+//      /proxy whole-tree wrap: nuvioForceHls → /proxy?forceHls=1, the proxy
+//      fetches from the SAME egress that minted the token, the buffered GET
+//      chain (got-scraping) passes, and every relative child is rewritten.
+//      Task 617 MEASURED: the forceHls got HEAD probe stalls the full 60s
+//      deadline → 504 from Render (media.settlar.io never answers HEAD —
+//      the Task-574 megua / Task-605 indiacdn tarpit class) while got GET
+//      passes — src/index.js skips the HEAD probe for this host
+//      (isSettlarPayload). NEVER ship the raw master (Task-49 proxyHeaders
+//      can't help — the IP binding isn't a header problem).
 //      Subtitles: Stremio cannot send UA headers on subtitle fetches →
 //      in-source-proxied via /proxy (its default header set IS the passing
 //      Chrome UA + got-scraping; session subtitle URLs are direct VTT —
@@ -457,22 +459,28 @@ export class AniPm extends Source {
     this.countryCodes = [CountryCode.multi, CountryCode.ja];
     this.baseUrl = SITE_URL;
     this.fetcher = fetcher;
-    // Task 617 REVERT of this cycle's own forceHls experiment — measured on
-    // live production: /proxy?forceHls=1 to media.settlar.io TARPITS from
-    // Render's egress (2× 30s-timeout 0-byte walks vs the sandbox's instant
-    // 200s) — the exact §C#19 datacenter-hostile class DirectStream's
-    // cdn.4animo.xyz entry documents. The Task-150 raw-ship design is the
-    // CORRECT one: DirectStream claims media.settlar.io (registry order —
-    // nuvio is NOT registered for anipm, deliberately) and passthroughs the
-    // master + requestHeaders['User-Agent'] → StreamResolver ships DIRECT
-    // with behaviorHints.proxyHeaders — the PLAYER's own IP fetches the
-    // whole HLS tree (master + 307-re-signed children, same host) with the
-    // real Chrome UA (the Task-49 workers.dev precedent). The genuinely
-    // broken classes this task DID fix: the wrong-entry match, the CF burst
-    // challenge, and the missing mirror — see the Task-617 notes below.
-    // media.settlar.io signed URLs live ~15min (embed session expiresAt).
-    // 5min keeps stale tokens out of the player without hammering the
-    // upstream on refreshes (same class as the AniKage/5min families).
+    // Task 617c — NuvioExtractor routing registration (the Task-167 law: a
+    // source whose cards carry nuvio* meta MUST self-register or the
+    // extractor stage never reads them). MEASURED, three legs: (a) the
+    // settlar master tokens are IP-BOUND — a Render-minted token 404s for
+    // every OTHER egress (sandbox fetch of a prod-minted master = 404; a
+    // sandbox-minted token fetches 200 twice from the same IP, TTL 6h per
+    // the session's expiresAt) — so the raw-ship + behaviorHints.proxyHeaders
+    // design (DirectStream, the 1.9.419 shape) can NEVER play: the player's
+    // residential IP is never the minting egress. (b) The /proxy forceHls
+    // wrap STALLED 60s → 504 twice on prod — root-caused to the got HEAD
+    // probe (media.settlar.io never answers HEAD from Render — the Task-574
+    // megua / Task-605 indiacdn tarpit class), NOT the GET chain: the
+    // buffered GET rung is the SAME got-GET transport the source's own
+    // validation uses, which passes every resolve. (c) FIX: isSettlarPayload
+    // skips the HEAD probe in /proxy (src/index.js, the 574/605 law) and
+    // the cards ride nuvioForceHls → /proxy?forceHls=1 whole-tree with the
+    // addon's same-egress token. Subtitles stay in-source-proxied.
+    this.usesNuvioExtractor = true;
+    // media.settlar.io signed URLs live ~15min per the embed session's own
+    // field (measured 6h effective on an un-consumed token); 5min keeps
+    // stale tokens out of the player (same class as the AniKage/5min
+    // families).
     this.ttl = 5 * 60 * 1000;
   }
 
@@ -591,15 +599,17 @@ export class AniPm extends Source {
       url: parsed,
       format: Format.hls,
       requestHeaders: { 'User-Agent': UA },
-      // Task 617 — the Task-150 raw-ship law RESTORED after this cycle's own
-      // /proxy experiment measured a Render-egress TARPIT on media.settlar.io
-      // (2× 30s 0-byte /proxy walks vs the sandbox's instant 200s — the
-      // §C#19 datacenter-hostile class). DirectStream claims the host and
-      // ships DIRECT + behaviorHints.proxyHeaders — the player's own IP +
-      // real Chrome UA fetches the whole tree (Task-49 precedent). The
-      // genuinely broken classes are fixed elsewhere (match contract,
-      // burst, mirror — see the Task-617 notes in the header).
+      // Task 617c — the master MUST ride /proxy: the settlar tokens are
+      // IP-BOUND (a Render-minted token 404s from any other egress —
+      // measured live; the player's residential IP can never play the raw
+      // URL no matter what headers it sends). nuvioForceHls wraps
+      // /proxy?forceHls=1 — the proxy fetches from the SAME egress that
+      // minted the token (valid) and whole-tree rewrites the relative
+      // children; the HEAD probe is skipped for this host in src/index.js
+      // (the measured Task-574/605 tarpit law). requestHeaders stay on the
+      // result for the meta record; the wrap makes them moot.
       meta: {
+        nuvioForceHls: true,
         countryCodes: isDub
           ? [CountryCode.multi, CountryCode.en]
           : [CountryCode.multi, CountryCode.ja],

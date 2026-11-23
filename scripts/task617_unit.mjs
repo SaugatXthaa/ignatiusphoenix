@@ -155,16 +155,19 @@ const { normalizeTitle, scoreCandidate, buildSearchQueries } = await import(path
     src.includes("'https://ani.pm'") && src.includes("'https://anipm.pk'"));
   t('anipm: chains run sequentially (burst-challenge fix, no Promise.all over CHANNELS)',
     /for \(const channel of CHANNELS\)/.test(src) && !/Promise\.all\(\s*\n?\s*CHANNELS\.map/.test(src));
-  // Task 617 REVERT pin — the forceHls experiment measured a Render-egress
-  // TARPIT on media.settlar.io (/proxy 30s+ 0-byte ×2 vs sandbox instant);
-  // the Task-150 raw-ship + behaviorHints.proxyHeaders law stands (DirectStream
-  // claims the host; Nuvio must NOT be registered for anipm).
-  t('anipm: NO nuvioForceHls meta (the /proxy wrap tarpits — raw+proxyHeaders law)',
-    !/nuvioForceHls/.test(src));
-  t('anipm: no usesNuvioExtractor registration (DirectStream claims settlar)',
-    !/usesNuvioExtractor/.test(src));
-  t('anipm: requestHeaders UA still rides the card (proxyHeaders channel)',
+  // Task 617c pins — the settled playability law after three measurements:
+  // tokens are IP-BOUND (raw+proxyHeaders can never play), the forceHls
+  // HEAD probe tarpits (the 574/605 class — skipped in /proxy), the GET
+  // chain is the law.
+  t('anipm: cards ride /proxy via nuvioForceHls (the IP-bound token law)',
+    /nuvioForceHls: true/.test(src));
+  t('anipm: usesNuvioExtractor registered (Nuvio claims at registry position 5, before DirectStream)',
+    /usesNuvioExtractor = true/.test(src));
+  t('anipm: requestHeaders UA still recorded on the result',
     /requestHeaders: \{ 'User-Agent': UA \}/.test(src));
+  const idx = fs.readFileSync(path.join(ROOT, 'src/index.js'), 'utf8');
+  t('/proxy: HEAD probe skipped for media.settlar.io (the measured tarpit class)',
+    /const isSettlarPayload = /.test(idx) && /&& !isSettlarPayload\)/.test(idx));
 }
 
 // ─────────────────────────── ③b Antarctica anchorless law ───────────────────────────
