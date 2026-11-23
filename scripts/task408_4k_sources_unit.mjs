@@ -205,7 +205,7 @@ try {
     // API, the same hls.lol backend family as atlantic: Dizipal + the anime
     // trio + the shared 4K lanes surfaced under the Vidora name via the
     // atlantic shared-resolution memo).
-    t('health: 79 sources (Task 605/606 vidora addition)', (health.sources || []).length === 79, (health.sources || []).length);
+    t('health: 80 sources (Task 614 vivarium addition)', (health.sources || []).length === 80, (health.sources || []).length);
     t('health: vidora in boot roster (Task 605)', (health.sources || []).includes('vidora'), 'roster');
     t('health: vidbolt in boot roster (Task 596)', (health.sources || []).includes('vidbolt'), 'roster');
     t('health: movies4u in boot roster (Task 595)', (health.sources || []).includes('movies4u'), 'roster');
@@ -222,7 +222,7 @@ try {
     // Task 595 re-pin 80→81: 'movies4u' ADDED (movies4u.gp dual-audio download site).
     // Task 596 re-pin 81→82: 'vidbolt' ADDED (vidbolt.xyz multi-server HLS).
     // Task 605/606 re-pin 78→79: 'vidora' ADDED (vidora.ac).
-    t('/sources.json: 79 rows (Task 605/606 vidora addition)', arr.length === 79, arr.length);
+    t('/sources.json: 80 rows (Task 614 vivarium addition)', arr.length === 80, arr.length);
     const vrow = arr.find((s) => s.id === 'vidora');
     t('/sources.json: vidora row present (Task 605)', !!vrow, 'row');
     t('/sources.json: vidora carries the Anime tag (Task 605)', vrow && (vrow.tags || []).includes('Anime'), JSON.stringify(vrow?.tags));

@@ -252,6 +252,9 @@ const SOURCE_ADDED_AT = {
   // Task 489 (2026-11-08): Antarctica direct-file aggregator — pixeldrain
   // direct files (One Pace seed verified live 192/192 lists; self-grown index).
   antarctica: '2026-11-08T00:00:00Z',
+  // Task 614 (2026-11-23): vivarium.st integration — signed multi-provider
+  // HLS aggregator (4K HDR-HEVC + dub roster + WebVTT sidecars, measured).
+  vivarium: '2026-11-23T00:00:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {

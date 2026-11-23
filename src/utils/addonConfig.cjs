@@ -60,6 +60,8 @@ const SOURCE_TAGS = {
   //  owner's explicit authorization; see src/source/index.js registry note)
   'moviebox':       ['Fast', '1080p', 'Regional', 'Anime', 'Indie'],
   'cinewave':       ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Subtitles', 'Anime'],
+  // Task 614: vivarium.st — signed multi-provider aggregator, 4K HDR + dubs.
+  'vivarium':       ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Subtitles', 'Dub', 'Anime', 'Fast'],
   'vidfast':        ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Fast'],
   // Task 178: movix.cash — French multi-host aggregator (uqload HLS wave 1)
   'movix':          ['HLS', '1080p', 'Mainstream', 'Series', 'Fast'],

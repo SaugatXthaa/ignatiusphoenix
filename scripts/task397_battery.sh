@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Task 397/400 runner, Task-420 roster re-alignment (owner-approved);
 # Task-426 roster extension: +task426_translation_unit. Task 594: +task594_e2e (the
-# FR-editor integration floor). Array now carries 24 suites
-# (later roster churns retired one without re-counting the header).
-# Authoritative battery: 24 suites (see agent.md §1). Usage:
+# FR-editor integration floor). Task 614: +task614_vivarium_unit (the vivarium.st
+# integration vectors). Array now carries 25 suites.
+# Authoritative battery: 25 suites. Usage:
 #   bash scripts/task397_battery.sh              # full run, one server boot
 #   bash scripts/task397_battery.sh <first> <last>  # 1-based chunk (sandbox-safe)
 # task266_e2e_config expects a pre-booted server on :7333 (its documented
@@ -12,7 +12,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 FIRST="${1:-1}"
-LAST="${2:-24}"  # 24 SUITES entries after Task 594 (+task594_e2e, the FR-editor integration floor) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
+LAST="${2:-25}"  # 25 SUITES entries after Task 614 (+task614_vivarium_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
 LOG=/tmp/task397_battery_c${FIRST}-${LAST}.log
 : > "$LOG"
 
@@ -55,6 +55,7 @@ SUITES=(
   task124_e2e_sync.mjs
   task266_e2e_config.mjs
   task594_e2e.mjs
+  task614_vivarium_unit.mjs
 )
 
 PASS=0; FAIL=0; FAILED=""

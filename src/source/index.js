@@ -153,6 +153,10 @@ import { AnimeKai } from './AnimeKai.js';
 import { AniChan } from './AniChan.js';
 import { AnimeSuge } from './AnimeSuge.js';
 import { AniVibe } from './AniVibe.js';
+// Vivarium — vivarium.st (Task 614): signed multi-provider HLS aggregator
+// (Hemera/Hermes 4K HDR + dub roster legs + headerless WebVTT sidecars; see
+// src/nuvio/vivarium.cjs for the measured evidence log).
+import { Vivarium } from './Vivarium.js';
 import { AniMoTVSlash } from './AniMoTVSlash.js';
 // BollyFlix — movies/TV download links via bollyflix.photo (up to 4K)
 import { BollyFlix } from './BollyFlix.js';
@@ -492,6 +496,11 @@ export const createSources = (fetcher) => {
     // megua direct-HLS family (API-free — the site's own discovery API is
     // measured IP-fenced from the Render egress; see src/nuvio/anivibe.cjs)
     new AniVibe(fetcher),
+    // vivarium.st — Task 614: signed /api/es SSE discovery (first wave <1s),
+    // one dub-roster leg, Referer-gated /api/c master through /proxy
+    // (NuvioExtractor referer+hls law), soft-subs + Task-137 meta probe fills
+    // real bandwidth/height. Measured 4K HDR-HEVC on 5 titles before shipping.
+    new Vivarium(fetcher),
     new AniMoTVSlash(fetcher),
     // bollyflix.photo — movies/TV download links (up to 4K, Hindi-English)
     // (2026-10-12 Task 254: domain moved bollyflix.free → bollyflix.photo)

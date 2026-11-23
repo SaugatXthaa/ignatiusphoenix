@@ -680,7 +680,28 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS, silent
     tested.responseTimeMs = dt;
     if (results?.__timeout) {
       tested.error = 'timeout';
-      if (!silent) { rec.status = 'down'; rec.error = 'Probe timed out'; rec.downStreak++; rec.upStreak = 0; }
+      // Task 614: grace-aligned TIMEOUT verdict. The probe timeout is a
+      // measurement-window fact (the 0.1-CPU loop shares 6-9 chains with the
+      // race + tail; a probe scheduled during a busy window can starve past
+      // its cap even on a healthy source — the Task-360 forced-cap class in
+      // miniature), not a proof the source is down. The empty-basket path and
+      // the single-probe EMPTY path both already hold a previously-working
+      // source up for one streak (Task 174); a bare timeout flipping straight
+      // to down benched 93%-uptime sources on a single bad window (measured
+      // 2026-11-23: movies4u/dexter/anichan/anivibe/animesuge/animekai/
+      // onetouchtv/animotvslash each carried downStreak=1 while their previous
+      // sweep delivered 2-28 streams). Same law, same shape as line ~742:
+      // one grace sweep, then the honest down.
+      if (!silent) {
+        rec.downStreak++; rec.upStreak = 0;
+        if (rec.status === 'up' && rec.downStreak < 2) {
+          rec.status = 'up';
+          rec.error = 'Probe timed out — re-checking next sweep';
+        } else {
+          rec.status = 'down';
+          rec.error = 'Probe timed out';
+        }
+      }
     } else {
       const n = Array.isArray(results) ? results.length : 0;
       tested.streamCount = n;
@@ -753,7 +774,20 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS, silent
     const dt = Date.now() - t0;
     tested.responseTimeMs = dt;
     tested.error = String(e?.message || e).slice(0, MAX_ERROR_LEN);
-    if (!silent) { rec.status = 'down'; rec.error = tested.error; rec.downStreak++; rec.upStreak = 0; }
+    // Task 614: same grace law for the THROW path — a transport error (DNS
+    // blip, one bad TLS handshake under load) is not proof of an outage; the
+    // empty-basket and timeout paths both grant one sweep, so the catch path
+    // must too. Second consecutive error still flips down honestly.
+    if (!silent) {
+      rec.downStreak++; rec.upStreak = 0;
+      if (rec.status === 'up' && rec.downStreak < 2) {
+        rec.status = 'up';
+        rec.error = `${tested.error} — re-checking next sweep`;
+      } else {
+        rec.status = 'down';
+        rec.error = tested.error;
+      }
+    }
   }
   if (silent) {
     // Basket mode: the probe is a per-title data point only — verdict,
