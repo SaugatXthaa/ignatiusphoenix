@@ -60,6 +60,49 @@
 // Turso libSQL is the only driver. $n/BYTEA-era SQL passes through the
 // adapter translator; only the now() in the upsert needed a rewrite (UTC
 // parameter via sqlPool.nowStr()).
+//
+// ── Task 611: the PROCESS-LOCAL hydrate tier ────────────────────────────────
+// THE PROBLEM IT FIXES (owner report, 2026-11-23: "our addon is only returning
+// 2 or 3 streams even if i have refresh more than 3 4 time. Non of the sources
+// are working"): the owner's install runs a 15s client budget (their own Load
+// timeout setting — production configsync sid u24ced…, maxTimeout 15). For a
+// brand-new title the carrying sources are the slow releasers (monitor sweep:
+// uhdmovies 42s, movieshuntv2 40s, hindmoviez 31s, hdhub4uv2 15s), so the 15s
+// round ships 2-3 cards (VidLink 1.6s + one lucky mid-speed source) while
+// everything else completes as a BACKGROUND TAIL 16-46s AFTER the ship. The
+// tail rows DO land in Turso (writesOk 74) — but the next open's hydrate is a
+// Turso multi-tenant latency coin-flip (200ms → 6s+ measured against the 4.5s
+// pre-race bound, the Task 460/479 saga), so the refresh usually re-ran
+// starved and the owner saw the same 2-3 cards on every re-open.
+//
+// THE FIX: saveEntries now ALSO records each flushed bundle in a process-local
+// LRU Map, and loadBundle answers from that Map FIRST — 0ms, no Turso round
+// trip, no coin-flip. The same-process re-open (the owner's "refresh 3-4
+// times" scenario, and the only window Render's ~15min spin-down gives a
+// viewing session anyway) is DETERMINISTIC: every source whose tail landed is
+// pre-resolved instantly and the response grows every refresh. Cross-restart
+// opens keep the unchanged Turso path (fail-open, same bounds). The tier
+// stores the SERIALIZED plain form (serializeValue output) and revives through
+// the same url/externalUrl validation reviveCards applies — a read returns
+// FRESH card objects per call, so downstream mutation can never leak across
+// responses, byte-for-byte the DB tier's guarantee.
+//
+// LAWS (unchanged):
+//  - FAIL-OPEN: any memory-tier error is swallowed; the resolve pipeline must
+//    never notice this module exists.
+//  - SAME FRESHNESS LAW: entries carry ts + ttl_ms exactly like DB rows; an
+//    expired entry is dropped on read (and lazily deleted), never served.
+//  - EMPTY/FAILED RESULTS ARE NEVER STORED (mirrors the row guards).
+//  - BOUNDED: content-key cap, source-entry cap and a byte cap (env-tunable,
+//    STREAM_CACHE_MEM_*), oldest-key-evicted on every save; STREAM_CACHE_MEM=0
+//    makes the tier inert.
+//  - TIER ORDER: memory → Turso → live race, exactly the existing ladder; a
+//    memory hit skips the Turso query entirely (the Task 322/325 churn laws
+//    approve: one SELECT per re-open saved).
+//  - TRADE-OFF (documented): memory bounds may evict a bundle the DB still
+//    holds; a memory hit answers from memory alone without merging the DB
+//    rows behind it. The evicted-edge is rare (6MB / 800 entries ≈ a dozen
+//    recent titles) and fail-open — those sources re-run live as always.
 
 const zlib = require('zlib');
 const sqlPool = require('./sqlPool.cjs'); // Task 273: dual-mode driver
@@ -75,7 +118,99 @@ const state = {
   lastWriteAt: 0,
   hydrates: 0,
   hydrateHits: 0,
+  // Task 611: process-local tier counters (production visibility via
+  // /debug/streamcache → stats().mem).
+  memStores: 0,
+  memHits: 0,
+  memMisses: 0,
+  memEvictions: 0,
+  memLastStoreAt: 0,
 };
+
+// ── Task 611: the process-local bundle tier ──
+// Map<keyOf(type,id), Map<sourceId, {plain, ts, ttl, bytes}>>; Map insertion
+// order IS the LRU order (refreshed on save and on hit).
+const memBundles = new Map();
+const MEM_ENABLED = () => String(process.env.STREAM_CACHE_MEM || '') !== '0';
+const MEM_MAX_KEYS = Math.max(10, Number(process.env.STREAM_CACHE_MEM_MAX_KEYS) || 150);
+const MEM_MAX_ENTRIES = Math.max(50, Number(process.env.STREAM_CACHE_MEM_MAX_ENTRIES) || 800);
+const MEM_MAX_BYTES = Math.max(256 * 1024, Number(process.env.STREAM_CACHE_MEM_MAX_BYTES) || 6 * 1024 * 1024);
+
+function memTally() {
+  let entries = 0;
+  let bytes = 0;
+  for (const b of memBundles.values()) for (const e of b.values()) { entries++; bytes += e.bytes; }
+  return { entries, bytes };
+}
+
+function memEvictOldestKey() {
+  const oldest = memBundles.keys().next();
+  if (oldest.done) return 0;
+  const b = memBundles.get(oldest.value);
+  memBundles.delete(oldest.value);
+  state.memEvictions++;
+  let n = 0;
+  if (b) for (const e of b.values()) n += e.bytes;
+  return n;
+}
+
+function memEnforce() {
+  while (memBundles.size > MEM_MAX_KEYS) memEvictOldestKey();
+  let t = memTally();
+  while ((t.entries > MEM_MAX_ENTRIES || t.bytes > MEM_MAX_BYTES) && memBundles.size) {
+    const freed = memEvictOldestKey();
+    if (!freed && memBundles.size <= 1) break; // pathological single-key case: stop
+    t = memTally();
+  }
+}
+
+// rows: Array<[key, sourceId, plain, ts, ttl, bytes]> — the same guards that
+// produced the DB rows produced these (non-empty, ≤120 cards, clamped ttl).
+function memSave(rows) {
+  if (!MEM_ENABLED() || !rows.length) return;
+  try {
+    for (const [key, sourceId, plain, ts, ttl, bytes] of rows) {
+      let b = memBundles.get(key);
+      if (!b) { b = new Map(); memBundles.set(key, b); }
+      b.set(sourceId, { plain, ts, ttl, bytes });
+      // refresh the key's LRU position (fresh writes are the hottest)
+      memBundles.delete(key);
+      memBundles.set(key, b);
+      state.memStores++;
+    }
+    state.memLastStoreAt = Date.now();
+    memEnforce();
+  } catch { /* fail-open — the resolve pipeline must never notice */ }
+}
+
+// Returns Map<sourceId, {cards, ts, ttl}> of FRESH entries or null. Fresh
+// objects per call (serialize→revive round trip — the DB tier's guarantee).
+function memLoad(type, id) {
+  const key = keyOf(type, id);
+  const b = memBundles.get(key);
+  if (!b || !b.size) return null;
+  const now = Date.now();
+  const out = new Map();
+  try {
+    for (const [sourceId, e] of b) {
+      if (now - e.ts >= e.ttl) { b.delete(sourceId); continue; } // lazy expiry
+      const cards = [];
+      for (const card of e.plain || []) {
+        const revived = reviveValue(card);
+        if (revived && revived.url instanceof URL && revived.url.href.startsWith('http')) cards.push(revived);
+        else if (revived && revived.externalUrl) cards.push(revived);
+      }
+      if (cards.length) out.set(sourceId, { cards, ts: e.ts, ttl: e.ttl });
+    }
+  } catch { return null; }
+  if (out.size) {
+    // refresh the key's LRU position (a hit is the hottest key)
+    memBundles.delete(key);
+    memBundles.set(key, b);
+    return out;
+  }
+  return null;
+}
 
 function enabled() {
   if (String(process.env.STREAM_CACHE_DB || '') === '0') return false;
@@ -195,6 +330,16 @@ function reviveCards(buf) {
 // Batched read: every still-fresh card bundle for this title, one query.
 // Returns Map<sourceId, {cards, ts, ttl}> or null (fail-open).
 async function loadBundle(type, id, timeoutMs = parseInt(process.env.STREAM_CACHE_HYDRATE_TIMEOUT_MS, 10) || 6000) {
+  // Task 611: the process-local tier answers FIRST — 0ms, no Turso round
+  // trip, no 200ms→6s coin-flip against the pre-race bound. Same entry shape
+  // and the same freshness law as the DB path; a hit skips the query
+  // entirely (Task 322/325 churn laws approve). Fail-open: any error falls
+  // through to the DB path byte-identically.
+  if (MEM_ENABLED()) {
+    const memOut = memLoad(type, id);
+    if (memOut && memOut.size) { state.memHits++; return memOut; }
+    state.memMisses++;
+  }
   if (!enabled()) return null;
   state.hydrates++;
   try {
@@ -286,17 +431,35 @@ const MAX_BYTES = Math.max(4 * 1024,
 // Fire-and-forget batched write. entries: Array<{sourceId, cards, ts, ttl}>.
 // Never throws; never awaited by the resolver.
 async function saveEntries(type, id, entries) {
-  if (!enabled() || !Array.isArray(entries) || !entries.length) return;
+  if (!Array.isArray(entries) || !entries.length) return;
   const rows = [];
+  const memRows = [];
   for (const en of entries) {
     if (!Array.isArray(en.cards) || !en.cards.length) continue; // empties are never persisted
     if (en.cards.length > 120) continue; // Task 325: sane row cap (a 100-card round still fits)
-    const data = serializeCards(en.cards);
+    // Task 611: serialize ONCE — the plain form feeds the memory tier, the
+    // gzip of the same JSON feeds the DB row (byte-identical to the old
+    // serializeCards output, which stays exported for compatibility).
+    let plain = null;
+    let json = null;
+    try {
+      plain = en.cards.map(r => serializeValue(r));
+      json = JSON.stringify(plain);
+    } catch { plain = null; }
+    const data = (json != null) ? zlib.gzipSync(json, { level: 9 }) : serializeCards(en.cards);
     if (!data || !data.length) continue;
     const ttl = Math.max(60000, Math.min(Number(en.ttl) || PERSIST_TTL_CAP_MS, PERSIST_TTL_CAP_MS));
     rows.push([keyOf(type, id), en.sourceId, data, Number(en.ts) || Date.now(), ttl]);
+    if (plain && json != null) {
+      memRows.push([keyOf(type, id), en.sourceId, plain, Number(en.ts) || Date.now(), ttl, Buffer.byteLength(json)]);
+    }
   }
   if (!rows.length) return;
+  // Task 611: the process-local tier records the flush FIRST and runs
+  // INDEPENDENTLY of the DB (STREAM_CACHE_DB=0 installs still get same-process
+  // re-open hits). Same bounds, same freshness law, fail-open.
+  memSave(memRows);
+  if (!enabled()) return;
   state.writesQueued += rows.length;
   try {
     await initialize();
@@ -326,6 +489,12 @@ async function saveEntries(type, id, entries) {
 }
 
 function stats() {
+  // Task 611: the process-local tier's counters + bounds ride the same
+  // spread /debug/streamcache already renders (counters + booleans only).
+  let memKeys = 0;
+  let memEntries = 0;
+  let memBytes = 0;
+  try { const t = memTally(); memKeys = memBundles.size; memEntries = t.entries; memBytes = t.bytes; } catch { /* stats never throws */ }
   return {
     enabled: enabled(),
     schemaReady: state.schemaReady,
@@ -339,6 +508,20 @@ function stats() {
     // r24: durable-row visibility for the /api/status db block.
     maxRows: MAX_ROWS,
     ttlCapMs: PERSIST_TTL_CAP_MS,
+    mem: {
+      enabled: MEM_ENABLED(),
+      keys: memKeys,
+      entries: memEntries,
+      bytes: memBytes,
+      stores: state.memStores,
+      hits: state.memHits,
+      misses: state.memMisses,
+      evictions: state.memEvictions,
+      lastStoreAt: state.memLastStoreAt,
+      maxKeys: MEM_MAX_KEYS,
+      maxEntries: MEM_MAX_ENTRIES,
+      maxBytes: MEM_MAX_BYTES,
+    },
   };
 }
 

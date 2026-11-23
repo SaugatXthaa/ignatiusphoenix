@@ -46,7 +46,7 @@ const seedConfig = {
 };
 
 const health = await (await fetch(BASE + '/health')).json();
-assert(health.version === '1.9.410', `production /health version 1.9.410 (got ${health.version})`);
+assert(health.version === '1.9.411', `production /health version 1.9.411 (got ${health.version})`);
 
 const acct = await post('/api/config/save', { password: PW, config: seedConfig });
 assert(acct.status === 200 && !!acct.json?.userUUID, `throwaway account created via API (${acct.status}, uuid ${acct.json?.userUUID ? acct.json.userUUID.slice(0, 8) + '…' : 'none'})`);
