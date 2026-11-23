@@ -45,6 +45,10 @@
 // Telemetry: /health exposes cacheKeeper stats so the production effect is
 // verifiable from outside (passes, warmed counts, yields, skips).
 import { orderSourcesForRequest } from './StreamResolver.js';
+// Task 616: the hot-key persistence rides the stream cache store's own DB
+// pool (generic small kv rows — see streamCacheStore.saveKv). Import is lazy
+// inside the persist/restore functions so CACHE_KEEPER=off installs never
+// touch the store module.
 
 const IDLE_MS = Math.max(30_000, parseInt(process.env.CACHE_KEEPER_IDLE_MS, 10) || 180_000);
 const TICK_MS = Math.max(15_000, parseInt(process.env.CACHE_KEEPER_TICK_MS, 10) || 60_000);
@@ -61,13 +65,77 @@ const state = {
   hotKeys: new Map(), // key → { type, rawId, lastAt, lastWarmedAt, warmCount }
   lastUserActivityAt: 0,
   running: false,
+  restored: 0,
   stats: {
     passes: 0, lastPassAt: 0, lastPassMs: 0, lastPassKey: '',
     lastPassWarmed: 0, lastPassResults: 0, lastPassYielded: false,
     lastPassErrors: 0, skippedBusy: 0, skippedActive: 0, skippedMemory: 0,
-    startedAt: 0,
+    startedAt: 0, lastPersistAt: 0, persistedCount: 0,
   },
 };
+
+// ── Task 616 HOT-KEY PERSISTENCE — the deploy-reboot cold-window fix.
+// MEASURED problem class (the owner's Obsession report, 1.9.416 deploy):
+// the hot-key LRU is process-local, so EVERY Render deploy wipes it and the
+// keeper's tick found `hotKeys.size === 0` for the whole post-deploy window
+// (production /health showed hotKeys:[] + passes:0 for 48 min after the
+// boot that mattered most). The user's first open after a deploy therefore
+// paid the full cold-lottery round exactly as if the keeper never existed.
+// FIX: the LRU mirrors into a small kv row (7-day ttl, debounced 5s after
+// each user request) and startCacheKeeper restores it — a post-deploy boot
+// re-warms the owner's recently-opened titles on the first idle window and
+// their next open is a warm converged round. Fail-open: store off / row
+// absent / restore error = the pre-Task-616 memory-only behavior, byte-for-
+// byte. Never blocks a user request (persistence is a detached timer).
+const HOTKEYS_KV_KEY = '__keeper:hotkeys:v1';
+const HOTKEYS_KV_TTL_MS = 7 * 24 * 3600 * 1000;
+let persistTimer = null;
+
+function schedulePersist() {
+  if (persistTimer) return; // debounce: one write per 5s burst of requests
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    persistHotKeys().catch(() => {});
+  }, 5000);
+  if (persistTimer.unref) persistTimer.unref();
+}
+
+async function persistHotKeys() {
+  if (!state.enabled || state.hotKeys.size === 0) return;
+  try {
+    const store = await import('./streamCacheStore.cjs');
+    const list = [];
+    for (const [key, v] of state.hotKeys) {
+      list.push({ key, type: v.type, rawId: v.rawId, lastAt: v.lastAt, lastWarmedAt: v.lastWarmedAt || 0, warmCount: v.warmCount || 0 });
+    }
+    const ok = await store.saveKv(HOTKEYS_KV_KEY, list, HOTKEYS_KV_TTL_MS);
+    if (ok) { state.stats.lastPersistAt = Date.now(); state.stats.persistedCount = list.length; }
+  } catch { /* fail-open: memory-only keeper */ }
+}
+
+async function restoreHotKeys(logger) {
+  if (!state.enabled) return;
+  try {
+    const store = await import('./streamCacheStore.cjs');
+    const list = await store.loadKv(HOTKEYS_KV_KEY);
+    if (!Array.isArray(list) || !list.length) return;
+    let restored = 0;
+    for (const e of list.slice(0, MAX_KEYS)) {
+      if (!e || typeof e !== 'object' || !e.key || !e.type || e.rawId == null) continue;
+      if (state.hotKeys.has(e.key)) continue; // a live request this boot wins
+      state.hotKeys.set(e.key, {
+        type: String(e.type),
+        rawId: String(e.rawId),
+        lastAt: Number(e.lastAt) || Date.now(),
+        lastWarmedAt: Number(e.lastWarmedAt) || 0,
+        warmCount: Number(e.warmCount) || 0,
+      });
+      restored++;
+    }
+    state.restored = restored;
+    if (restored > 0) logger.log(`[cache-keeper] restored ${restored} hot key(s) from the persisted store — the post-deploy idle window re-warms them`);
+  } catch { /* fail-open: memory-only keeper */ }
+}
 
 export function recordUserRequest(type, rawId) {
   if (!state.enabled) return;
@@ -80,6 +148,7 @@ export function recordUserRequest(type, rawId) {
     state.hotKeys.set(key, prev); // LRU refresh
   } else {
     state.hotKeys.set(key, { type, rawId, lastAt: Date.now(), lastWarmedAt: 0, warmCount: 0 });
+    schedulePersist(); // Task 616: mirror the new hot key into the persisted store
     if (state.hotKeys.size > MAX_KEYS) {
       // evict least-recently-requested
       let oldestKey = null, oldestAt = Infinity;
@@ -170,6 +239,12 @@ export function startCacheKeeper({ sources = [], parseId, logger, hostUrl }) {
   }
   state.started = true;
   state.stats.startedAt = Date.now();
+  // Task 616: restore the persisted hot keys BEFORE the tick loop arms — the
+  // first idle window after a deploy re-warms the owner's recently-opened
+  // titles instead of sitting on an empty LRU (the measured post-deploy
+  // cold-window class). Restore is async but never blocks: the tick no-ops
+  // on an empty map until it lands.
+  restoreHotKeys(logger).catch(() => {});
   logger.log(`[cache-keeper] armed: idle>${IDLE_MS / 1000}s, tick ${TICK_MS / 1000}s, concurrency ${CONCURRENCY}, per-source cap ${SOURCE_TIMEOUT_MS / 1000}s, rss ceiling ${MEMORY_CEILING_MB}MB`);
   const timer = setInterval(() => {
     const s = state.stats;

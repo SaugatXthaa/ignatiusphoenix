@@ -266,6 +266,13 @@ const SOURCE_ADDED_AT = {
   // vivarium checkbox and keeps explicit-key semantics; snapshots before it
   // (that physically could not see the source) get the Task-144 fail-open.
   vivarium: '2026-11-23T14:00:00Z',
+  // Task 616 (2026-11-23): kadar.lol / anigato.lol — the owner-named new
+  // source (anilistId-keyed watch engine, Referer-gated masters, up to 22
+  // sub languages, sub + dub lanes). ADDED_AT pinned ~90min PAST the
+  // 1.9.417 deploy (the Task-615 vivarium lockout lesson): snapshots saved
+  // before it physically cannot carry the checkbox and get the Task-144
+  // fail-open injection; snapshots after it keep explicit-key semantics.
+  kadar: '2026-11-23T21:00:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {

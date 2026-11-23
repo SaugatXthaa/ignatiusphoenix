@@ -29,12 +29,19 @@ function getProvider() {
   return _provider;
 }
 
+// Task 616: every language the roster can name gets its honest flag (the
+// LANG_NAMES table in the adapter covers 36 codes; this map mirrors every
+// code that has a CountryCode member — unknown codes degrade to the [multi]
+// face, never a guessed flag).
 const COUNTRY_BY_LANG = {
   en: CountryCode.en, hi: CountryCode.hi, ta: CountryCode.ta, te: CountryCode.te,
   kn: CountryCode.kn, fr: CountryCode.fr, de: CountryCode.de, es: CountryCode.es,
   ja: CountryCode.ja, ko: CountryCode.ko, zh: CountryCode.zh, ar: CountryCode.ar,
   tr: CountryCode.tr, ru: CountryCode.ru, pl: CountryCode.pl, nl: CountryCode.nl,
-  pt: CountryCode.pt, it: CountryCode.it,
+  pt: CountryCode.pt, it: CountryCode.it, ro: CountryCode.ro, bg: CountryCode.bg,
+  hr: CountryCode.hr, cs: CountryCode.cs, el: CountryCode.el, he: CountryCode.he,
+  hu: CountryCode.hu, sk: CountryCode.sk, uk: CountryCode.uk, vi: CountryCode.vi,
+  th: CountryCode.th,
 };
 
 // The whole resolve is bounded by the provider's own deadlines (12s base + 6s

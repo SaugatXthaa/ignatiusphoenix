@@ -16,15 +16,29 @@
 //     - detail      GET /titles/<id>                       PLAIN JSON (rich:
 //       synopsis, poster/backdrop/banner (AniList/TMDB CDN), alt_names[],
 //       status, season, score, genres-adjacent relations)
-//     - episodes    GET /titles/<id>/episodes?k=9          SEALED
+//     - episodes    GET /titles/<id>/episodes?k=<K>        SEALED
 //       (→ [{id, number, label, name, thumbnail_url, aired_at, is_filler,
 //       sub, dub}] — numbering: per-season titles restart at 1
 //       ("Attack on Titan Season 2" is its own title, E1-12); single-title
 //       long-runners ("ONE PIECE") number ABSOLUTELY, E1105 measured)
-//     - ep detail   GET /episodes/<id>?k=9                 SEALED
+//     - ep detail   GET /episodes/<id>?k=<K>               SEALED
 //       (→ {hard_sub, soft_sub, dub} server flags)
-//     - embed       GET /episodes/<id>/embed?type=<t>&k=9  SEALED
+//     - embed       GET /episodes/<id>/embed?type=<t>&k=<K> SEALED
 //       (→ {url: https://gotakuplay.nl/embed/<token>, skip:{intro,outro}})
+//
+//   CLIENT-VERSION GATE (measured 2026-11-23, production down-source probe):
+//     every k-carrying endpoint answers HTTP 426 {"message":"A new version
+//     of the site is available. Reload the page."} when the ?k=<client
+//     build> stamp lags the deployed SPA — search (no k) kept answering 200
+//     while episodes/detail returned 426 for k=9 (the Task-448 value); the
+//     live SPA sent k=11 (captured from the running page) and got 200; k=10
+//     also 200 (current+previous accepted). The k literal lives behind the
+//     SPA's string-table obfuscation, so hardcoding it would re-break on the
+//     next bump — the K is DISCOVERED instead: a bounded ladder (1..40) is
+//     walked against the cheapest anonymous endpoint (/api/v1/auth/me?k=<n>:
+//     200 = current, 426 = stale), the winner is cached with a long TTL, and
+//     the original call is retried once. A future bump self-heals within one
+//     resolve. No version constant exists anywhere in this file.
 //
 //   SEAL (measured via in-page crypto.subtle hooks — task448_gotaku_keycap):
 //     response = [ version(1B) | AES-256-GCM IV(12B) | ct+tag ]
@@ -92,9 +106,11 @@ const EMBED_HOST = 'gotakuplay.nl';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const REQUEST_TIMEOUT_MS = 12000;
 
-// ── static seal keys (MEASURED 2026-11-04 via in-page subtle hooks; see
-//    scripts/task448_gotaku_keycap.mjs + worklog Task 448) ──────────────────
-const API_IKM = Buffer.from('8e02ce431d26fe6a2ec026618d44ee3554c88d8fda2b9901ef1568f21ecb42e8', 'hex');
+// ── static seal keys (MEASURED 2026-11-23 re-capture via in-page subtle
+//    hooks — the site's "new version" bump rotated BOTH the client-version k
+//    (9 → 11) and the API seal IKM (8e02ce43… → f50c25cd…); scripts/
+//    task448_gotaku_keycap.mjs is the capture tool, worklog Task 616) ────────
+const API_IKM = Buffer.from('f50c25cdc4fb974c90aace7684388e5a64521117877bab8a342dff0f36902907', 'hex');
 const EMB_IKM = Buffer.from('458e5403c40a73332706df406193dd6b040a2ea97a6bb59b52b294a61006e6ef', 'hex');
 
 // ── primitives ───────────────────────────────────────────────────────────────
@@ -113,13 +129,73 @@ function maybeInflate(buf) {
 
 // gotaku.to sealed/plain JSON client. Plain JSON (`{`), zlib-plain (`\x78`)
 // and sealed ([ver|iv|ct+tag]) shapes auto-detect — measured all three.
+// ── client-version (k) discovery — see the header block. The ladder probes
+// /api/v1/auth/me?k=<n> (anonymous, tiny, 200 = current build) and walks DOWN
+// from K_LADDER_MAX: the site accepts current AND previous builds (measured:
+// 10 and 11 both 200) but only the CURRENT one seals responses under the
+// current IKM — k=10 answered 200 with a body the new IKM cannot decrypt, so
+// "first accepting from below" latches a stale build and every sealed call
+// fails GCM auth. Highest-accepted = current build. Worst case ≤40 tiny
+// probes; only ever runs on a 426 or a cold cache.
+const K_LADDER_MAX = 40;
+const K_TTL_MS = Math.max(10 * 60_000, parseInt(process.env.GOTAKU_K_TTL_MS, 10) || 6 * 60 * 60_000);
+const _kCache = { k: 0, at: 0 };
+
+async function probeK(n) {
+  try {
+    const res = await fetch(`${SITE_BASE}/api/v1/auth/me?k=${n}`, {
+      headers: { 'User-Agent': UA, Accept: 'application/json', Referer: `${SITE_BASE}/` },
+      signal: AbortSignal.timeout(Math.min(REQUEST_TIMEOUT_MS, 6000)),
+    });
+    return res.status === 200;
+  } catch { return false; }
+}
+
+async function discoverK() {
+  for (let n = K_LADDER_MAX; n >= 1; n--) {
+    if (await probeK(n)) {
+      _kCache.k = n;
+      _kCache.at = Date.now();
+      return n;
+    }
+  }
+  return 0; // discovery failed — caller throws honest error
+}
+
+function currentK() {
+  if (_kCache.k && Date.now() - _kCache.at < K_TTL_MS) return _kCache.k;
+  return 0;
+}
+
+function withK(path, k) {
+  const sep = path.includes('?') ? '&' : '?';
+  return `${path}${sep}k=${k}`;
+}
+
 async function apiFetch(path) {
-  const url = `${SITE_BASE}${path}`;
+  let k = currentK();
+  if (!k) k = await discoverK();
+  if (!k) throw new Error('gotaku k discovery failed (all ladder probes failed)');
+  const url = `${SITE_BASE}${withK(path, k)}`;
   assertPublicProbeEntry(url);
-  const res = await fetch(url, {
+  let res = await fetch(url, {
     headers: { 'User-Agent': UA, Accept: 'application/json' },
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
+  // 426 = the cached k lags the deployed SPA — re-discover once and retry
+  // the SAME path with the fresh k (measured 426 body: {"message":"A new
+  // version of the site is available. Reload the page."}).
+  if (res.status === 426) {
+    const fresh = await discoverK();
+    if (fresh && fresh !== k) {
+      const retryUrl = `${SITE_BASE}${withK(path, fresh)}`;
+      assertPublicProbeEntry(retryUrl);
+      res = await fetch(retryUrl, {
+        headers: { 'User-Agent': UA, Accept: 'application/json' },
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    }
+  }
   const buf = Buffer.from(await res.arrayBuffer());
   if (!res.ok) throw new Error(`gotaku api ${res.status} for ${path}`);
   if (buf[0] === 0x7b) return JSON.parse(buf.toString('utf8'));
@@ -163,7 +239,7 @@ async function guardedBuffer(url, { headers = {}, timeout = REQUEST_TIMEOUT_MS }
 
 // ── embed session (the full measured chain, pure Node) ───────────────────────
 async function fetchEmbedPageUrl(epId, type) {
-  const data = await apiFetch(`/api/v1/episodes/${encodeURIComponent(epId)}/embed?type=${encodeURIComponent(type)}&k=9`);
+  const data = await apiFetch(`/api/v1/episodes/${encodeURIComponent(epId)}/embed?type=${encodeURIComponent(type)}`);
   const url = data && data.data && typeof data.data.url === 'string' ? data.data.url : null;
   if (!url || !url.includes(EMBED_HOST)) throw new Error(`gotaku embed url missing/unexpected for ${epId}:${type}`);
   return url;
@@ -356,14 +432,14 @@ async function episodeList(titleId) {
   const ck = `e:${titleId}`;
   const hit = cacheGet(_epListCache, ck, PAGE_TTL_MS);
   if (hit) return hit;
-  const data = await apiFetch(`/api/v1/titles/${encodeURIComponent(titleId)}/episodes?k=9`);
+  const data = await apiFetch(`/api/v1/titles/${encodeURIComponent(titleId)}/episodes`);
   const eps = Array.isArray(data?.data) ? data.data : [];
   if (eps.length) cacheSet(_epListCache, ck, eps);
   return eps;
 }
 
 async function episodeDetail(epId) {
-  const data = await apiFetch(`/api/v1/episodes/${encodeURIComponent(epId)}?k=9`);
+  const data = await apiFetch(`/api/v1/episodes/${encodeURIComponent(epId)}`);
   return data?.data || null;
 }
 

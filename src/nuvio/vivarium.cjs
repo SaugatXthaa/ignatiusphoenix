@@ -67,11 +67,28 @@ const PROVIDERS = [
 // would drop real lanes. The addon's own source_<id> checkbox is the on/off
 // switch; no SCRAPER_SETTINGS channel exists for any source (registry law).
 
-// The dub seed language: ONE '&dubs=1&al=<seed>' leg returns the title's whole
-// dub roster regardless of the seed (measured on Frieren: the hi leg carried
-// hi/ta/de/es/fr/pt; the ja leg carried the same roster) — the seed only
-// orders the server's first search. 'hi' is the uploaded scraper's own default.
+// The dub seed languages: ONE '&dubs=1&al=<seed>' leg returns the title's
+// whole dub roster regardless of the seed (measured on Frieren: the hi leg
+// carried hi/ta/de/es/fr/pt; the ja leg carried the same roster) — the seed
+// only orders the server's first search. 'hi' is the uploaded scraper's own
+// default.
 const DUB_SEED_LANG = 'hi';
+// Task 616 (owner: "want the dub-languages roster (hi/ta/de/es/fr/pt)
+// expanded", measured 4 seeds on Frieren S1E1 — hi/de/ja/es): the ROSTER is
+// title-owned (byte-identical across seeds) but the seed changes which
+// PROVIDERS deliver — the hi leg pulled Gaia's lanes that the de/ja/es legs
+// missed. A second parallel dub leg with a different seed therefore widens
+// provider coverage (more candidates, same dedupe law) without any language
+// hardcoding: whatever roster the title carries ships, and LANG_NAMES below
+// labels every code the roster can name.
+const DUB_SEED_LANG_2 = 'de';
+// Task 616 ROSTER COMPLETION: the site's own language set (the owner-supplied
+// scraper's LANGUAGES table minus 'en') — after the seed legs, every roster
+// language still missing from the merged candidates gets ONE dedicated
+// '&dubs=1&al=<lang>' leg (bounded below, parallel). Upstream-derived data,
+// not a UI option; the source checkbox stays the on/off switch (registry law).
+const DUB_ROSTER = ['hi', 'ta', 'de', 'es', 'fr', 'pt', 'ja', 'ko', 'zh', 'ar', 'bn', 'te', 'kn', 'tr', 'ru', 'pl', 'nl', 'it'];
+const DUB_MAX_EXTRA_LEGS = Math.max(0, envInt(process.env.VIVARIUM_DUB_EXTRA_LEGS, 5));
 
 const LANG_NAMES = {
   en: 'English', hi: 'Hindi', bn: 'Bengali', ta: 'Tamil', te: 'Telugu',
@@ -91,6 +108,7 @@ function envInt(v, dflt) {
 }
 const ES_WAIT_MS = envInt(process.env.VIVARIUM_ES_WAIT_MS, 12000);
 const DUB_WAIT_MS = envInt(process.env.VIVARIUM_DUB_WAIT_MS, 6000);
+const DUB_WAIT_MS_2 = envInt(process.env.VIVARIUM_DUB_WAIT_MS_2, DUB_WAIT_MS);
 const FETCH_TIMEOUT_MS = envInt(process.env.VIVARIUM_FETCH_TIMEOUT_MS, 10000);
 const MAX_SSE_BYTES = envInt(process.env.VIVARIUM_MAX_SSE_BYTES, 1_500_000);
 const MAX_CANDIDATES = 120;
@@ -188,7 +206,24 @@ function hmacSha256Hex(messageBytes) {
 }
 
 function signRequest(method, pathAndQuery, timestamp, nonce) {
-  const message = method.toUpperCase() + '\n' + pathAndQuery + '\n' + timestamp + (nonce ? '\n' + nonce : '') + '\n' + '51e87f5e8e951aa213fe48de7478cc0bf0e06b4eaa53cd948f97afd1b5f2b596';
+  // Task 616 (measured live 2026-11-23 ~19:00Z): the site REDEPLOYED and the
+  // per-build message-tail constant ROTATED (51e87f5e… → c4fb171a…). With the
+  // stale tail EVERY validly-signed fresh-nonce /api/es call was rejected with
+  // `event: done {"ok":false}` (32 B) from both the Render and sandbox egresses
+  // while /api/n still served 6 fresh compound nonces and the homepage 200'd.
+  // Message SHAPE unchanged (upload parity, browser-captured x-sig reproduced):
+  //   HMAC-SHA256(key = 6af5200a… UTF-8 bytes, msg = 'GET\n<path>\n<ts>\n<nonce>\n<TAIL>')
+  // The KEY constant never rotated. Extraction method (repeatable, no browser
+  // needed beyond measurement): boot the site in a webdriver-patched Playwright
+  // page, trigger the app's own signed /api/es via a hero-card Play click,
+  // capture (path, x-ts, x-nonce, x-sig) from the request, CDP heap-snapshot
+  // the page, test every 64-hex string as the tail against the captured sig
+  // (scripts/viv_heap_hunt.mjs). Verified from Node: cv 54d46c90b2dd + tail
+  // c4fb171a… + fresh nonce → 200 text/event-stream 70 KB with event: meta /
+  // expect / source for Obsession 1339713 (scripts/viv_fix_verify.mjs). Both
+  // constants are build-pinned and may rotate on future redeploys — the same
+  // procedure re-extracts them; the adapter fail-opens honest zero meanwhile.
+  const message = method.toUpperCase() + '\n' + pathAndQuery + '\n' + timestamp + (nonce ? '\n' + nonce : '') + '\n' + 'c4fb171acd1c553a993e0ebe86e04620c03092044d162edb8e434c06e7afe99e';
   return hmacSha256Hex(encodeUtf8(message));
 }
 
@@ -223,7 +258,7 @@ function getSigned(path, nonce, timeoutMs) {
   const timestamp = String(Math.floor((Date.now() + serverClockOffsetMs) / 1000));
   const headers = defaultHeaders();
   headers['x-ts'] = timestamp;
-  headers['x-cv'] = '94092f52501e';
+  headers['x-cv'] = '54d46c90b2dd'; // Task 616: rotated client-version constant (was 94092f52501e) — captured from the live app's own signed /api/es request in a webdriver-patched Playwright page
   if (nonce) headers['x-nonce'] = nonce;
   headers['x-sig'] = signRequest('GET', path, timestamp, nonce || '');
   return fetch(BASE_URL + path, {
@@ -320,6 +355,12 @@ function extractCandidates(events) {
 
 // ── the incremental SSE reader: collect candidates as blocks arrive, stop at
 // the deadline or stream end, never buffer past MAX_SSE_BYTES ───────────────
+// Task 616 observability: the last leg's verdict — the upstream's explicit
+// rejection (done {"ok":false}, the rotated-constant class) used to collapse
+// to a SILENT [] which made every zero-round undiagnosable (empty /debug
+// logs while the site rejected every call). One module-level string; resolve
+// paths log it when they land zero.
+let _lastLegVerdict = 'none';
 async function readSseCandidates(pathAndQuery, nonce, waitMs) {
   const path = pathAndQuery.startsWith('/api/') ? pathAndQuery : '/api/es?' + pathAndQuery;
   let response;
@@ -372,7 +413,13 @@ async function readSseCandidates(pathAndQuery, nonce, waitMs) {
     }
   } catch { /* use what arrived */ }
   try { await reader.cancel(); } catch { /* already closed */ }
-  return extractCandidates(parseServerSentEvents(buf));
+  const events = parseServerSentEvents(buf);
+  const doneEv = events.find((e) => e.event === 'done');
+  if (doneEv && /"ok"\s*:\s*false/.test(doneEv.data)) _lastLegVerdict = 'ok:false (upstream rejection)';
+  else if (events.some((e) => e.event === 'source')) _lastLegVerdict = 'source events';
+  else if (buf.length === 0) _lastLegVerdict = 'no bytes (transport dead / timeout)';
+  else _lastLegVerdict = 'no source events';
+  return extractCandidates(events);
 }
 
 // ── quality label → height (the filter + card law) ─────────────────────────
@@ -389,7 +436,7 @@ function heightFromQuality(q) {
   return null; // 'Auto' and unknown labels — the meta probe fills the real height
 }
 
-// ── main resolve: base leg + one dub leg in parallel, dedupe by URL ────────
+// ── main resolve: base leg + TWO dub seeds in parallel, dedupe by URL ──────
 async function resolveCandidates(tmdbId, mediaType, season, episode) {
   const isTv = mediaType === 'tv';
   if (!/^\d+$/.test(String(tmdbId))) return [];
@@ -399,23 +446,81 @@ async function resolveCandidates(tmdbId, mediaType, season, episode) {
     '&type=' + (isTv ? 'tv' : 'movie') +
     (isTv ? '&s=' + season + '&e=' + episode : '');
 
-  const nonces = await fetchNonces();
+  let nonces = await fetchNonces();
+  let nonceCursor = 3;
+  // ROSTER-COMPLETION nonce supply: the completion can consume more nonces
+  // than the first /api/n array carries (base + 2 seeds + up to 5 legs).
+  // nextNonce refills from a fresh /api/n when the supply runs out — single-
+  // use law preserved (a leg NEVER reuses an consumed nonce; an empty supply
+  // rides unsigned like the reference and fails honest-zero on its own).
+  const nextNonce = async () => {
+    if (nonceCursor >= nonces.length) {
+      nonces = nonces.concat(await fetchNonces());
+    }
+    const n = nonces[nonceCursor] || '';
+    nonceCursor++;
+    return n;
+  };
   const n0 = nonces[0] || '';
   const n1 = nonces[1] || nonces[0] || '';
+  const n2 = nonces[2] || nonces[1] || nonces[0] || '';
 
-  // Base + dub legs in PARALLEL — the dub leg measured 0.8-1.7s and returns
-  // the whole roster; the base leg carries the sub lanes + providers.
-  const [baseCands, dubCands] = await Promise.all([
+  // Base + TWO dub legs in PARALLEL (Task 616 seed-coverage expansion: the
+  // roster is title-owned but per-seed provider delivery differs — measured
+  // hi-vs-de/ja/es on Frieren). Each leg measured 0.8-1.7s; distinct nonces
+  // per leg (the single-use nonce law).
+  const [baseCands, dubCands, dubCands2] = await Promise.all([
     readSseCandidates(baseQuery, n0, ES_WAIT_MS),
     readSseCandidates(baseQuery + '&dubs=1&al=' + encodeURIComponent(DUB_SEED_LANG), n1, DUB_WAIT_MS),
+    readSseCandidates(baseQuery + '&dubs=1&al=' + encodeURIComponent(DUB_SEED_LANG_2), n2, DUB_WAIT_MS_2),
   ]);
 
   const merged = [];
   const seenUrls = new Set();
-  for (const c of [...baseCands, ...dubCands]) {
+  for (const c of [...baseCands, ...dubCands, ...dubCands2]) {
     if (!c || !c.url || seenUrls.has(c.url)) continue;
     seenUrls.add(c.url);
     merged.push(c);
+  }
+
+  // ── Task 616 ROSTER COMPLETION (owner: "Yes want the dub-languages roster
+  // (hi/ta/de/es/fr/pt) expanded") — the seed legs widen PROVIDER coverage
+  // (measured above), but some titles still answer a PARTIAL language roster.
+  // Every DUB_ROSTER language with no lane yet gets its own dedicated
+  // '&dubs=1&al=<lang>' leg (parallel, bounded, honest zero when upstream
+  // carries no such dub — a zero never blocks the response). The roster is
+  // the site's own language set (the owner-supplied scraper's LANGUAGES
+  // table minus 'en') — upstream-derived data, no UI hardcode; DUB_EXTRA_LEGS
+  // bounds the fan-out and VIVARIUM_DUB_EXTRA_LEGS=0 restores seed-only.
+  // GATE: the roster is title-owned (measured) — when BOTH seed legs answered
+  // zero dub lanes the title carries no dubs upstream at all, so the
+  // completion would burn 5 legs × DUB_WAIT for nothing on every movie;
+  // completion only runs when the seeds PROVED a dub roster exists.
+  const covered = new Set();
+  for (const c of merged) {
+    if (c && c.dub && c.lang && c.lang !== 'en') covered.add(c.lang);
+  }
+  const missing = covered.size > 0
+    ? DUB_ROSTER.filter((l) => !covered.has(l)).slice(0, DUB_MAX_EXTRA_LEGS)
+    : [];
+  if (missing.length) {
+    const extra = await Promise.all(missing.map(async (lang) => {
+      const n = await nextNonce();
+      return readSseCandidates(baseQuery + '&dubs=1&al=' + encodeURIComponent(lang), n, DUB_WAIT_MS)
+        .then((cs) => cs.filter((c) => c.dub && c.lang === lang))
+        .catch(() => []);
+    }));
+    for (const cs of extra) {
+      for (const c of cs) {
+        if (!c || !c.url || seenUrls.has(c.url)) continue;
+        seenUrls.add(c.url);
+        merged.push(c);
+      }
+    }
+  }
+  // Task 616: a zero round must explain itself (the Task-574 census posture).
+  if (merged.length === 0) {
+    console.log(`[vivarium] resolve zero for ${tmdbId} ${mediaType}${isTv ? ` S${season}E${episode}` : ''} — last leg verdict: ${_lastLegVerdict}`);
   }
   return merged;
 }
@@ -426,6 +531,9 @@ module.exports = {
   PLAY_REFERER,
   PROVIDERS,
   DUB_SEED_LANG,
+  DUB_SEED_LANG_2,
+  DUB_ROSTER,
+  DUB_MAX_EXTRA_LEGS,
   fetchNonces,
   signRequest,
   hmacSha256Hex,

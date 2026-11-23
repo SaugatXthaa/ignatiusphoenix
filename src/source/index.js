@@ -157,6 +157,12 @@ import { AniVibe } from './AniVibe.js';
 // (Hemera/Hermes 4K HDR + dub roster legs + headerless WebVTT sidecars; see
 // src/nuvio/vivarium.cjs for the measured evidence log).
 import { Vivarium } from './Vivarium.js';
+// Kadar — kadar.lol / anigato.lol (Task 616): the owner-named new source.
+// kadar.lol is the catalog layer; its episode pages embed the anigato.lol
+// engine (anilistId-keyed /api/watch, Referer-gated HLS masters, up to 22
+// subtitle languages, sub + dub lanes — see src/nuvio/kadar.cjs for the
+// measured evidence log). Series S1 via atlantic's AniList mapping.
+import { Kadar } from './Kadar.js';
 import { AniMoTVSlash } from './AniMoTVSlash.js';
 // BollyFlix — movies/TV download links via bollyflix.photo (up to 4K)
 import { BollyFlix } from './BollyFlix.js';
@@ -501,6 +507,10 @@ export const createSources = (fetcher) => {
     // (NuvioExtractor referer+hls law), soft-subs + Task-137 meta probe fills
     // real bandwidth/height. Measured 4K HDR-HEVC on 5 titles before shipping.
     new Vivarium(fetcher),
+    // kadar.lol — the owner-named new source (Task 616): anigato.lol watch
+    // engine, Referer-gated masters validated per resolve, /subfix-wrapped
+    // multi-language sidecars, sub + dub lanes, S1 AniList mapping.
+    new Kadar(fetcher),
     new AniMoTVSlash(fetcher),
     // bollyflix.photo — movies/TV download links (up to 4K, Hindi-English)
     // (2026-10-12 Task 254: domain moved bollyflix.free → bollyflix.photo)

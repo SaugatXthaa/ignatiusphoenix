@@ -237,10 +237,12 @@ dialog::backdrop{background:#0009}
 .cr-sticky{position:sticky;top:0;z-index:6;margin-bottom:14px;padding:10px;gap:6px;box-shadow:0 6px 18px rgba(0,0,0,.12)}
 .cr-sticky .cr-pv{padding:10px;min-height:0}
 .cr-sticky .hint{font-size:12px}
-.cr-sticky 
-
+/* Task 616 bug-hunt fix ⑫: the two dangling `.cr-sticky` fragments here used
+   to swallow the NEXT selector as their compound (`.cr-sticky .cr-pv canvas`
+   parsed as `x .cr-sticky .cr-pv canvas` — matched nothing; `.f small`
+   parsed as `.cr-sticky .f small` — dead for every tab field). Fragments
+   removed; the intended rules now apply. */
 .cr-sticky .cr-pv canvas{height:clamp(40px,11vw,64px)!important}
-.cr-sticky 
 .f small{display:inline;margin-left:6px}
 .cr-pre .b2{min-height:44px;box-sizing:border-box;display:flex;align-items:center;line-height:1.15}
 /* styled dropdowns */

@@ -2,6 +2,7 @@
 (()=>{
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const {FONTS,DEF,PRE}=FRD,CAT=window.CAT,LB=window.LBL,byId=P.byId;
+const HAS_CAT=!!(CAT&&CAT.badges&&Array.isArray(CAT.badges));
 const esc=s=>String(s).replace(/[&<>"]/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[k]));
 const toast=m=>P.toast(m);
 const v=id=>{const e=$('#'+id);return e.type==='checkbox'?e.checked:e.value};
@@ -45,7 +46,7 @@ function clipNote(bad,n,vy){const w=$('#cw');if(!w)return;w.hidden=!bad;if(bad)w
 const {byGroup,gInfo}=P;const nm=id=>byId[id].n.toLowerCase();
 $('#ord').addEventListener('change',()=>{const m=v('ord');
  P.commit(()=>{const S=P.S;
-  if(m==='def'){S.gord=CAT.groups.map(g=>g.id);CAT.groups.forEach(g=>S.bord[g.id]=byGroup[g.id].map(b=>b.id));return}
+  if(m==='def'){S.gord=GROUPS.map(g=>g.id);GROUPS.forEach(g=>S.bord[g.id]=(byGroup[g.id]||[]).map(b=>b.id));return}
   if(m==='az'||m==='za')Object.keys(S.bord).forEach(g=>{S.bord[g].sort((a,b)=>nm(a).localeCompare(nm(b),undefined,{numeric:true})*(m==='za'?-1:1))});
   if(m==='gaz')S.gord.sort((a,b)=>gInfo[a].name.localeCompare(gInfo[b].name));
   if(m==='rev'){S.gord.reverse();Object.keys(S.bord).forEach(g=>S.bord[g].reverse())}},'order');
@@ -85,7 +86,7 @@ function restore(){try{const s=JSON.parse(localStorage.getItem('fr_sp')||'null')
  if(Array.isArray(s.sel)){const ok=s.sel.filter(i=>byId[i]);if(ok.length)P.commit(()=>{P.S.sel=new Set(ok)},'all')}if(s.name)set('pn',s.name);if(s.ov&&typeof s.ov==='object')for(const[i,x]of Object.entries(s.ov))if(byId[i]&&x&&typeof x==='object')OV[i]={...(typeof x.m==='string'?{m:x.m.slice(0,30)}:{}),...(typeof x.s==='string'?{s:x.s.slice(0,30)}:{}),...(+x.k>=50&&+x.k<=130&&+x.k!==100?{k:+x.k}:{}),...(x.i==='0'?{i:'0'}:{})};return true}catch(e){return false}}
 
 /* ---------- badge picking ---------- */
-const GROUPS=CAT.groups;
+const GROUPS=(HAS_CAT?CAT.groups:[]);
 $('#spre').innerHTML=Object.keys(P.PRESETS).map(k=>`<button class="b2 sm" data-k="${k}" title="${esc(P.PRESETS[k].desc)}">${esc(P.PRESETS[k].name)}</button>`).join('');
 $('#spre').onclick=e=>{const b=e.target.closest('[data-k]');if(!b)return;P.preset(b.dataset.k);save()};
 $('#grp').innerHTML=GROUPS.map(g=>{const ids=CAT.badges.filter(b=>b.g===g.id);return `<details class="sg" data-g="${g.id}"><summary><b>${esc(g.name)}</b> <span class="sc"></span></summary><div class="bar sgb"><button class="b2 sm" data-a="all">Pick all</button><button class="b2 sm" data-a="none">Pick none</button></div><div class="sl">${ids.map(b=>`<label class="sr" data-n="${esc((b.n+' '+b.id).toLowerCase())}"><input type="checkbox" data-id="${b.id}"> <span>${esc(b.n)}</span><button type="button" class="ed" data-e="${b.id}" title="Edit this badge">Edit</button></label>`).join('')}</div></details>`}).join('');

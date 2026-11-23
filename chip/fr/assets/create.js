@@ -46,7 +46,7 @@ async function render(){
  const ratio=r.W/H;
  $('#meta').textContent=`${r.W} × ${H} px, width is ${ratio.toFixed(2)}× the height (Nuvio limit 5.75)`+(r.size<o.sz?'. The text was shrunk to fit.':'');
  cv.style.height='clamp(48px,18vw,96px)';
-
+ MINE_URI=null; // the canvas just redrew — the next check() captures fresh
  check();
 }
 function flags(p){const m=/^\(\?([a-z]+)\)/.exec(p);let f='',b=p;if(m){b=p.slice(m[0].length);for(const c of m[1])if('ims'.includes(c)&&!f.includes(c))f+=c}return[b,f]}
@@ -54,19 +54,34 @@ function rx(p){const[b,f]=flags(p);try{return new RegExp(b,f)}catch(e){try{retur
 const esc=s=>String(s).replace(/[&<>"]/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[k]));
 const PR='https://raw.githubusercontent.com/farizmohd70/FR-Badges/main/Badges/',CRX={};
 function catRx(b){if(!(b.id in CRX)){try{CRX[b.id]=rx(b.p)}catch(e){CRX[b.id]=null}}return CRX[b.id]}
+/* Task 616 bug-hunt fix ②: the typed-word check used to do heavy sync work
+   on EVERY keystroke — $('#cv').toDataURL('image/png') + a full pr.innerHTML
+   rebuild with up to lines×9 remote <img> rows — and the DOM height churn
+   under a focused field re-triggered the iOS keyboard-pan fight (the exact
+   "check the typed words glitches" symptom). The canvas URI is now captured
+   ONCE per canvas redraw (render), the keystroke path is debounced 180ms,
+   and matched rows reuse image elements via the cached URI. */
+let MINE_URI=null,MINE_TIMER=null;
+function checkDebounced(){if(MINE_TIMER)clearTimeout(MINE_TIMER);MINE_TIMER=setTimeout(()=>{MINE_TIMER=null;check()},180)}
 function check(){const p=$('#pat').value.trim(),pr=$('#pr');
  if(!p){pr.className='pr bad';pr.textContent='Add a regex.';return false}
  let r;try{r=rx(p)}catch(e){pr.className='pr bad';pr.textContent='Not a valid regex: '+e.message;return false}
  const L=$('#tt').value.split('\n').map(s=>s.trim()).filter(Boolean),hit=L.map(l=>r.test(l)),n=hit.filter(Boolean).length;
  pr.className='pr '+(n?'ok':'no');
- const big=$('#pvz')&&$('#pvz').checked,h=big?28:16,mine=$('#cv').toDataURL('image/png'),CAT_=window.CAT;
+ const big=$('#pvz')&&$('#pvz').checked,h=big?28:16,mine=MINE_URI||(MINE_URI=$('#cv').toDataURL('image/png')),CAT_=window.CAT;
  const lite=CAT_?new Set(CAT_.lite):new Set(),pool=CAT_?CAT_.badges.filter(b=>lite.has(b.id)):[];
  const card=(l,i)=>{const others=pool.filter(b=>{const x=catRx(b);try{return x&&x.test(l)}catch(e){return false}}).slice(0,8);
   return `<div class="nc ${hit[i]?'y':'n'}"><div class="nct">Stream ${i+1}<span class="nch">${hit[i]?'✓ your badge shows':'✗ no match'}</span></div><div class="ncf">${esc(l)}</div><div class="ncb">${others.map(b=>`<img src="${PR}${b.f}" alt="${esc(b.n)}" style="height:${h}px" onerror="this.remove()">`).join('')}${hit[i]?`<img class="me" src="${mine}" alt="Your badge" style="height:${h}px">`:''}</div></div>`};
  pr.innerHTML=L.length?`<b>${n} of ${L.length} titles match</b>`+(n?'. The badge shows on those.':'. The badge will not show.')+`<div class="ncs">${L.map(card).join('')}</div>`:'Add a title to test.';
  return true}
-['t2','s2','ic','imz','shs','gw','gc','bgr','bc2','txt','sym','font','wt','sz','ls','fg','cs','bg1','bg2','gd','bc','bw','rd','px','sh','tr','bgo','gl','tow','toc'].forEach(id=>{$('#'+id).addEventListener('input',render);$('#'+id).addEventListener('change',render)});
-['pat','tt'].forEach(id=>$('#'+id).addEventListener('input',check));$('#pvz').addEventListener('change',check);
+// Task 616 bug-hunt fix ⑦ + ⑩: single input binding (the old input+change
+// pair ran render() twice per select/checkbox/color interaction), and the
+// DIDS list is exposed on window (FRDIDS) so the parent's snapshot/apply
+// law reads THIS page's field list — the app.js copy is only a fallback.
+const DIDS=['t2','s2','ic','imz','shs','gw','gc','bgr','bc2','txt','sym','font','wt','sz','ls','fg','cs','bg1','bg2','gd','bc','bw','rd','px','sh','tr','bgo','gl','tow','toc'];
+try{window.FRDIDS=DIDS}catch(e){}
+DIDS.forEach(id=>$('#'+id).addEventListener('input',render));
+['pat','tt'].forEach(id=>$('#'+id).addEventListener('input',checkDebounced));$('#pvz').addEventListener('change',check);
 $('#txt').addEventListener('input',()=>{const n=$('#nm');if(n&&!n.dataset.t){n.value=v('txt').slice(0,40)}});
 if($('#nm'))$('#nm').addEventListener('input',()=>{$('#nm').dataset.t=1});
 /* start from an existing badge */
@@ -97,7 +112,9 @@ $('#pre').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;const p=
 /* FR-INTEGRATION (Task 594): the drawn-PNG design-code machinery (the tEXt-chunk writer,
    the Download PNG button and the community share lane) retired with the Share tab — the
    Stream Badge app stores the DESIGN itself and renders it on demand. */
-const DIDS=['t2','s2','ic','imz','shs','gw','gc','bgr','bc2','txt','sym','font','wt','sz','ls','fg','cs','bg1','bg2','gd','bc','bw','rd','px','sh','tr','bgo','gl','tow','toc'];
+/* Task 616 fix ⑩: DIDS lives at the binding block (line ~81) and is exposed on
+   window as FRDIDS — this lower copy was the DUPLICATION the bug hunt flagged
+   (a field added to one list was silently dropped from the other). */
 /* FR-INTEGRATION (Task 594): the Share-tab fields (badge name #nm, group #gp) are gone —
    the parent app owns the name (it follows the drawn text) and the badge keeps its category.
    getAll/setAll therefore carry the regex builder fields only. */

@@ -561,6 +561,57 @@ async function rowsCount() {
   } catch { return null; }
 }
 
+// Task 616 — GENERIC SMALL KV ROWS (the cacheKeeper hot-key persistence).
+// The card-row path (saveEntries) is shaped for stream bundles: non-empty
+// card arrays, ≤120 rows, ttl clamped to the persist cap (≤3h). Small book-
+// keeping state that must SURVIVE A DEPLOY REBOOT (the owner's "1st try only
+// returned vivarium" report class: every deploy wipes the process-local hot
+// LRU, so the keeper sat idle after exactly the boots that needed it most)
+// needs a longer-lived, shape-free row. Same pool, same schema, one row per
+// key: content_key = the kv key, source_id = 'kv', data = gzipped JSON,
+// ts/ttl exactly like every other row (the freshness law applies — an
+// expired kv row simply reads as absent). Fail-open: disabled store or a
+// failed read answers null and the caller keeps its in-memory state.
+const KV_SOURCE_ID = 'kv';
+async function saveKv(key, value, ttlMs = 7 * 24 * 3600 * 1000) {
+  if (!enabled()) return false;
+  if (typeof key !== 'string' || !key) return false;
+  if (!(await initialize().catch(() => false))) return false;
+  let data = null;
+  try { data = zlib.gzipSync(JSON.stringify({ v: value }), { level: 9 }); } catch { return false; }
+  const ttl = Math.max(60000, Math.min(Number(ttlMs) || 7 * 24 * 3600 * 1000, 30 * 24 * 3600 * 1000));
+  try {
+    await state.pool.query(
+      `INSERT INTO stream_cache (content_key, source_id, data, ts, ttl_ms)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (content_key, source_id) DO UPDATE
+         SET data = excluded.data, ts = excluded.ts,
+             ttl_ms = excluded.ttl_ms, updated_at = ?`,
+      [key, KV_SOURCE_ID, data, Date.now(), ttl, sqlPool.nowStr()]
+    );
+    return true;
+  } catch (e) {
+    state.lastError = String(e?.message || e).slice(0, 160);
+    return false;
+  }
+}
+async function loadKv(key) {
+  if (!enabled()) return null;
+  if (typeof key !== 'string' || !key) return null;
+  if (!(await initialize().catch(() => false))) return null;
+  try {
+    const r = await state.pool.query(
+      'SELECT data, ts, ttl_ms FROM stream_cache WHERE content_key = ? AND source_id = ? AND ts + ttl_ms > ?',
+      [key, KV_SOURCE_ID, Date.now()]
+    );
+    const row = r.rows && r.rows[0];
+    if (!row || !row.data) return null;
+    const raw = Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data);
+    const json = JSON.parse(zlib.gunzipSync(raw).toString('utf8'));
+    return json && Object.prototype.hasOwnProperty.call(json, 'v') ? json.v : null;
+  } catch { return null; }
+}
+
 async function cleanupExpired() {
   if (!enabled()) return 0;
   if (!(await initialize().catch(() => false))) return 0;
@@ -612,4 +663,4 @@ async function cleanupExpired() {
   return purged;
 }
 
-module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, reviveCards, warm, cleanupExpired, rowsCount, setSchemaVersion };
+module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, reviveCards, warm, cleanupExpired, rowsCount, setSchemaVersion, saveKv, loadKv };

@@ -1119,6 +1119,9 @@ function openFrStudio(pack) {
   const loading = el('div', { className: 'frstudio-loading' }, el('i', { className: 'frstudio-spin' }), 'Loading the editor…');
   const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/stylepack.html?v=20261161', title: editing ? 'Edit pack — badge style editor' : 'Create a stylish pack — badge style editor' });
   frame.addEventListener('load', () => { // the editor's adapter listener exists by load — hand the definition over
+    // Task 616 bug-hunt fix ⑤ (stylepack twin): a load firing after close must
+    // not postMessage into a detached frame or resurrect stale editor state.
+    if (!frame.isConnected) return;
     try { if (loading.isConnected) loading.remove(); } catch (e) { /* detached */ }
     if (!frEditPack) return;
     const hand = frEditPack.def || { ids: Object.keys(frEditPack.urls || frEditPack.images || {}) };
@@ -1461,7 +1464,7 @@ function commitRename(g, v) {
    touching the badge. The name follows the drawn text (the repo's own law) only when the
    design changed. The Task-533 background scroll lock, the band law and the focus laws all
    still govern the overlay (shared with openFrStudio). */
-let xedNode = null, xedKey = null, xedOpener = null, xedBadge = null, xedUnlock = [], xedResize = [], xedSnap = ''; // xedSnap: the design snapshot at open — Save applies the design only when it changed
+let xedNode = null, xedKey = null, xedOpener = null, xedBadge = null, xedUnlock = [], xedResize = [], xedSnap = '', xedVeilTimer = 0; // xedSnap: the design snapshot at open — Save applies the design only when it changed
 /* Task 533 (owner: "The new you just created is showing glitches while scrolling up and
    down. Make it stable no background scrolling only show scroll for the pop up badge
    editor only.") — the site's own modal law, measured from its live compiled dialog
@@ -1533,15 +1536,19 @@ function xedLockScroll() {
    screen with only its footer showing. With an identity visual viewport every number is
    byte-identical to the old law — nothing moves on desktop. */
 /* (placeXed retired with the Task-529 box — the full-band overlay follows placeFrStudio.) */
-/* The FR create page's design inputs (fr/assets/create.js DIDS) — the parent reads them
-   over the same-origin DOM to snapshot the design at open and apply it at Save. */
+/* The FR create page's design inputs — Task 616 fix ⑩: the page's own list
+   (window.FRDIDS, set by create.js) is authoritative; this copy is only the
+   fallback when the frame hasn't exposed it (older page, load race). */
 const FR_DIDS = ['t2', 's2', 'ic', 'imz', 'shs', 'gw', 'gc', 'bgr', 'bc2', 'txt', 'sym', 'font', 'wt', 'sz', 'ls', 'fg', 'cs', 'bg1', 'bg2', 'gd', 'bc', 'bw', 'rd', 'px', 'sh', 'tr', 'bgo', 'gl', 'tow', 'toc'];
-function frReadDesign(d) { // a JSON snapshot of every design input (plus the regex)
+function frDids(d) { // the page's own field list when it has one
+  try { const arr = d && d.defaultView && d.defaultView.FRDIDS; if (Array.isArray(arr) && arr.length) return arr; } catch (e) { /* cross-origin */ }
+  return FR_DIDS;
+}
+function frReadDesign(d) { // a JSON snapshot of every design input (Task 616: the regex is NOT design)
   if (!d) return '';
   const o = {};
-  for (const k of FR_DIDS) { const n = d.querySelector('#' + k); if (!n) continue; o[k] = n.type === 'checkbox' ? n.checked : n.value; }
-  const pat = d.querySelector('#pat');
-  return JSON.stringify({ o, pat: pat ? pat.value : '' });
+  for (const k of frDids(d)) { const n = d.querySelector('#' + k); if (!n) continue; o[k] = n.type === 'checkbox' ? n.checked : n.value; }
+  return JSON.stringify(o);
 }
 function frApplyDesign(d, frame) { // the Save button inside the FR editor
   if (!xedNode || !xedBadge) return;
@@ -1553,13 +1560,19 @@ function frApplyDesign(d, frame) { // the Save button inside the FR editor
   let prev = {};
   try { prev = (JSON.parse(xedSnap).o) || {}; } catch (e) { prev = {}; }
   const after = frReadDesign(d);
+  // Task 616 bug-hunt fix ①: the snapshot no longer carries the regex (#pat),
+  // so a REGEX-ONLY edit no longer trips designChanged — before this fix any
+  // badge WITHOUT a prior b.fr (image/text faces) that had only its pattern
+  // edited stored the editor's DEFAULT design (bg1 #1f3a8a + default font)
+  // over its face and previewImg never showed the original again. The regex
+  // ALWAYS applies below — the Regex tab is the point of this editor.
   const designChanged = xedSnap !== after;
   // the regex ALWAYS applies — the Regex tab is the point of this editor
   b.p = nextP;
   let designStored = false;
   if (designChanged) {
     const o = {};
-    for (const k of FR_DIDS) { const n = q('#' + k); if (!n) continue; o[k] = n.type === 'checkbox' ? n.checked : n.value; }
+    for (const k of frDids(d)) { const n = q('#' + k); if (!n) continue; o[k] = n.type === 'checkbox' ? n.checked : n.value; }
     if (txt) o.txt = txt.value.slice(0, 24);
     // the uploaded image rides with the design when it is small enough to store honestly
     let img = null;
@@ -1597,6 +1610,20 @@ function openBadgeEditor(b, opener) {
      themselves also paint dark from their first pixel now) all still govern the overlay. */
   const frame = el('iframe', { className: 'frstudio-frame', src: 'fr/create.html?v=20261161', title: 'Badge design editor (FR Badges)' });
   const loading = el('div', { className: 'frstudio-loading' }, el('i', { className: 'frstudio-spin' }), 'Loading the editor…');
+  // Task 616 bug-hunt fix ⑧: the veil had no failure path — a hung/404 load
+  // spun forever (or dropped to a bare white error page). 18s budget, then an
+  // honest error face + Reload; the ✕ stays live the whole time.
+  const veilTimer = setTimeout(() => {
+    if (!loading.isConnected) return; // the load handler already cleared it
+    loading.innerHTML = '';
+    const face = el('div', { style: 'text-align:center;padding:24px;color:#ffb4b4;font:14px/1.6 system-ui,sans-serif;max-width:420px' });
+    face.append(el('b', {}, 'The editor failed to load.'), el('br'), 'Check your connection and retry.');
+    const retry = el('button', { type: 'button', style: 'margin-top:12px;padding:8px 18px;border-radius:8px;border:0;background:#7E57C2;color:#fff;font-weight:600;cursor:pointer', onclick: () => { loading.innerHTML = ''; frame.src = frame.src; } }, 'Reload');
+    face.append(retry);
+    loading.append(face);
+  }, 18000);
+  if (veilTimer.unref) veilTimer.unref();
+  xedVeilTimer = veilTimer;
   const sheet = el('section', { className: 'frstudio', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Edit badge ' + b.n },
     el('button', { className: 'frstudio-x', type: 'button', 'aria-label': 'Close the badge editor (Cancel)', onclick: () => closeBadgeEditor() }, xSvg(XED_X, 16)),
     frame, loading);
@@ -1625,10 +1652,28 @@ function openBadgeEditor(b, opener) {
   xedKey = e => sheetKey(e, bd);
   addEventListener('keydown', xedKey);
   frame.addEventListener('load', () => {
+    // Task 616 bug-hunt fix ⑤: liveness gate — after closeBadgeEditor() a slow
+    // load can still fire on the DETACHED frame; without this gate it
+    // pre-seeds a dead document, binds Save/Cancel on detached nodes and
+    // OVERWRITES module-level xedSnap with a stale snapshot (the next real
+    // editor's Save then diffs against the wrong baseline and stores/skips
+    // the wrong design). Same gate shape as the stylepack handler below.
+    if (!frame.isConnected || xedBadge !== b) return;
+    if (xedVeilTimer) { clearTimeout(xedVeilTimer); xedVeilTimer = 0; } // Task 616 fix ⑧: a real load beats the budget
     try { if (loading.isConnected) loading.remove(); } catch (e) { /* detached */ }
     let d = null;
     try { d = frame.contentDocument; } catch (e) { return; }
     if (!d) return;
+    // Task 616 bug-hunt fix ⑨: Escape never reached sheetKey while focus was
+    // inside the iframe (the parent-window keydown can't see keys the frame
+    // consumed) — only the in-page Cancel buttons worked. The frame's own
+    // document (bound HERE, post-load, or the pre-load binding would die with
+    // the replaced about:blank document) closes exactly like outside.
+    try {
+      d.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape') { ev.preventDefault(); closeBadgeEditor(); }
+      });
+    } catch (e) { /* detached mid-flight — the outside law still covers it */ }
     const q = s => d.querySelector(s);
     // pre-seed: the badge's own name starts the drawn text, its regex starts the tester
     const pat = q('#pat'), txt = q('#txt');
@@ -1660,6 +1705,7 @@ function openBadgeEditor(b, opener) {
 }
 function closeBadgeEditor() {
   if (xedKey) { removeEventListener('keydown', xedKey); xedKey = null; }
+  if (xedVeilTimer) { clearTimeout(xedVeilTimer); xedVeilTimer = 0; } // Task 616 fix ⑧: the veil budget dies with the editor
   for (const [t, ev, fn] of xedResize.splice(0)) { try { t.removeEventListener(ev, fn); } catch (e) { /* detached */ } } // Task 533: the re-placers die with the overlay
   while (xedUnlock.length) { try { xedUnlock.pop()(); } catch (e) { /* detached */ } } // Task 533: background scroll restores exactly as it was
   if (xedNode) { xedNode.remove(); xedNode = null; }
@@ -1725,6 +1771,13 @@ const CAT_CLIP_KEY = 'streamBadge.categoryClipboard.v1';
 let copiedCatPayload = null;
 function saveCopiedCategory(p) {
   copiedCatPayload = p;
+  // Task 616 bug-hunt fix ⑥: the embed law (the Task-594 gate comment at the
+  // EMBED const) says the embedded chip page never writes localStorage — the
+  // category clipboard was the one function that still did, unconditionally.
+  // Standalone keeps the persistent clipboard; embedded rides the in-memory
+  // copy only (staged state flows through the parent save law like every
+  // other chip setting).
+  if (EMBED) return;
   try { localStorage.setItem(CAT_CLIP_KEY, JSON.stringify(p)); } catch (e) { /* storage unavailable — the in-memory copy keeps working */ }
 }
 function loadCopiedCategory() {
@@ -3264,7 +3317,14 @@ function wire() {
   // Task 514: the section tabs (Start / Style / Badges / Export) — same pattern as the
   // formatter section's editor/saved/preview tabs.
   document.querySelectorAll('.sub.tabs button').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
-  $('#titles').addEventListener('input', e => { S.titles = e.target.value; renderPreview(); renderExport(); save(); });
+  // Task 616 bug-hunt fix ⑭: coalesce through rAF like #search (line ~3254) —
+  // the raw per-keystroke rebuild ran preview + full export on EVERY character.
+  let titlesRaf = 0;
+  $('#titles').addEventListener('input', e => {
+    S.titles = e.target.value;
+    if (titlesRaf) cancelAnimationFrame(titlesRaf);
+    titlesRaf = requestAnimationFrame(() => { titlesRaf = 0; renderPreview(); renderExport(); save(); });
+  });
   $('#btn-copy').addEventListener('click', async () => { flushLive(); if (!(await ensurePngs())) return; const ok = await copyText(exportFull); msg(ok ? 'Copied the pack JSON.' : 'Copy failed. Select the text and copy it manually.', !ok); });
   $('#btn-download').addEventListener('click', async () => {
     flushLive(); // Task 519: same rendered-export law as Copy/publish

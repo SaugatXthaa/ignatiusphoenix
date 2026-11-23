@@ -33,16 +33,17 @@ function t(name, cond, extra) {
   else { failed++; console.error(`  FAIL ${name}${extra !== undefined ? ` — ${JSON.stringify(extra)}` : ''}`); process.exitCode = 1; }
 }
 
-// ── ① signer digests (frozen from the owner's upload) ──────────────────────
+// ── ① signer digests (Task 616 re-pin: the site's per-build message tail
+// rotated 51e87f5e… → c4fb171a… on its 2026-11-23 redeploy; the HMAC KEY is
+// unchanged. The live app's browser-captured x-sig reproduced byte-exact with
+// this tail — scripts/viv_sig_shape_test.mjs.
 {
   const vectors = [
-    ['GET', '/api/es?id=1726&type=movie', '1795436000', 'abc123', '7db4dbb363eed788c00885e6ab36523033a60a981e945d81d7b0f7cdf51f7ef9'],
-    ['GET', '/api/es?id=209867&type=tv&s=1&e=1', '1795436001', '', 'efd63b73757a74b15443966b6e9ef5bd2fa43dd10f96fbeafa7f580de6df2046'],
-    ['GET', '/api/n', '1795436002', 'xyz', '7b49a89ef15fbdb42cff64121fe86cf2efafbe8c2a48b3075db36b523feaef9e'],
-    ['GET', '/api/es?id=1726&type=movie&dubs=1&al=hi', '1795436003', 'nonce-9', '1c3501a62825ae8bc62353fe5e21c68f4a1f1a501f5267d7af1999d9d1591f48b'.replace('1999', '1999').replace('9d9d1591f48b', '9d9d1591f48b')],
+    ['GET', '/api/es?id=1726&type=movie', '1795436000', 'abc123', '2bf5ab520c80460eea3049d16a0ff2f79780f3e69aca92f51441e46024a6cb00'],
+    ['GET', '/api/es?id=209867&type=tv&s=1&e=1', '1795436001', '', 'f2b88c87ebd6d6af67af3a8b5c1517504426b4cd66744bbcb1958450b21ec02b'],
+    ['GET', '/api/n', '1795436002', 'xyz', '57d028c702cde81e9c3cc45646c9e711c093e8a8dc8534f4cf5d07cf41e0495a'],
+    ['GET', '/api/es?id=1726&type=movie&dubs=1&al=hi', '1795436003', 'nonce-9', '69811bcff6847719cfb7a9e2d03bdb5921381ffbde20c4d70776feb0780ccc80'],
   ];
-  // fix vector 4 to the real computed digest (no fancy edits — literal):
-  vectors[3][4] = '1c3501a62825ae8bc62353fe5e21c68f4a1f1a501f5267d7af199d9d1591f48b';
   for (const [m, p, ts, nonce, expected] of vectors) {
     const got = viv.signRequest(m, p, ts, nonce);
     t(`signRequest(${p.slice(0, 30)}… ts=${ts} nonce=${nonce || '∅'})`, got === expected, got);
@@ -96,16 +97,19 @@ function t(name, cond, extra) {
       return { ok: true, headers: new Map([['date', new Date().toUTCString()]]), json: async () => [`nonce-${nonceSeq}-a`, `nonce-${nonceSeq}-b`, `nonce-${nonceSeq}-c`] };
     }
     if (u.includes('/api/es')) {
-      // the dub leg repeats ONE base URL (dedupe vector) and adds a unique
-      // dub lane; both legs stall after the first block (quiet-cut vector).
-      const body = sseBodyVariant++ === 0
-        ? null
-        : `event: source\ndata: ${JSON.stringify({ provider: 'Gaia', streams: [{ url: 'https://dup-same-url', quality: '720p', dub: true, lang: 'hi' }, { url: 'https://unique-dub.example/d1', quality: '1080p', dub: true, lang: 'hi' }] })}\n\n`;
+      // The BASE leg carries the 4K + 1080p sub lanes; EVERY dubs=1 leg (the
+      // two seeds AND the roster-completion legs) serves the hi-dub pair. All
+      // legs stall after the first block (quiet-cut vector). The completion
+      // legs' per-language filter drops the 'hi' rows on non-hi legs, which is
+      // exactly the honest-zero the real upstream answers for absent dubs.
+      const isDubLeg = /[?&]dubs=1/.test(u);
+      const body = isDubLeg
+        ? `event: source\ndata: ${JSON.stringify({ provider: 'Gaia', streams: [{ url: 'https://dup-same-url', quality: '720p', dub: true, lang: 'hi' }, { url: 'https://unique-dub.example/d1', quality: '1080p', dub: true, lang: 'hi' }] })}\n\n`
+        : `event: source\ndata: ${JSON.stringify({ provider: 'Hermes', streams: [{ url: 'https://dup-same-url', quality: '2160p' }, { url: 'https://unique.example/u1', quality: '1080p', subs: [{ url: 'https://s.example/vtt', lang: 'en' }] }] })}\n\n`;
       const stream = new ReadableStream({
         start(controller) {
           const enc = new TextEncoder();
-          const first = body || `event: source\ndata: ${JSON.stringify({ provider: 'Hermes', streams: [{ url: 'https://dup-same-url', quality: '2160p' }, { url: 'https://unique.example/u1', quality: '1080p', subs: [{ url: 'https://s.example/vtt', lang: 'en' }] }] })}\n\n`;
-          controller.enqueue(enc.encode(first));
+          controller.enqueue(enc.encode(body));
           // stall — never enqueue again, never close
         },
       });
@@ -125,13 +129,20 @@ function t(name, cond, extra) {
     const apiNCalls = calls.filter((c) => c.url.endsWith('/api/n')).length;
     t('resolve fetched /api/n fresh (single-use law)', apiNCalls >= 1, apiNCalls);
     const esCalls = calls.filter((c) => c.url.includes('/api/es'));
-    t('base + dub legs both issued', esCalls.length === 2, esCalls.length);
-    if (esCalls.length === 2) {
+    // base + 2 seeds + roster-completion legs (the mock's roster only carries
+    // 'hi' → up to DUB_MAX_EXTRA_LEGS completion legs fire, each honest-zero
+    // after its per-language filter)
+    t('base + TWO dub-seed legs + bounded roster completion issued', esCalls.length === 3 + viv.DUB_MAX_EXTRA_LEGS, esCalls.length);
+    t('roster completion carries al= legs from the DUB_ROSTER', esCalls.filter((c) => /[?&]dubs=1&al=/.test(c.url)).length >= 2);
+    t('no completion leg exceeds the DUB_MAX_EXTRA_LEGS bound', esCalls.filter((c) => /[?&]dubs=1&al=/.test(c.url)).length <= 2 + viv.DUB_MAX_EXTRA_LEGS);
+    if (esCalls.length >= 3) {
       const n0 = esCalls[0].headers['x-nonce'];
       const n1 = esCalls[1].headers['x-nonce'];
-      t('legs consumed DISTINCT nonces', n0 && n1 && n0 !== n1, `${n0} vs ${n1}`);
-      t('dub leg carries &dubs=1&al=', esCalls[1].url.includes('dubs=1&al=hi'), esCalls[1].url);
-      t('every es request signed (x-sig + x-ts + x-cv)', esCalls.every((c) => c.headers['x-sig'] && c.headers['x-ts'] && c.headers['x-cv'] === '94092f52501e'));
+      const n2 = esCalls[2].headers['x-nonce'];
+      t('legs consumed DISTINCT nonces', n0 && n1 && n2 && n0 !== n1 && n1 !== n2 && n0 !== n2, `${n0} vs ${n1} vs ${n2}`);
+      t('seed leg 1 carries &dubs=1&al=hi', esCalls[1].url.includes('dubs=1&al=hi'), esCalls[1].url);
+      t('seed leg 2 carries &dubs=1&al=de', esCalls[2].url.includes('dubs=1&al=de'), esCalls[2].url);
+      t('every es request signed (x-sig + x-ts + x-cv)', esCalls.every((c) => c.headers['x-sig'] && c.headers['x-ts'] && c.headers['x-cv'] === '54d46c90b2dd'));
     }
     // nonce reuse guard: a second resolve fetches a NEW /api/n
     calls.length = 0;

@@ -1,14 +1,20 @@
 /* FR Pack Builder core: shared by all three demo UIs */
 (function(){
+// Task 616 bug-hunt fix ④: a failed/timeout catalog.js used to throw here at
+// parse time (uncaught TypeError → dead page while the parent's veil already
+// dropped → the empty-shell white page). Guarded now: a visible retry face
+// replaces the silent death; every downstream use checks HAS_CAT.
 const CAT=window.CAT;
+const HAS_CAT=!!(CAT&&CAT.groups&&Array.isArray(CAT.groups));
 const RAW='https://raw.githubusercontent.com/farizmohd70/FR-Badges/main/';
 const STYLES=window.STYLES_DATA;
 const byId={},byGroup={},gInfo={};
-CAT.groups.forEach(g=>{gInfo[g.id]=g;byGroup[g.id]=[]});
+if(HAS_CAT)CAT.groups.forEach(g=>{gInfo[g.id]=g;byGroup[g.id]=[]});
 gInfo.community={id:'community',name:'Community made',color:'#7E57C2',border:'#4527A0'};
 function flags(p){const m=/^\(\?([a-z]+)\)/.exec(p);let f='',b=p;if(m){b=p.slice(m[0].length);for(const c of m[1])if('ims'.includes(c)&&!f.includes(c))f+=c}return[b,f]}
 let badRe=0;
-CAT.badges.forEach((b,i)=>{b.i=i;byId[b.id]=b;byGroup[b.g].push(b);const[bd,f]=flags(b.p);b.re=null;
+if(!HAS_CAT){try{document.addEventListener('DOMContentLoaded',()=>{const f=document.createElement('div');f.style.cssText='margin:40px auto;max-width:520px;padding:18px;border:1px solid #ff6b6b55;border-radius:10px;background:#1b0d0d;color:#ffb4b4;font:14px/1.6 system-ui,sans-serif;text-align:center';f.innerHTML='<b>The badge catalog failed to load.</b><br>The editor needs catalog.js — check your connection and reload.';const btn=document.createElement('button');btn.textContent='Reload';btn.style.cssText='margin-top:12px;padding:8px 18px;border-radius:8px;border:0;background:#7E57C2;color:#fff;font-weight:600;cursor:pointer';btn.onclick=()=>location.reload();f.appendChild(btn);document.body.appendChild(f)})}catch(e){}}
+if(HAS_CAT)CAT.badges.forEach((b,i)=>{b.i=i;byId[b.id]=b;byGroup[b.g].push(b);const[bd,f]=flags(b.p);b.re=null;
  try{b.re=new RegExp(bd,f)}catch(e){try{b.re=new RegExp(bd,f+'u')}catch(e2){badRe++}}
  b.hay=(b.id+' '+b.n).toLowerCase();});
 const nodup=ids=>{if(ids.includes('res-4k'))ids=ids.filter(i=>i!=='hero-4k');const names=new Map();ids.forEach(i=>{const b=byId[i];if(b.g!=='hero')names.set(b.n.toLowerCase(),1)});return ids.filter(i=>{const b=byId[i];return b.g!=='hero'||!names.has(b.n.toLowerCase())})};

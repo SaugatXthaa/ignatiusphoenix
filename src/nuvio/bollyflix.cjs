@@ -517,6 +517,7 @@ async function resolveFastdl(linkUrl) {
     // ("New streams cannot be created after receiving a GOAWAY" dropped
     // fastdl cards). Second attempt rides h1.
     var res;
+    var pageViaCurl = false; // Task 616: an h1 throw of the HPE class skips BOTH rungs otherwise
     try {
       res = await gs(linkUrl, {
         headers: Object.assign({}, DEFAULT_HEADERS, { Referer: domainCache.url + "/" }),
@@ -525,16 +526,43 @@ async function resolveFastdl(linkUrl) {
         followRedirect: true
       });
     } catch (e1) {
+      // Task 616 (production down-source probe: "[BollyFlix] resolveFastdl
+      // error: Parse Error: Expected HTTP/, RTSP/ or ICE/"): the retry used
+      // to catch ONLY the GOAWAY class, so an undici HPE parse-error THROW
+      // (the shape the CF-fronted gdflix edge answers with when the bot wall
+      // is up — same error measured on tenies' embed fetch) bypassed the h1
+      // retry AND the Task-361 curl rung below and the whole resolve died on
+      // one exception. The retry trigger now covers both classes; if the h1
+      // attempt ALSO throws the same class, fall through to the curl rung
+      // (the measured wall-escape) instead of rethrowing — the challenge
+      // verdict below decides honest null vs real page.
       var msg1 = (e1 && e1.message) || String(e1);
-      if (!/GOAWAY|HTTP\/2/i.test(msg1)) throw e1;
+      var retryable = /GOAWAY|HTTP\/2|Parse Error|HPE_|Expected HTTP\//i.test(msg1);
+      if (!retryable) throw e1;
       await new Promise(function (r) { setTimeout(r, 400); });
-      res = await gs(linkUrl, {
-        headers: Object.assign({}, DEFAULT_HEADERS, { Referer: domainCache.url + "/" }),
-        timeout: { request: 20000 },
-        throwHttpErrors: false,
-        followRedirect: true,
-        http2: false
-      });
+      try {
+        res = await gs(linkUrl, {
+          headers: Object.assign({}, DEFAULT_HEADERS, { Referer: domainCache.url + "/" }),
+          timeout: { request: 20000 },
+          throwHttpErrors: false,
+          followRedirect: true,
+          http2: false
+        });
+      } catch (e2) {
+        var msg2 = (e2 && e2.message) || String(e2);
+        if (!/Parse Error|HPE_|Expected HTTP\//i.test(msg2)) throw e2;
+        console.log("[BollyFlix] gs h1 also parse-errored — curl rung");
+        var cr0 = await fetchWithCurlGuarded(linkUrl, {
+          maxTimeSec: 20,
+          headers: { Referer: domainCache.url + "/" },
+        });
+        if (cr0.status >= 400 || challengePage(cr0.text)) {
+          console.log("[BollyFlix] curl parse-error rung also blocked (HTTP " + cr0.status + ")");
+          return null;
+        }
+        pageViaCurl = true;
+        res = { statusCode: 200, body: cr0.text, url: cr0.effectiveUrl || linkUrl };
+      }
     }
     // Task 361 PAGE VERDICT — transport split. got-scraping stays primary
     // (residential behavior unchanged, zero extra cost). When it comes back
@@ -548,6 +576,9 @@ async function resolveFastdl(linkUrl) {
     var html = "";
     var finalUrl = linkUrl;
     var viaCurl = false;
+    // Task 616: the parse-error rung already landed the page via curl —
+    // carry that into the mfile POST choice below (same wall, same transport).
+    if (pageViaCurl) viaCurl = true;
     // Task 361 challenge sniff is NARROW on purpose: the REAL gdflix file page
     // embeds a Turnstile widget whose script tag contains
     // "challenges.cloudflare.com" — the shared isChallengeBody() flags it and

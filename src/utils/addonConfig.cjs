@@ -62,6 +62,9 @@ const SOURCE_TAGS = {
   'cinewave':       ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Subtitles', 'Anime'],
   // Task 614: vivarium.st — signed multi-provider aggregator, 4K HDR + dubs.
   'vivarium':       ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Subtitles', 'Dub', 'Anime', 'Fast'],
+  // Task 616: kadar.lol / anigato.lol — the owner-named new source (anigato
+  // watch engine, Referer-gated masters, up to 22 sub languages, sub + dub).
+  'kadar':          ['HLS', '1080p', 'Series', 'Subtitles', 'Dub', 'Anime', 'Fast'],
   'vidfast':        ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Fast'],
   // Task 178: movix.cash — French multi-host aggregator (uqload HLS wave 1)
   'movix':          ['HLS', '1080p', 'Mainstream', 'Series', 'Fast'],

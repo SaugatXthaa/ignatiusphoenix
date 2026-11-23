@@ -21,6 +21,13 @@
   }
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  // Task 616 bug-hunt fix ⑥ (regex twin): the EMBED law — the embedded regex
+  // page (configure Stream Badge tab iframe) must not persist state before an
+  // explicit save (the parent stages it through the same parent-staged law as
+  // the badges page). Standalone /chip/regex.html keeps its localStorage
+  // continuity. The in-memory state keeps working either way.
+  var EMBED = false;
+  try { EMBED = window.parent && window.parent !== window; } catch (e) { EMBED = false; }
   function esc(s) { return s.replace(/[.*+?^${}()|[\]\\\/-]/g, '\\$&'); }
 
   /* ------------------------------------------------------------- catalog */
@@ -47,7 +54,7 @@
   function blank(name) { return { name: name, sel: {}, avsel: {}, avoid: [], words: '', mode: 'any', avwords: '', raw: null }; }
   var state = { profiles: [blank('A')], active: 0, src: 'fmt', custom: '', order: [], playable: {}, preset: '' };
   function P() { return state.profiles[state.active]; }
-  function save() { lsSet('chip:rx', JSON.stringify({ profiles: state.profiles, active: state.active, src: state.src, custom: state.custom, tab: state.tab, preset: state.preset || '' })); }
+  function save() { if (EMBED) return; lsSet('chip:rx', JSON.stringify({ profiles: state.profiles, active: state.active, src: state.src, custom: state.custom, tab: state.tab, preset: state.preset || '' })); }
   function sane(profiles) {
     return Array.isArray(profiles) && profiles.length && profiles.length <= 3 && profiles.every(function (p) { return p && typeof p === 'object' && p.sel && typeof p.sel === 'object'; });
   }

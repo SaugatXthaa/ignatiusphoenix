@@ -42,7 +42,7 @@ function t(name, ok, got) {
   // source (owner order, verified dead — filmu API 301s to vidly.pro).
   // Task 598 re-pin 32→31: 'nexa' REMOVED from the wave list with the source
   // (owner order; the sealed plane + vendored runtime deleted).
-  t('wave-0 roster: 32 members (Task 614 vivarium tail append)', ids.length === 32, ids.length);
+  t('wave-0 roster: 33 members (Task 616 kadar tail append after the Task-614 vivarium one — registry-last starvation class, front-slotted WAVE0_FRONT_IDS + wave-0 membership; no existing position shifts)', ids.length === 33, ids.length);
   // Task 410: movieshuntv2 REVIVED into the measured 4K group (position 16).
   t('wave-0: movieshuntv2 revived', ids.includes('movieshuntv2'), ids.join(','));
   // Task 497 re-pin: atlantic PROMOTED to the first-6 start batch (queueMs
@@ -216,7 +216,7 @@ try {
     // API, the same hls.lol backend family as atlantic: Dizipal + the anime
     // trio + the shared 4K lanes surfaced under the Vidora name via the
     // atlantic shared-resolution memo).
-    t('health: 80 sources (Task 614 vivarium addition)', (health.sources || []).length === 80, (health.sources || []).length);
+    t('health: 81 sources (Task 616 kadar addition after vivarium)', (health.sources || []).length === 81, (health.sources || []).length);
     t('health: vidora in boot roster (Task 605)', (health.sources || []).includes('vidora'), 'roster');
     t('health: vidbolt in boot roster (Task 596)', (health.sources || []).includes('vidbolt'), 'roster');
     t('health: movies4u in boot roster (Task 595)', (health.sources || []).includes('movies4u'), 'roster');
@@ -233,7 +233,7 @@ try {
     // Task 595 re-pin 80→81: 'movies4u' ADDED (movies4u.gp dual-audio download site).
     // Task 596 re-pin 81→82: 'vidbolt' ADDED (vidbolt.xyz multi-server HLS).
     // Task 605/606 re-pin 78→79: 'vidora' ADDED (vidora.ac).
-    t('/sources.json: 80 rows (Task 614 vivarium addition)', arr.length === 80, arr.length);
+    t('/sources.json: 81 rows (Task 616 kadar addition after vivarium)', arr.length === 81, arr.length);
     const vrow = arr.find((s) => s.id === 'vidora');
     t('/sources.json: vidora row present (Task 605)', !!vrow, 'row');
     t('/sources.json: vidora carries the Anime tag (Task 605)', vrow && (vrow.tags || []).includes('Anime'), JSON.stringify(vrow?.tags));

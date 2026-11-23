@@ -52,15 +52,15 @@ ok('late early-ship gate still race-relative (elapsed)',
 ok('wave-0 protection untouched on the early-ship gate',
   resolverSrc.includes('wave0Settled >= wave0Ids.size'));
 
-// ─── 3. concurrency: 6 everywhere by default, env hatch intact ───
-ok('in-budget concurrency default is 6 (was 15)',
-  resolverSrc.includes("parseInt(process.env.STREAM_MAX_CONCURRENT_SOURCES, 10) || 6)"));
+// ─── 3. concurrency: 10 everywhere by default (Task 616 A/B measured), env hatch intact ───
+ok('in-budget concurrency default is 10 (Task 616: 27→53 started, 21→35 productive measured)',
+  resolverSrc.includes("parseInt(process.env.STREAM_MAX_CONCURRENT_SOURCES, 10) || 10)"));
 ok('old short-budget ternary removed (no 15 fallback)',
   !resolverSrc.includes('shortConfigBudget ? 6 : 15'));
 ok('stale shortConfigBudget variable gone',
   !resolverSrc.includes('const shortConfigBudget'));
 ok('env escape hatch still parsed with Math.max floor',
-  /const MAX_CONCURRENT_SOURCES = Math\.max\(1,\s*\n\s*parseInt\(process\.env\.STREAM_MAX_CONCURRENT_SOURCES, 10\) \|\| 6\)/.test(resolverSrc));
+  /const MAX_CONCURRENT_SOURCES = Math\.max\(1,\s*\n\s*parseInt\(process\.env\.STREAM_MAX_CONCURRENT_SOURCES, 10\) \|\| 10\)/.test(resolverSrc));
 
 // ─── 4. Task 390 pins must keep holding (reserve scaling, armed floor) ───
 ok('reserve still scales with the budget (Task 391 contract)',
@@ -89,11 +89,13 @@ ok('sweepUnbind exists and never releases',
 ok('acquisition still env-bounded (Task 321 queue shape intact)',
   resolverSrc.includes('const sweepErr = await acquireSweepSlot();') && resolverSrc.includes('if (sweepErr) throw sweepErr;'));
 
-// ─── 5. config UI: modulepreload graph for instant boot ───
+// ─── 5. config UI: modulepreload graph for instant boot (Task 616 re-pin:
+// the hints are built via the i===1 ternary since Task 587 added boot-eyes;
+// the jsV buster is hex (toString(16)) since the buster law unified)
 ok('sendConfigureHtml injects modulepreload hints',
-  indexSrc.includes('rel="modulepreload"'));
+  indexSrc.includes("'preload\" as=\"script' : 'modulepreload'"));
 ok('preload URL reuses the SAME jsV buster as the script rewrite (dedupe)',
-  indexSrc.includes('const jsUrl = `/public/configure.js?v=${jsV || Date.now().toString(36)}`'));
+  indexSrc.includes('const jsUrl = `/public/configure.js?v=${jsV || Date.now().toString(16)}`'));
 ok('preload list covers the full react graph (react-dom + scheduler)',
   indexSrc.includes("'/public/vendor/react-dom.mjs'") && indexSrc.includes("'/public/vendor/scheduler.mjs'"));
 ok('preload list covers subWipeGuard.js',
@@ -129,10 +131,10 @@ ok('deep reserve floor: min(12000, budget/3) (Task 440)',
   resolverSrc.includes('const task439ReserveFloor = Math.min(12000, Math.ceil(CLIENT_BUDGET_MS / 3));'));
 ok('reserve picks max(budgetAware, task439 floor); env hatch still first',
   /parseInt\(process\.env\.STREAM_HARD_SHIP_RESERVE_MS, 10\) \|\| Math\.max\(budgetAwareReserveMs, task439ReserveFloor\)/.test(resolverSrc));
-ok('tail back-off: endgame (1) → racing (3) → idle (8) ladder intact',
+ok('tail back-off: endgame (1) → racing (4) → idle (8) ladder intact (Task 616: racing 3→4 with the race cap at 10)',
   resolverSrc.includes('Math.min(racesInEndgame > 0 ? TAIL_CAP_ENDGAME : (sweepActive > 0 ? TAIL_CAP_WHILE_RACING : BACKGROUND_MAX_CONCURRENT), MAX_CONCURRENT_SOURCES)'));
 ok('tail back-off env hatch present',
-  resolverSrc.includes("parseInt(process.env.STREAM_TAIL_CAP_WHILE_RACING, 10) || 3"));
+  resolverSrc.includes("parseInt(process.env.STREAM_TAIL_CAP_WHILE_RACING, 10) || 4"));
 ok('idle tail keeps the full convergence cap (8)',
   resolverSrc.includes('const BACKGROUND_MAX_CONCURRENT = Math.max(1, parseInt(process.env.STREAM_BACKGROUND_MAX_CONCURRENT, 10) || 8);'));
 

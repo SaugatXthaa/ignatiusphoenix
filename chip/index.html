@@ -2,7 +2,8 @@
 <html lang="en" data-v="59">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<!-- Task 616 bug-hunt fix ③: maximum-scale=1 is the iOS kill-switch for the input-focus auto-zoom (the FR pages carried it since Task 608; the chip shell was missed — search/rename/title fields zoom-jumped while typing on phones). -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>Stream Badge · Fusion badges for Nuvio</title>
 <meta name="description" content="A minimal browser editor for Nuvio Fusion stream badge packs. Pick badges, change colors, export JSON.">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">

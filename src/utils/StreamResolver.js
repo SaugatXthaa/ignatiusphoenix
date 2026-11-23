@@ -147,6 +147,37 @@ function sweepOnChainSettled() {
   for (const checker of [...sweepSettleCheckers]) checker();
 }
 
+// ─── Task 616: MEASURED DURATION MEMORY (queue-ordering signal) ────────────
+// The 2026-11-23 cold-title telemetry (production, Obsession tmdb:1339713)
+// showed the R1 starvation mechanics precisely: only 17 of 80 sources even
+// STARTED inside the 40s budget because 6 slots drained wave-0 by array
+// position while CHEAP sources (vivarium 0.6s, movieblast 0.7s, vidlink2
+// 2.7s, antarctica 2.9s) queued 10-20s behind 15-20s chains. Within every
+// tier ≥ 100 the queue now orders by the ROLLING EMA of each source's most
+// recent measured chain duration (cheapest first) so freed slots go to
+// sources that actually finish inside the budget; heavy scrapers keep their
+// tier order and land via the background tail / next refresh exactly as
+// before. Wave-0 / front-slot / promoted tiers are UNTOUCHED (the Task-70
+// gate, the Task-615 front slots and every task408 idx() pin stay
+// byte-identical — they order by the SAME comparator, just without the
+// duration tiebreak; callers without durations keep the legacy order).
+// In-memory only, per process, no persistence, no hardcoding: a fresh boot
+// falls back to the exact legacy order until sources have been measured.
+const recentSourceDurationMs = new Map(); // sourceId → EMA ms
+const DURATION_EMA_ALPHA = 0.3;
+const DURATION_EMA_CAP_MS = 120_000;
+export function noteSourceDuration(sourceId, durationMs) {
+  if (!sourceId || !Number.isFinite(durationMs) || durationMs <= 0) return;
+  const prev = recentSourceDurationMs.get(sourceId);
+  const next = prev == null
+    ? Math.min(durationMs, DURATION_EMA_CAP_MS)
+    : Math.min(prev + DURATION_EMA_ALPHA * (Math.min(durationMs, DURATION_EMA_CAP_MS) - prev), DURATION_EMA_CAP_MS);
+  recentSourceDurationMs.set(sourceId, next);
+}
+export function recentDurationsSnapshot() {
+  return new Map(recentSourceDurationMs);
+}
+
 // Task 266: official subtitle provider engine (subsource / SubDL / wyzie /
 // Jimaku / OpenSubtitles REST v1 — each gated by its user-pasted API key).
 // Replaces the retired scraper layers (siteSubtitles.cjs granite/natsuki/
@@ -1741,6 +1772,12 @@ const WAVE1_SOURCE_ORDER = [
   // while the solo probe delivered). Same measured starved-tier class the
   // Task-120 anisnatch entry documents; wave-0 starts it at t≈0-6s.
   'vivarium',
+  // Task 616: kadar — the owner-named new source (anigato.lol engine),
+  // appended at the TAIL (no existing position shifts): registry slot 81/81
+  // would start it ~t≈35s+ under the 6-slot semaphore — the exact measured
+  // starvation class the vivarium entry above documents. Wave-0 membership
+  // + the WAVE0_FRONT_IDS front slot start it on the first freed slot.
+  'kadar',
 ];
 // Task 497 — ALWAYS-LIVE sources: excluded from the Task-225 persistent DB
 // pre-resolve hydration AND from its write-through, so their merged-round
@@ -1779,6 +1816,11 @@ const ALWAYS_LIVE_SOURCE_IDS = new Set(['atlantic']);
 // requires waveOf >= 100, so a front-slot source can never be double-promoted.
 const WAVE0_FRONT_IDS = new Set([
   'vivarium',      // Task 615 — tail slot measured never-starting (above)
+  'kadar',         // Task 616 — registry-last position (81st of 81): the same
+                   // measured starvation class (the 6-slot semaphore drains
+                   // wave-0 by ARRAY POSITION; a tail slot starts past every
+                   // ship line). Front slot = the first freed slot (~1-4s) →
+                   // settle ~2-5s (two watch legs + bounded master reads).
 ]);
 const WAVE2_SOURCE_IDS = new Set([
   // measured 8-16s solo — partial cold landing, rest cached in background
@@ -1944,7 +1986,7 @@ const waveOf = (sourceId, requestType, animeOnMovies = false) => {
 // behavior for existing callers, incl. the Cache-Keeper's 2-arg call). The
 // resolver passes the TMDB verdict for movie rounds; true schedules the
 // anime-only sources on a movie (animo/anikage at wave 50, the rest at 100).
-export function orderSourcesForRequest(sources, requestType, includeAnimeMovies = false, productiveIds = null) {
+export function orderSourcesForRequest(sources, requestType, includeAnimeMovies = false, productiveIds = null, recentDurations = null) {
   const mode = animeOnMoviesMode();
   const animeOnMovies = mode === 'always' || (mode === 'verdict' && includeAnimeMovies === true);
   const isScheduled = (source, type) =>
@@ -2001,10 +2043,24 @@ export function orderSourcesForRequest(sources, requestType, includeAnimeMovies 
     }
   }
   const boosted = (sourceId) => !!(boostedFront && boostedFront.has(sourceId));
-  return [...sources].sort(
-    (a, b) => (boosted(a.id) ? -1 : waveOf(a.id, requestType))
-            - (boosted(b.id) ? -1 : waveOf(b.id, requestType))
-  ).filter(s => isScheduled(s, requestType));
+  // Task 616: within-tier duration ordering (tiers ≥ 100 only — the
+  // wave-0/front/promoted tiers keep their measured, pinned order). Sources
+  // without a measurement sort after measured ones of their tier but keep
+  // their relative array order (stable sort), so a fresh boot is byte-identical
+  // to the legacy queue and the EMA cannot invent data it never observed.
+  return [...sources].sort((a, b) => {
+    const ta = boosted(a.id) ? -1 : waveOf(a.id, requestType);
+    const tb = boosted(b.id) ? -1 : waveOf(b.id, requestType);
+    if (ta !== tb) return ta - tb;
+    if (recentDurations && ta >= 100) {
+      const da = recentDurations.get(a.id);
+      const db = recentDurations.get(b.id);
+      if (da != null && db != null && da !== db) return da - db;
+      if (da != null && db == null) return -1;
+      if (da == null && db != null) return 1;
+    }
+    return 0;
+  }).filter(s => isScheduled(s, requestType));
 }
 
 export class StreamResolver {
@@ -2398,16 +2454,21 @@ export class StreamResolver {
     // outstanding at ship — and the HTTP wall landed at 50.6-76.8s against
     // 40-45s budgets. This mirrors Task 134's own sandbox finding ("fifteen
     // concurrent chains starved the timer for ~24s") which until now only
-    // applied to ≤10s budgets. The default drops to 6 for EVERY budget: the
-    // loop stays responsive (ship gates + request dispatch + response
-    // serialization all fire on time), wave-0 deliverers are scheduled FIRST
-    // and complete inside their per-source timeouts, and the remainder drains
-    // into the background tail whose results PERSIST cross-instance via the
-    // Task 225 Turso card cache (the original Task 56 multi-instance rationale
-    // for 15 predates that tier). STREAM_MAX_CONCURRENT_SOURCES still wins as
-    // the ops escape hatch.
+    // applied to ≤10s budgets.
+    //
+    // Task 616 (MEASURED, 2026-11-23): the owner's "all sources on the 1st and
+    // 2nd fresh" order against the measured R1 starvation (only 17 of 80
+    // sources STARTED, 7 productive, 63 queued behind the 6-slot semaphore).
+    // Sandbox A/B on the same cold title (fresh process per arm, 40s budget):
+    //   6-way:  wall 30.1s · 109 streams · 27 started · 21 productive
+    //   10-way: wall 28.9s · 194 streams · 53 started · 35 productive
+    // — near-double source coverage with MORE cards and a FASTER wall. The
+    // Task-225 24-way regression measured chain-latency collapse; 10 stays
+    // far below it and the Task-440 endgame quiet zone + the Task-439c tail
+    // caps (now 4 while racing) protect the ship-gate timers the Task-439
+    // reduction exists for. The env hatch keeps ops fallback.
     const MAX_CONCURRENT_SOURCES = Math.max(1,
-      parseInt(process.env.STREAM_MAX_CONCURRENT_SOURCES, 10) || 6);
+      parseInt(process.env.STREAM_MAX_CONCURRENT_SOURCES, 10) || 10);
 
     // ─── THREE-WAVE SCHEDULING (Task 43 — data-driven, production-measured) ───
     // Task 74: the wave tables + ordering logic live at MODULE scope as the
@@ -2488,7 +2549,7 @@ export class StreamResolver {
       }
       if (dbWriteBuffer.size >= 80) flushDbWrites();
     };
-    const sortedSources = orderSourcesForRequest(sources, type, includeAnimeMovies, productive);
+    const sortedSources = orderSourcesForRequest(sources, type, includeAnimeMovies, productive, recentSourceDurationMs);
     // Task 225 — PRE-RESOLVE: land the hydrated cards NOW (before any
     // scheduling), bounded so a stalled DB never delays the race. Sources
     // with fresh cards are excluded from the race entirely — they need no
@@ -2676,8 +2737,11 @@ export class StreamResolver {
     // latched. In-flight chains are never cancelled (node cannot cancel
     // promises); only NEW tail starts are held back, and the moment the race
     // ships (or all-settles) the counter drops and the tail resumes its full
-    // cap. Pre-ship in-budget chains are untouched (cap 6).
-    const TAIL_CAP_WHILE_RACING = Math.max(1, parseInt(process.env.STREAM_TAIL_CAP_WHILE_RACING, 10) || 3);
+    // cap. Pre-ship in-budget chains are untouched (cap 10 since Task 616).
+        // Task 616 re-aim: with the race cap at 10 the draining tail beside a
+        // race keeps a proportional share (was 3 of 6). The endgame quiet zone
+        // below is untouched — the ship-gate lateness class stays protected.
+    const TAIL_CAP_WHILE_RACING = Math.max(1, parseInt(process.env.STREAM_TAIL_CAP_WHILE_RACING, 10) || 4);
     const TAIL_CAP_ENDGAME = Math.max(1, parseInt(process.env.STREAM_TAIL_CAP_ENDGAME, 10) || 1);
     const TAIL_ENDGAME_QUIET_MS = Math.max(0, parseInt(process.env.STREAM_TAIL_ENDGAME_QUIET_MS, 10) || 8000);
     const effectiveCap = () => (budgetExpired
@@ -2786,6 +2850,9 @@ export class StreamResolver {
           durationMs: duration,
           queueMs: queueTime,
         });
+        // Task 616: feed the rolling duration EMA (queue-ordering signal —
+        // every completion, cached or live, is a real latency observation).
+        noteSourceDuration(source.id, duration);
         // Task 90: passive telemetry for /status — captures late-settling
         // background sources too (unlike the _lastSourceTimings stash, which
         // is only read after the client response ships).

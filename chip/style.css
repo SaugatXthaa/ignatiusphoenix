@@ -720,3 +720,10 @@ html[data-look] .xed .xed-x,html[data-look] .xed .xed-btn,html[data-look] .xed .
 .xed-striprow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .xed-striprow .xed-preview{flex:none}
 .xed-striprow .xed-stat{margin:0;flex:1;min-width:200px}
+
+/* Task 616 bug-hunt fix ③ (chip twin of the FR 16px rule): iOS auto-zooms any
+   focused field under 16px on coarse pointers — the shell's 14px body / 12px
+   inputs re-triggered the typing zoom the FR pages already killed. */
+@media (pointer: coarse) {
+  input, select, textarea { font-size: 16px !important; }
+}
