@@ -878,6 +878,10 @@ async function resolveTheia(tmdbId, type, season, episode, fetcher, ctx) {
 // Fail-open everywhere: any mismatch/block → no animegg cards, TV lanes
 // unaffected. 24h per-tmdb cache.
 const ANILIST_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+// Task 616b: a null mapping is a TRANSIENT verdict (search throttle/timeout),
+// not a title-owned fact — re-search after 5 minutes instead of pinning null
+// for the positive-TTL's 24h (the kadar/animegg silent-skip class).
+const ANILIST_NEG_TTL_MS = 5 * 60 * 1000;
 const anilistCache = new Map(); // tmdbKey -> { media, at } — media null = known-no-match (negative cache)
 function normTitle(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -926,7 +930,16 @@ async function anilistSearchAnime(title, fetcher, ctx) {
 async function resolveAnilistForTmdb(id, type, season, preloaded, fetcher, ctx) {
   const key = `${id}:${type}:${season || 0}`;
   const hit = anilistCache.get(key);
-  if (hit && Date.now() - hit.at < ANILIST_CACHE_TTL_MS) return hit.media;
+  // Task 616b: a NULL verdict is NOT the same class of fact as a positive one.
+  // The original law cached null for the SAME 24h TTL — so one transient
+  // AniList throttle/timeout (search → []) pinned the mapping to null for a
+  // full DAY and the consumers (animegg, kadar) silently skipped the title on
+  // every resolve with zero logs (kadar's post-deploy probe measured exactly
+  // that: count 0 durationMs 0, no console lines — the cache-hit path returns
+  // before any log face). Positive mappings keep the 24h TTL (title-owned
+  // fact); a null verdict now expires after ANILIST_NEG_TTL_MS so the next
+  // resolve re-runs the search once the transient window passes.
+  if (hit && Date.now() - hit.at < (hit.neg ? ANILIST_NEG_TTL_MS : ANILIST_CACHE_TTL_MS)) return hit.media;
   const title = String(preloaded?.title || '').trim();
   let media = null;
   try {
@@ -940,7 +953,7 @@ async function resolveAnilistForTmdb(id, type, season, preloaded, fetcher, ctx) 
     console.log(`[Atlantic] anilist search failed (${e?.message || e}) — animegg skipped`);
     media = null;
   }
-  anilistCache.set(key, { media, at: Date.now() });
+  anilistCache.set(key, { media, at: Date.now(), neg: !media });
   return media;
 }
 
