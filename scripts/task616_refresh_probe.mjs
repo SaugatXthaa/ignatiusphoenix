@@ -10,7 +10,13 @@ function summarize(json) {
   const streams = json.streams || [];
   const bySrc = {};
   for (const s of streams) {
-    const label = (s.meta && (s.meta.sourceLabel || s.meta.sourceId)) || 'unknown';
+    const m = s.meta || {};
+    let label = m.sourceLabel || m.sourceId || '';
+    if (!label) {
+      const t = String(s.title || '');
+      const mm = /\u{1F6F0}\uFE0F?\s*Source ([^\n]+)/u.exec(t) || /Source ([A-Za-z0-9]+)/.exec(t);
+      label = mm ? mm[1].trim() : (t.split('\n')[0] || 'unknown').slice(0, 14);
+    }
     bySrc[label] = (bySrc[label] || 0) + 1;
   }
   const entries = Object.entries(bySrc).sort((a, b) => b[1] - a[1]);

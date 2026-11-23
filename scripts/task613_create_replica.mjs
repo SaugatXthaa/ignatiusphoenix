@@ -45,7 +45,7 @@ if (!res.ok || !body.uuid) {
   console.error('CREATE FAILED:', JSON.stringify(body).slice(0, 400));
   process.exit(1);
 }
-creds = { uuid: body.uuid, encryptedPassword: body.encryptedPassword, createdAt: new Date().toISOString() };
+creds = { uuid: body.uuid, encryptedPassword: body.encryptedPassword, password, createdAt: new Date().toISOString() };
 writeFileSync(CREDS_PATH, JSON.stringify(creds, null, 2), { mode: 0o600 });
 chmodSync(CREDS_PATH, 0o600);
 console.log(`CREATED account uuid=${creds.uuid} (credentials saved 0600, not echoed)`);

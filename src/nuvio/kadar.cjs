@@ -204,7 +204,12 @@ async function getStreams(anilistId, episode, { dub = true } = {}) {
       rows.push(r);
     }
   });
-  if (!rows.length) return [];
+  // Task 616: a zero round must explain itself (the Task-574 census posture —
+  // same law the vivarium adapter carries).
+  if (!rows.length) {
+    console.log(`[kadar] watch zero for anilist ${id} E${ep} (audios=${audios.join(',')} — both legs answered nothing: upstream empty/rate-limited)`);
+    return [];
+  }
 
   // Validate every master in parallel (bounded) — blob servers drop here.
   const verdicts = await Promise.all(rows.map((r) => validateMaster(r.url)));
