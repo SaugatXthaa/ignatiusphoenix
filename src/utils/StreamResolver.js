@@ -1733,6 +1733,14 @@ const WAVE1_SOURCE_ORDER = [
   // measured zero in every merged round on prod (debug/source isolated 19
   // cards @2s vs merged 0 — pure scheduling starvation).
   // (multishows wave-2 entry REMOVED Task 264 — source removed: Livewire/relay collapse.)
+  // Task 614: vivarium — measured-fast signed aggregator appended at the TAIL
+  // (no existing position shifts): solo prod probe 12 cards @3.8s (TT0371746),
+  // local merged rounds 12 cards in rounds 1-2, but the default medium tier
+  // (100, registry slot ~40) started it at t≈25-40s under Render contention —
+  // past every ship line in the owner's 5-refresh production test (5×0 cards
+  // while the solo probe delivered). Same measured starved-tier class the
+  // Task-120 anisnatch entry documents; wave-0 starts it at t≈0-6s.
+  'vivarium',
 ];
 // Task 497 — ALWAYS-LIVE sources: excluded from the Task-225 persistent DB
 // pre-resolve hydration AND from its write-through, so their merged-round

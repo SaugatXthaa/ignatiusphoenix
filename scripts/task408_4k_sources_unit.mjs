@@ -42,7 +42,7 @@ function t(name, ok, got) {
   // source (owner order, verified dead — filmu API 301s to vidly.pro).
   // Task 598 re-pin 32→31: 'nexa' REMOVED from the wave list with the source
   // (owner order; the sealed plane + vendored runtime deleted).
-  t('wave-0 roster: 31 members (Task 598 nexa removal wave)', ids.length === 31, ids.length);
+  t('wave-0 roster: 32 members (Task 614 vivarium tail append)', ids.length === 32, ids.length);
   // Task 410: movieshuntv2 REVIVED into the measured 4K group (position 16).
   t('wave-0: movieshuntv2 revived', ids.includes('movieshuntv2'), ids.join(','));
   // Task 497 re-pin: atlantic PROMOTED to the first-6 start batch (queueMs
