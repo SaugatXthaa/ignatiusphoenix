@@ -89,6 +89,7 @@ const DUB_SEED_LANG_2 = 'de';
 // not a UI option; the source checkbox stays the on/off switch (registry law).
 const DUB_ROSTER = ['hi', 'ta', 'de', 'es', 'fr', 'pt', 'ja', 'ko', 'zh', 'ar', 'bn', 'te', 'kn', 'tr', 'ru', 'pl', 'nl', 'it'];
 const DUB_MAX_EXTRA_LEGS = Math.max(0, envInt(process.env.VIVARIUM_DUB_EXTRA_LEGS, 5));
+const DUB_COMPLETION_WAIT_MS = Math.max(1500, envInt(process.env.VIVARIUM_DUB_COMPLETION_WAIT_MS, 2500));
 
 const LANG_NAMES = {
   en: 'English', hi: 'Hindi', bn: 'Bengali', ta: 'Tamil', te: 'Telugu',
@@ -483,6 +484,20 @@ async function resolveCandidates(tmdbId, mediaType, season, episode) {
     merged.push(c);
   }
 
+  // Task 616 (post-deploy verification, 2026-11-23 ~20:0xZ): the upstream
+  // THROTTLES burst callers — the deploy-verification 5-round Obsession
+  // sweep + solo probes measured the merged rounds answering ok:false/empty
+  // on EVERY leg while solo probes (spaced) delivered. Signed ES calls are
+  // the rate budget: when the BASE leg returned zero candidates the title
+  // resolve skips the 2 seed legs' remaining value AND the completion fan —
+  // an honest zero ships immediately (the Task-360 doctrine: empties are
+  // never cached; the next refresh re-dials) and the upstream's throttle
+  // window gets no extra calls to recover from.
+  if (baseCands.length === 0) {
+    console.log(`[vivarium] base leg zero for ${tmdbId} ${mediaType}${isTv ? ` S${season}E${episode}` : ''} — verdict: ${_lastLegVerdict}; seed/completion legs SKIPPED (rate-budget law)`);
+    return [];
+  }
+
   // ── Task 616 ROSTER COMPLETION (owner: "Yes want the dub-languages roster
   // (hi/ta/de/es/fr/pt) expanded") — the seed legs widen PROVIDER coverage
   // (measured above), but some titles still answer a PARTIAL language roster.
@@ -506,7 +521,12 @@ async function resolveCandidates(tmdbId, mediaType, season, episode) {
   if (missing.length) {
     const extra = await Promise.all(missing.map(async (lang) => {
       const n = await nextNonce();
-      return readSseCandidates(baseQuery + '&dubs=1&al=' + encodeURIComponent(lang), n, DUB_WAIT_MS)
+      // completion legs ride a SHORTER wait than the seeds: a dub lane exists
+      // → it lands in the first source wave (0.8-1.7s measured); an absent
+      // dub only burns the quiet-cut anyway. 2.5s keeps a 5-leg completion
+      // from stacking 30s of dead wait onto the resolve (Frieren solo
+      // measured 23.7s with the 6s seed wait on every completion leg).
+      return readSseCandidates(baseQuery + '&dubs=1&al=' + encodeURIComponent(lang), n, DUB_COMPLETION_WAIT_MS)
         .then((cs) => cs.filter((c) => c.dub && c.lang === lang))
         .catch(() => []);
     }));
@@ -534,6 +554,7 @@ module.exports = {
   DUB_SEED_LANG_2,
   DUB_ROSTER,
   DUB_MAX_EXTRA_LEGS,
+  DUB_COMPLETION_WAIT_MS,
   fetchNonces,
   signRequest,
   hmacSha256Hex,
