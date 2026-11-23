@@ -96,7 +96,7 @@ export class HDHub4uV2 extends Source {
 
     // Real values only — unknown fields stay out of the title so enrichMeta
     // can't adopt fabricated specs as truth (Task 39).
-    const enrichedStreams = streams.map(s => {
+    let enrichedStreams = streams.map(s => {
       const height = parseHeight(s.quality);
       const isHls = s.mime === 'application/vnd.apple.mpegurl' || (s.url || '').includes('.m3u8');
       const isGDrive = (s.url || '').includes('googleusercontent.com');
@@ -133,6 +133,43 @@ export class HDHub4uV2 extends Source {
         _isHls: isHls,
       };
     });
+
+    // Task 617 — bounded per-resolve master validation for the "Watch Online"
+    // hls2 masters (acek-cdn/dramiyos-cdn). Measured live on this cycle: those
+    // hosts now 403 EVERY egress — sandbox direct AND the Render /proxy chain
+    // (fresh signed masters, with/without Referer, Android UA, Range, Origin:
+    // all 403) — the Task-41 "/proxy 200" measurement is stale, the upstream
+    // hardened its IP gate. An unvalidated card ships a /proxy-wrapped 403 →
+    // the player spins "loading" forever (the owner's stuck-loading report).
+    // Same doctrine as the Task-143 kadar law: ONE bounded read per master at
+    // resolve time; a non-#EXTM3U answer drops the card honestly while the
+    // playable archive/direct finals keep shipping. Bounded: 2.5s per probe,
+    // 3s hard race cap, ≤6 probes, one parallel batch.
+    const hlsCandidates = enrichedStreams.filter(s => s._isHls && !(s.url || '').includes('googleusercontent.com'));
+    if (hlsCandidates.length > 0) {
+      const probeMaster = async (s) => {
+        try {
+          const txt = await Promise.race([
+            this.fetcher.text(ctx, new URL(s.url), {
+              headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Referer: 'https://hdstream4u.com/' },
+              timeout: 2500,
+            }),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('probe deadline')), 3000)),
+          ]);
+          return typeof txt === 'string' && txt.trim().startsWith('#EXTM3U');
+        } catch { return false; }
+      };
+      const batch = hlsCandidates.slice(0, 6);
+      const verdicts = await Promise.all(batch.map(probeMaster));
+      const aliveUrls = new Set(batch.filter((_, i) => verdicts[i]).map(s => s.url));
+      const dead = batch.length - aliveUrls.size;
+      if (dead > 0) {
+        enrichedStreams = enrichedStreams.filter(s => !s._isHls
+          || (s.url || '').includes('googleusercontent.com')
+          || aliveUrls.has(s.url));
+        console.log(`[hdhub4u-v2] master validation: ${dead}/${batch.length} hls2 masters dead (403 class) — dropped honestly, ${enrichedStreams.length} cards remain`);
+      }
+    }
 
     const results = buildStreamResults({
       streams: enrichedStreams,

@@ -261,3 +261,57 @@ export const getRuntimeMinutes = async (fetcher, ctx, { tmdbId, season = null, e
   if (minutes == null) throw new NotFoundError(`runtime: none for ${key}`);
   return minutes;
 };
+
+// ---------------------------------------------------------------------------
+// Task 617 — CONTENT YEAR for the {stream.year} formatter token (owner:
+// "make it return year in formats as well for movies series and anime series,
+// as per my formatter it has year also but our formatter is not showing year
+// in production … doraemon 2005 season 1 episode 1, its not showing the
+// year"). enrichMeta stamps meta.year ONLY from the parsed release name, so
+// a card whose filename carries no year ("Doraemon S01E01 Hindi 1080p",
+// HDHub4u/peckle/… episode files) shipped with NO {stream.year} while the
+// same card in the app UI shows "2005" (the content's own year). This helper
+// fetches the CONTENT year from TMDB — movie release_date year; TV show
+// first_air_date year (the same year the catalog row and the app's detail
+// page display, e.g. "Doraemon (2005)") — and caches 24h (years never
+// change). Same dedup/negative-cache discipline as getRuntimeMinutes: null
+// is cached too, the caller fills ONLY cards whose meta.year is still absent
+// (fill-only — a filename-parsed year always wins; nothing overridden, and
+// the adapter's stripTrailingAgreeingYear Task-460 law then applies to the
+// filled year exactly like a parsed one). Data-driven, zero hardcoding.
+// ---------------------------------------------------------------------------
+const YEAR_TTL = 24 * 60 * 60 * 1000;
+const yearCache = new Map();     // `${type}:${id}` → { value, ts }
+const inflightYear = new Map();  // same key → Promise<string|null>
+
+export const getContentYear = async (fetcher, ctx, { tmdbId, type } = {}) => {
+  if (!tmdbId || !tmdbId.id || !/^\d+$/.test(String(tmdbId.id))) throw new NotFoundError('year: no numeric tmdb id');
+  const kind = type === 'series' ? 'tv' : 'movie';
+  const key = `${kind}:${tmdbId.id}`;
+  const cached = yearCache.get(key);
+  if (cached && Date.now() - cached.ts < YEAR_TTL) {
+    if (cached.value == null) throw new NotFoundError(`year: none for ${key}`);
+    return cached.value;
+  }
+  let p = inflightYear.get(key);
+  if (!p) {
+    p = (async () => {
+      let year = null;
+      const d = kind === 'tv'
+        ? await tmdbFetch(fetcher, ctx, `/tv/${tmdbId.id}`)
+        : await tmdbFetch(fetcher, ctx, `/movie/${tmdbId.id}`);
+      const iso = kind === 'tv' ? d?.first_air_date : d?.release_date;
+      const m = typeof iso === 'string' ? iso.match(/(\d{4})/) : null;
+      if (m) year = m[1];
+      mapSetCapped(yearCache, key, { value: year, ts: Date.now() });
+      return year;
+    })();
+    const tracked = p.finally(() => inflightYear.delete(key));
+    tracked.catch(() => {}); // cleanup chain must NEVER become an unhandled rejection (Node 24 kills the process)
+    inflightYear.set(key, tracked);
+    p = tracked;
+  }
+  const year = await p;
+  if (year == null) throw new NotFoundError(`year: none for ${key}`);
+  return year;
+};

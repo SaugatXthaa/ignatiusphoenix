@@ -3,9 +3,11 @@
 # Task-426 roster extension: +task426_translation_unit. Task 594: +task594_e2e (the
 # FR-editor integration floor). Task 614: +task614_vivarium_unit (the vivarium.st
 # integration vectors). Task 616: +task616_unit (gotaku k-discovery + kadar +
-# registration + keeper persistence + badge-editor fix pins). Array now carries
-# 26 suites.
-# Authoritative battery: 26 suites. Usage:
+# registration + keeper persistence + badge-editor fix pins). Task 617:
+# +task617_unit (content-year fill + peckle wrong-content guards + the AniPm
+# match contract + the hdhub4u TV/master-validation pins). Array now carries
+# 27 suites.
+# Authoritative battery: 27 suites. Usage:
 #   bash scripts/task397_battery.sh              # full run, one server boot
 #   bash scripts/task397_battery.sh <first> <last>  # 1-based chunk (sandbox-safe)
 # task266_e2e_config expects a pre-booted server on :7333 (its documented
@@ -14,7 +16,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 FIRST="${1:-1}"
-LAST="${2:-26}"  # 26 SUITES entries after Task 616 (+task616_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
+LAST="${2:-27}"  # 27 SUITES entries after Task 617 (+task617_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
 LOG=/tmp/task397_battery_c${FIRST}-${LAST}.log
 : > "$LOG"
 
@@ -59,6 +61,7 @@ SUITES=(
   task594_e2e.mjs
   task614_vivarium_unit.mjs
   task616_unit.mjs
+  task617_unit.mjs
 )
 
 PASS=0; FAIL=0; FAILED=""

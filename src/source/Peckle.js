@@ -126,6 +126,51 @@ function matchEpisode(name, wantSeason, wantEpisode) {
   return true;
 }
 
+// Task 617 — content-mismatch guards (measured live: the third-party
+// showbox-mapping proxy answered TMDB 65733 Doraemon (2005) TV → showbox id
+// 28927, which is the MOVIE "Mommys.Little.Princess.2019" — and the old code
+// shipped that share's unfiltered files as "Doraemon S01E01" cards (wrong
+// content AND a bogus filename-parsed year on the owner's formatter). Two
+// guards, both evidence-first, both honest-zero on failure:
+//   ① TV: the SxxExx filter becomes a HARD gate — zero episode-matched files
+//     = honest zero (the old `if (filtered.length > 0)` fell through to the
+//     UNFILTERED share, which is how movie files shipped as episodes).
+//   ② Movies: every file must title-match the requested content (full-title
+//     containment, or token-overlap ≥ 0.6 against the content name for
+//     multi-token titles, or an exact token hit for one-word titles). Files
+//     with no alphabetic tokens at all are unverifiable → dropped for movies
+//     (no episode anchor exists to vouch for them). TV matched files skip
+//     ② — the SxxExx anchor IS their content evidence (real anime packs name
+//     files "S01E01 - Episode Title.mkv" with no show token; a title gate
+//     there would false-drop real content).
+function fileTitleTokens(fileName) {
+  let base = String(fileName || '').replace(/\.[a-z0-9]{2,4}$/i, '');
+  base = base.replace(/[._\s-]+/g, ' ');
+  base = base.replace(
+    /\b(2160p|1080p|720p|480p|360p|4k|hdr10\+?|dolby|vision|hdr|hevc|h265|h\.?265|x265|h\.?264|x264|avc|aac|ac3|eac3|truehd|atmos|dts|ma|ddp?|5\.1|7\.1|2\.0|10bit|web[\s-]?dl|web[\s-]?rip|bluray|bdrip|brrip|remux|hdtv|proper|repack|extended|unrated|remastered|multi|dual|audio|hindi|english|japanese|tamil|telugu|yts|rarbg|s\d{1,2}e\d{1,3}|\d{4})\b/gi,
+    ' '
+  );
+  return base.toLowerCase().split(' ').map((t) => t.trim()).filter((t) => t.length >= 2 && /[a-z]/.test(t));
+}
+
+function contentTitleMatches(fileName, contentTitle) {
+  if (!contentTitle) return true; // nothing to compare — don't block
+  const ct = String(contentTitle).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  if (!ct) return true;
+  const fileRaw = String(fileName || '').toLowerCase().replace(/[._]+/g, ' ');
+  if (fileRaw.includes(ct)) return true;
+  const cs = ct.split(' ').filter(Boolean);
+  const ft = fileTitleTokens(fileName);
+  if (!ft.length) return false; // movies: an unlabelled file is unverifiable — drop
+  const hits = cs.filter((t) => ft.includes(t)).length;
+  if (cs.length === 1) return hits === 1;
+  return hits / cs.length >= 0.6;
+}
+
+// Task 617 — named exports for the unit suite (the guards ARE the contract;
+// task617 pins them against the measured wrong-content vectors).
+export { fileTitleTokens, contentTitleMatches, matchEpisode };
+
 // Fetch JSON from ShowBox proxy
 async function fetchProxy(tmdbId, mediaType, season, episode) {
   let url;
@@ -341,10 +386,31 @@ export class Peckle extends Source {
       targetFiles = allFiles.filter(f => VIDEO_EXT.test(f.file_name || ''));
     }
 
-    // For TV: filter by SxxExx
+    // For TV: filter by SxxExx — Task 617 HARD GATE. Zero episode-matched
+    // files = honest zero; the old `if (filtered.length > 0)` fallback
+    // shipped the UNFILTERED share (the measured wrong-content class: the
+    // Doraemon TV mapping returned a movie share whose files then shipped as
+    // "Doraemon S01E01").
     if (mediaType === 'tv' && tmdbId.season) {
       const filtered = targetFiles.filter(f => matchEpisode(f.file_name, tmdbId.season, tmdbId.episode));
-      if (filtered.length > 0) targetFiles = filtered;
+      if (filtered.length === 0) {
+        console.log(`[peckle] share ${sc.code}: no S${tmdbId.season}E${tmdbId.episode} files — honest zero (wrong-mapping/episode guard)`);
+        return [];
+      }
+      targetFiles = filtered;
+    }
+
+    // Task 617 — movie-class title guard: every file must title-match the
+    // requested content (see contentTitleMatches above). The share's files
+    // carry the mapped entry's own names; a mismatched mapping (the measured
+    // Doraemon → "Mommys.Little.Princess.2019" class) is worse than zero.
+    if (mediaType !== 'tv') {
+      const verified = targetFiles.filter(f => contentTitleMatches(f.file_name, name));
+      if (verified.length === 0) {
+        console.log(`[peckle] share ${sc.code}: no file title-matches "${String(name || '').slice(0, 60)}" — honest zero (wrong-content guard)`);
+        return [];
+      }
+      targetFiles = verified;
     }
 
     // Task 461: a cached share that now lists ZERO video files at both the

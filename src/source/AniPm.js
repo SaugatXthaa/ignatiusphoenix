@@ -37,12 +37,15 @@
 //      120/125/131 full UAs → 200; NO Referer needed). Master + variant +
 //      segment all verified from THIS datacenter egress: 1080p avc1 master
 //      with 8-10 VTT subtitle tracks, real MPEG-TS segments download
-//      (809KB measured). Cards therefore ship the RAW master +
-//      requestHeaders['User-Agent'] → StreamResolver ships DIRECT with
-//      behaviorHints.proxyHeaders — the PLAYER's own IP fetches the whole
-//      HLS tree with a real Chrome UA (Task 49 workers.dev precedent).
-//      NEVER /proxy the master tree (per-player-loop proxying buys nothing
-//      here — the host passes datacenter egress fine with the right UA).
+//      (809KB measured). Task 617: cards now ride /proxy whole-tree
+//      (meta.nuvioForceHls → NuvioExtractor wraps /proxy?forceHls=1, the
+//      proxy sends the passing Chrome UA and rewrites every child) — the
+//      old raw-ship design broke in real players (Stremio cannot send a
+//      custom UA on the master OR the children, so the CF gate 403'd the
+//      first fetch and the player spun "loading" forever). The 307 re-sign
+//      is transparent under /proxy: undici follows the redirect chain
+//      server-side and the rewritten children re-sign the same way the
+//      raw design's players did.
 //      Subtitles: Stremio cannot send UA headers on subtitle fetches →
 //      in-source-proxied via /proxy (its default header set IS the passing
 //      Chrome UA + got-scraping; session subtitle URLs are direct VTT —
@@ -68,6 +71,14 @@ import { Source } from './Source.js';
 import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const SITE_URL = 'https://ani.pm';
+// Task 617 — the owner's named mirror https://anipm.pk/ — verified live
+// 2026-11-24: byte-identical /api/anime responses (same ids, same settlar
+// backend, same embed/media hosts). ani.pm's CF challenges are per-call
+// (the same URL can 403-challenge one request and pass the next from the
+// same egress — measured on the Doraemon resolve where a parallel 3-channel
+// burst lost the sub+subhard legs to challenge pages while dub survived).
+// The failover is per-call across both mirrors with a sticky winner.
+const SITE_URLS = ['https://ani.pm', 'https://anipm.pk'];
 const EMBED_BASE = 'https://embed.settlar.io';
 // Full Chrome UA — the ONLY header class media.settlar.io accepts (measured).
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -122,6 +133,24 @@ async function fetchJson(url, headers = API_HEADERS) {
   }
 }
 
+// Task 617 — mirror failover for ani.pm's own site API. Tries the sticky
+// winner first, then the other mirror; first object payload wins. Search /
+// bootstrap / session all ride this (the settlar embed + media hosts are
+// SHARED by both mirrors — no failover needed there).
+let siteHint = 0;
+async function siteJson(path) {
+  for (let attempt = 0; attempt < SITE_URLS.length; attempt++) {
+    const idx = (siteHint + attempt) % SITE_URLS.length;
+    const site = SITE_URLS[idx];
+    const payload = await fetchJson(`${site}${path}`, { ...API_HEADERS, Referer: `${site}/` });
+    if (payload && typeof payload === 'object') {
+      siteHint = idx;
+      return payload;
+    }
+  }
+  return null;
+}
+
 // Season air-date year for TMDB shows (drives S2+ search matching) — same
 // helper the Animo source uses (ani.pm entries are per-season AniList
 // entries, so S2 matching needs the season's own year).
@@ -144,9 +173,17 @@ async function fetchSeasonYear(fetcher, ctx, tmdbId, seasonNumber) {
 }
 
 function normalizeTitle(value) {
+  // Task 617 — Unicode-aware: the old [^a-z0-9]+ pattern ANNIHILATED
+  // non-Latin titles (ドラえもん → '') and the surviving empty strings then
+  // collided in the includes() exact-match check — every Japanese-native
+  // candidate auto-scored the +10 exact bonus against every request whose
+  // original title was Japanese (measured: Doraemon 65733 — "Doraemon (US)"
+  // won 13 vs the real "Doraemon (2005)" 11 and its dub lane shipped as the
+  // Doraemon card). \p{L}\p{N} keeps CJK/kana (and accented Latin) intact so
+  // native titles compare for real; Latin-only behavior is byte-identical.
   return String(value || '')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
 }
 
@@ -234,6 +271,14 @@ function scoreCandidate(candidate, context) {
   const candidateType = String(candidate.type || '').toUpperCase();
 
   const isExactMatch = candidateTitles.some((title) => baseTitles.includes(title));
+  // Task 617 — title-tier split: a LATIN-title exact is the strong signal;
+  // a native-only exact (the candidate matches solely through its Japanese
+  // native, which franchise entries SHARE — ドラえもん is both "Doraemon
+  // (US)"'s and "Doraemon (2005)"'s native) is weak evidence, below the
+  // year-match. Measured: "Doraemon (US)" (native-only exact, year null)
+  // outscored the real "Doraemon (2005)" 13 vs 11 and shipped its US dub
+  // lane as the Doraemon card.
+  const latinExact = Boolean(candidate.title) && baseTitles.includes(normalizeTitle(candidate.title));
   const isPrefixMatch = candidateTitles.some((title) =>
     baseTitles.some((base) => title.startsWith(base))
   );
@@ -244,7 +289,7 @@ function scoreCandidate(candidate, context) {
   let score = 0;
 
   if (mediaType === 'movie') {
-    if (isExactMatch) score += 10;
+    if (isExactMatch) score += latinExact ? 10 : 4;
     else if (isPrefixMatch) score += 4;
     else if (isPartialMatch) score += 2;
     if (candidateType === 'MOVIE') score += 3;
@@ -253,11 +298,14 @@ function scoreCandidate(candidate, context) {
   }
 
   if (seasonNumber <= 1) {
-    if (isExactMatch) score += 10;
+    if (isExactMatch) score += latinExact ? 10 : 4;
     else if (isPrefixMatch) score += 4;
     else if (isPartialMatch) score += 1;
     if (candidateType === 'TV') score += 3;
-    if (year && candidate.year === year) score += 4;
+    // Task 617: year-equal outranks a shared-native exact (+5 vs +4) — for
+    // a one-word franchise title the entry's own start year is the only
+    // discriminator between the year-less spin-offs and the real show.
+    if (year && candidate.year === year) score += 5;
     if (candidateTitles.some((title) => /season [2-9]\b|\b[2-9](nd|rd|th) season/.test(title))) {
       score -= 4;
     }
@@ -274,11 +322,17 @@ function scoreCandidate(candidate, context) {
   return score;
 }
 
+// Task 617 — named exports for the unit suite (the match contract IS the
+// measured wrong-entry fix; task617 pins the Doraemon vectors against it).
+export { normalizeTitle, scoreCandidate, buildSearchQueries };
+
 async function searchCatalog(keyword) {
   const key = keyword.toLowerCase();
   const cached = searchCache.get(key);
   if (cached && Date.now() - cached.ts < SEARCH_TTL) return cached.items;
-  const payload = await fetchJson(`${SITE_URL}/api/anime/search?q=${encodeURIComponent(keyword)}`);
+  // Task 617: mirror failover — a challenged mirror answers null and the
+  // next mirror serves the same catalog.
+  const payload = await siteJson(`/api/anime/search?q=${encodeURIComponent(keyword)}`);
   const items = Array.isArray(payload?.items) ? payload.items : [];
   // Task 461 empty-poison guard (see Animo.js): a flapped search must never
   // pin [] for the full TTL — only real results memoize.
@@ -327,8 +381,10 @@ async function findBestMatch(metadata, mediaType, seasonNumber, seasonYear) {
 // missing token fails the chain honestly (never ships a dead card).
 async function resolveChain(channel, bootstrapSource, siteId, episodeNumber) {
   const bootLang = BOOTSTRAP_LANG[channel] || channel;
-  const boot = await fetchJson(
-    `${SITE_URL}/api/anime/playback-bootstrap/${bootstrapSource}/${encodeURIComponent(siteId)}` +
+  // Task 617: mirror failover on both site-API hops (a challenged mirror
+  // answers null and the next mirror serves the same selection).
+  const boot = await siteJson(
+    `/api/anime/playback-bootstrap/${bootstrapSource}/${encodeURIComponent(siteId)}` +
     `?ep=${encodeURIComponent(episodeNumber)}&lang=${bootLang}`
   );
   if (!boot || typeof boot.settlarSelection !== 'string' || !boot.settlarSelection) return null;
@@ -355,7 +411,10 @@ async function resolveChain(channel, bootstrapSource, siteId, episodeNumber) {
     channel,
     telemetry: '0',
   });
-  const session = await fetchJson(`${SITE_URL}/api/anime/settlar/session?${params.toString()}`);
+  // Task 617: session hop rides the same mirror failover (the session API is
+  // served by the same site the bootstrap answered from — the sticky hint
+  // usually makes this a single dial).
+  const session = await siteJson(`/api/anime/settlar/session?${params.toString()}`);
   const embedUrl = session && typeof session.embedUrl === 'string' ? session.embedUrl : null;
   if (!embedUrl) return null;
 
@@ -458,17 +517,22 @@ export class AniPm extends Source {
     const bootstrapSource = anime.anilistId != null ? 'anilist' : 'settlar';
     const siteId = bootstrapSource === 'anilist' ? anime.anilistId : anime.id;
 
-    // Resolve sub + dub + hardsub chains in parallel — each chain is 4
-    // hops (~1.2s measured end-to-end) and the master validation inside
-    // resolveChain drops dead sessions before they can become cards.
-    // subhard reuses the sub bootstrap (Japanese audio) and flips the
-    // channel at the settlar/session hop; its master carries burned-in
-    // subs and no VTT tracks — both variants ship as separate cards.
-    const chains = await Promise.all(
-      CHANNELS.map((channel) =>
-        resolveChain(channel, bootstrapSource, siteId, episodeNumber).catch(() => null)
-      )
-    );
+    // Task 617 — chains run SEQUENTIALLY with one retry per channel. The
+    // measured failure class: the old Promise.all burst fired 3 bootstraps +
+    // 3 sessions + 3 embeds concurrently and ani.pm's CF challenged the
+    // burst (HTML pages for sub+subhard while dub survived) — consistently
+    // 1 card instead of 3 on the Doraemon resolve. Sequential (~1.2s per
+    // healthy chain) plus the per-call mirror failover keeps every channel
+    // inside the lane budget; a dead channel retries ONCE (the challenge
+    // class is per-call, not per-title) and then fails honest.
+    const chains = [];
+    for (const channel of CHANNELS) {
+      let r = await resolveChain(channel, bootstrapSource, siteId, episodeNumber).catch(() => null);
+      if (!r) {
+        r = await resolveChain(channel, bootstrapSource, siteId, episodeNumber).catch(() => null);
+      }
+      chains.push(r);
+    }
 
     const results = [];
     const seen = new Set();
@@ -516,7 +580,18 @@ export class AniPm extends Source {
       url: parsed,
       format: Format.hls,
       requestHeaders: { 'User-Agent': UA },
+      // Task 617 — the master MUST ride /proxy (nuvioForceHls: the
+      // extension-less token path is ambiguous, so NuvioExtractor wraps
+      // /proxy?forceHls=1 which HEAD-detects the manifest and whole-tree
+      // rewrites the children with the addon's passing Chrome UA). The old
+      // raw-ship design broke in real players: media.settlar.io is CF-UA
+      // gated (bare player UAs → 403 CF html — the owner's stuck-loading
+      // report) and iOS players never send custom headers, so the raw URL
+      // 403'd client-side no matter what. /proxy also serves the whole HLS
+      // tree deterministically (master 200 + variant + MPEG-TS measured
+      // through the addon path).
       meta: {
+        nuvioForceHls: true,
         countryCodes: isDub
           ? [CountryCode.multi, CountryCode.en]
           : [CountryCode.multi, CountryCode.ja],

@@ -631,10 +631,19 @@ async function getStreams(tmdbId, type, season, episode) {
   if (posts.length === 0) { console.log('[HDHub4u] no title-matched posts (min ' + minWords + ' words), refusing misattribution'); return []; }
   if (!isTV) posts = posts.filter(r => !SERIES_LIKE.test(r.slug));
   else {
-    // TV requests: prefer series posts; if none carry a series signal, keep
-    // title-matched candidates (never movie-only fallbacks like before)
+    // TV requests: ONLY series-signal posts may serve an episode (Task 617
+    // HARD GATE). Measured live: Doraemon (2005) TV — the sitemap scan found
+    // 8 title-matched posts, ALL Doraemon MOVIES ("doraemon-the-movie-…");
+    // the old "if none carry a series signal, keep title-matched candidates"
+    // fallback shipped those movie files as "Doraemon S01E01" cards (wrong
+    // content; a movie's runtime also poisoned the size/bitrate faces). A TV
+    // episode can never come from a movie post — honest zero instead.
     const seriesPosts = posts.filter(r => SERIES_LIKE.test(r.slug));
-    if (seriesPosts.length > 0) posts = seriesPosts;
+    if (seriesPosts.length === 0) {
+      console.log('[HDHub4u] TV: no series-signal posts (only ' + posts.length + ' movie posts) — refusing misattribution, honest zero');
+      return [];
+    }
+    posts = seriesPosts;
   }
   posts = posts.slice(0, 3);
 

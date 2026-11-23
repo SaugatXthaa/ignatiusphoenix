@@ -2311,6 +2311,23 @@ export class StreamResolver {
     } else {
       runtimeState.settled = true; // no numeric id — nothing to fetch, estimates stay off
     }
+    // Task 617 — CONTENT YEAR, kicked in the same parallel window (same
+    // fail-open law as runtimeState: if it has not settled by the finalize,
+    // this resolve ships without the fill and the next one (year cached 24h)
+    // carries it — zero added latency, nothing blocked). Feeds the
+    // fill-only meta.year stamp in the finalize block below.
+    const yearState = { settled: false, value: null };
+    if (subsTmdbId && /^\d+$/.test(String(subsTmdbId))) {
+      import('./tmdb.js').then(({ getContentYear }) => getContentYear(this.fetcher, ctx, {
+        tmdbId: { id: subsTmdbId },
+        type,
+      })).then((y) => {
+        yearState.settled = true;
+        yearState.value = (y && /^\d{4}$/.test(String(y))) ? String(y) : null;
+      }).catch(() => { yearState.settled = true; yearState.value = null; });
+    } else {
+      yearState.settled = true; // no numeric id — the fill stays off
+    }
     const subsState = { settled: false, value: [] };
     // r19 (user): the engine ALWAYS runs — the subtitles toggle now gates
     // only the four API-key providers (keysDisabled inside subOpts), so the
@@ -3327,6 +3344,28 @@ export class StreamResolver {
         } else if (!m.bytes && Number(m.bandwidth) > 0 && m.sizeEstimate == null) {
           m.sizeEstimate = Math.round((m.bandwidth * rtSec) / 8);
         }
+      }
+    }
+    // Task 617 — CONTENT-YEAR FILL for the {stream.year} token (owner: "make
+    // it return year in formats as well for movies series and anime series …
+    // doraemon 2005 … its not showing the year"). enrichMeta's year channel
+    // only covers filenames that carry a year; every other card shipped with
+    // meta.year ABSENT and every ({stream.year}) template rendered bare. The
+    // content year (TMDB release/first-air year — the same figure the app's
+    // detail page shows) rides yearState (kicked parallel with runtimeState,
+    // cached 24h) and is stamped FILL-ONLY here: a card whose release name
+    // already parsed a year keeps it (nothing overridden, nothing fabricated),
+    // yearless cards get the content year, and the adapter's
+    // stripTrailingAgreeingYear Task-460 law then treats the filled year
+    // exactly like a parsed one (a trailing "(2005)" on the cleaned title
+    // still strips — no double-year). Runs AFTER enrichMeta (parsed years
+    // already present) and BEFORE card assembly so both paths see it.
+    if (yearState.value) {
+      const contentYear = String(yearState.value);
+      for (const r of urlResults) {
+        const m = r?.meta;
+        if (!m || r.error) continue;
+        if (m.year == null || m.year === '') m.year = contentYear;
       }
     }
     // The old 1c default (was inside enrichMeta): a display label for video
