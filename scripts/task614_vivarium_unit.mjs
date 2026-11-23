@@ -150,7 +150,12 @@ function t(name, cond, extra) {
   const srcViv = fs.readFileSync(new URL('../src/source/Vivarium.js', import.meta.url), 'utf8');
   const indexJs = fs.readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
 
-  t('SOURCE_ADDED_AT.vivarium present (added-at snapshot law)', /vivarium: '2026-11-23T00:00:00Z'/.test(reg));
+  // Task 615 re-pin: ADDED_AT 00:00Z → 14:00Z — the midnight placeholder
+  // predated the actual 1.9.414 deploy (~13:32Z) and locked out snapshots
+  // saved in between (owner's 12:04:15Z save: absent key = off, no fail-open,
+  // vivarium never scheduled — 0 cards in 5 measured rounds). 14:00Z is post
+  // both 1.9.414/1.9.415 deploys: snapshots after it saw the checkbox.
+  t('SOURCE_ADDED_AT.vivarium present (added-at snapshot law)', /vivarium: '2026-11-23T14:00:00Z'/.test(reg));
   t('SOURCE_TAGS.vivarium present (/sources.json tags)', /'vivarium':\s*\[/.test(addonCfg));
   t('source index imports + constructs Vivarium', srcIdx.includes("import { Vivarium } from './Vivarium.js'") && srcIdx.includes('new Vivarium(fetcher)'));
   t('adapter declares usesNuvioExtractor (NuvioExtractor routing law)', srcViv.includes('this.usesNuvioExtractor = true'));

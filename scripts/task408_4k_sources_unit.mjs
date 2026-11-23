@@ -86,6 +86,17 @@ function t(name, ok, got) {
   t('wave-0: bollyflix at the TAIL (after hindmoviez)', idx('bollyflix') > idx('hindmoviez'), `${idx('bollyflix')} vs ${idx('hindmoviez')}`);
   t('wave-0: bollyflix still wave-0 (in-request)', idx('bollyflix') !== -1, idx('bollyflix'));
   t('wave-0: no duplicate entries', ids.length === new Set(ids).size, 'dups');
+  // Task 615: WAVE0_FRONT_IDS front-slot mechanism — vivarium's Task-614b
+  // tail append (index 32) measured NEVER-STARTING on prod (6-slot semaphore
+  // drains wave-0 by array position; index-15 cinejoyaio queued 23.0s in the
+  // 36.2s /debug/stream sweep while solo vivarium delivered 13 cards @~4s).
+  // The front-slot tier (6 = first-reserve, after anisnatch) starts it on the
+  // first freed slot WITHOUT touching this array — every idx() pin above and
+  // below stays byte-identical, and the wave-0 ship gate keeps counting it
+  // (gate membership is WAVE1_SOURCE_ORDER-based, not tier-based).
+  t('Task 615: WAVE0_FRONT_IDS front-slots vivarium (never-starting tail measured)', /WAVE0_FRONT_IDS = new Set\(\[\s*'vivarium'/.test(src), 'set member');
+  t('Task 615: front-slot guard present in BOTH waveOf copies (mirror law)', (src.match(/if \(WAVE0_FRONT_IDS\.has\(sourceId\)\) return 5;/g) || []).length === 2, (src.match(/if \(WAVE0_FRONT_IDS\.has\(sourceId\)\) return 5;/g) || []).length);
+  t('Task 615: live waveOf guard runs BEFORE the indexOf tier (front-slot wins)', (() => { const fnStart = src.indexOf('export function orderSourcesForRequest'); const guard = src.indexOf("if (WAVE0_FRONT_IDS.has(sourceId)) return 5;", fnStart); const w1 = src.indexOf('WAVE1_SOURCE_ORDER.indexOf(sourceId)', fnStart); return guard !== -1 && w1 !== -1 && guard < w1; })(), 'guard-before-index');
   // Task 497-r2: BOOSTED-FRONT CAP — the Task-225 learned tier (-1) must not
   // starve the static wave-0 backbone (measured: vidfast q=26.0s at static
   // position 3 with ~20 productive sources learned; atlantic q=14.6s from

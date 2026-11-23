@@ -254,7 +254,18 @@ const SOURCE_ADDED_AT = {
   antarctica: '2026-11-08T00:00:00Z',
   // Task 614 (2026-11-23): vivarium.st integration — signed multi-provider
   // HLS aggregator (4K HDR-HEVC + dub roster + WebVTT sidecars, measured).
-  vivarium: '2026-11-23T00:00:00Z',
+  // Task 615 re-pin 00:00Z → 14:00Z (owner lockout MEASURED on prod): the
+  // midnight placeholder predated the actual 1.9.414 deploy (commit
+  // 13:29:16Z, live ~13:32Z) — the owner's snapshot saved 12:04:15Z (u24131…,
+  // max_timeout=45, 79 sources) fell in the [00:00Z, deploy) victim window:
+  // newSourcesForSnapshot saw savedAt ≥ ADDED_AT → NOT fresh → absent-key
+  // =off semantics with NO fail-open → source_vivarium never scheduled for
+  // the account that most wanted the source (0 cards in 5 measured merged
+  // rounds while /debug/source/vivarium solo delivered 13). Every snapshot
+  // saved after 14:00Z (post both 1.9.414/1.9.415 deploys) truly saw the
+  // vivarium checkbox and keeps explicit-key semantics; snapshots before it
+  // (that physically could not see the source) get the Task-144 fail-open.
+  vivarium: '2026-11-23T14:00:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {

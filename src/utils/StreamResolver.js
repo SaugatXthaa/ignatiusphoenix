@@ -1759,6 +1759,27 @@ const WAVE1_SOURCE_ORDER = [
 // loadBundle/saveEntries — so skipping writes saves the Turso churn and
 // cannot starve any other tier).
 const ALWAYS_LIVE_SOURCE_IDS = new Set(['atlantic']);
+// Task 615 — WAVE-0 FRONT SLOTS: members here start with the FIRST-6 batch
+// regardless of their array position in WAVE1_SOURCE_ORDER (the live waveOf
+// returns this tier instead of the member's index). MEASURED on prod 1.9.415
+// (/debug/stream, NYSM3, 36.2s sweep, 80 scheduled): the 6-slot semaphore
+// (MAX_CONCURRENT_SOURCES=6) drains wave-0 by ARRAY POSITION — index-15
+// cinejoyaio queued 23.0s and the LAST member vivarium (index 32, the
+// Task-614b tail append) NEVER STARTED AT ALL inside the sweep while the
+// solo /debug/source/vivarium probe delivered 13 cards @~4s from the same
+// egress — the Task-614b promotion fixed the TIER (100 → wave-0) but the
+// tail slot still starves: same measured class as the Task-120 anisnatch
+// and Task-408 bollyflix notes. A front-slot tier (5 = first-reserve, after
+// anisnatch) starts vivarium on the first freed slot (~1-4s measured from
+// vidfast/moviebox settle/error frees) → settle ~2-8s for a 0.9-4s solo
+// resolver, inside every budget ≥15s. Zero array edits: every task408
+// idx()-pin and the light-batch slice stay byte-identical, and the wave-0
+// SHIP GATE keeps counting vivarium (membership is WAVE1_SOURCE_ORDER-based,
+// not tier-based). Learned-boost interplay stays safe: the boost gate
+// requires waveOf >= 100, so a front-slot source can never be double-promoted.
+const WAVE0_FRONT_IDS = new Set([
+  'vivarium',      // Task 615 — tail slot measured never-starting (above)
+]);
 const WAVE2_SOURCE_IDS = new Set([
   // measured 8-16s solo — partial cold landing, rest cached in background
   // (Task 53: movieshuntv2/moviesdrivev2/uhdmovies PROMOTED to wave-0 —
@@ -1900,6 +1921,9 @@ const isScheduled = (source, requestType, animeOnMovies = false) =>
   (requestType !== 'movie' || !ANIME_ONLY_SOURCE_IDS.has(source.id) || animeOnMovies)
   && supportsType(source, requestType);
 const waveOf = (sourceId, requestType, animeOnMovies = false) => {
+  // Task 615: front-slot check FIRST (see WAVE0_FRONT_IDS) — mirrors the
+  // function-scoped live copy below; do not let them drift again (Task 144).
+  if (WAVE0_FRONT_IDS.has(sourceId)) return 5;
   const w1 = WAVE1_SOURCE_ORDER.indexOf(sourceId);
   if (w1 !== -1) return w1; // 0..19 — exact start order within wave 0
   if (PROMOTED_ANIME_SOURCES.has(sourceId)) return 50; // Task 144 — first-response tier
@@ -1927,6 +1951,11 @@ export function orderSourcesForRequest(sources, requestType, includeAnimeMovies 
     (type !== 'movie' || !ANIME_ONLY_SOURCE_IDS.has(source.id) || animeOnMovies)
     && supportsType(source, type);
   const waveOf = (sourceId, type) => {
+    // Task 615: front-slot check FIRST (see WAVE0_FRONT_IDS above) — vivarium's
+    // Task-614b tail append measured never-starting on prod (index-15 wave-0
+    // member queued 23s; the 6-slot semaphore drains by array position). The
+    // front tier starts it on the first freed slot; array indices untouched.
+    if (WAVE0_FRONT_IDS.has(sourceId)) return 5;
     const w1 = WAVE1_SOURCE_ORDER.indexOf(sourceId);
     if (w1 !== -1) return w1; // 0..19 — exact start order within wave 0
     if (PROMOTED_ANIME_SOURCES.has(sourceId)) return 50; // Task 144 — first-response tier
