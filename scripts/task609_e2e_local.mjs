@@ -143,17 +143,16 @@ const hasRealBitrate = (b) => {
   const m = /([\d.]+)\s*([KMGT]?)bps/i.exec(b || '');
   return Boolean(m) && Number(m[1]) > 0;
 };
-// 6a. keep_unknown_bitrate=off ALONE (no range bounds, no ladders) — the
-//     toggle arms the chain by itself and every no-channel card vanishes.
+// 6a. keep_unknown_bitrate=off ALONE (no range bounds, no ladders) — Task 612
+//     owner law: the bitrate group is INERT when no range is selected ("if
+//     user doesn't select [the filter] … return all other streams" applies to
+//     every newly implemented filter, bitrate included). The bare toggle must
+//     NOT drop anything — it returns the no-filter set (pre-fix prod measured
+//     the bare toggle alone costing 189 → 47 streams on Obsession).
 const noUnknownRate = await probe('keep_unknown_bitrate=off alone', 'keep_unknown_bitrate=off');
 if (noUnknownRate) {
-  const survivors = noUnknownRate.filter((c) => !hasRealBitrate(c.b));
-  assert(survivors.length === 0, `unknown-bitrate OFF alone: every survivor carries a real bitrate (checked ${noUnknownRate.length}; unlabelled survivors ${survivors.length})`);
-  const unknownBefore = allOn.filter((c) => !hasRealBitrate(c.b)).length;
-  console.log(`      unknown-bitrate cards in the baseline: ${unknownBefore}/${allOn.length}`);
-  assert(noUnknownRate.length <= allOn.length, 'the Unknown-bitrate drop only ever removes cards');
-  assert(STRICT ? noUnknownRate.length === allOn.length - unknownBefore : noUnknownRate.length <= allOn.length,
-    `unknown OFF removed exactly the no-channel cards (${unknownBefore} unknown in baseline)`);
+  const eqInert = STRICT ? noUnknownRate.length === noFilter.length : Math.abs(noUnknownRate.length - noFilter.length) <= 3;
+  assert(eqInert, `unknown-bitrate OFF with NO range: group inert, returns the no-filter set (${noUnknownRate.length} vs ${noFilter.length})`);
 }
 // 6b. keep_unknown_bitrate=on (the default emission) equals the no-filter set.
 const onUnknownRate = await probe('keep_unknown_bitrate=on', 'keep_unknown_bitrate=on');

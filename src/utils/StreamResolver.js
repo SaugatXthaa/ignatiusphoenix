@@ -3358,11 +3358,18 @@ export class StreamResolver {
           if (cls == null) { if (ac.hdrUnknown === 'drop') return false; }
           else if (!cls.some((c) => ac.hdrTypes.includes(c))) return false;
         }
-        // Bitrate bounds — a card's real bitrate is meta.bandwidth (HLS master
-        // BANDWIDTH) when the probe measured one, else the size/runtime
-        // estimate the resolver filled (bitrateEstimate). No channel → 0 =
-        // unknown → the Unknown-bitrate toggle decides (Task 610): 'drop'
-        // hides it, absent/'keep' = the historical fail-open law (always
+        // Task 612 (owner law, measured): the bitrate group is INERT when no
+        // range is set — "if user doesn't select [the filter] then only don't
+        // return [what was unselected] but return all other streams" applies
+        // to every newly implemented filtering setting, bitrate included. A
+        // config that only carries keep_unknown_bitrate=off with NO
+        // min/max_bitrate_mbps keys has selected NOTHING in this group, so
+        // nothing here may drop (measured pre-fix on prod: the bare toggle
+        // alone cost 189 → 47 streams on Obsession — a 75% silent loss with
+        // no range selected). The toggle + range bounds only run when the
+        // user actually selected a range. With a range active: 'drop' hides
+        // the no-channel cards (the user's explicit unselection of the
+        // unknown tier), absent/'keep' = the historical fail-open law (always
         // kept — cannot be verified against the range — the same card-level
         // law as the filesize bounds above).
         const cardBitrate = Number(r?.meta?.bandwidth) > 0 ? Number(r.meta.bandwidth)
@@ -3370,9 +3377,13 @@ export class StreamResolver {
         // Task 610: the Unknown-bitrate toggle — module-scope
         // bitrateUnknownDrops (the task175_unit guard doctrine): 'drop' hides
         // the no-channel cards, absent/'keep' = the historical fail-open law.
-        if (bitrateUnknownDrops(ac.keepUnknownBitrate, cardBitrate)) return false;
-        if (ac.minBitrateBps != null && cardBitrate > 0 && cardBitrate < ac.minBitrateBps) return false;
-        if (ac.maxBitrateBps != null && cardBitrate > 0 && cardBitrate > ac.maxBitrateBps) return false;
+        // Task 612: gated behind an ACTIVE range (see the law comment above).
+        const bitrateRangeActive = ac.minBitrateBps != null || ac.maxBitrateBps != null;
+        if (bitrateRangeActive) {
+          if (bitrateUnknownDrops(ac.keepUnknownBitrate, cardBitrate)) return false;
+          if (ac.minBitrateBps != null && cardBitrate > 0 && cardBitrate < ac.minBitrateBps) return false;
+          if (ac.maxBitrateBps != null && cardBitrate > 0 && cardBitrate > ac.maxBitrateBps) return false;
+        }
         // hide non-seekable: external player-page cards (web player pages) —
         // they open a web page, not an inline stream, so a player cannot
         // seek inside them — PLUS probed-linear cards (Task 175: upstream
