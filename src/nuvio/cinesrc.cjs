@@ -629,6 +629,12 @@ async function validateMaster(masterUrl) {
 }
 
 // ── lane solve with single-flight + retry-once (the client's own behavior) ──
+// NO per-attempt race that discards work: on Render's 0.1 CPU the challenge
+// crypto (stage-1 solve + RSA-2048 + the pack PoW) needs >30s measured — the
+// round keeps running in the background, the lane cache fills on completion
+// (master URLs are stable per title), and the NEXT request serves the card
+// instantly (the addon's convergence posture). The caller's wait is bounded
+// by the source's own HANDLE_GUARD, never by this function.
 async function solveLane(prov, target) {
   const key = `${target.type}:${target.tmdb}:${target.season ?? ''}:${target.episode ?? ''}:${prov.id}`;
   const cached = laneCache.get(key);
@@ -642,10 +648,7 @@ async function solveLane(prov, target) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const ta = Date.now();
       try {
-        const round = await Promise.race([
-          solveRound(d, prov.id, target),
-          new Promise((_, rej) => setTimeout(() => rej(new Error('round timeout')), ATTEMPT_TIMEOUT_MS * 2)),
-        ]);
+        const round = await solveRound(d, prov.id, target);
         log(`${prov.id}: round done (+${Date.now() - ta}ms, total ${Date.now() - t0}ms)`);
         if (!round || typeof round !== 'object') throw new Error('dr returned no object');
         if (round.error || !Array.isArray(round.url) || !round.url.length) {
@@ -691,18 +694,21 @@ async function getStreams({ tmdb, type, season, episode }) {
     provs = [{ id: 'nebula', name: 'Nebula', rank: 120 }];
   }
   const lanes = provs.slice(0, LANES);
-  const settled = await Promise.allSettled(lanes.map((prov) => solveLane(prov, target)));
   const out = [];
   const seen = new Set();
-  for (const s of settled) {
-    if (s.status === 'rejected') {
-      logErr(`lane ${s.reason?.message || s.reason}`);
-      continue;
+  // SEQUENTIAL on purpose: on Render's 0.1 CPU two parallel challenge rounds
+  // each run ~2× slower (measured >30s) and risk the ticket freshness window;
+  // the top-ranked lane gets the full CPU first, warm lane caches return
+  // instantly, and later lanes warm their own caches on later requests.
+  for (const prov of lanes) {
+    try {
+      const lane = await solveLane(prov, target);
+      if (!lane || !lane.master || seen.has(lane.master)) continue;
+      seen.add(lane.master);
+      out.push(lane);
+    } catch (e) {
+      logErr(`lane ${prov.id}: ${e?.message || e}`);
     }
-    const lane = s.value;
-    if (!lane || !lane.master || seen.has(lane.master)) continue;
-    seen.add(lane.master);
-    out.push(lane);
   }
   return out;
 }
