@@ -251,6 +251,7 @@ process.on('unhandledRejection', (e) => { console.error('WORKER-REJECTION', e &&
       this._hostListeners = [];
       this._hostHandler = null;
       this.worker.on('message', (m) => {
+        log(`handshake reply: [${JSON.stringify(m)?.slice(0, 80)}]`);
         const hs = [...this._hostListeners];
         if (this._hostHandler) hs.push(this._hostHandler);
         for (const h of hs) { try { h({ data: m }); } catch (e) { logErr('thread worker host handler error:', e?.message || e); } }
@@ -320,7 +321,8 @@ function makeInlineWorkerClass(env) {
       fn(selfObj, selfObj.postMessage, crypto, TextEncoder, TextDecoder, workerFetch, selfObj.importScripts, selfObj.location, performance, selfObj.navigator);
     }
     _deliver(m) {
-      dbg('worker → host:', typeof m, JSON.stringify(m)?.slice(0, 120));
+      if (DEBUG) dbg('worker → host:', typeof m, JSON.stringify(m)?.slice(0, 120));
+      else if (m && typeof m === 'object' && 'solution' in m) log(`pack worker reply: ${JSON.stringify(m)?.slice(0, 60)}`);
       const hs = [...this._hostListeners];
       if (this._hostHandler) hs.push(this._hostHandler);
       for (const h of hs) { try { h({ data: m }); } catch (e) { logErr('inline worker host handler error:', e?.message || e); } }
@@ -479,6 +481,7 @@ async function solveRound(d, provId, { tmdb, type, season, episode }) {
   vm.runInContext(d.donutSrc, ctx, { timeout: 10000, filename: 'cinesrc-donut.js' });
   const ss2 = sandbox.__ss2_challenge;
   if (!ss2 || typeof ss2.gc !== 'function') throw new Error('ss2 challenge api missing');
+  log(`${provId}: ac+donut evaluated`);
 
   // bootstrap (fresh jar per round — the browser used credentials:"include")
   L = b64url(JSON.stringify([type, String(tmdb), season ?? null, episode ?? null]));
@@ -490,6 +493,7 @@ async function solveRound(d, provId, { tmdb, type, season, episode }) {
   if (!boot.ok) throw new Error(`bootstrap ${boot.status}`);
   const bootJson = await boot.json();
   D = bootJson.r; H = bootJson.p;
+  log(`${provId}: bootstrap ok (r ${D?.length || 0}B p ${H?.length || 0}B)`);
   if (typeof D !== 'string' || !D.length || D.length > 512 || typeof H !== 'string' || !H.length || H.length > 1024) {
     throw new Error('bootstrap token shape rejected (the client c_b0 check)');
   }
