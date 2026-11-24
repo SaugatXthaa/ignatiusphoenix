@@ -56,7 +56,7 @@ const ATTEMPT_TIMEOUT_MS = envInt('CINESRC_ATTEMPT_TIMEOUT_MS', 15000);
 const DISCOVERY_TTL = 30 * 60 * 1000;
 const ROSTER_TTL = 30 * 60 * 1000;
 const LANE_TTL = 90 * 60 * 1000; // master URLs measured stable across sessions
-const MASTER_VALIDATE_TIMEOUT_MS = 6000;
+const MASTER_VALIDATE_TIMEOUT_MS = 12000;
 
 function envInt(v, dflt) {
   const n = parseInt(process.env[v], 10);
@@ -620,16 +620,35 @@ function marshalCrypto(base) {
   };
 }
 
-// ── master validation + honest ladder harvest (the kadar law) ───────────────
+// ── master validation + honest ladder harvest (the kadar law, softened by
+// the Task-617c anipm law) ──────────────────────────────────────────────────
+// The ticket-issued master is upstream-signed (never scraped garbage), and
+// the master CDN is MEASURED Render-egress-hostile: nebula.bright67.online
+// stalls rawfetch from Render (14.6s, no bytes) while answering the sandbox
+// in ~1s — the Task-574 megua / Task-605 indiacdn class. The PLAYER's own
+// IP is never Render's, so the lane raw-ships regardless: a validation
+// TIMEOUT only costs the height stamp (honest null), while a DEFINITE
+// non-200/garbage answer still drops the lane (the Task-143 blob law).
 async function validateMaster(masterUrl) {
-  const r = await fetchBounded(masterUrl, {}, MASTER_VALIDATE_TIMEOUT_MS, 128 * 1024);
-  if (r.status !== 200) throw new Error(`master ${r.status}`);
-  const text = r.buf.toString('utf8');
-  if (!text.includes('#EXTM3U')) throw new Error('master is not an HLS manifest (the Task-143 blob law)');
-  let height = null;
-  const m = text.match(/RESOLUTION=(\d+)x(\d+)/);
-  if (m) height = parseInt(m[2], 10);
-  return { height };
+  try {
+    const r = await fetchBounded(masterUrl, {}, MASTER_VALIDATE_TIMEOUT_MS, 128 * 1024);
+    if (r.status !== 200) throw new Error(`master ${r.status}`);
+    const text = r.buf.toString('utf8');
+    if (!text.includes('#EXTM3U')) throw new Error('master is not an HLS manifest (the Task-143 blob law)');
+    let height = null;
+    const m = text.match(/RESOLUTION=(\d+)x(\d+)/);
+    if (m) height = parseInt(m[2], 10);
+    return { height };
+  } catch (e) {
+    const msg = String(e?.message || e);
+    if (/abort|timeout/i.test(msg)) {
+      // the measured Render-egress stall class — the player's IP differs;
+      // ship ticket-issued master unvalidated, height honestly unknown
+      log(`master validate stalled (the Render-egress class) — shipping ticket-issued master, height unknown`);
+      return { height: null, unvalidated: true };
+    }
+    throw e;
+  }
 }
 
 // ── lane solve with single-flight + retry-once (the client's own behavior) ──
