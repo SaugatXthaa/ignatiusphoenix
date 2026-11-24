@@ -641,10 +641,13 @@ async function validateMaster(masterUrl) {
     return { height };
   } catch (e) {
     const msg = String(e?.message || e);
-    if (/abort|timeout/i.test(msg)) {
-      // the measured Render-egress stall class — the player's IP differs;
-      // ship ticket-issued master unvalidated, height honestly unknown
-      log(`master validate stalled (the Render-egress class) — shipping ticket-issued master, height unknown`);
+    // connection-class failures (timeout abort, ECONNRESET, 'fetch failed',
+    // socket hangup) are the same measured Render-egress-hostile class — the
+    // player's IP differs; ship the ticket-issued master, height unknown.
+    // Only a DEFINITE upstream verdict (403/404, non-HLS body) drops the lane
+    // (the Task-143 blob law).
+    if (/abort|timeout|fetch failed|network|ECONN|socket|hang/i.test(msg)) {
+      log(`master validate stalled/connection-failed (the Render-egress class) — shipping ticket-issued master, height unknown`);
       return { height: null, unvalidated: true };
     }
     throw e;
@@ -688,8 +691,13 @@ async function solveLane(prov, target) {
       } catch (e) {
         lastErr = e;
         log(`${prov.id}: attempt ${attempt + 1} failed (+${Date.now() - ta}ms): ${e?.message || e}`);
-        if (!e.cinesrcChallengeInvalid) break; // only the challenge-invalid class retries
-        log(`${prov.id}: invalid_challenge, retrying with a fresh round (attempt ${attempt + 1})`);
+        // retry the challenge-invalid class (the client's own behavior) AND
+        // the transient network class (0.1-CPU egress flake measured live:
+        // one 'fetch failed' between two 687B-ticket rounds) — a fresh round
+        // is idempotent; everything else is honest-skip
+        const retryable = e.cinesrcChallengeInvalid || /fetch failed|network|ECONN|socket|hang|timeout|abort/i.test(String(e?.message || e));
+        if (!retryable) break;
+        if (e.cinesrcChallengeInvalid) log(`${prov.id}: invalid_challenge, retrying with a fresh round (attempt ${attempt + 1})`);
       }
     }
     throw lastErr || new Error('lane solve failed');
