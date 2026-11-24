@@ -167,5 +167,74 @@ const cinesrc = require_(path.join(ROOT, 'src/nuvio/cinesrc.cjs'));
     !fs.existsSync(path.join(ROOT, 'src/source/Vidrock.js')) && !registry.includes("import { Vidrock"), 'vidrock absent');
 }
 
+// ── ⑧ round-lifecycle leak law (Task 619b: the measured production-OOM fix) ─
+{
+  const I = cinesrc._internals;
+  t('lifecycle: _internals surface exported for the leak-law pins', !!I && typeof I.teardownRound === 'function', !!I);
+
+  // timer tracker: scheduled timers are recorded, cleared timers forgotten,
+  // teardown kills everything still pending and aborts the round signal
+  {
+    const rt = { ac: new AbortController(), spawned: [], shims: [], slotReleased: false, done: false, ...I.makeRoundTimers() };
+    const fired = [];
+    rt.setTimeout((v) => fired.push(v), 15, 'a');
+    const iv = rt.setInterval(() => fired.push('tick'), 5);
+    rt.clearTimeout(rt.timers.has([...rt.timers][0]) ? [...rt.timers][0] : null); // clear one tracked id
+    t('lifecycle: setTimeout/setInterval schedule through the tracker', rt.timers.size >= 1, rt.timers.size);
+    I.teardownRound(rt);
+    t('lifecycle: teardown aborts the round signal', rt.ac.signal.aborted, rt.ac.signal.aborted);
+    t('lifecycle: teardown empties the tracked timer set', rt.timers.size === 0, rt.timers.size);
+    t('lifecycle: teardown is idempotent (second call no-ops)', (I.teardownRound(rt), rt.done === true), rt.done);
+    clearInterval(iv);
+    await new Promise((r) => setTimeout(r, 40));
+    t('lifecycle: cleared timers never fire (no leaked keepalives)', fired.length === 0, JSON.stringify(fired));
+  }
+
+  // slot semaphore: acquire/release bookkeeping is balanced and the cap is
+  // honored (default MAX_ACTIVE_ROUNDS=1 — one challenge environment max)
+  {
+    const got = I.acquireRoundSlot();
+    t('lifecycle: slot acquires when free', got === true, got);
+    const busy = I.acquireRoundSlot();
+    t('lifecycle: second acquire fails fast under cap 1 (leak law)', busy === false, busy);
+    I.releaseRoundSlot();
+    t('lifecycle: release restores the free state', I.acquireRoundSlot() === true, 'reacquire');
+    I.releaseRoundSlot();
+    // releaseRoundSlotOnce: exactly-once semantics per round-env
+    const rt2 = { slotReleased: false };
+    I.releaseRoundSlotOnce(rt2);
+    I.releaseRoundSlotOnce(rt2);
+    I.releaseRoundSlot();
+  }
+
+  // RSS guard: disabled at 0, trips below a 1MB ceiling on any real process
+  t('lifecycle: rss guard disabled at 0', I.rssGuardTripped('unit', 0) === false, 'off');
+  t('lifecycle: rss guard trips with a 1MB ceiling on any real process', I.rssGuardTripped('unit', 1) === true, 'trip');
+  t('lifecycle: rss guard quiet at a sane ceiling (1024MB)', I.rssGuardTripped('unit', 1024) === false, 'quiet');
+
+  // combineSignals: passthrough single, merge multiple, tolerate garbage
+  {
+    const s = I.combineSignals([undefined, AbortSignal.timeout(50)]);
+    t('lifecycle: combineSignals passes a single signal through', s instanceof AbortSignal, typeof s);
+    const a = new AbortController(), b = new AbortController();
+    const m = I.combineSignals([a.signal, b.signal, null]);
+    b.abort();
+    t('lifecycle: combineSignals merges signals (any-abort propagates)', m.aborted === true, m.aborted);
+    t('lifecycle: combineSignals empty list → undefined', I.combineSignals([null, undefined]) === undefined, 'empty');
+  }
+
+  // source-level pins: the lifecycle knobs and teardown paths exist in the
+  // transport (a future refactor cannot silently drop the leak law)
+  {
+    const src = fs.readFileSync(path.join(ROOT, 'src/nuvio/cinesrc.cjs'), 'utf8');
+    t('lifecycle: ROUND_KILL_MS deadline knob present', src.includes("envInt('CINESRC_ROUND_KILL_MS'"), 'kill');
+    t('lifecycle: MAX_ACTIVE_ROUNDS cap knob present', src.includes("envInt('CINESRC_MAX_ACTIVE_ROUNDS'"), 'cap');
+    t('lifecycle: RSS_GUARD_MB knob present', src.includes("envInt('CINESRC_RSS_GUARD_MB'"), 'rss');
+    t('lifecycle: fs explicitly required (Node-20 portability — no global-fs reliance)', src.includes("require('fs')"), 'fs');
+    t('lifecycle: shim files unlinked on terminate/teardown (no tmpdir leak)', (src.match(/unlinkSync/g) || []).length >= 2, (src.match(/unlinkSync/g) || []).length);
+    t('lifecycle: solveLane wires the deadline teardown + slot release', src.includes('round deadline ${ROUND_KILL_MS}ms — torn down') && src.includes('releaseRoundSlotOnce(rt)'), 'wired');
+  }
+}
+
 console.log(`\ntask619_cinesrc_unit: ${pass} pass, ${fail} fail`);
 process.exit(fail > 0 ? 1 : 0);

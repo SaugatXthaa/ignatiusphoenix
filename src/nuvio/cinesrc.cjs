@@ -43,8 +43,12 @@
 'use strict';
 
 const vm = require('vm');
+const fs = require('fs');
 const crypto = require('crypto');
 const { TextEncoder, TextDecoder } = require('util');
+// the Task-252 egress law: every outbound dial entry-gates scheme+host and
+// DNS-re-checks at fetch time (cinesrc.cjs was the one Task-619 backlog leak)
+const { isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl } = require('../utils/egress-guard.cjs');
 
 const BASE = 'https://cinesrc.st';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -57,6 +61,16 @@ const DISCOVERY_TTL = 30 * 60 * 1000;
 const ROSTER_TTL = 30 * 60 * 1000;
 const LANE_TTL = 90 * 60 * 1000; // master URLs measured stable across sessions
 const MASTER_VALIDATE_TIMEOUT_MS = 12000;
+// Round lifecycle guards (the production-OOM law): measured 502 + silent
+// reboot on Render when ≥2 challenge environments overlapped on the 512MB
+// container — a solve cycle peaks ≈180MB locally, idle rss ≈250MB, and the
+// HANDLE_GUARD race only stops WAITING, never SOLVING, so abandoned rounds
+// used to run forever. One environment at a time + a hard per-round deadline
+// + an RSS guard bound the leak while keeping the convergence law (a round
+// may still complete in the background — the cache fills on completion).
+const ROUND_KILL_MS = envInt('CINESRC_ROUND_KILL_MS', 240000); // Render rounds measured >30s on 0.1 CPU; 240s leaves completion room
+const MAX_ACTIVE_ROUNDS = envInt('CINESRC_MAX_ACTIVE_ROUNDS', 1); // fail-fast: extra requests skip honestly, the cache serves them later
+const RSS_GUARD_MB = envInt('CINESRC_RSS_GUARD_MB', 400); // 0 disables; skip STARTING rounds above this RSS
 
 function envInt(v, dflt) {
   const n = parseInt(process.env[v], 10);
@@ -65,11 +79,78 @@ function envInt(v, dflt) {
 
 function log(...a) { console.log('[cinesrc]', ...a); }
 function logErr(...a) { console.error('[cinesrc]', ...a); }
+// resolve + policy-check one outbound dial (Task 252): http(s) public host,
+// DNS must not resolve private, response final URL re-checked by the caller
+async function egressGate(raw) {
+  const u = new URL(String(raw), BASE);
+  if (!isPublicHttpUrl(u)) throw new Error(`egress-guard: non-public dial ${u.hostname}`);
+  await assertPublicDns(u.hostname);
+  return u;
+}
 const DEBUG = process.env.CINESRC_DEBUG === '1';
 function dbg(...a) { if (DEBUG) console.log('[cinesrc:dbg]', ...a); }
 
+// ── round lifecycle machinery ────────────────────────────────────────────────
+let activeRounds = 0;
+function acquireRoundSlot() {
+  if (MAX_ACTIVE_ROUNDS > 0 && activeRounds >= MAX_ACTIVE_ROUNDS) return false;
+  activeRounds++;
+  return true;
+}
+function releaseRoundSlot() { activeRounds = Math.max(0, activeRounds - 1); }
+function releaseRoundSlotOnce(rt) {
+  if (!rt || rt.slotReleased) return;
+  rt.slotReleased = true;
+  releaseRoundSlot();
+}
+function rssGuardTripped(where, limitMb) {
+  const limit = typeof limitMb === 'number' ? limitMb : RSS_GUARD_MB;
+  const mb = Math.round(process.memoryUsage().rss / 1048576);
+  if (limit > 0 && mb > limit) {
+    log(`${where}: rss guard ${mb}MB > ${limit}MB — skipping round (leak-law posture)`);
+    return true;
+  }
+  return false;
+}
+// per-round timer tracker: every timer the vm/inline workers schedule is
+// recorded, so teardown can kill recurring keepalives/intervals an abandoned
+// round would otherwise leak (host timers were handed to the sandbox verbatim
+// before — the leak-law hole).
+function makeRoundTimers() {
+  const timers = new Set();
+  return {
+    timers,
+    setTimeout: (fn, ms, ...a) => { const id = setTimeout((...aa) => { timers.delete(id); fn(...aa); }, ms, ...a); timers.add(id); return id; },
+    clearTimeout: (id) => { clearTimeout(id); timers.delete(id); },
+    setInterval: (fn, ms, ...a) => { const id = setInterval((...aa) => { try { fn(...aa); } catch { /* sandbox */ } }, ms, ...a); timers.add(id); return id; },
+    clearInterval: (id) => { clearInterval(id); timers.delete(id); },
+  };
+}
+// idempotent hard teardown of one challenge environment: abort every bounded
+// fetch through the round's signal, kill tracked timers, terminate the thread
+// worker, unlink the shim file. Callable from solveRound's finally AND the
+// deadline watcher (whichever fires first wins, the other no-ops).
+function teardownRound(rt) {
+  if (!rt || rt.done) return;
+  rt.done = true;
+  try { rt.ac.abort(); } catch { /* already aborted */ }
+  for (const id of rt.timers) { try { clearTimeout(id); } catch { /* sandbox */ } try { clearInterval(id); } catch { /* sandbox */ } }
+  rt.timers.clear();
+  for (const w of rt.spawned.splice(0)) { try { w.terminate(); } catch { /* already gone */ } }
+  for (const p of rt.shims.splice(0)) { try { fs.unlinkSync(p); } catch { /* already gone */ } }
+}
+// merge fetch signals without AbortSignal.any when only one is present
+// (AbortSignal.any is Node ≥20.3 — .node-version pins 20, engines ≥20.19)
+function combineSignals(list) {
+  const sigs = list.filter(Boolean);
+  if (!sigs.length) return undefined;
+  if (sigs.length === 1) return sigs[0];
+  return AbortSignal.any(sigs);
+}
+
 async function fetchBounded(url, opts = {}, timeoutMs = 12000, maxBytes = 3 * 1024 * 1024) {
-  const res = await fetch(url, {
+  const u = await egressGate(url);
+  const res = await fetch(u.href, {
     ...opts,
     headers: {
       'user-agent': UA,
@@ -79,6 +160,7 @@ async function fetchBounded(url, opts = {}, timeoutMs = 12000, maxBytes = 3 * 10
     },
     signal: AbortSignal.timeout(timeoutMs),
   });
+  assertPublicResponseUrl(res);
   // bounded read — never buffer an unbounded upstream body (the Task-394 law)
   const buf = await res.arrayBuffer().then((ab) => {
     if (ab.byteLength > maxBytes) throw new Error(`body too large (${ab.byteLength})`);
@@ -217,7 +299,7 @@ const path = require('path');
 const { Worker: NodeWorker } = require('worker_threads');
 let threadSeq = 0;
 function makeThreadWorkerClass(env) {
-  const { wasmB64, wasmPath, workerSrc } = env;
+  const { wasmB64, wasmPath, workerSrc, shims } = env;
   const preamble = `
 const { parentPort } = require('worker_threads');
 globalThis.self = globalThis;
@@ -247,6 +329,8 @@ process.on('unhandledRejection', (e) => { console.error('WORKER-REJECTION', e &&
       if (urlStr.startsWith('blob:')) throw new Error('thread worker is for the pow-worker file only — blob workers run inline');
       const shimPath = path.join(os.tmpdir(), `cinesrc-pow-shim-${process.pid}-${++threadSeq}.cjs`);
       fs.writeFileSync(shimPath, preamble + workerSrc);
+      this._shim = shimPath;
+      if (shims) shims.push(shimPath);
       this.worker = new NodeWorker(shimPath, { eval: false });
       this._hostListeners = [];
       this._hostHandler = null;
@@ -262,13 +346,17 @@ process.on('unhandledRejection', (e) => { console.error('WORKER-REJECTION', e &&
     get onmessage() { return this._hostHandler; }
     addEventListener(t, f) { if (t === 'message') this._hostListeners.push(f); }
     postMessage(m) { this.worker.postMessage(m); }
-    terminate() { try { this.worker.terminate(); } catch { /* already gone */ } return Promise.resolve(); }
+    terminate() {
+      try { this.worker.terminate(); } catch { /* already gone */ }
+      if (this._shim) { try { fs.unlinkSync(this._shim); } catch { /* already gone */ } }
+      return Promise.resolve();
+    }
   };
 }
 
 function makeInlineWorkerClass(env) {
-  const { wasmB64, wasmPath, registry } = env;
-  const workerFetch = (input, init) => {
+  const { wasmB64, wasmPath, registry, timers, acSignal } = env;
+  const workerFetch = async (input, init) => {
     let url = typeof input === 'string' || input instanceof URL ? String(input) : (input && input.url) || String(input);
     let p = url;
     try { p = new URL(url, BASE).pathname; } catch { /* keep raw */ }
@@ -276,10 +364,11 @@ function makeInlineWorkerClass(env) {
       return Promise.resolve(new Response(Buffer.from(wasmB64, 'base64'), { headers: { 'content-type': 'application/wasm' } }));
     }
     const abs = new URL(url, BASE).href;
-    return fetch(abs, {
+    const u = await egressGate(abs);
+    return fetch(u.href, {
       ...init,
       headers: { 'user-agent': UA, ...(init && init.headers) },
-      signal: init && init.signal ? init.signal : AbortSignal.timeout(12000),
+      signal: combineSignals([init && init.signal, AbortSignal.timeout(12000), acSignal]),
     });
   };
   return class InlineWorker {
@@ -299,7 +388,8 @@ function makeInlineWorkerClass(env) {
         location: { href: BASE, origin: BASE, protocol: 'https:' },
         navigator: { hardwareConcurrency: 4, userAgent: UA },
         performance,
-        setTimeout, clearTimeout,
+        setTimeout: timers ? timers.setTimeout : setTimeout,
+        clearTimeout: timers ? timers.clearTimeout : clearTimeout,
         btoa: (s) => Buffer.from(String(s), 'binary').toString('base64'),
         atob: (s) => Buffer.from(String(s), 'base64').toString('binary'),
         Blob,
@@ -345,7 +435,8 @@ function makeInlineWorkerClass(env) {
 }
 
 // ── the sandbox: run ac + donut + the challenge in an isolated vm context ───
-async function solveRound(d, provId, { tmdb, type, season, episode }) {
+async function solveRound(d, provId, { tmdb, type, season, episode }, rt) {
+  if (!rt || !rt.ac || !rt.spawned) throw new Error('solveRound requires a round-env (rt) — the leak-law lifecycle');
   const blobRegistry = new Map();
   let blobSeq = 0;
   const SandboxBlob = class extends Blob {
@@ -354,9 +445,9 @@ async function solveRound(d, provId, { tmdb, type, season, episode }) {
       try { this.__srcText = (parts || []).map((p) => (typeof p === 'string' ? p : '')).join(''); } catch { /* ignore */ }
     }
   };
-  const InlineWorker = makeInlineWorkerClass({ wasmB64: d.wasmB64, wasmPath: d.wasmPath, registry: blobRegistry });
-  const ThreadWorker = makeThreadWorkerClass({ wasmB64: d.wasmB64, wasmPath: d.wasmPath, workerSrc: d.workerSrc });
-  const spawned = [];
+  const InlineWorker = makeInlineWorkerClass({ wasmB64: d.wasmB64, wasmPath: d.wasmPath, registry: blobRegistry, timers: rt, acSignal: rt.ac.signal });
+  const ThreadWorker = makeThreadWorkerClass({ wasmB64: d.wasmB64, wasmPath: d.wasmPath, workerSrc: d.workerSrc, shims: rt.shims });
+  const spawned = rt.spawned;
   const WorkerClass = class {
     constructor(url) {
       // blob: URLs are donut's inline-compiled pack workers (sha256 search) —
@@ -391,10 +482,11 @@ async function solveRound(d, provId, { tmdb, type, season, episode }) {
   let D = null, H = null, L = null;
   const sandboxFetch = async (input, init = {}) => {
     const url = typeof input === 'string' || input instanceof URL ? String(input) : (input && input.url);
-    const u = new URL(url, BASE);
+    const u = await egressGate(url);
     const headers = init.headers instanceof Headers ? init.headers : new Headers(init.headers || {});
     for (const [k, v] of headersFor(u.pathname).entries()) if (!headers.has(k)) headers.set(k, v);
-    const res = await fetch(u.href, { ...init, headers, signal: init.signal || AbortSignal.timeout(ATTEMPT_TIMEOUT_MS) });
+    const res = await fetch(u.href, { ...init, headers, signal: combineSignals([init && init.signal, AbortSignal.timeout(ATTEMPT_TIMEOUT_MS), rt.ac.signal]) });
+    assertPublicResponseUrl(res);
     const sc = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
     for (const c of sc) {
       const i = c.indexOf('=');
@@ -415,7 +507,7 @@ async function solveRound(d, provId, { tmdb, type, season, episode }) {
     Headers, Response, Request, AbortController, URLSearchParams,
     Blob: SandboxBlob,
     URL: SandboxURL,
-    setTimeout, clearTimeout, setInterval, clearInterval,
+    setTimeout: rt.setTimeout, clearTimeout: rt.clearTimeout, setInterval: rt.setInterval, clearInterval: rt.clearInterval,
     performance,
     console: { log() {}, error() {}, warn() {}, info() {}, debug() {}, trace() {} },
     CustomEvent: class { constructor(type, opts = {}) { this.type = type; this.detail = opts.detail; } },
@@ -527,11 +619,11 @@ async function solveRound(d, provId, { tmdb, type, season, episode }) {
     const decoded = await acMod.mod.dr(text);
     return decoded;
   } finally {
-    // every spawned thread worker is short-lived by contract — tear them all
-    // down (the pack inline workers need no teardown)
-    for (const w of spawned.splice(0)) {
-      try { await w.terminate(); } catch { /* already gone */ }
-    }
+    // every spawned thread worker is short-lived by contract — tear the whole
+    // environment down (fetches aborted, tracked timers killed, thread worker
+    // terminated, shim unlinked). Idempotent with the solveLane deadline
+    // watcher: whichever fires first wins, the other no-ops.
+    teardownRound(rt);
   }
 }
 
@@ -673,8 +765,24 @@ async function solveLane(prov, target) {
     let lastErr = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       const ta = Date.now();
+      let rt = null;
       try {
-        const round = await solveRound(d, prov.id, target);
+        if (rssGuardTripped(`${prov.id} attempt ${attempt + 1}`)) throw new Error('rss guard — round skipped');
+        if (!acquireRoundSlot()) throw new Error('round budget busy — honest skip (leak-law posture)');
+        rt = { ac: new AbortController(), spawned: [], shims: [], slotReleased: false, done: false, ...makeRoundTimers() };
+        const roundP = solveRound(d, prov.id, target, rt);
+        roundP.catch(() => {}); // the deadline may abandon this promise; its rejection must never be unhandled
+        const round = await new Promise((resolve, reject) => {
+          const killer = setTimeout(() => {
+            teardownRound(rt);
+            releaseRoundSlotOnce(rt);
+            reject(new Error(`round deadline ${ROUND_KILL_MS}ms — torn down`));
+          }, ROUND_KILL_MS);
+          Promise.resolve(roundP).then(
+            (v) => { clearTimeout(killer); resolve(v); },
+            (e) => { clearTimeout(killer); reject(e); },
+          );
+        });
         log(`${prov.id}: round done (+${Date.now() - ta}ms, total ${Date.now() - t0}ms)`);
         if (!round || typeof round !== 'object') throw new Error('dr returned no object');
         if (round.error || !Array.isArray(round.url) || !round.url.length) {
@@ -698,6 +806,8 @@ async function solveLane(prov, target) {
         const retryable = e.cinesrcChallengeInvalid || /fetch failed|network|ECONN|socket|hang|timeout|abort/i.test(String(e?.message || e));
         if (!retryable) break;
         if (e.cinesrcChallengeInvalid) log(`${prov.id}: invalid_challenge, retrying with a fresh round (attempt ${attempt + 1})`);
+      } finally {
+        if (rt) { teardownRound(rt); releaseRoundSlotOnce(rt); }
       }
     }
     throw lastErr || new Error('lane solve failed');
@@ -744,4 +854,8 @@ async function getStreams({ tmdb, type, season, episode }) {
   return out;
 }
 
-module.exports = { getStreams, validateMaster, b64url, makeInlineWorkerClass, scanChunk, parseRosterText };
+module.exports = {
+  getStreams, validateMaster, b64url, makeInlineWorkerClass, scanChunk, parseRosterText,
+  // test/diagnostic surface (Task 619b leak law) — never a user-facing option
+  _internals: { envInt, acquireRoundSlot, releaseRoundSlot, releaseRoundSlotOnce, rssGuardTripped, makeRoundTimers, teardownRound, combineSignals },
+};
