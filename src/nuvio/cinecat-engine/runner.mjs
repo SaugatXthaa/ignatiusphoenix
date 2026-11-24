@@ -276,7 +276,7 @@ async function probePlayable(url) {
 // (200/400/403/404/5xx, network error) → 'unknown' = exempt as before (a dead
 // probe must never blank a healthy lane — fail-open, the Task 60/76 law).
 const ZSTREAM_HEALTH_TTL_MS = 10 * 60 * 1000;
-const ZSTREAM_PROBE_TIMEOUT_MS = 2500;
+const ZSTREAM_PROBE_TIMEOUT_MS = 4000; // Task 620b: 2.5s → 4s — the 0.1-CPU class can eat the TLS+DNS setup under round contention; still bounded
 let _zstreamHealth = { verdict: 'unknown', at: 0 };
 let _zstreamHealthInflight = null;
 async function zstreamHostVerdict() {
@@ -284,15 +284,18 @@ async function zstreamHostVerdict() {
   if (_zstreamHealthInflight) return _zstreamHealthInflight;
   _zstreamHealthInflight = (async () => {
     try {
-      const r = await guardedProbeFetch(`${ZSTREAM_HOST}/?payload=`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(ZSTREAM_PROBE_TIMEOUT_MS) });
+      const r = await guardedProbeFetch(`https://${ZSTREAM_HOST}/?payload=`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(ZSTREAM_PROBE_TIMEOUT_MS) });
       if (r.status === 429) {
         _zstreamHealth = { verdict: 'quota-dead', at: Date.now(), note: `zstream host health: HTTP 429 (CF 1027 daily worker quota) — zstream cards dropped this round, auto-recheck in ${ZSTREAM_HEALTH_TTL_MS / 60000}min` };
       } else {
-        _zstreamHealth = { verdict: 'ok', at: Date.now() };
+        // Task 620b: every NON-429 verdict is logged once (the silent-throw class
+        // was undiagnosable on prod — the first 620 deploy shipped cards because
+        // the probe's outcome was invisible; now the next round NAMES it).
+        _zstreamHealth = { verdict: 'ok', at: Date.now(), note: `zstream host health: HTTP ${r.status} (not quota-dead) — payload exemption stands` };
       }
       try { if (r.body && typeof r.body.cancel === 'function') await r.body.cancel(); } catch {}
-    } catch {
-      _zstreamHealth = { verdict: 'unknown', at: Date.now() }; // network error — fail-open, re-probe next round
+    } catch (e) {
+      _zstreamHealth = { verdict: 'unknown', at: Date.now(), note: `zstream host health: probe failed (${String(e?.name || '')} ${String(e?.message || e).slice(0, 80)}) — fail-open exempt stands, re-probe next round` }; // network error — fail-open, re-probe next round
     } finally {
       _zstreamHealthInflight = null;
     }
