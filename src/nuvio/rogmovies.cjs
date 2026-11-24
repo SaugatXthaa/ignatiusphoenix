@@ -56,7 +56,13 @@ const PROVIDER_NAME = 'RogMovies';
 // still worked through the redirect hops — seed refreshed to the final
 // origin to drop both hops and de-risk the chain). Pipeline re-verified
 // end-to-end on GodFather 2022 (tmdb 863931): search → parse → nexdrive.
-const ROGMOVIES_BASE = 'https://rogmovies.autos';
+// Task 622 (measured 2026-11-25): the family rotated again — .autos ETIMEDOUTs
+// from Render egress entirely and 301s elsewhere (.autos→.cyou→.beauty, all
+// three shapes walked per-hop); .beauty is the live 200 origin serving the
+// SAME ts-search.php Typesense contract + post pages (GodFather search
+// found:1 verified live). Reseeded straight to the final origin per the
+// Task-569 seed law.
+const ROGMOVIES_BASE = 'https://rogmovies.beauty';
 const TMDB_API_KEY = '439c478a771f35c05022f9feabcca01c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
            '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';

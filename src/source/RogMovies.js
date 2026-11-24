@@ -51,7 +51,9 @@ export class RogMovies extends Source {
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
     // Task 569: .im 301s twice (.asia → .autos) — seeded straight to the
     // final origin (measured: identical ts-search contract + post pages).
-    this.baseUrl = 'https://rogmovies.autos';
+    // Task 622: .autos is Render-dead (ETIMEDOUT) and the family now lands on
+    // .beauty (measured live: same contract, GodFather found:1).
+    this.baseUrl = 'https://rogmovies.beauty';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000; // 10min
   }

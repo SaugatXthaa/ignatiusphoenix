@@ -33,16 +33,17 @@ function t(name, cond, extra) {
   else { failed++; console.error(`  FAIL ${name}${extra !== undefined ? ` — ${JSON.stringify(extra)}` : ''}`); process.exitCode = 1; }
 }
 
-// ── ① signer digests (Task 616 re-pin: the site's per-build message tail
-// rotated 51e87f5e… → c4fb171a… on its 2026-11-23 redeploy; the HMAC KEY is
-// unchanged. The live app's browser-captured x-sig reproduced byte-exact with
-// this tail — scripts/viv_sig_shape_test.mjs.
+// ── ① signer digests (Task 622 re-pin: the per-build message tail rotated
+// c4fb171a… → 0ed44bf3… on the 2026-11-25 redeploy, x-cv 54d46c90b2dd →
+// 1a31ad417602; the HMAC KEY is unchanged. Re-extracted via the heap-hunt
+// method (scripts/viv_heap_hunt.mjs) and verified live end-to-end from Node
+// before the adapter edit — scripts/task622_viv_verify.cjs.
 {
   const vectors = [
-    ['GET', '/api/es?id=1726&type=movie', '1795436000', 'abc123', '2bf5ab520c80460eea3049d16a0ff2f79780f3e69aca92f51441e46024a6cb00'],
-    ['GET', '/api/es?id=209867&type=tv&s=1&e=1', '1795436001', '', 'f2b88c87ebd6d6af67af3a8b5c1517504426b4cd66744bbcb1958450b21ec02b'],
-    ['GET', '/api/n', '1795436002', 'xyz', '57d028c702cde81e9c3cc45646c9e711c093e8a8dc8534f4cf5d07cf41e0495a'],
-    ['GET', '/api/es?id=1726&type=movie&dubs=1&al=hi', '1795436003', 'nonce-9', '69811bcff6847719cfb7a9e2d03bdb5921381ffbde20c4d70776feb0780ccc80'],
+    ['GET', '/api/es?id=1726&type=movie', '1795436000', 'abc123', 'b37e24ff592497d991d2524527ca4800c8f77bf7249ba07a4d49abe63fe9fd7e'],
+    ['GET', '/api/es?id=209867&type=tv&s=1&e=1', '1795436001', '', '91ba1eda680a171f4ea8ff71e133d46275cdd6d16563135a150a7f1d421f58e2'],
+    ['GET', '/api/n', '1795436002', 'xyz', 'f381e552a85017efcda56fba5adfc0b070202c2aa984098ce8a450ee0a6db3f1'],
+    ['GET', '/api/es?id=1726&type=movie&dubs=1&al=hi', '1795436003', 'nonce-9', '11186170b87ad70b72936c907a439bf1967ffeaa394e3c103891e6ce5385ece5'],
   ];
   for (const [m, p, ts, nonce, expected] of vectors) {
     const got = viv.signRequest(m, p, ts, nonce);
@@ -142,7 +143,9 @@ function t(name, cond, extra) {
       t('legs consumed DISTINCT nonces', n0 && n1 && n2 && n0 !== n1 && n1 !== n2 && n0 !== n2, `${n0} vs ${n1} vs ${n2}`);
       t('seed leg 1 carries &dubs=1&al=hi', esCalls[1].url.includes('dubs=1&al=hi'), esCalls[1].url);
       t('seed leg 2 carries &dubs=1&al=de', esCalls[2].url.includes('dubs=1&al=de'), esCalls[2].url);
-      t('every es request signed (x-sig + x-ts + x-cv)', esCalls.every((c) => c.headers['x-sig'] && c.headers['x-ts'] && c.headers['x-cv'] === '54d46c90b2dd'));
+      // Task 622: the constant rides the adapter's own export — re-pinning the literal
+// here broke the suite on every rotation; assert presence + adapter parity instead.
+    t('every es request signed (x-sig + x-ts + x-cv)', esCalls.every((c) => c.headers['x-sig'] && c.headers['x-ts'] && c.headers['x-cv'] && c.headers['x-cv'] === viv.HEADERS_XCV));
     }
     // nonce reuse guard: a second resolve fetches a NEW /api/n
     calls.length = 0;

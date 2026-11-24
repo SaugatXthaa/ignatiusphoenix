@@ -167,6 +167,17 @@ async function getVideasyStreams(tmdbId, mediaType, season, episode, preloaded) 
       timeoutMs: 25000, // the pool resolves providers server-side — slower
     });
     if (!data || !Array.isArray(data.sources)) return [];
+    // Task 622 (observability rider): a 200-with-empty-sources used to flow
+    // through this loop and return [] with ZERO log lines — the silent-zero
+    // class measured on prod 2026-11-25 (the videasy platform went dark:
+    // videasy.to DNS SERVFAILs platform-wide, the filmu seed answers 403).
+    // The pool ships the reason in data._debug.trace — surface it so the
+    // next dark window is diagnosable from telemetry alone.
+    if (!data.sources.length) {
+      const trace = data?._debug?.trace;
+      console.log(`[filmu] videasy sources empty for ${slug} ${mediaType}${mediaType === 'tv' ? ` S${season || 1}E${episode || 1}` : ''}${Array.isArray(trace) && trace.length ? ` — trace: ${trace.join(' | ').slice(0, 300)}` : ''}`);
+      return [];
+    }
 
     const streams = [];
     const seen = new Set();

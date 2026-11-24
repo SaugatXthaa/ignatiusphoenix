@@ -488,7 +488,59 @@ function parseEpisodes(html) {
 // obfuscated HTML player (not a real video). Only iframes pointing at
 // external hosts (api.anivideo.net, cdn-s01.*, etc.) are real streams.
 // ─────────────────────────────────────────────
-function extractStream(html) {
+function extractStream(html, _epUrl) {
+  var ifRe = /<iframe[^>]+src=["']([^"']+)["']/gi;
+  var m;
+  var iframes = [];
+  while ((m = ifRe.exec(html)) !== null) iframes.push(m[1]);
+
+  // Task 622 (measured 2026-11-25): the site grew a HOP — the episode page's
+  // real player is now the api.anivideo.net/cdn/v1.<token> iframe (token
+  // stable across loads; the base64 bg.mp4 sibling stays a decoy, skipped by
+  // the same-domain rule below). The player page is a plain server-rendered
+  // JWPlayer config — a Sec-Fetch-shape fetch (Dest: iframe, Site: cross-site,
+  // Mode: navigate + episode-page Referer) answers 200 with the stream URL in
+  // plain text: sources:[{file:"https://cdn-sv01.maximaimg.online/stream/s/<slug>/<ep>.mp4/index.m3u8"}].
+  // Measured matrix: UA only → 403; UA+Dest → 403; UA+Dest+Site+Mode+Referer
+  // → 200 (both sub a/104543 and dub a/110794998 verified end-to-end, m3u8
+  // 200 #EXTM3U with the BASE_URL referer the cards already ship).
+  // NOTE: resumption inside a generator — the caller yields this promise.
+  var anivideoSrc = null;
+  for (var iv = 0; iv < iframes.length; iv++) {
+    if (/api\.anivideo\.net\//i.test(iframes[iv])) { anivideoSrc = iframes[iv]; break; }
+  }
+  if (anivideoSrc) {
+    return __async(this, null, function* () {
+      var playerRes = yield fetchText(anivideoSrc, {
+        headers: {
+          "Sec-Fetch-Dest": "iframe",
+          "Sec-Fetch-Site": "cross-site",
+          "Sec-Fetch-Mode": "navigate",
+          Referer: _epUrl || (BASE_URL + "/"),
+        },
+      });
+      if (playerRes && playerRes.status === 200) {
+        var fileM = playerRes.text.match(/file:\s*"((?:[^"\\]|\\.)+)"/);
+        if (fileM) {
+          var fileUrl = fileM[1].replace(/\\\//g, "/");
+          if (/^https:\/\//i.test(fileUrl)) {
+            console.log("[" + PROVIDER_TAG + "] anivideo hop resolved: " + fileUrl.slice(0, 90));
+            return { url: fileUrl, type: /\.m3u8/i.test(fileUrl) ? "hls" : "mp4", referer: BASE_URL + "/" };
+          }
+        }
+        console.log("[" + PROVIDER_TAG + "] anivideo player page had no file: entry (" + playerRes.text.length + "B) — falling through");
+      } else {
+        console.log("[" + PROVIDER_TAG + "] anivideo player fetch answered " + (playerRes ? playerRes.status : -1) + " — falling through");
+      }
+      return legacyExtractStream(html);
+    });
+  }
+  return legacyExtractStream(html);
+}
+
+// Task 622: the pre-hop extraction law (iframe d= param, direct m3u8/mp4
+// patterns) — byte-identical to the old extractStream body.
+function legacyExtractStream(html) {
   var ifRe = /<iframe[^>]+src=["']([^"']+)["']/gi;
   var m;
   var iframes = [];
@@ -726,7 +778,7 @@ function getStreams(tmdbId, type, season, episode) {
         var epRes = yield fetchText(epUrl, { headers: { Referer: page.url } });
         if (!epRes || epRes.status !== 200) continue;
 
-        var sx = extractStream(epRes.text);
+        var sx = yield extractStream(epRes.text, epUrl);
         if (!sx) {
           // Task 160 (2026-10-02): the site added a click-gated ad unlock —
           // player1/player2 divs now contain only an `ad-protected-cover` <a>

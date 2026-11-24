@@ -430,16 +430,44 @@ export async function getStreams({ tmdbId, mediaType, season, episode, imdbId, l
   // named log line instead of shipping guaranteed-429 playable errors.
   const zstreamHealth = await zstreamHostVerdict();
   if (zstreamHealth.note && _zstreamHealth.notedAt !== zstreamHealth.at) { _zstreamHealth.notedAt = zstreamHealth.at; log_(zstreamHealth.note); }
-  const probeResults = await Promise.all(probeQueue.slice(0, 12).map(async (c) => {
+  // Task 622 (measured 2026-11-25): the 12-slot probe cap used to slice the
+  // queue in discovery order, so a wave flooded with URL-known-dead servers
+  // (hm-decoy splash shapes / zstream hosts under a quota-dead verdict — both
+  // decidable WITHOUT any network call) could consume every slot before the
+  // live deliverers were reached; the truncated tail then vanished with no
+  // drop log (silent starvation). Partition first: candidates whose URL
+  // classifies dead by pattern (the SAME regex probePlayable opens with, plus
+  // zstream-under-quota) never take a live slot — their named drops are
+  // appended AFTER the live probes so the deliverers are always probed when
+  // the queue is over budget. Wave behavior for ≤12-candidate queues is
+  // byte-identical.
+  const isUrlKnownDead = (c) => {
+    const u = String(c.url || '');
+    if (/hm-decoy|atlantic\.st\/edge/i.test(u)) return 'decoy-url';
+    if (u.includes(ZSTREAM_HOST) && zstreamHealth.verdict === 'quota-dead') return 'zstream-host-quota-dead';
+    return null;
+  };
+  const liveQueue = [];
+  const preDropped = [];
+  for (const c of probeQueue) {
+    const deadWhy = isUrlKnownDead(c);
+    if (deadWhy) preDropped.push({ c, v: { ok: false, why: deadWhy } });
+    else liveQueue.push(c);
+  }
+  const probeResults = await Promise.all(liveQueue.slice(0, 12).map(async (c) => {
     if (String(c.url).includes(ZSTREAM_HOST)) {
-      if (zstreamHealth.verdict === 'quota-dead') return { c, v: { ok: false, why: 'zstream-host-quota-dead' } };
+      // healthy zstream host stays probe-exempt (payload-health-ok law)
       return { c, v: { ok: true, kind: c.kind, exempt: 'payload-health-ok' } };
     }
     const v = await probePlayable(c.url);
     return { c, v };
   }));
+  const dropResults = probeResults.concat(preDropped.slice(0, 12));
+  for (const { c, v } of dropResults) {
+    if (!v.ok) { log_(`engine drop ${c.server}: ${v.why}`); }
+  }
   for (const { c, v } of probeResults) {
-    if (!v.ok) { log_(`engine drop ${c.server}: ${v.why}`); continue; }
+    if (!v.ok) { continue; }
     // payload-style relays (zstream ?payload=, velora master ?q=) encode the
     // resource IN the query — dedupe on the full URL there; plain CDN masters
     // dedupe on the path (cache-buster params would else split them).

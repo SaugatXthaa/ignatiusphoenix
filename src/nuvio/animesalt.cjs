@@ -143,6 +143,24 @@ function scoreSearchResult(resultTitle, targetTitle, isSeriesQuery) {
   const extra = resultWords - targetWords.length;
   if (extra > 0) score -= Math.min(extra * 0.15, 0.45);
 
+  // Task 622 (measured 2026-11-25): token-swap guard — a multi-token target
+  // whose words ALL match but NOT as a contiguous string ("Breaking Bad" vs
+  // "The Bad Guys: Breaking In" — the live search returns exactly this wrong
+  // card as the only hit, coverage 1.0 → 0.8 after the extra-word cap → gate
+  // PASS → wrong-title resolve crawl; the real show is absent from the site)
+  // must refuse like the moviesdrive_v2 law ("better zero streams than a
+  // wrong-title file"). When the target is ≥2 tokens and the result is
+  // neither a substring of it nor contains it, cap so that even with the
+  // caller's +0.1 class bonus the sum stays under the 0.35 gate (0.2 + 0.1
+  // = 0.3 REFUSE). Measured sim (task622_lane3_matcher_sim.mjs, real module):
+  // wrong pair 0.80 → REFUSE; every good pair unchanged (exact 1.45,
+  // superstring 1.15, substring-contains 0.50-0.60 classes all keep scores).
+  if (targetWords.length >= 2
+    && normalizedResult.indexOf(normalizedTarget) === -1
+    && normalizedTarget.indexOf(normalizedResult) === -1) {
+    score = Math.min(score, 0.2);
+  }
+
   return score;
 }
 

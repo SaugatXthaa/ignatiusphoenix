@@ -415,6 +415,7 @@ const LIVE_DIR_CACHE_MAX = 300;
 const liveDirHitCache = new Map(); // `${dirId}|${normTitle}` → { ts, records }
 let liveDbDirsCache = [];
 let liveDbDirsAt = 0;
+let liveUnarmedNoteAt = 0; // Task 622: throttles the 0-dirs-armed diagnostic line
 
 const liveTimeoutMs = () => parseInt(process.env.ANTARCTICA_LIVE_TIMEOUT_MS, 10) || 8000;
 const liveMaxDirs = () => parseInt(process.env.ANTARCTICA_LIVE_MAX_DIRS, 10) || 6;
@@ -623,7 +624,19 @@ async function liveSearchOneDir(dirId, { title, year, type, season, episode }) {
  */
 async function liveDirSearch(req = {}) {
   const dirs = liveSearchDirs();
-  if (dirs.length === 0 || !req.title) return [];
+  if (dirs.length === 0 || !req.title) {
+    // Task 622 (observability rider): the unarmed no-op was indistinguishable
+    // from an upstream failure in sweep telemetry (0 cards, zero logs — the
+    // silent class measured on prod 2026-11-25 where NO wide-supply
+    // ANTARCTICA_* key is armed in render.yaml). One throttled diagnostic line
+    // so an unarmed lane and a dead upstream can never be confused again.
+    if (!req.title) console.log('[antarctica] live dir search skipped: no title');
+    else if (liveUnarmedNoteAt === 0 || Date.now() - liveUnarmedNoteAt > 900000) {
+      liveUnarmedNoteAt = Date.now();
+      console.log('[antarctica] live dir search: 0 dirs armed (set ANTARCTICA_LIVE_DIRS / ANTARCTICA_LIBRARY_DIRS to enable the wide-supply lane)');
+    }
+    return [];
+  }
   const results = await Promise.allSettled(dirs.map((dirId) => liveSearchOneDir(dirId, req)));
   const records = [];
   const seen = new Set();

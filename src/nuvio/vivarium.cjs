@@ -224,7 +224,14 @@ function signRequest(method, pathAndQuery, timestamp, nonce) {
   // expect / source for Obsession 1339713 (scripts/viv_fix_verify.mjs). Both
   // constants are build-pinned and may rotate on future redeploys — the same
   // procedure re-extracts them; the adapter fail-opens honest zero meanwhile.
-  const message = method.toUpperCase() + '\n' + pathAndQuery + '\n' + timestamp + (nonce ? '\n' + nonce : '') + '\n' + 'c4fb171acd1c553a993e0ebe86e04620c03092044d162edb8e434c06e7afe99e';
+  // Task 622 (measured live 2026-11-25): BOTH constants rotated again — the
+  // same heap-hunt extraction against a fresh browser-captured /api/es tuple
+  // (scripts/task622_viv_capheaders.mjs + scripts/viv_heap_hunt.mjs) gave tail
+  // c4fb171a… → 0ed44bf3…; the captured x-cv 1a31ad417602 rides the headers
+  // below. Verified from Node BEFORE the edit: NEW tail + NEW cv + fresh nonce
+  // → 200 text/event-stream 77 KB, 8 source events for Iron Man 1726
+  // (scripts/task622_viv_verify.cjs); the stale pair answered done {"ok":false}.
+  const message = method.toUpperCase() + '\n' + pathAndQuery + '\n' + timestamp + (nonce ? '\n' + nonce : '') + '\n' + '0ed44bf3145a9166793f7739d875bdafc646c61edf9a2591c6f3f5fb1f65ec10';
   return hmacSha256Hex(encodeUtf8(message));
 }
 
@@ -259,7 +266,7 @@ function getSigned(path, nonce, timeoutMs) {
   const timestamp = String(Math.floor((Date.now() + serverClockOffsetMs) / 1000));
   const headers = defaultHeaders();
   headers['x-ts'] = timestamp;
-  headers['x-cv'] = '54d46c90b2dd'; // Task 616: rotated client-version constant (was 94092f52501e) — captured from the live app's own signed /api/es request in a webdriver-patched Playwright page
+  headers['x-cv'] = HEADERS_XCV; // Task 622: rotated client-version constant (was 54d46c90b2dd, Task 616) — captured from the live app's own signed /api/es request in a webdriver-patched Playwright page
   if (nonce) headers['x-nonce'] = nonce;
   headers['x-sig'] = signRequest('GET', path, timestamp, nonce || '');
   return fetch(BASE_URL + path, {
@@ -545,7 +552,10 @@ async function resolveCandidates(tmdbId, mediaType, season, episode) {
   return merged;
 }
 
+const HEADERS_XCV = '1a31ad417602'; // Task 622: exported so the unit suite asserts adapter parity, never a pinned literal (the constant rotates per build)
+
 module.exports = {
+  HEADERS_XCV,
   BASE_URL,
   USER_AGENT,
   PLAY_REFERER,

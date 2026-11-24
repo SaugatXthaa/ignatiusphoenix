@@ -169,7 +169,7 @@ async function getMainUrl() {
   }
   return MAIN_URL; // last-known primary; upstream-down class handled upstream
 }
-const HUBCLOUD_BASE = 'https://hubcloud.cx';
+const HUBCLOUD_BASE = 'https://hubcloud.ist'; // Task 622 (measured 2026-11-25): hubcloud.cx is DNS-DEAD (ENOTFOUND both egresses) and every download button on the live new4.moviesdrive.cyou posts links hubcloud.ist (×9 search-recover links measured, 0 × hubcloud.cx); .ist 302s /drive/<id> → hubcloud.mov and every rung follows redirects per-hop. Old value shipped ENOTFOUND → EGRESS_PRIVATE refusals on every file resolution.
 // Task 343 (hardening rider): registry-backed (see the require note above).
 const TMDB_API_KEY = TMDB_SECONDARY;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
@@ -1287,11 +1287,19 @@ async function resolveGpdlTarget(gpdlUrl) {
 }
 
 // ─── Resolve hubcloud.cx/drive/<fileId> → direct download URLs ────────────
+function currentHubcloudBase() {
+  // Task 622: the mdrive resolve path never called getFromAcToken, so the
+  // token-minted self-heal never armed here and the bare constant was dialed
+  // raw (the exact hubcloud.cx ENOTFOUND failure shape). Same TTL'd adopted
+  // base as searchHubcloud (Task-343 run-13 ⑦ parity).
+  return (__hubcloudBase && Date.now() - __hubcloudBaseAt < HUBCLOUD_BASE_TTL_MS) ? __hubcloudBase : HUBCLOUD_BASE;
+}
 async function resolveFileUrl(fileId, fileName) {
-  const fileUrl = `${HUBCLOUD_BASE}/drive/${fileId}`;
+  const base = currentHubcloudBase();
+  const fileUrl = `${base}/drive/${fileId}`;
   // Task 462: preferPlain — same measured class as the archive hop
   // (hubcloud/drive 200 in 709ms guarded vs 30s+ on the older rungs).
-  const html = await fetchText(fileUrl, { referer: HUBCLOUD_BASE + '/', preferPlain: true });
+  const html = await fetchText(fileUrl, { referer: base + '/', preferPlain: true });
 
   let gamerUrl = null;
   // Task 343 (run-13 finding ⑤): the var-url value is UPSTREAM-CONTROLLED and
