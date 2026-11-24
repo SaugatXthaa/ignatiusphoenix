@@ -341,6 +341,13 @@ process.on('unhandledRejection', (e) => { console.error('WORKER-REJECTION', e &&
         for (const h of hs) { try { h({ data: m }); } catch (e) { logErr('thread worker host handler error:', e?.message || e); } }
       });
       this.worker.on('error', (e) => logErr('thread worker error:', e?.message || e));
+      // the shim file is only needed until the thread has opened it — the
+      // 'exit' event is the only ordering-safe cleanup point (an immediate
+      // unlink could race the thread's startup read; a terminate-time unlink
+      // raced the last successful round in the Task-619b driver run)
+      this.worker.on('exit', () => {
+        if (this._shim) { try { fs.unlinkSync(this._shim); } catch { /* already gone */ } this._shim = null; }
+      });
     }
     set onmessage(f) { this._hostHandler = f; }
     get onmessage() { return this._hostHandler; }
