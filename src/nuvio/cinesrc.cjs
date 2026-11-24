@@ -493,8 +493,10 @@ async function solveRound(d, provId, { tmdb, type, season, episode }) {
   if (typeof D !== 'string' || !D.length || D.length > 512 || typeof H !== 'string' || !H.length || H.length > 1024) {
     throw new Error('bootstrap token shape rejected (the client c_b0 check)');
   }
+  const tb = Date.now();
 
   const [e, t] = await Promise.all([acMod.mod.gc(), ss2.gc()]);
+  log(`${provId}: challenge halves built (+${Date.now() - tb}ms after bootstrap, e ${e.length}B t ${t.length}B)`);
   if (typeof e !== 'string' || !e.length || typeof t !== 'string' || !t.length) throw new Error('challenge halves missing');
 
   try {
@@ -511,6 +513,7 @@ async function solveRound(d, provId, { tmdb, type, season, episode }) {
       cache: 'no-store',
     });
     const text = await res.text();
+    log(`${provId}: stream ticket (+${Date.now() - tb}ms after bootstrap) ${res.status} ${text.length}B`);
     if (!res.ok) throw new Error(`stream request ${res.status}`);
     if (text.startsWith('e')) {
       const err = new Error(text.slice(0, 64));
@@ -632,14 +635,18 @@ async function solveLane(prov, target) {
   if (cached && Date.now() - cached.at < LANE_TTL) return cached;
   if (laneInflight.has(key)) return laneInflight.get(key);
   const p = (async () => {
+    const t0 = Date.now();
     const d = await discoverAssets(target.tmdb);
+    log(`${prov.id}: assets ready (+${Date.now() - t0}ms)`);
     let lastErr = null;
     for (let attempt = 0; attempt < 2; attempt++) {
+      const ta = Date.now();
       try {
         const round = await Promise.race([
           solveRound(d, prov.id, target),
           new Promise((_, rej) => setTimeout(() => rej(new Error('round timeout')), ATTEMPT_TIMEOUT_MS * 2)),
         ]);
+        log(`${prov.id}: round done (+${Date.now() - ta}ms, total ${Date.now() - t0}ms)`);
         if (!round || typeof round !== 'object') throw new Error('dr returned no object');
         if (round.error || !Array.isArray(round.url) || !round.url.length) {
           // honest upstream verdict (e.g. "no_streams") — not an error, just empty
@@ -654,6 +661,7 @@ async function solveLane(prov, target) {
         return lane;
       } catch (e) {
         lastErr = e;
+        log(`${prov.id}: attempt ${attempt + 1} failed (+${Date.now() - ta}ms): ${e?.message || e}`);
         if (!e.cinesrcChallengeInvalid) break; // only the challenge-invalid class retries
         log(`${prov.id}: invalid_challenge, retrying with a fresh round (attempt ${attempt + 1})`);
       }
