@@ -406,7 +406,7 @@ async function solveRound(d, provId, { tmdb, type, season, episode }) {
   const evListeners = {};
   const sandbox = {
     fetch: sandboxFetch,
-    crypto,
+    crypto: marshalCrypto(crypto.webcrypto || crypto),
     TextEncoder, TextDecoder,
     btoa: (s) => Buffer.from(String(s), 'binary').toString('base64'),
     atob: (s) => Buffer.from(String(s), 'base64').toString('binary'),
@@ -567,6 +567,49 @@ function makeAudioStub() {
     createDynamicsCompressor() { return { connect() { return this; }, threshold: { value: -24 }, knee: { value: 30 }, ratio: { value: 12 }, attack: { value: 0.003 }, release: { value: 0.25 }, reduction: 0 }; }
     createGain() { return { connect() { return this; }, gain: { value: 1, setValueAtTime() {} } }; }
     startRendering() { return Promise.resolve({ getChannelData: () => new Float32Array(this.length), duration: this.length / this.sampleRate, sampleRate: this.sampleRate, length: this.length, numberOfChannels: 1 }); }
+  };
+}
+
+// ── cross-realm crypto marshaling (the Render Node-20 law) ─────────────────
+// The vm realm's Uint8Arrays fail Node 20's webcrypto argument checks
+// ('2nd argument is not instance of ArrayBuffer, Buffer, TypedArray…') —
+// measured on production, while the sandbox's Node 24 accepted them. Wrap
+// subtle so every typed-array/ArrayBuffer argument is re-homed into the main
+// realm before the call (element copy for views, shared-memory view for
+// foreign ArrayBuffers), and getRandomValues fills through a same-memory
+// main view so the vm's array sees the bytes.
+function marshalCrypto(base) {
+  const subtle = base.subtle;
+  const toMain = (a) => {
+    if (a === null || a === undefined || typeof a !== 'object') return a;
+    if (ArrayBuffer.isView(a)) {
+      try { return new Uint8Array(a); } catch { return a; } // element copy, main realm
+    }
+    if (typeof a.byteLength === 'number' && typeof a.slice === 'function') {
+      try { return new Uint8Array(a); } catch { return a; } // main-realm view over the same memory
+    }
+    return a;
+  };
+  const wrappedSubtle = {};
+  for (const m of ['digest', 'importKey', 'exportKey', 'generateKey', 'encrypt', 'decrypt', 'sign', 'verify', 'deriveBits', 'deriveKey', 'wrapKey', 'unwrapKey']) {
+    if (typeof subtle[m] !== 'function') continue;
+    wrappedSubtle[m] = async (...args) => subtle[m](...args.map(toMain));
+  }
+  return {
+    subtle: wrappedSubtle,
+    getRandomValues(view) {
+      if (view && ArrayBuffer.isView(view)) {
+        try {
+          const main = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+          base.getRandomValues(main);
+          return view;
+        } catch { /* fall through to the element-copy path */ }
+      }
+      const tmp = base.getRandomValues(new Uint8Array(view?.byteLength || 0));
+      if (view) for (let i = 0; i < view.length; i++) view[i] = tmp[i];
+      return view;
+    },
+    randomUUID: () => base.randomUUID(),
   };
 }
 
