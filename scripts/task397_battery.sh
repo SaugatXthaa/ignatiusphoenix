@@ -5,9 +5,11 @@
 # integration vectors). Task 616: +task616_unit (gotaku k-discovery + kadar +
 # registration + keeper persistence + badge-editor fix pins). Task 617:
 # +task617_unit (content-year fill + peckle wrong-content guards + the AniPm
-# match contract + the hdhub4u TV/master-validation pins). Array now carries
-# 27 suites.
-# Authoritative battery: 27 suites. Usage:
+# match contract + the hdhub4u TV/master-validation pins). Task 619:
+# +task619_cinesrc_unit (the cinesrc.st seal-port vectors — x-cs-q envelope,
+# inline blob-worker PoW round-trip, roster/chunk-scan parse laws, master
+# law, wiring). Array now carries 28 suites.
+# Authoritative battery: 28 suites. Usage:
 #   bash scripts/task397_battery.sh              # full run, one server boot
 #   bash scripts/task397_battery.sh <first> <last>  # 1-based chunk (sandbox-safe)
 # task266_e2e_config expects a pre-booted server on :7333 (its documented
@@ -16,7 +18,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 FIRST="${1:-1}"
-LAST="${2:-27}"  # 27 SUITES entries after Task 617 (+task617_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
+LAST="${2:-28}"  # 28 SUITES entries after Task 619 (+task619_cinesrc_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
 LOG=/tmp/task397_battery_c${FIRST}-${LAST}.log
 : > "$LOG"
 
@@ -62,6 +64,7 @@ SUITES=(
   task614_vivarium_unit.mjs
   task616_unit.mjs
   task617_unit.mjs
+  task619_cinesrc_unit.mjs
 )
 
 PASS=0; FAIL=0; FAILED=""

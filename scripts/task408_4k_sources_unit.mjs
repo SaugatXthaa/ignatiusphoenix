@@ -216,7 +216,10 @@ try {
     // API, the same hls.lol backend family as atlantic: Dizipal + the anime
     // trio + the shared 4K lanes surfaced under the Vidora name via the
     // atlantic shared-resolution memo).
-    t('health: 81 sources (Task 616 kadar addition after vivarium)', (health.sources || []).length === 81, (health.sources || []).length);
+    // Task 619 re-pin 81→82: 'cinesrc' ADDED (cinesrc.st seal-port — the
+    // site's own challenge chain replayed server-side, owner-ordered).
+    t('health: 82 sources (Task 619 cinesrc addition after kadar)', (health.sources || []).length === 82, (health.sources || []).length);
+    t('health: cinesrc in boot roster (Task 619)', (health.sources || []).includes('cinesrc'), 'roster');
     t('health: vidora in boot roster (Task 605)', (health.sources || []).includes('vidora'), 'roster');
     t('health: vidbolt in boot roster (Task 596)', (health.sources || []).includes('vidbolt'), 'roster');
     t('health: movies4u in boot roster (Task 595)', (health.sources || []).includes('movies4u'), 'roster');
@@ -233,7 +236,12 @@ try {
     // Task 595 re-pin 80→81: 'movies4u' ADDED (movies4u.gp dual-audio download site).
     // Task 596 re-pin 81→82: 'vidbolt' ADDED (vidbolt.xyz multi-server HLS).
     // Task 605/606 re-pin 78→79: 'vidora' ADDED (vidora.ac).
-    t('/sources.json: 81 rows (Task 616 kadar addition after vivarium)', arr.length === 81, arr.length);
+    // Task 619 re-pin 81→82: 'cinesrc' ADDED (cinesrc.st seal-port).
+    t('/sources.json: 82 rows (Task 619 cinesrc addition after kadar)', arr.length === 82, arr.length);
+    const crow = arr.find((s) => s.id === 'cinesrc');
+    t('/sources.json: cinesrc row present (Task 619)', !!crow, 'row');
+    t('/sources.json: cinesrc carries the HLS tag (Task 619)', crow && (crow.tags || []).includes('HLS'), JSON.stringify(crow?.tags));
+    t('/sources.json: cinesrc label is domain-free (Task 575 law)', crow && crow.label === 'CineSrc', JSON.stringify(crow?.label));
     const vrow = arr.find((s) => s.id === 'vidora');
     t('/sources.json: vidora row present (Task 605)', !!vrow, 'row');
     t('/sources.json: vidora carries the Anime tag (Task 605)', vrow && (vrow.tags || []).includes('Anime'), JSON.stringify(vrow?.tags));

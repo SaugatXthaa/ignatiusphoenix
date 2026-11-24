@@ -163,6 +163,12 @@ import { Vivarium } from './Vivarium.js';
 // subtitle languages, sub + dub lanes — see src/nuvio/kadar.cjs for the
 // measured evidence log). Series S1 via atlantic's AniList mapping.
 import { Kadar } from './Kadar.js';
+// CineSrc — cinesrc.st (Task 619): the owner-ordered seal-port. The site's
+// own challenge chain (bootstrap → stage-1 attestation → parallel pack PoW →
+// single-use ticket → ticket decrypt) runs server-side in an isolated vm
+// sandbox; see src/nuvio/cinesrc.cjs for the measured evidence log and the
+// vidrock non-port verdict (CF managed-challenge wall).
+import { CineSrc } from './CineSrc.js';
 import { AniMoTVSlash } from './AniMoTVSlash.js';
 // BollyFlix — movies/TV download links via bollyflix.photo (up to 4K)
 import { BollyFlix } from './BollyFlix.js';
@@ -511,6 +517,10 @@ export const createSources = (fetcher) => {
     // engine, Referer-gated masters validated per resolve, /subfix-wrapped
     // multi-language sidecars, sub + dub lanes, S1 AniList mapping.
     new Kadar(fetcher),
+    // cinesrc.st — the owner-ordered seal-port (Task 619): the site's own
+    // challenge chain replayed server-side (vm sandbox + hybrid workers),
+    // open-CDN masters validated per resolve, rank-ordered provider lanes.
+    new CineSrc(fetcher),
     new AniMoTVSlash(fetcher),
     // bollyflix.photo — movies/TV download links (up to 4K, Hindi-English)
     // (2026-10-12 Task 254: domain moved bollyflix.free → bollyflix.photo)

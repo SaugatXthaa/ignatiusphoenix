@@ -65,6 +65,9 @@ const SOURCE_TAGS = {
   // Task 616: kadar.lol / anigato.lol — the owner-named new source (anigato
   // watch engine, Referer-gated masters, up to 22 sub languages, sub + dub).
   'kadar':          ['HLS', '1080p', 'Series', 'Subtitles', 'Dub', 'Anime', 'Fast'],
+  // Task 619: cinesrc.st — the owner-ordered seal-port (server-side challenge
+  // chain, open-CDN masters, rank-ordered provider lanes, movie + series).
+  'cinesrc':        ['HLS', '1080p', 'Mainstream', 'Series', 'Fast'],
   'vidfast':        ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Fast'],
   // Task 178: movix.cash — French multi-host aggregator (uqload HLS wave 1)
   'movix':          ['HLS', '1080p', 'Mainstream', 'Series', 'Fast'],
