@@ -902,30 +902,46 @@ async function callProvider(fetcher, ctx, prov, system, user, workflow, timeoutM
   const t = timeoutMs;
   switch (prov.id) {
     case 'gemini': {
-      // Task 468 (owner: "if i press the test key it shows error, busy again,
-      // and it takes too long to test keys"): the fast test lane (timeoutMs ≤
-      // TR_TEST_TIMEOUT_MS) rides thinkingBudget 0 — gemini-3.8-flash thinks
-      // by default and a cold thinking round exceeded the 8s fast cap on prod
-      // (measured twice: capacity at 8.0s) while the SAME key translated for
-      // real on the 90s job lane. Disabling thinking for the one-cue verdict
-      // is the documented API switch (generationConfig.thinkingConfig) and
-      // keeps the verdict REAL (official endpoint, real completion). Real
-      // jobs keep the model's default behavior — no quality change.
+      // Task 620 (owner: subtitles' AI-translation tracks answered "AI translation
+      // failed: Provider (gemini) failed: HTTP 503: This model is currently
+      // experiencing high demand" — MEASURED on prod 1.9.422 by refetching the
+      // minted track ref after the async window: the 503 is Google-side CAPACITY
+      // for the pinned model id, not a key problem (Task 450's class). The old
+      // single-model call could only fail honestly. CAPACITY WALK (the gtCall
+      // walk-on doctrine): on a 5xx/high-demand verdict the call walks the
+      // registry's own models list (user-pinned model FIRST, then the rest in
+      // registry order — never a fabricated id), one attempt per model, bounded
+      // by the SAME t budget per attempt; auth/quota/restricted classes do NOT
+      // walk (a 401 on model B is the same 401). The walk keeps the LAST error
+      // so the honest message survives when every model is capacity-dead.
       const fast = Number(t) <= TR_TEST_TIMEOUT_MS;
       const genCfg = fast ? { thinkingConfig: { thinkingBudget: 0 } } : undefined;
-      const r = await trFetch(fetcher, ctx, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(prov.model)}:generateContent`, {
-        method: 'POST', timeoutMs: t,
-        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': prov.key },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: `${system}\n\n${user}` }] }],
-          ...(genCfg ? { generationConfig: genCfg } : {}),
-        }),
-      });
-      if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
-      const j = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
-      const text = (j?.candidates?.[0]?.content?.parts || []).map((p) => p?.text || '').join('');
-      if (!text.trim()) throw new Error('empty completion');
-      return text;
+      const attemptModels = [prov.model, ...((prov.models || []).filter((m) => m && m !== prov.model))];
+      let lastErr = null;
+      for (const modelId of attemptModels) {
+        try {
+          const r = await trFetch(fetcher, ctx, `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelId)}:generateContent`, {
+            method: 'POST', timeoutMs: t,
+            headers: { 'Content-Type': 'application/json', 'x-goog-api-key': prov.key },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: `${system}\n\n${user}` }] }],
+              ...(genCfg ? { generationConfig: genCfg } : {}),
+            }),
+          });
+          if (r.status !== 200) throw new Error(upstreamReason(r.status, r.body));
+          const j = typeof r.body === 'string' ? JSON.parse(r.body) : r.body;
+          const text = (j?.candidates?.[0]?.content?.parts || []).map((p) => p?.text || '').join('');
+          if (!text.trim()) throw new Error('empty completion');
+          return text;
+        } catch (e) {
+          lastErr = e;
+          const m = String(e?.message || '');
+          const capacity = /HTTP 5\d\d\b|high demand|aborted due to timeout|timed out/i.test(m);
+          if (!capacity) throw e; // auth/quota/restricted/shape — honest failure, never a walk
+          // capacity: try the next registry model (bounded by attemptModels.length)
+        }
+      }
+      throw lastErr || new Error('gemini capacity walk exhausted');
     }
     case 'openai':
       return callOpenAiCompatible(fetcher, ctx, { base: 'https://api.openai.com/v1', key: prov.key, model: prov.model, system, user, timeoutMs: t });

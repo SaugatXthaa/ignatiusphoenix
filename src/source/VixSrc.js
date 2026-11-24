@@ -66,6 +66,15 @@ export class VixSrc extends Source {
         // extractor ships the playlist URL unchanged with proxyHeaders.
         nuvioReferer: ORIGIN + '/',
         nuvioOrigin: ORIGIN,
+        // Task 620 (owner: "vixsrc is stuck on loading screen" — MEASURED:
+        // bare fetch AND got-scraping both 403 the playlist API from a
+        // datacenter IP, and the direct card previously shipped NO User-Agent
+        // — a player whose core sends its own non-browser UA (ffmpeg's
+        // 'Lavf/…' class) then meets the CF gate header-less and hangs the
+        // loading screen forever with no error to show. A real Chrome UA on
+        // the request headers removes the trivially-detectable non-browser
+        // signal; the CF IP gate itself stays a per-network reality).
+        nuvioUserAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
         nuvioDirectWithHeaders: true,
       },
     }];

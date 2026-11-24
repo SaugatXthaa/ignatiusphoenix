@@ -268,6 +268,39 @@ async function probePlayable(url) {
   }
 }
 
+// ─── Task 620: zstream-proxy host health verdict (quota-death class) ───
+// Cloudflare error 1027 = the Worker exceeded its DAILY request limit — the
+// whole host 429s until the daily reset, host-wide. One bounded probe per TTL
+// window (single-flight across concurrent resolves), 2.5s cap, empty payload
+// so no real session is ever consumed. 429 → 'quota-dead'; ANY other verdict
+// (200/400/403/404/5xx, network error) → 'unknown' = exempt as before (a dead
+// probe must never blank a healthy lane — fail-open, the Task 60/76 law).
+const ZSTREAM_HEALTH_TTL_MS = 10 * 60 * 1000;
+const ZSTREAM_PROBE_TIMEOUT_MS = 2500;
+let _zstreamHealth = { verdict: 'unknown', at: 0 };
+let _zstreamHealthInflight = null;
+async function zstreamHostVerdict() {
+  if (_zstreamHealth.verdict !== 'unknown' && Date.now() - _zstreamHealth.at < ZSTREAM_HEALTH_TTL_MS) return _zstreamHealth;
+  if (_zstreamHealthInflight) return _zstreamHealthInflight;
+  _zstreamHealthInflight = (async () => {
+    try {
+      const r = await guardedProbeFetch(`${ZSTREAM_HOST}/?payload=`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(ZSTREAM_PROBE_TIMEOUT_MS) });
+      if (r.status === 429) {
+        _zstreamHealth = { verdict: 'quota-dead', at: Date.now(), note: `zstream host health: HTTP 429 (CF 1027 daily worker quota) — zstream cards dropped this round, auto-recheck in ${ZSTREAM_HEALTH_TTL_MS / 60000}min` };
+      } else {
+        _zstreamHealth = { verdict: 'ok', at: Date.now() };
+      }
+      try { if (r.body && typeof r.body.cancel === 'function') await r.body.cancel(); } catch {}
+    } catch {
+      _zstreamHealth = { verdict: 'unknown', at: Date.now() }; // network error — fail-open, re-probe next round
+    } finally {
+      _zstreamHealthInflight = null;
+    }
+    return _zstreamHealth;
+  })();
+  return _zstreamHealthInflight;
+}
+
 function engineStreamToCards(streamEntry, serverName, out) {
   if (!streamEntry) return;
   if (streamEntry.type === 'hls' && streamEntry.playlist && /^https?:/.test(streamEntry.playlist)) {
@@ -378,8 +411,27 @@ export async function getStreams({ tmdbId, mediaType, season, episode, imdbId, l
     for (const c of s.raw) probeQueue.push(c);
   }
   const seenUrl = new Set();
+  // Task 620 (owner: "cinecat zstream-proxy is returning 429 too many request
+  // playable errors for all streams" — MEASURED on prod 1.9.422, Elephants in
+  // the Fog tt29279937: every zstream-proxy.bluevelvet.space card URL answers
+  // HTTP 429 `error code: 1027` in <0.1s — Cloudflare 1027 is the WORKER's
+  // DAILY request limit, an upstream-side quota death, and the old blanket
+  // `payload-existence` exemption shipped those dead cards as playable (the
+  // owner's player: "[ffmpeg] https: HTTP error 429 / loading failed"). The
+  // quota is HOST-WIDE (per CF account, not per payload), so ONE host-level
+  // health probe answers for every zstream card in the round — single-flight,
+  // 10-min verdict TTL, auto-recovers after the worker's daily reset without
+  // ever touching a real session payload (the probe dials an empty ?payload=
+  // path; a healthy worker answers non-429 and stays exempt as before).
+  // Honest behavior while quota-dead: the zstream cards drop THIS round with a
+  // named log line instead of shipping guaranteed-429 playable errors.
+  const zstreamHealth = await zstreamHostVerdict();
+  if (zstreamHealth.note && _zstreamHealth.notedAt !== zstreamHealth.at) { _zstreamHealth.notedAt = zstreamHealth.at; log_(zstreamHealth.note); }
   const probeResults = await Promise.all(probeQueue.slice(0, 12).map(async (c) => {
-    if (String(c.url).includes(ZSTREAM_HOST)) return { c, v: { ok: true, kind: c.kind, exempt: 'payload-existence' } };
+    if (String(c.url).includes(ZSTREAM_HOST)) {
+      if (zstreamHealth.verdict === 'quota-dead') return { c, v: { ok: false, why: 'zstream-host-quota-dead' } };
+      return { c, v: { ok: true, kind: c.kind, exempt: 'payload-health-ok' } };
+    }
     const v = await probePlayable(c.url);
     return { c, v };
   }));

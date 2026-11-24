@@ -315,11 +315,24 @@ export class Fetcher {
                 // same final-hop policy, bounded body: stream-accumulate and destroy
                 // past FETCHER_BODY_CAP (mapped terminal EGRESS_PAYLOAD_TOO_LARGE — a
                 // size refusal is not a CF block, so it must NOT feed cacheIfCf).
+                // Task 620 (the osub 403 class, measured): the fallback used to
+                // drop the METHOD and the BODY — every POST that hit a 403 got
+                // re-dialled as a body-less GET, which can only fail again (the
+                // osub XML-RPC LogIn POST → CF 403 → GET without the XML body →
+                // second failure → empty-message HttpError → "osub LogIn fail: "
+                // with zero signal). Method+body parity: the fallback replays the
+                // EXACT request shape (POST/PUT/PATCH + the caller's data payload)
+                // through got's fingerprint lane. GETs are unchanged.
+                const fbMethod = String(options.method || 'GET').toUpperCase();
+                const fbHasBody = ['POST', 'PUT', 'PATCH'].includes(fbMethod) && options.data != null;
                 const gsStream = gotScraping.stream(url.href, {
+                  method: fbMethod,
                   headers: {
                     ...(cookieString && { Cookie: cookieString }),
                     ...(options.headers || {}),
+                    ...(fbHasBody ? { 'Content-Length': String(Buffer.byteLength(String(options.data))) } : {}),
                   },
+                  ...(fbHasBody ? { body: String(options.data) } : {}),
                   timeout: { request: options.timeout ?? this.DEFAULT_TIMEOUT },
                   throwHttpErrors: false,
                   isStream: true,

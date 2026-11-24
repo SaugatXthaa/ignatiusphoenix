@@ -3067,7 +3067,34 @@ export class StreamResolver {
     // (45s → line 33s → worst wall ≈41.9s; 40s → 28s → ≈36.9s; 30s → 20s →
     // ≈28.9s), and the Task 440 endgame tail quiet zone (below) attacks the
     // lateness itself.
-    const task439ReserveFloor = Math.min(12000, Math.ceil(CLIENT_BUDGET_MS / 3));
+    // Task 620 (owner: "our addon is timing out again and again, i have set the
+    // timeout to 45 seconds. I tried for the uprising 2026 movie its timing out
+    // for more than 3 time refresh" — MEASURED on prod 1.9.422 with the owner's
+    // real UUID config, tt36983905 ×3 user-path rounds: walls 45.0/48.0/39.2s;
+    // /debug/stream max_timeout=45 ×3: internal resolve 37.1/44.4/44.1s, walls
+    // 38.2/46.7/51.0s. The 440 contract math (line 33s → worst wall ≈41.9s)
+    // predates the third additive phase (inLoopVerdictWait ≤3s) and the 82-source
+    // build/serialize cost: measured wall = line + gate lateness (10-11s under
+    // challenge contention) + post-race phases (deadline-clamped to budget−2s)
+    // + card build/serialize 4-7s for 60+ cards. The post-race deadline (budget−2s)
+    // plus a 4-7s build structurally lands 45-51s AGAINST the 45s config — the
+    // app reads every wall-riding round as a timeout. Fixes, both measured:
+    // ① the hard-ship reserve floor deepens for large budgets (min(18000,
+    //   ceil(budget×0.4))): 45s → line 27s, 40s → 24s, 30s → 18s — a 27s line
+    //   + the MEASURED 11s worst lateness still fires at ~38s, and the phases
+    //   (clamped by the deepened ② deadline) + build fit inside the remaining
+    //   budget. ≤15s budgets keep the EXACT Task 390 semantics (max() picks
+    //   budgetAwareReserveMs there — 5s→3333, 10s→6666, 15s→10000 unchanged).
+    //   The env override STREAM_HARD_SHIP_RESERVE_MS still wins as the absolute
+    //   ops hatch; the stragglers keep resolving in background and caching (the
+    //   documented nothing-is-discarded convergence contract is untouched).
+    // ② POST_RACE_RESERVE_MS default 2000 → 10000 — the additive phases may
+    //   never eat into the card-build room (the 391 shared deadline keeps the
+    //   guard; a ship at the 27s line still gives the phases their full caps:
+    //   min(1800, deadline−now) is cap-bound, not deadline-bound, in the common
+    //   round). Env override unchanged.
+    const task439ReserveFloor = CLIENT_BUDGET_MS > 15000 ? Math.min(18000, Math.ceil(CLIENT_BUDGET_MS * 0.4)) : 0;
+    const POST_RACE_RESERVE_MS = Math.max(800, parseInt(process.env.STREAM_POST_RACE_RESERVE_MS, 10) || 10000);
     const HARD_SHIP_RESERVE_MS = Math.max(0, parseInt(process.env.STREAM_HARD_SHIP_RESERVE_MS, 10) || Math.max(budgetAwareReserveMs, task439ReserveFloor));
     const HARD_SHIP_MS = Math.max(1200, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);
     // Task 440: the endgame window opens this long before the hard-ship line
@@ -3254,7 +3281,9 @@ export class StreamResolver {
     // each phase gets min(its own cap, deadline − now) and the sync assembly
     // tail keeps a guaranteed floor. The response can no longer be pushed
     // past the configured Load timeout by the additive post-race phases.
-    const POST_RACE_RESERVE_MS = Math.max(800, parseInt(process.env.STREAM_POST_RACE_RESERVE_MS, 10) || 2000);
+    // Task 620: the declaration moved up next to the hard-ship reserve (the
+    // 620 contract: reserve default 2000 → 10000 so the phases can never eat
+    // into the card-build room — the measured 45-51s wall class).
     const POST_RACE_DEADLINE_MS = resolveT0 + CLIENT_BUDGET_MS - POST_RACE_RESERVE_MS;
     const postRacePhases = [];
     const phaseWindow = (name, capMs) => {

@@ -660,11 +660,58 @@ async function getStreams(tmdbId, type, season, episode) {
   // Search
   const results = await searchSite(info.title);
   if (results.length === 0) { console.log('[MoviesHunt] No results'); return []; }
-  console.log('[MoviesHunt] Found ' + results.length + ' results, using: ' + results[0].slug);
+
+  // Task 620 (owner: "movies hunt is returning different movie streams for
+  // elephants in the fog" — MEASURED on prod 1.9.422: tt29279937 "Elephants in
+  // the Fog (2026)" → lookup fuzzy-matched 1 hit and the lane BLINDLY used
+  // results[0] = slug `an-elephants-journey-2017-bluray-dual-audio-hindi-org-…`
+  // — ANOTHER MOVIE's bytes relabeled under the requested title (the card
+  // title/labels say "Elephants in the Fog (2026)" while the content is An
+  // Elephant's Journey 2017). The search is first-word-only by design (Task
+  // 184), so a wrong hit always arrives as results[0] when the site's engine
+  // returns exactly one fuzzy match. TITLE+YEAR GUARD on the site's own slugs:
+  //   • title tokens — articles (a/an/the) stripped BOTH sides (sites drop
+  //     leading articles in slugs); EVERY remaining requested token must
+  //     appear in the candidate slug ("elephants fog" vs "an elephants journey"
+  //     → 'fog' missing → reject; "uprising" vs "uprising-2024" → pass to year).
+  //   • year — MOVIES ONLY: a (19|20)\d{2} run in the slug (1080p/2160p can
+  //     never match this class) must sit within ±1 of the requested TMDB year;
+  //     series slugs carry season years — title match only there.
+  //   • no candidate passes → HONEST EMPTY with the best-rejected slug logged
+  //     (diagnosability; never ship wrong-content bytes).
+  const normTok = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean);
+  const STOP = new Set(['a', 'an', 'the']);
+  const reqTokens = normTok(info.title).filter((t) => !STOP.has(t));
+  const slugYear = (slug) => {
+    const runs = String(slug || '').match(/(?:^|[^0-9])((?:19|20)\d{2})(?![0-9])/g) || [];
+    const years = runs.map((x) => parseInt(x.replace(/[^0-9]/g, ''), 10)).filter((y) => y >= 1900 && y <= 2099);
+    return years.length ? years[years.length - 1] : null;
+  };
+  // The requested tokens must ALL appear in the candidate slug tokens (extra
+  // candidate tokens — quality/audio/size noise — are irrelevant; the year
+  // guard below handles those classes). Numbers in requested titles (sequels
+  // like "kung fu panda 4") participate — a slug without the number rejects.
+  const candidateOk = (slug, isTv) => {
+    const candTokens = normTok(slug);
+    if (!reqTokens.length) return true; // degenerate title — old behavior
+    if (!reqTokens.every((t) => candTokens.includes(t))) return false;
+    if (!isTv) {
+      const cy = slugYear(slug);
+      if (cy != null && info.year && Math.abs(cy - info.year) > 1) return false;
+    }
+    return true;
+  };
+  const isTvReq = String(type) === 'tv' || Boolean(info.season);
+  const passing = results.filter((r) => candidateOk(r.slug, isTvReq));
+  if (passing.length === 0) {
+    console.log('[MoviesHunt] Found ' + results.length + ' result(s) but NONE matches title+year (best rejected: ' + results[0].slug + (results[0] && slugYear(results[0].slug) != null ? ' y=' + slugYear(results[0].slug) : '') + (info.year ? ' vs requested ' + info.year : '') + ') — shipping nothing rather than wrong-content');
+    return [];
+  }
+  console.log('[MoviesHunt] Found ' + results.length + ' results, using: ' + passing[0].slug + (results.length !== passing.length ? ` (${results.length - passing.length} rejected by title+year guard)` : ''));
 
   // Fetch movie page
   let movieHtml;
-  try { movieHtml = await fetchText(results[0].url, undefined, 14000); }
+  try { movieHtml = await fetchText(passing[0].url, undefined, 14000); }
   catch (e) { console.log('[MoviesHunt] Movie page fetch failed: ' + e.message); return []; }
 
   // Parse download links — also grabs the post H1 (site's own audio/source text)

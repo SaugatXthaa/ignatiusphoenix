@@ -126,9 +126,16 @@ ok('5s floor / 45s UI ceiling contract intact',
 // min(12000, budget/3) and a race now latches an ENDGAME QUIET ZONE for its
 // final 8s before the line, during which every draining tail drops to 1
 // chain (the lateness source itself throttles; in-flight chains never
-// cancelled).
-ok('deep reserve floor: min(12000, budget/3) (Task 440)',
-  resolverSrc.includes('const task439ReserveFloor = Math.min(12000, Math.ceil(CLIENT_BUDGET_MS / 3));'));
+// cancelled). MEASURED on prod 1.9.422 (Task 620): the Uprising class — walls
+// 45.0/48.0/39.2s user-path, internal 37.1/44.4/44.1s, gate lateness now 10-11s
+// under challenge contention + a THIRD additive phase (inLoopVerdictWait) +
+// 4-7s card build/serialize for 60+ cards — the 440 contract math no longer
+// fits INSIDE the budget. The floor deepens again to min(18000, budget×0.4):
+// 45s→line 27s, 40s→24s, 30s→18s (≤15s budgets keep the exact 390 semantics),
+// and the post-race reserve default moves 2000 → 10000 so the additive phases
+// can never eat the card-build room.
+ok('deep reserve floor: min(18000, budget*0.4) (Task 620; 440 was min(12000, budget/3))',
+  resolverSrc.includes('const task439ReserveFloor = CLIENT_BUDGET_MS > 15000 ? Math.min(18000, Math.ceil(CLIENT_BUDGET_MS * 0.4)) : 0;'));
 ok('reserve picks max(budgetAware, task439 floor); env hatch still first',
   /parseInt\(process\.env\.STREAM_HARD_SHIP_RESERVE_MS, 10\) \|\| Math\.max\(budgetAwareReserveMs, task439ReserveFloor\)/.test(resolverSrc));
 ok('tail back-off: endgame (1) → racing (4) → idle (8) ladder intact (Task 616: racing 3→4 with the race cap at 10)',

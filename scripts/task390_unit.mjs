@@ -19,21 +19,22 @@ const read = (p) => fs.readFile(new URL(p, import.meta.url), 'utf8');
   const src = await read('../src/utils/StreamResolver.js');
   ok('reserve scales with the budget (budgetAwareReserveMs)', src.includes('const budgetAwareReserveMs = Math.min(5000, Math.max(1200, Math.ceil(CLIENT_BUDGET_MS / 3)));'));
   ok('explicit env reserve still wins as absolute', /parseInt\(process\.env\.STREAM_HARD_SHIP_RESERVE_MS, 10\) \|\| Math\.max\(budgetAwareReserveMs, task439ReserveFloor\)/.test(src));
-  ok('Task 440 deep reserve floor present (min(12000, budget/3), measured 7.4s peak gate lateness)', src.includes('const task439ReserveFloor = Math.min(12000, Math.ceil(CLIENT_BUDGET_MS / 3));'));
+  ok('Task 620 deep reserve floor present (min(18000, budget*0.4); 440 was min(12000, budget/3))', src.includes('const task439ReserveFloor = CLIENT_BUDGET_MS > 15000 ? Math.min(18000, Math.ceil(CLIENT_BUDGET_MS * 0.4)) : 0;'));
+  ok('Task 620 post-race reserve default 10000 (phases never eat the build room)', src.includes('parseInt(process.env.STREAM_POST_RACE_RESERVE_MS, 10) || 10000'));
   ok('hard-ship line always armed (floor 1200ms)', src.includes('const HARD_SHIP_MS = Math.max(1200, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);'));
   // math: 5s→3333, 10s→6666, 15s→10000 (Task 391 contract unchanged); large
-  // budgets deepened again by Task 440 (reserve = max(budgetAware, min(12000,
-  // budget/3))): 45s→12000 → cut 33000, 40s→12000 → cut 28000, 30s→10000 →
-  // cut 20000 — the MEASURED prod worst case (7.4s gate lateness + 1.5s
-  // pre/post, Task 440 records) now fits inside the budget with margin at
-  // every large budget.
-  const reserve = (b) => Math.max(Math.min(5000, Math.max(1200, Math.ceil(b / 3))), Math.min(12000, Math.ceil(b / 3)));
+  // budgets deepened by Task 440 then again by Task 620 (reserve =
+  // max(budgetAware, min(18000, budget*0.4))): 45s→18000 → cut 27000, 40s→16000
+  // → cut 24000, 30s→12000 → cut 18000 — the MEASURED prod worst case (10-11s
+  // gate lateness + third phase + 4-7s build/serialize, Task 620 records) now
+  // fits inside the budget with margin at every large budget.
+  const reserve = (b) => Math.max(Math.min(5000, Math.max(1200, Math.ceil(b / 3))), (b > 15000 ? Math.min(18000, Math.ceil(b * 0.4)) : 0));
   ok('math 5s → cut 3333ms', 5000 - reserve(5000) === 3333, 5000 - reserve(5000));
   ok('math 10s → cut 6666ms', 10000 - reserve(10000) === 6666, 10000 - reserve(10000));
   ok('math 15s → cut 10000ms (Task-171b contract unchanged)', 15000 - reserve(15000) === 10000, 15000 - reserve(15000));
-  ok('math 30s → cut 20000ms (Task 440 deep reserve)', 30000 - reserve(30000) === 20000, 30000 - reserve(30000));
-  ok('math 40s → cut 28000ms (Task 440 deep reserve)', 40000 - reserve(40000) === 28000, 40000 - reserve(40000));
-  ok('math 45s → cut 33000ms (Task 440 deep reserve)', 45000 - reserve(45000) === 33000, 45000 - reserve(45000));
+  ok('math 30s → cut 18000ms (Task 620 deep reserve)', 30000 - reserve(30000) === 18000, 30000 - reserve(30000));
+  ok('math 40s → cut 24000ms (Task 620 deep reserve)', 40000 - reserve(40000) === 24000, 40000 - reserve(40000));
+  ok('math 45s → cut 27000ms (Task 620 deep reserve)', 45000 - reserve(45000) === 27000, 45000 - reserve(45000));
 }
 
 // ── 2. HiAnime guard-defeat killed ──
