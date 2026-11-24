@@ -101,7 +101,12 @@ function xmlDecode(s) {
 
 // Recursive descent parser (nested structs inside arrays of structs break
 // regex parsing — the retired layer's comment, kept verbatim).
-function parseValueAt(xml, startPos) {
+// Task 621 audit (run-16, F10): hostile nesting recursed per <array>/<struct>
+// with NO depth cap — stack exhaustion on a crafted OpenSubs response. Depth
+// counter added; callers pass the default, recursion threads depth+1.
+const XMLRPC_PARSE_MAX_DEPTH = 64;
+function parseValueAt(xml, startPos, depth = 0) {
+  if (depth > XMLRPC_PARSE_MAX_DEPTH) throw new Error('XML-RPC nesting too deep');
   let i = startPos;
   while (i < xml.length && /\s/.test(xml[i])) i++;
 
@@ -135,7 +140,7 @@ function parseValueAt(xml, startPos) {
     const items = [];
     while (pos < xml.length && /\s/.test(xml[pos])) pos++;
     while (xml.slice(pos, pos + 7) === '<value>') {
-      const inner = parseValueAt(xml, pos + 7);
+      const inner = parseValueAt(xml, pos + 7, depth + 1);
       items.push(inner.result);
       pos = inner.nextPos;
       while (pos < xml.length && /\s/.test(xml[pos])) pos++;
@@ -161,7 +166,7 @@ function parseValueAt(xml, startPos) {
       pos = nameEnd + 7;
       while (pos < xml.length && /\s/.test(xml[pos])) pos++;
       if (xml.slice(pos, pos + 7) !== '<value>') throw new Error('Expected <value> after <name> in <member>');
-      const inner = parseValueAt(xml, pos + 7);
+      const inner = parseValueAt(xml, pos + 7, depth + 1);
       obj[name] = inner.result;
       pos = inner.nextPos;
       while (pos < xml.length && /\s/.test(xml[pos])) pos++;

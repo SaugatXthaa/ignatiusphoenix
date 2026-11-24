@@ -595,7 +595,12 @@ export async function callNuvioProvider(providerPath, { tmdbId, mediaType, seaso
 const deadUrlMemo = new Map(); // url → expiresAt (ms)
 const DEAD_URL_TTL_MS = 10 * 60_000;
 function markUrlDead(url) {
-  if (typeof url === 'string' && url.startsWith('http')) deadUrlMemo.set(url, Date.now() + DEAD_URL_TTL_MS);
+  if (typeof url === 'string' && url.startsWith('http')) {
+    // Task 621 audit (run-16, L3): FIFO cap on insert — the memo only lazy-
+    // deleted on read, so a churn of dead URLs grew the map unbounded.
+    while (deadUrlMemo.size >= 500) deadUrlMemo.delete(deadUrlMemo.keys().next().value);
+    deadUrlMemo.set(url, Date.now() + DEAD_URL_TTL_MS);
+  }
 }
 function isUrlMemoDead(url) {
   if (typeof url !== 'string') return false;

@@ -246,15 +246,38 @@ export class AnimeGG extends Source {
     }
     if (!searchResults.length) return [];
 
-    // Pick best match
-    let bestSlug = searchResults[0].slug;
-    for (const r of searchResults) {
-      if (normalize(r.title) === nameNorm) { bestSlug = r.slug; break; }
+    // Pick best match — Task 621 audit (run-16, M6): the pick took
+    // searchResults[0] blindly when no exact title matched, so a sequel/remake
+    // mis-hit ("Naruto" → "Road of Naruto") shipped ANOTHER show's bytes under
+    // the requested title. Same law as the Task-620 MoviesHunt guard, sized for
+    // slug-only data (the site's search page carries no year): prefer the
+    // exact-title slug; then a slug carrying EVERY requested title token
+    // (articles stripped both sides); a sequel-shaped slug is skipped unless
+    // the requested title itself carries a sequel marker or matches exactly.
+    const stripArticles = (s) => normalize(s).replace(/\b(?:the|a|an)\b/g, '').replace(/\s+/g, ' ').trim();
+    const reqTokens = stripArticles(name).split(' ').filter(Boolean);
+    const reqHasSequel = /(?:^|\s|-)(?:s\d+|season[- ]?\d+|ii|iii|iv|v|\d+)$/.test(normalize(name));
+    const isSequelSlug = (slug) => /(?:-s\d+|-season-\d+|-ii|-iii|-iv|-v|-2|-3)$/.test(String(slug || ''));
+    const slugTokens = (slug) => stripArticles(String(slug).replace(/-/g, ' ')).split(' ').filter(Boolean);
+    let candidates = searchResults.filter((r) => !isSequelSlug(r.slug) || reqHasSequel || stripArticles(r.slug) === stripArticles(name));
+    if (!candidates.length) candidates = searchResults; // nothing non-sequel shaped — keep the legacy pool rather than zeroing a working lane
+    let bestSlug = candidates[0].slug;
+    let bestScore = -1;
+    for (const r of candidates) {
+      const toks = slugTokens(r.slug);
+      const exact = normalize(r.title) === nameNorm ? 3 : 0;
+      const covered = reqTokens.filter((t) => toks.includes(t)).length;
+      const score = exact + (reqTokens.length && covered === reqTokens.length ? 2 : 0) + covered;
+      if (score > bestScore) { bestScore = score; bestSlug = r.slug; }
     }
 
     // Step 2: Get episodes
     const episodes = await getEpisodes(bestSlug);
-    const ep = episodes.find(e => e.number === epNum) || episodes[0];
+    // Task 621 audit (run-16, M5): the `|| episodes[0]` fallback shipped EPISODE
+    // 1's bytes under the requested episode's title when the exact episode was
+    // absent upstream — the wrong-content class the owner's Task-620/Task-33
+    // honest-zero doctrine forbids. Exact match or honest empty.
+    const ep = episodes.find(e => e.number === epNum);
     if (!ep) return [];
 
     // Step 4: Get streams for both sub and dub

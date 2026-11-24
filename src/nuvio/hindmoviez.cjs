@@ -18,6 +18,17 @@ const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (
 if (!globalThis.__hindmoviezDomainShim) {
   globalThis.__hindmoviezDomainShim = true;
   const { boundedFetchText: __hmzBounded } = require('../utils/bounded-read.cjs');
+  // Task 621 audit (run-16, H1): the bridge's OWN dials (joshapp/boldb chain) had
+  // no timeout and no egress policy — a hung hub pinned the lane slot forever.
+  // Same guard law as every other rung + a 15s per-dial ceiling. The global
+  // PASSTHROUGH dials are untouched (they carry other lanes' own fetch semantics).
+  const { isPublicHttpUrl: __hmzIsPublic, assertPublicDns: __hmzAssertDns } = require('../utils/egress-guard.cjs');
+  async function __hmzGatedFetch(url, init) {
+    const u = new URL(String(url));
+    if (!__hmzIsPublic(u)) throw new Error(`egress-guard: non-public dial ${u.hostname}`);
+    await __hmzAssertDns(u.hostname);
+    return __hmOrigFetch(u.href, { ...(init || {}), signal: (init && init.signal) ? (AbortSignal.any ? AbortSignal.any([init.signal, AbortSignal.timeout(15000)]) : init.signal) : AbortSignal.timeout(15000) });
+  }
   const __hmzUA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   // Task 441 state: synthetic hshare tokens → the REAL chi-page hcloud links
   const __hmzTokenLinks = new Map();
@@ -45,7 +56,7 @@ if (!globalThis.__hindmoviezDomainShim) {
     try {
       const m = String(mvlinkUrl).match(/mvlink\.blog\/([A-Za-z0-9_-]+)/i);
       if (!m) return null;
-      const josh = await __hmOrigFetch('https://links.joshapp.blog/' + m[1], { headers: { 'User-Agent': __hmzUA } });
+      const josh = await __hmzGatedFetch('https://links.joshapp.blog/' + m[1], { headers: { 'User-Agent': __hmzUA } });
       if (!josh || !josh.ok) return null;
       const joshHtml = await __hmzBounded(josh);
       const boldbUrls = [...new Set([...joshHtml.matchAll(/https?:\/\/boldb\.site\/\?id=[^"'\s<>]+/gi)].map((x) => x[0].replace(/&amp;/g, '&')))].slice(0, 4);
@@ -54,7 +65,7 @@ if (!globalThis.__hindmoviezDomainShim) {
       for (const bUrl of boldbUrls) {
         let chiHtml = '';
         try {
-          const bRes = await __hmOrigFetch(bUrl, { redirect: 'follow', headers: { 'User-Agent': __hmzUA } });
+          const bRes = await __hmzGatedFetch(bUrl, { redirect: 'follow', headers: { 'User-Agent': __hmzUA } });
           if (!bRes || !bRes.ok) continue;
           chiHtml = await __hmzBounded(bRes);
         } catch { continue; }

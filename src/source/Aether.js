@@ -485,6 +485,9 @@ async function ssSend(data, uid, apiIdx = 0) {
               method: 'POST',
               headers: { Platform: 'android', 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'okhttp/3.2.0' },
               body: form.toString(),
+              // Task 621 audit (run-16, M8): per-dial ceiling — one tarpit module
+              // host used to consume the whole sequential leg budget.
+              signal: AbortSignal.timeout(12000),
             });
             // R14-11: bounded body read (was uncapped r.text()); over-cap →
             // empty text → the existing JSON.parse failure moves to the next

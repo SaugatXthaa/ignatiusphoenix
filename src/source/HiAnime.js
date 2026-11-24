@@ -209,7 +209,11 @@ export class HiAnime extends Source {
 
     // Step 3: Find target episode
     const targetEp = tmdbId.season ? tmdbId.episode : 1;
-    const ep = episodes.find(e => e.number === targetEp) || episodes[0];
+    // Task 621 audit (run-16, M5): the season-path `|| episodes[0]` fallback
+    // shipped episode 1's bytes under the requested episode's title (the
+    // wrong-content class). Movie requests (no season) keep the single-entry
+    // default; season requests are exact-match or honest empty.
+    const ep = tmdbId.season ? episodes.find(e => e.number === targetEp) : episodes[0];
     if (!ep) return [];
 
     // Step 4: Get servers for episode (both sub and dub)

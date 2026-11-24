@@ -66,6 +66,7 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, getImdbIdFromTmdbId, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { assertPublicProbeUrl } from '../utils/guardedProbe.cjs';
+import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 621 audit (run-16, L2): bounded upstream body reads
 
 const require_ = createRequire(import.meta.url);
 const antarcticaIndex = require_('../utils/antarcticaIndex.cjs');
@@ -106,7 +107,7 @@ async function pdFetch(path) {
       signal: AbortSignal.timeout(FETCH_TIMEOUT),
     });
     if (!res.ok) return null;
-    return await res.json();
+    return await boundedFetchJson(res); // Task 621 audit (run-16, L2): bounded read
   } catch { return null; }
 }
 
@@ -323,7 +324,7 @@ async function fetchRemoteJson(url, timeoutMs = 8000) {
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) { remoteCache.set(url, { rows: [], ts: Date.now() }); return []; }
-    const json = await res.json();
+    const json = await boundedFetchJson(res); // Task 621 audit (run-16, L2): bounded read
     const entries = Array.isArray(json) ? json : (Array.isArray(json?.items) ? json.items : []);
     const rows = entries.filter((e) => e && (e.fileId || e.file_id || e.url || e.listId || e.list_id));
     if (remoteCache.size > 20) remoteCache.clear();

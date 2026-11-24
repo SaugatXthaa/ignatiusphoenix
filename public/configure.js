@@ -725,7 +725,12 @@ function describeChangeDiff(a, b) {
       const wa = a.limits ? a.limits[k] : undefined;
       const wb = b.limits ? b.limits[k] : undefined;
       if (String(wa ?? "") === String(wb ?? "")) continue;
-      const name = (providers().find((p) => p.key === k) || {}).name || k;
+      // Task 621 audit (run-16, F2): the lookup compared a cap key
+      // ("<providerId>_<rank>", e.g. 4khdhub_2160) against p.key ("source_<id>")
+      // — it could NEVER match, so every entry rendered the raw key. Match on
+      // the provider ID (the part before the last underscore).
+      const pid = k.slice(0, k.lastIndexOf("_"));
+      const name = (providers().find((p) => p.id === pid) || {}).name || k;
       msgs.push(wb == null || wb === "" ? `Removed cap for ${name}` : `Capped ${name} at ${wb}`);
     }
   } else if (capCount > 1) msgs.push("Per-source caps updated");
@@ -10552,6 +10557,13 @@ function App() {
       let raw = config[quality.key];
       if (raw == null) {
         if (quality.key === "res_576") raw = config.res_480;
+        // Task 621 audit (run-16, F1): the res_1440 inherit law was missing from
+        // the restore mirror — the SERVER (addonConfig.cjs) treats an absent
+        // res_1440 as inheriting res_1080 (QHD rode the 1080p tier before the
+        // 1440p option existed), but the dashboard showed the checkbox OFF and
+        // one silent Save emitted res_1440:"off" — silently flipping legacy
+        // configs from serving QHD to dropping it. Mirror the server law.
+        else if (quality.key === "res_1440") raw = config.res_1080;
         else if (quality.key === "res_unknown") raw = "on";
       }
       selectedQualitiesObj[quality.key] = raw === "on" || raw === true;
@@ -12543,7 +12555,7 @@ function App() {
                         onToggle: (code) => setTrTargets((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : (prev.length >= 6 ? prev : [...prev, code])),
                         onClear: () => setTrTargets([]),
                         open: subDdOpen.t,
-                        setOpen: (v) => setSubDdOpen(() => ({ p: false, s: false, l: false, t: false, t: v })), // Task 541: exclusive open — one listbox at a time
+                        setOpen: (v) => setSubDdOpen(() => ({ p: false, s: false, l: false, t: v })), // Task 541: exclusive open — one listbox at a time (Task 621 audit F3: duplicate `t` key removed)
                         query: subLangQueryT,
                         setQuery: setSubLangQueryT,
                         label: "Select target languages (max 6)",

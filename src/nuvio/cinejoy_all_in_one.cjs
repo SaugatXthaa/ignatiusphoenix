@@ -266,7 +266,9 @@ async function getTMDBInfo(tmdbId, type) {
   const url = 'https://api.themoviedb.org/3/' + endpoint + '/' + tmdbId +
     '?api_key=' + TMDB_API_KEY + '&append_to_response=external_ids';
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': UA } });
+    // Task 621 audit (run-16, M8): TMDB metadata dial now carries a signal like
+    // its sibling rungs (8s/12s/20s classes in this file).
+    const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(12000) });
     if (!res.ok) return null;
     const d = await boundedFetchJson(res)
     return {

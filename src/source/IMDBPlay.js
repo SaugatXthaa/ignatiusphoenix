@@ -54,6 +54,7 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 // Task 394 class: entry name+DNS policy + final-hop check on every rung.
 import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
+import { boundedFetchText } from '../utils/bounded-read.cjs'; // Task 621 audit (run-16, L2): bounded upstream body reads
 
 const BASE_URL = 'https://www.imdbplay.tech';
 const VIDBOLT_RESOLVE = 'https://vidbolt.xyz/api/resolve';
@@ -120,7 +121,7 @@ async function resolveVidbolt(tmdb, type, season, episode, log) {
     });
     assertPublicFinalHopUrl(r && r.url);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const body = await r.text();
+    const body = await boundedFetchText(r); // Task 621 audit (run-16, L2): bounded read
     if (!body || body[0] !== '{') throw new Error('non-JSON body (rate-limit page)');
     return JSON.parse(body);
   };

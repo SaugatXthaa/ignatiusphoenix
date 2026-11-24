@@ -363,7 +363,12 @@ function resolveNaukriLadder(archiveUrl) {
         return resolveDriveseedInstant(fileId);
       }));
       const direct = attempts.find(Boolean) || null;
-      if (direct) _ladderCache.set(archiveUrl, { direct, at: Date.now() });
+      if (direct) {
+        // Task 621 audit (run-16, L3): the ladder cache grew unbounded (TTL
+        // checked on read only, no cap) — FIFO cap on insert, the Task-189 law.
+        while (_ladderCache.size >= 400) _ladderCache.delete(_ladderCache.keys().next().value);
+        _ladderCache.set(archiveUrl, { direct, at: Date.now() });
+      }
       return direct;
     } catch { return null; }
     finally { _ladderWarm.delete(archiveUrl); }

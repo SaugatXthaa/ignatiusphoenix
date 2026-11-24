@@ -386,7 +386,12 @@ function buildDashMedia(plan, repId, mk) {
 }
 
 // ── guarded byte transport (egress law: entry+hop policy, bounded body) ─────
-async function dashFetchBuffer(url, { range = '', timeout = SEG_TIMEOUT_MS, headers = {} } = {}) {
+async function dashFetchBuffer(url, { range = '', timeout = SEG_TIMEOUT_MS, headers = {}, hops = 0 } = {}) {
+  // Task 621 audit (run-16, M3): the redirect follow recursed with NO hop cap —
+  // a redirect LOOP between two allowlisted hosts wedged the /dashbridge request
+  // forever (each hop ≤20s, the recursion never resolves). Cap at 5 hops (the
+  // Fetcher 10-hop law halved — DASH CDNs never legitimately chain deeper).
+  if (hops > 5) return { status: 0, buf: Buffer.alloc(0), error: 'too many redirects' };
   assertPublicProbeEntry(url);
   const parsed = await assertPublicProbeHop(url);
   if (!dashHostAllowed(parsed.hostname)) return { status: 0, buf: Buffer.alloc(0), blocked: 'decoy-host' };
@@ -417,7 +422,7 @@ async function dashFetchBuffer(url, { range = '', timeout = SEG_TIMEOUT_MS, head
     const loc = res.headers.get('location');
     try { await res.body?.cancel(); } catch { }
     if (!loc) return { status, buf: Buffer.alloc(0) };
-    return dashFetchBuffer(new URL(loc, parsed.href).href, { range, timeout, headers });
+    return dashFetchBuffer(new URL(loc, parsed.href).href, { range, timeout, headers, hops: hops + 1 });
   }
   const body = await boundedProbeBytes(res, SEG_CAP_BYTES);
   return { status, buf: body || Buffer.alloc(0), contentRange: crange, ct: res.headers.get('content-type') || '' };

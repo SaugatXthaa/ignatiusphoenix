@@ -242,7 +242,11 @@ export class AniKage extends Source {
 
     // Step 3: Find the requested episode
     const targetEp = tmdbId.season ? (tmdbId.episode || 1) : 1;
-    const episode = episodes.find(ep => ep.number === targetEp) || episodes[0];
+    // Task 621 audit (run-16, M5): season-path exact-match or honest empty —
+    // the `|| episodes[0]` fallback shipped episode 1's bytes under the
+    // requested episode's title (the wrong-content class). Movie requests
+    // (no season) keep the single-entry default.
+    const episode = tmdbId.season ? episodes.find(ep => ep.number === targetEp) : episodes[0];
     if (!episode) return [];
 
     // Step 4: For each measured provider × sub/dub, fetch sources.

@@ -34,6 +34,7 @@ import { createDecipheriv } from 'crypto';
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
+import { boundedFetchText } from '../utils/bounded-read.cjs'; // Task 621 audit (run-16, L2): bounded upstream body reads
 
 const MAIN_URL = 'https://api3.devcorp.me';
 const AES_KEY = Buffer.from('im72charPasswordofdInitVectorStm', 'utf8'); // 32B
@@ -61,7 +62,7 @@ async function fetchEnc(path) {
     signal: AbortSignal.timeout(FETCH_TIMEOUT),
   });
   if (!res.ok) throw new Error(`HTTP ${res.status} ${path}`);
-  return decryptArmored(await res.text());
+  return decryptArmored(await boundedFetchText(res)); // Task 621 audit (run-16, L2): bounded read
 }
 
 function fromCache(map, key) {
@@ -163,8 +164,8 @@ async function probeMaster(url) {
       signal: AbortSignal.timeout(MASTER_PROBE_TIMEOUT),
     });
     if (!res.ok) return null;
-    const body = await res.text();
-    if (!body.trim().startsWith('#EXTM3U')) return null;
+    const body = await boundedFetchText(res); // Task 621 audit (run-16, L2): bounded read
+    if (!body || !body.trim().startsWith('#EXTM3U')) return null;
     let maxW = 0, maxH = 0;
     for (const m of body.matchAll(/RESOLUTION=(\d+)x(\d+)/g)) {
       const w = Number(m[1]), h = Number(m[2]);

@@ -130,10 +130,18 @@ function createStreamSwr(overrides = {}) {
   function lookup(key) {
     if (opts.disabled) { stats.misses++; return null; }
     const e = entries.get(key);
-    if (!e) { stats.misses++; return null; }
+    if (!e) {
+      // Task 621 audit (run-16, F7): an expired/absent entry must drop its
+      // cooldown stamp too — the stamp only lazy-lived forever otherwise
+      // (the r22-class slow leak on store-then-stale-then-failed keys).
+      cooldown.delete(key);
+      stats.misses++;
+      return null;
+    }
     const ageMs = now() - e.storedAt;
     if (ageMs > opts.maxAgeMs) {
       entries.delete(key);
+      cooldown.delete(key); // Task 621 audit (run-16, F7): same law on the expiry path
       stats.misses++;
       return null;
     }

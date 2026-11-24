@@ -496,6 +496,70 @@ function cacheGet(userUUID) {
 }
 function cacheDel(userUUID) { configCache.delete(userUUID); }
 
+// ── Task 621: the VERIFIED-LOGIN CACHE (owner: "our addon takes alot of time to
+// login in uuid it get stuck and hung for long time, fix it and make it login
+// faster, quicker without any latency") ─────────────────────────────────────
+// MEASURED (2026-11-25, live production): the store queries themselves answer
+// in seconds and DEGRADE under traffic — POST /api/config/load walked
+// 3.6s → 9.2s → 22.3s on identical requests, /debug/userstore 27.8s → 52.7s →
+// 101.7s, while /health held 0.21s (the loop is fine; the store RTT is not).
+// Every login pays 1+ sequential round trips, so the login hangs exactly when
+// the store degrades. This cache makes a REPEAT login (the dominant case — the
+// same device re-logging after a save or deploy) answer with ZERO store
+// queries: the password verifies against the remembered 49B v2 hash with the
+// SAME verifyPasswordHash the DB row verify runs (timingSafeEqual sha256, no
+// plaintext held), and the remembered config/badgePack/securityEmail/trusted
+// tuple serves the exact response shape. HYGIENE (the Task-337/run-10 law —
+// a stale credential never outlives a write): EVERY user_configs / users /
+// trusted_uuids write path calls credCacheDel(); the TTL bounds anything ever
+// missed to the same 10-min law as configCache; max 200 entries, LRU. An
+// entry is created ONLY after a fully-verified DB login — never from the
+// compact-fallback or unverified paths. A wrong password against a cached
+// entry falls through to the DB path, so failure accounting (login locks)
+// keeps its single owner in the route.
+const CRED_CACHE_MAX = 200;
+const CRED_CACHE_TTL_MS = CONFIG_CACHE_TTL_MS; // 10 min — the same read-through law as configCache
+const credCache = new Map(); // uuid -> { passwordHash: Buffer(49), config, badgePack, securityEmail, trusted, at }
+// The config handed to a login route is MUTATED server-side (configSync's
+// write-path heal edits formatter_templates/local_versions in place), so the
+// cache stores and serves VALUE CLONES — a cached login can never accumulate
+// caller mutations the way a DB path re-decode never does. badge_pack rides as
+// a STRING (Task 555 decodeBadgePack) and is re-attached uncloned so its type
+// and identity stay byte-identical to what the DB path serves.
+function cloneLoginConfig(config) {
+  if (!config || typeof config !== 'object') return config;
+  const { badge_pack, ...rest } = config;
+  const clone = JSON.parse(JSON.stringify(rest));
+  if (badge_pack !== undefined) clone.badge_pack = badge_pack;
+  return clone;
+}
+function credCacheGet(userUUID, password) {
+  const e = credCache.get(userUUID);
+  if (!e) return null;
+  if (Date.now() - e.at > CRED_CACHE_TTL_MS || !Buffer.isBuffer(e.passwordHash) || e.passwordHash.length !== 49 || e.passwordHash[0] !== PW_VERSION) {
+    credCache.delete(userUUID);
+    return null;
+  }
+  if (!verifyPasswordHash(password, e.passwordHash)) return null; // wrong password → caller falls through to the DB path
+  credCache.delete(userUUID);
+  credCache.set(userUUID, e); // LRU refresh
+  return { config: cloneLoginConfig(e.config), badgePack: e.badgePack, passwordHash: Buffer.from(e.passwordHash), securityEmail: e.securityEmail, trusted: e.trusted };
+}
+function credCacheRemember(userUUID, rec) {
+  if (!userUUID || !rec || !Buffer.isBuffer(rec.passwordHash) || rec.passwordHash.length !== 49 || rec.passwordHash[0] !== PW_VERSION) return;
+  credCache.delete(userUUID);
+  credCache.set(userUUID, {
+    passwordHash: Buffer.from(rec.passwordHash), // Task 621 audit (run-16 F5): clone — a caller mutating its hash copy must never poison the cached credential
+    config: cloneLoginConfig(rec.config || null),
+    badgePack: rec.badgePack || null,
+    securityEmail: rec.securityEmail === undefined ? null : rec.securityEmail,
+    trusted: rec.trusted === true,
+    at: Date.now(),
+  });
+  if (credCache.size > CRED_CACHE_MAX) credCache.delete(credCache.keys().next().value);
+}
+function credCacheDel(userUUID) { if (userUUID) credCache.delete(userUUID); }
+
 // ── config blob codec (Task 202: gzip bytea) ────────────────────────────────
 // A typical 8-20KB config JSON compresses to 1.5-4KB; gzip/degzip on that
 // size is well under 1ms even on the 0.1-CPU Render tier — negligible next
@@ -628,6 +692,7 @@ async function saveUserConfig(userUUID, passwordHash, configData, securityEmail,
   }
 
   cacheDel(userUUID);
+  credCacheDel(userUUID); // Task 621: a config write invalidates the remembered login tuple too
   try { return JSON.parse(configJson); } catch { return null; }
 }
 
@@ -802,6 +867,7 @@ async function trustUUID(userUUID) {
      ON CONFLICT (user_uuid) DO UPDATE SET trusted_at = ?`,
     [userUUID, ts, ts]
   );
+  credCacheDel(userUUID); // Task 621: the remembered login tuple carries the trusted flag
 }
 
 async function isUUIDTrusted(userUUID) {
@@ -815,6 +881,7 @@ async function untrustUUID(userUUID) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!isUuid(userUUID)) return;
   await runQuery('DELETE FROM trusted_uuids WHERE user_uuid = $1', [userUUID]);
+  credCacheDel(userUUID); // Task 621: the remembered login tuple carries the trusted flag
 }
 
 // ── Task 457: ADDON PROTECTION RETIRED (boot healing) ─────────────────────
@@ -869,6 +936,7 @@ async function deleteUserByUuid(userUUID) {
   // resurrect a deleted account (a stale configCache row would keep serving
   // the deleted config until its TTL).
   configCache.delete(userUUID);
+  credCacheDel(userUUID); // Task 621: deletion kills the remembered login tuple with the row
   negCache.delete(userUUID);
   inflight.delete(userUUID);
   // Task 337 (run-10, confirmed low userstore-deleteuserbyuuid-authcache-residual):
@@ -1349,6 +1417,7 @@ async function setSecurityEmail(userUUID, emailOrNull) {
   try { await runQuery('UPDATE user_configs SET security_email = $1, updated_at = $2 WHERE user_uuid = $3', [value, ts, userUUID]); } catch { /* compact-only account */ }
   try { await runQuery('UPDATE users SET security_email = $1 WHERE uuid = $2', [value, userUUID]); } catch { /* v2-only account */ }
   cacheDel(userUUID);
+  credCacheDel(userUUID); // Task 621: the login response carries securityEmail
   return value;
 }
 
@@ -1400,6 +1469,7 @@ async function gistTokenSave(userUUID, password, token, gistId, login) {
     [enc, digest, fp, keepId, keepLogin, sqlPool.nowStr(), userUUID]
   );
   cacheDel(userUUID);
+  credCacheDel(userUUID); // Task 621: row hygiene — every user_configs write invalidates
   return { remembered: true, fp };
 }
 // One indexed read verifies the account AND returns the remember state — the fast
@@ -1436,6 +1506,7 @@ async function gistTokenForget(userUUID, password) {
     [sqlPool.nowStr(), userUUID]
   );
   cacheDel(userUUID);
+  credCacheDel(userUUID); // Task 621: row hygiene — every user_configs write invalidates
   return { remembered: false };
 }
 
@@ -1467,6 +1538,7 @@ async function badgePackSave(userUUID, password, packJson) {
     [blob, sqlPool.nowStr(), userUUID]
   );
   cacheDel(userUUID);
+  credCacheDel(userUUID); // Task 621: the login response merges badgePack from this column
   return { saved: true };
 }
 
@@ -1536,12 +1608,14 @@ async function mirrorCompactIntoV2(userUUID, password, config, { rehash = false,
       );
       const affected = Number(r?.rowCount ?? r?.rowsAffected ?? r?.changes ?? 0);
       if (affected === 0) return null;
+      credCacheDel(userUUID); // Task 621: the rehash write changes the credential the cache remembers
       return v2Hash;
     }
     await runQuery(
       'INSERT INTO user_configs (user_uuid, password_hash, config_data) VALUES ($1, $2, $3)',
       [userUUID, v2Hash, encodeConfigBlob(JSON.stringify(config && typeof config === 'object' ? config : {}))]
     );
+    credCacheDel(userUUID); // Task 621: row hygiene — every user_configs write invalidates
     return v2Hash;
   } catch (error) {
     state.lastError = `compact→v2 upgrade failed: ${String(error?.message || error).slice(0, 120)}`;
@@ -1746,6 +1820,7 @@ async function resetAccountPassword(userUUID, newPassword) {
   //    credential. The config caches drop the account's rows entirely.
   authCache.clear();
   configCache.delete(userUUID);
+  credCacheDel(userUUID); // Task 621: the OLD password must die from the login cache NOW, not at TTL
   negCache.delete(userUUID);
   inflight.delete(userUUID);
   return { uuid: userUUID, config, encryptedPassword: encryptText(pw) };
@@ -1959,7 +2034,10 @@ async function noteVersionSidOwner(sid, userUUID) {
   versionSidOwnerMem.set(key, userUUID);
   if (versionSidOwnerMem.size > VERSION_SID_MEM_MAX) {
     const oldest = versionSidOwnerMem.keys().next().value;
-    if (oldest !== undefined) versionSidOwnerMem.delete(oldest);
+    if (oldest !== undefined) {
+      versionSidOwnerMem.delete(oldest);
+      versionSidWriteAt.delete(oldest); // Task 621 audit (run-16 F3): the sibling write-stamp map dies with the entry — the r22-class leak
+    }
   }
   const now = Date.now();
   const last = versionSidWriteAt.get(key) || 0;
@@ -2014,6 +2092,9 @@ async function loadVersionSidOwners() {
     const result = await runQuery('SELECT sid, user_uuid FROM version_sids LIMIT 50000');
     for (const row of result.rows || []) {
       if (row.sid && row.user_uuid && isUuid(String(row.user_uuid))) {
+        // Task 621 audit (run-16 F14): the eager boot load used to bypass the
+        // noteVersionSidOwner cap — a 50k-row table armed a 50k-entry map.
+        if (versionSidOwnerMem.size >= VERSION_SID_MEM_MAX) break;
         versionSidOwnerMem.set(String(row.sid), String(row.user_uuid));
       }
     }
@@ -2209,6 +2290,11 @@ async function health() {
     const ping = await runQuery('SELECT 1');
     info.connected = !!ping;
     info.connectMs = Date.now() - t0;
+    // Task 621: the connection-recycle watchdog's own stats (last query
+    // latency, consecutive-slow count, recycles) — makes the degradation
+    // class visible per pool instead of guessed from endpoint timing.
+    info.poolStats = (typeof state.pool?.stats === 'function') ? state.pool.stats() : null;
+    info.credCacheSize = credCache.size; // operational count only — never keys or entries
     const users = await getQuery('SELECT COUNT(*)::int AS count FROM user_configs');
     info.users = users ? users.count : null;
     const trusted = await getQuery('SELECT COUNT(*)::int AS count FROM trusted_uuids');
@@ -2293,6 +2379,17 @@ async function freshStartWipe() {
   }
   try { await runQuery('DELETE FROM _fresh_start_markers'); } catch { /* keep only the current marker below */ }
   try { await runQuery('INSERT INTO _fresh_start_markers (k) VALUES (?)', [armed]); } catch { }
+  // Task 621 audit (run-16 F4): the wipe deleted every durable row but left ALL
+  // in-memory caches armed — a cached login kept authenticating against rows
+  // that no longer exist for up to the cache TTLs, violating the store's own
+  // "a stale credential never outlives a write" law. Full hygiene:
+  configCache.clear();
+  credCache.clear();
+  negCache.clear();
+  inflight.clear();
+  authCache.clear();
+  versionSidOwnerMem.clear();
+  versionSidWriteAt.clear();
   return { armed: true, alreadyDone: false, wiped };
 }
 
@@ -2506,6 +2603,8 @@ module.exports = {
   encodeConfigBlob, decodeConfigBlob, MAX_DURABLE_CONFIG_BYTES,
   hashPassword, verifyPasswordHash, isLegacyHash, generateUserUUID,
   verifyUserGetConfigAndHash, verifyUserAndGetConfig, rehashDowngradeAsync,
+  // Task 621: the verified-login cache (repeat logins answer with zero store queries)
+  credCacheGet, credCacheRemember, credCacheDel,
   saveUserConfig, getUserConfig, getUser, verifyPassword, verifyPasswordGetHash,
   trustUUID, isUUIDTrusted, untrustUUID, deleteUserByUuid,
   // Task 434: inactivity prune (PRUNE_INTERVAL / PRUNE_MAX_DAYS)

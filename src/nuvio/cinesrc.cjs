@@ -161,10 +161,25 @@ async function fetchBounded(url, opts = {}, timeoutMs = 12000, maxBytes = 3 * 10
     signal: AbortSignal.timeout(timeoutMs),
   });
   assertPublicResponseUrl(res);
-  // bounded read — never buffer an unbounded upstream body (the Task-394 law)
-  const buf = await res.arrayBuffer().then((ab) => {
-    if (ab.byteLength > maxBytes) throw new Error(`body too large (${ab.byteLength})`);
-    return Buffer.from(ab);
+  // bounded read — never buffer an unbounded upstream body (the Task-394 law).
+  // Task 621 audit (run-16, M2): arrayBuffer()-THEN-throw only capped AFTER
+  // full accumulation — a fast hostile upstream could OOM before the check.
+  // Counting read: destroy the stream the moment the cap is crossed.
+  const buf = await new Promise((resolve, reject) => {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    const pump = () => reader.read().then(({ done, value }) => {
+      if (done) return resolve(Buffer.concat(chunks));
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { reader.cancel(); } catch { /* already gone */ }
+        return reject(new Error(`body too large (> ${maxBytes} streaming)`));
+      }
+      chunks.push(Buffer.from(value));
+      return pump();
+    }).catch(reject);
+    pump();
   });
   return { status: res.status, headers: res.headers, buf };
 }
@@ -314,11 +329,25 @@ Object.defineProperty(globalThis, 'onmessage', {
 parentPort.on('message', (m) => { for (const f of (__listeners.message || [])) f({ data: m }); });
 const __ASSETS = { ${JSON.stringify(env.wasmPath)}: Buffer.from(${JSON.stringify(env.wasmB64)}, 'base64') };
 const __realFetch = globalThis.fetch;
+// Task 621 security audit (run-16, critical cinesrc-worker-unguarded-dial): the
+// thread-worker preamble used to pass EVERY non-wasm dial straight to the real
+// fetch — no egress policy, no DNS guard, no timeout — the one rung in this
+// file the leak law never covered (its own header proclaims "egress-guard
+// integration on every dial"). The shim runs in a REAL worker thread, so the
+// canonical guard module is requirable by absolute path: same isPublicHttpUrl +
+// assertPublicDns law as the parent rungs, plus a per-dial 12s timeout merged
+// with the caller's own signal (a hung worker socket can otherwise pin past
+// the round deadline; teardown terminate() stays the backstop).
+const { isPublicHttpUrl: __gIsPublic, assertPublicDns: __gAssertDns } = require(${JSON.stringify(path.resolve(__dirname, '../utils/egress-guard.cjs'))});
 globalThis.fetch = (input, init) => {
   let url = typeof input === 'string' || input instanceof URL ? String(input) : input.url;
   let u = new URL(url, ${JSON.stringify(BASE)});
   if (__ASSETS[u.pathname]) return Promise.resolve(new Response(__ASSETS[u.pathname], { headers: { 'content-type': 'application/wasm' } }));
-  return __realFetch(u.href, init);
+  if (!__gIsPublic(u)) return Promise.reject(new Error(\`egress-guard: non-public dial \${u.hostname}\`));
+  const dialSignal = (init && init.signal)
+    ? (AbortSignal.any ? AbortSignal.any([init.signal, AbortSignal.timeout(12000)]) : init.signal)
+    : AbortSignal.timeout(12000);
+  return __gAssertDns(u.hostname).then(() => __realFetch(u.href, { ...(init || {}), signal: dialSignal }));
 };
 process.on('uncaughtException', (e) => { console.error('WORKER-UNCAUGHT', e && (e.stack || e.message)); });
 process.on('unhandledRejection', (e) => { console.error('WORKER-REJECTION', e && (e.stack || e.message)); });
@@ -413,9 +442,23 @@ function makeInlineWorkerClass(env) {
       // one-shot wasm serving for importScripts-like flows is handled by
       // workerFetch; the wasm itself is only needed by the profile handshake.
       this.selfObj = selfObj;
+      // Task 621 security audit (run-16, critical inline-worker-realm-escapes):
+      // the evaluated blob-worker body ran in the HOST realm's global scope, so
+      // bare `process`, `require`, `Buffer`, `globalThis`, `global` were all
+      // reachable from upstream-controlled source (the ac/donut run correctly
+      // uses vm.createContext; this rung did not). FULL vm re-homing would
+      // re-introduce the measured Node-20 cross-realm subtle marshaling bug
+      // (the reason inline was chosen in 619b), so the minimal equivalent:
+      // shadow every host global with BROWSER-WORKER-CONSISTENT values —
+      // upstream worker code is browser code (blob: workers), which never had
+      // process/require/Buffer and whose globalThis WAS the worker self. The
+      // computation surface (self.crypto, postMessage, fetch, TextEncoder…)
+      // is unchanged → byte-identical solutions (task619_cinesrc_unit pins).
       const fn = new Function('self', 'postMessage', 'crypto', 'TextEncoder', 'TextDecoder', 'fetch', 'importScripts', 'location', 'performance', 'navigator',
+        'process', 'require', 'Buffer', 'globalThis', 'global', 'module', 'exports', '__dirname', '__filename',
         '"use strict";\n' + sourceText + '\n//# sourceURL=cinesrc-worker');
-      fn(selfObj, selfObj.postMessage, crypto, TextEncoder, TextDecoder, workerFetch, selfObj.importScripts, selfObj.location, performance, selfObj.navigator);
+      fn(selfObj, selfObj.postMessage, crypto, TextEncoder, TextDecoder, workerFetch, selfObj.importScripts, selfObj.location, performance, selfObj.navigator,
+        undefined, undefined, undefined, selfObj, undefined, undefined, undefined, undefined, undefined);
     }
     _deliver(m) {
       if (DEBUG) dbg('worker → host:', typeof m, JSON.stringify(m)?.slice(0, 120));
@@ -801,6 +844,12 @@ async function solveLane(prov, target) {
         if (!entry || !entry.url) return null;
         const v = await validateMaster(entry.url);
         const lane = { master: entry.url, name: round.name || prov.name || prov.id, provider: prov.id, height: v.height, at: Date.now() };
+        // Task 621 audit (run-16, M4): the lane cache used to grow FOREVER —
+        // TTL checked on read only, no cap, no sweep (every title/episode ever
+        // requested lived for the process lifetime). FIFO cap + insert-time
+        // TTL sweep, the same doctrine as the roster/discovery singletons.
+        while (laneCache.size >= 500) laneCache.delete(laneCache.keys().next().value);
+        for (const [k, lv] of laneCache) { if (Date.now() - lv.at > LANE_TTL) laneCache.delete(k); }
         laneCache.set(key, lane);
         return lane;
       } catch (e) {

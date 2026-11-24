@@ -85,7 +85,7 @@ import { parseCues, cuesToVtt } from './subtitleText.js';
 // Task 426 egress-guard: the unofficial GT dial below is PINNED-origin
 // checked with the addon's own egress policy helpers (the census counts
 // this file guarded — no bare outbound dials).
-import { isPublicHttpUrl, guardedDispatcher } from './egress-guard.cjs';
+import { isPublicHttpUrl, guardedDispatcher, isPrivateHost } from './egress-guard.cjs';
 
 const UA_PHOENIX = 'PhoeniX Stremio Addon (github.com/SaugatXthaa/ignatiusphoenix)';
 
@@ -489,6 +489,12 @@ export function validateCustomBaseUrl(raw) {
   try { u = new URL(String(raw || '').trim()); } catch { return { valid: false, error: 'not a URL' }; }
   if (u.protocol !== 'https:') return { valid: false, error: 'https required' };
   const h = u.hostname.toLowerCase();
+  // Task 621 audit (run-16, F6): the hand-rolled prefix list missed the IPv4-
+  // mapped/alternative IPv6 spellings (e.g. [::ffff:10.0.0.1]). Reuse the
+  // canonical classifier the egress guard itself uses — ONE law, no drift.
+  try {
+    if (isPrivateHost(h)) return { valid: false, error: 'private address refused' };
+  } catch { /* classifier unavailable — the hand-rolled arms below stay armed */ }
   if (h === 'localhost' || h.endsWith('.localhost') || h.endsWith('.local') || h.endsWith('.internal')) {
     return { valid: false, error: 'private host refused' };
   }
@@ -498,7 +504,7 @@ export function validateCustomBaseUrl(raw) {
       return { valid: false, error: 'private address refused' };
     }
   }
-  if (h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:')) return { valid: false, error: 'private address refused' };
+  if (h === '::1' || h.startsWith('fc') || h.startsWith('fd') || h.startsWith('fe80:') || h.startsWith('::ffff:')) return { valid: false, error: 'private address refused' };
   const base = `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}`;
   return { valid: true, base };
 }
@@ -635,6 +641,7 @@ function upstreamReason(status, body) {
     .replace(/\bsk(?:-or-v1)?-[A-Za-z0-9_-]{8,}/g, '***')
     .replace(/\bAIza[A-Za-z0-9_-]{8,}/g, '***')
     .replace(/\bAQ\.[A-Za-z0-9_-]{8,}/g, '***')
+    .replace(/\b[0-9a-f]{32}(?::fx)?\b/gi, '***') // Task 621 audit (run-16, F13): the DeepL key shape (32 hex + optional :fx)
     .slice(0, 120);
   return `HTTP ${status}${detail ? `: ${detail}` : ''}${retryIn ? ` — retry in ${retryIn}` : ''}`.slice(0, 200);
 }

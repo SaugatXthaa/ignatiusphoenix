@@ -127,6 +127,33 @@ function driverAvailable(dialect) {
 // ── pool factory ────────────────────────────────────────────────────────
 // opts: { max, connectionTimeoutMs, pgOptions } — accepted-and-ignored
 // (single multiplexed libSQL connection; the knobs only ever tuned pg).
+//
+// ── Task 621: the connection-recycle watchdog (owner: "login gets stuck and
+// hung for a long time") ─────────────────────────────────────────────────────
+// MEASURED on live production (2026-11-25): the long-lived remote client
+// DEGRADES under sustained traffic — /debug/userstore (a handful of count
+// queries) answered 27.8s → 52.7s → 101.7s across one session while /health
+// held 0.21s (the event loop is fine; the store socket is not), and POST
+// /api/config/load walked 3.6s → 9.2s → 22.3s on identical requests. The
+// client is created ONCE per process (the stores' initialize() single-flight),
+// so once its socket rots every execute() queues behind the rot. This
+// watchdog times every query and, when CONSECUTIVE_SLOW queries each breach
+// SLOW_QUERY_MS inside the rate-cap window, rebuilds the underlying client
+// once and swaps it atomically — the pool object call sites hold never changes
+// identity, in-flight executes are untouched, and a fresh dial cannot fix a
+// dead Turso (the recycle is capped at one per RECYCLE_MIN_INTERVAL_MS and
+// every recycle logs its evidence line).
+const SLOW_QUERY_MS = 5000;          // a single execute() at/above this = slow (historical Render RTT ≈ 0.5-2s)
+const CONSECUTIVE_SLOW = 2;          // two slow queries back-to-back = the socket class, not one hiccup
+const RECYCLE_MIN_INTERVAL_MS = 60000; // never recycles more often than this (a dead Turso cannot be fixed by redialling)
+// Task 621 (audit run-16): per-query deadline. MEASURED class: a rotted socket
+// leaves execute() HUNG (undici's ~300s default body timeout is the only bound)
+// — a hung query never returns, so the slow-bookkeeping below never runs and
+// the caller (a login) stays hung forever. The deadline rejects the CALLER at
+// QUERY_DEADLINE_MS, counts as a slow verdict (feeding the recycle), and the
+// underlying execute is fire-and-forget (its late result/error is absorbed —
+// the store's withStoreRetry then maps 'timeout' to its one transparent retry).
+const QUERY_DEADLINE_MS = 30000;
 async function createStorePool(opts = {}) {
   const url = String(process.env.DATABASE_URL || '');
   const dialect = dialectOf(url);
@@ -137,17 +164,90 @@ async function createStorePool(opts = {}) {
   // file: databases are local — no token. Remote libsql:// without a token
   // can only 401 — stay disabled (unchanged).
   if (!authToken && !/^file:\/\//i.test(cleanUrl)) return { driver: null, pool: null };
-  const db = libsqlCreate(authToken ? { url: cleanUrl, authToken } : { url: cleanUrl });
+  const dialOpts = authToken ? { url: cleanUrl, authToken } : { url: cleanUrl };
+  const isFileDb = /^file:/i.test(cleanUrl);
+  let db = libsqlCreate(dialOpts);
+  let lastQueryMs = null;
+  let consecutiveSlow = 0;
+  let recycling = false;
+  let lastRecycleAt = 0;
+  let recycleCount = 0;
   const pool = {
     driver: 'libsql',
     async query(sql, params = []) {
       const t = translateSql(sql, params);
-      const res = await db.execute({ sql: t.sql, args: t.args });
+      const t0 = Date.now();
+      let res, timedOut = false;
+      let rejectDeadline = () => {};
+      const deadlineTimer = setTimeout(() => { timedOut = true; rejectDeadline(new Error(`libsql query deadline exceeded after ${QUERY_DEADLINE_MS}ms (socket rot class — the store re-dialled for future queries)`)); }, QUERY_DEADLINE_MS);
+      if (typeof deadlineTimer.unref === 'function') deadlineTimer.unref(); // a pending deadline never holds the process open
+      try {
+        res = await Promise.race([
+          db.execute({ sql: t.sql, args: t.args }),
+          new Promise((_, rej) => { rejectDeadline = rej; }),
+        ]);
+      } catch (e) {
+        clearTimeout(deadlineTimer);
+        const dt = Date.now() - t0;
+        // Audit F2: a HUNG-then-failed query must feed the watchdog too — the
+        // old code only counted successful slow queries, so two 200s hangs that
+        // then errored left the rotten client armed forever.
+        lastQueryMs = dt;
+        if (timedOut || dt >= SLOW_QUERY_MS) {
+          consecutiveSlow += 1;
+          if (!recycling && consecutiveSlow >= CONSECUTIVE_SLOW && Date.now() - lastRecycleAt > RECYCLE_MIN_INTERVAL_MS && !isFileDb) {
+            recycling = true;
+            try {
+              db = libsqlCreate(dialOpts);
+              recycleCount += 1;
+              lastRecycleAt = Date.now();
+              console.log(`[sql-pool] client recycled after ${consecutiveSlow} consecutive slow/failed queries (last ${dt}ms, ${String(t.sql).slice(0, 60)}) — fresh dial armed`);
+              consecutiveSlow = 0;
+            } finally {
+              recycling = false;
+            }
+          }
+        } else {
+          consecutiveSlow = 0;
+        }
+        throw e;
+      }
+      clearTimeout(deadlineTimer);
+      const dt = Date.now() - t0;
+      lastQueryMs = dt;
+      if (dt >= SLOW_QUERY_MS) {
+        consecutiveSlow += 1;
+        if (!recycling && consecutiveSlow >= CONSECUTIVE_SLOW && Date.now() - lastRecycleAt > RECYCLE_MIN_INTERVAL_MS && !isFileDb) {
+          recycling = true;
+          try {
+            db = libsqlCreate(dialOpts);
+            recycleCount += 1;
+            lastRecycleAt = Date.now();
+            console.log(`[sql-pool] client recycled after ${consecutiveSlow} consecutive slow queries (last ${dt}ms, ${String(t.sql).slice(0, 60)}) — fresh dial armed`);
+            consecutiveSlow = 0;
+          } finally {
+            recycling = false;
+          }
+        }
+      } else {
+        consecutiveSlow = 0;
+      }
       const rows = (res.rows || []).map(normalizeRow);
       // Parity contract: SELECT → rows returned; INSERT/UPDATE/DELETE →
       // rowsAffected (0-row SELECT and 0-affected DELETE both report 0).
       const rowCount = rows.length > 0 ? rows.length : (typeof res.rowsAffected === 'number' ? res.rowsAffected : 0);
       return { rows, rowCount, rowsAffected: res.rowsAffected ?? 0 };
+    },
+    // Task 621: read-only watchdog stats (surfaced by /debug/userstore) —
+    // makes the degradation class VISIBLE on production instead of guessed.
+    stats() {
+      return {
+        lastQueryMs,
+        consecutiveSlow,
+        recycleCount,
+        lastRecycleAt: lastRecycleAt || null,
+        slowQueryMs: SLOW_QUERY_MS,
+      };
     },
     on() { /* event shim — fail-open stores subscribe nothing */ },
   };

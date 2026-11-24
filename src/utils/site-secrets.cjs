@@ -77,10 +77,23 @@ const CASTLE_APK_SIGN_KEY = env('CASTLE_APK_SIGN_KEY', 'ED0955EB04E67A1D9F3305B9
 // source in Task 111 (prod-verified zero-delivery egress gate). Re-add via
 // env('PURSTREAM_TMDB_KEY', …) if the source ever returns.
 
+// Task 621 audit (run-16, H2): movieblast.cjs (vendored obfuscated) replays
+// THREE secrets the string-table decode surfaced — the API TOKEN, the HMAC
+// SIGN_SECRET over every minted stream URL, and a hardcoded hash256 request
+// header. Registered here for rotation ergonomics + auditability (the wiring
+// into the module itself stays blocked until the readable-port port); the
+// module still reads its own embedded literals today.
+//   movieblast.co / app.cloud-mb.xyz (extracted via string-table decode of
+//   src/nuvio/movieblast.cjs; consumers: the obfuscated module internals)
+const MOVIEBLAST_TOKEN = env('MOVIEBLAST_TOKEN', 'jdvhhjv255vghhghdhvfch2565656jhdcghfdf');
+const MOVIEBLAST_SIGN_SECRET = env('MOVIEBLAST_SIGN_SECRET', 'GJ8reydarI7Jqat9rvbAJKNQ9gY4DoEQF2H5nfuI1gi');
+
 module.exports = {
   env, // exported for Nuvio ports (castle; purstream/dahmermovies deleted Task 111)
   // Class A
   TMDB_PRIMARY, TMDB_SECONDARY, TMDB_TERTIARY,
+  // Task 621 audit: movieblast registered-only pair (module still reads its own literals)
+  MOVIEBLAST_TOKEN, MOVIEBLAST_SIGN_SECRET,
   // Class B (wired)
   VIDZEE_AES_SEED,
   HINDMOVIE_TOKEN, OTAKU_XOR_KEY,

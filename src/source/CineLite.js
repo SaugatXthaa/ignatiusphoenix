@@ -246,7 +246,24 @@ async function resolveAniListId(name, season) {
       });
       if (r.statusCode !== 200) continue;
       const media = JSON.parse(String(r.body))?.data?.Page?.media || [];
-      const hit = media.find((m) => m.format === 'TV') || media[0];
+      // Task 621 audit (run-16, M7): the pick took the first TV-format entry
+      // blindly — a sequel search ("X Season 2") that AniList answered with the
+      // long-runner entry first then received TMDB per-season episode numbers
+      // as AniList absolute numbers (the off-by-season wrong-episode class).
+      // Score instead: a title matching the SEARCH STRING wins (the
+      // season-shaped search then selects the season-shaped entry), then TV
+      // format, then AniList's own relevance order.
+      const searchNorm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+      const want = searchNorm(search);
+      let picked = null, pickedScore = -1;
+      for (const m of media) {
+        if (!m?.id) continue;
+        const titles = [m.title?.romaji, m.title?.english, m.title?.native].filter(Boolean).map(searchNorm);
+        const titleScore = titles.includes(want) ? 2 : (want && titles.some((t) => t && (t.startsWith(want) || want.startsWith(t))) ? 1 : 0);
+        const score = titleScore * 2 + (m.format === 'TV' ? 1 : 0);
+        if (score > pickedScore) { pickedScore = score; picked = m; }
+      }
+      const hit = picked || media.find((m) => m.format === 'TV') || media[0];
       if (hit?.id) {
         while (anilistCache.size >= anilistCache_MAX) anilistCache.delete(anilistCache.keys().next().value);
       anilistCache.set(cacheKey, { hit: true, id: hit.id, ts: Date.now() });
@@ -296,7 +313,14 @@ export class CineLite extends Source {
     }
 
     const season = tmdbId.season || 1;
-    const episode = tmdbId.episode || 1;
+    // Task 621 audit (run-16, M7): `tmdbId.episode || 1` silently shipped E1's
+    // bytes when the request carried no episode id — the wrong-content class.
+    // A series request without an episode number is honest-zero.
+    const episode = tmdbId.episode;
+    if (!episode || episode < 1) {
+      console.log(`[cinelite] series request without an episode number — honest zero`);
+      return [];
+    }
     const [name] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const title = `${name} ${TmdbId.formatSeasonAndEpisode(tmdbId)}`;
 

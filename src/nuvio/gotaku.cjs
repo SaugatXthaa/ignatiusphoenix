@@ -196,7 +196,27 @@ async function apiFetch(path) {
       });
     }
   }
-  const buf = Buffer.from(await res.arrayBuffer());
+  // Task 621 audit (run-16, M1): the body read used to be a bare arrayBuffer()
+  // — unbounded accumulation from a hostile upstream (the 12MB bounded-read
+  // doctrine lived one function away in guardedBuffer). These are API JSON /
+  // sealed bodies (measured ≤ a few hundred KB) — cap at 4MB with a counting
+  // destroy, mirroring the cinesrc fetchBounded streaming cap.
+  const buf = await new Promise((resolve, reject) => {
+    const reader = res.body.getReader();
+    const chunks = [];
+    let total = 0;
+    const pump = () => reader.read().then(({ done, value }) => {
+      if (done) return resolve(Buffer.concat(chunks));
+      total += value.byteLength;
+      if (total > 4 * 1024 * 1024) {
+        try { reader.cancel(); } catch { /* already gone */ }
+        return reject(new Error(`gotaku api body too large (> 4MB) for ${path}`));
+      }
+      chunks.push(Buffer.from(value));
+      return pump();
+    }).catch(reject);
+    pump();
+  });
   if (!res.ok) throw new Error(`gotaku api ${res.status} for ${path}`);
   if (buf[0] === 0x7b) return JSON.parse(buf.toString('utf8'));
   if (buf[0] === 0x78) return JSON.parse(inflateSync(buf).toString('utf8'));

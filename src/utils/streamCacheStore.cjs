@@ -287,13 +287,19 @@ function serializeValue(v, depth = 0) {
 }
 
 function reviveValue(v, depth = 0) {
+  if (depth > 64) return null; // Task 621 audit (run-16, F11 companion): hostile nesting cannot recurse forever
   if (Array.isArray(v)) return v.map(x => reviveValue(x, depth + 1));
   if (isPlainObject(v)) {
     if (typeof v.__url === 'string') {
       try { return new URL(v.__url); } catch { return null; }
     }
     const out = {};
-    for (const [k, val] of Object.entries(v)) out[k] = reviveValue(val, depth + 1);
+    for (const [k, val] of Object.entries(v)) {
+      // Task 621 audit (run-16, F11): a stored own "__proto__"/"constructor" key
+      // must never become a prototype write on the revived object.
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+      out[k] = reviveValue(val, depth + 1);
+    }
     return out;
   }
   return v;

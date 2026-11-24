@@ -191,7 +191,12 @@ async function getServerList(animeId, episode) {
   const epIds = await getEpisodeIdList(animeId);
   if (epIds.length) {
     const epNum = Math.max(1, parseInt(episode, 10) || 1);
-    const epId = epIds[Math.min(epNum - 1, epIds.length - 1)];
+    // Task 621 audit (run-16, M5): the old clamp `epIds[min(epNum-1, len-1)]`
+    // shipped the FINAL episode's bytes when the requested episode didn't
+    // exist (E12 on a 10-episode season → E10's bytes under E12's title — the
+    // wrong-content class). Exact index or honest empty.
+    if (epNum > epIds.length) return [];
+    const epId = epIds[epNum - 1];
     const url = `${AS_API}/server/list?id=${epId}`;
     console.log(`[AnimeSuge] Servers (episode/list hop, ep ${epNum}/${epIds.length} → id ${epId}): ${url}`);
     const data = await fetchJson(url, { 'X-Requested-With': 'XMLHttpRequest' });
