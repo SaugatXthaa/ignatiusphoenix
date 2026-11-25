@@ -250,13 +250,16 @@ async function getSourcesPayload(episodeCode) {
   const gs = getGsHelper();
   if (gs && typeof gs.httpGet === 'function') {
     try {
-      const body = await gs.httpGet(url, { headers, timeout: 20000, onResponse: (eff) => assertPublicFinalHopUrl(eff) });
+      // Task 623d: 20s -> 14s — the merged-round budget is 35s and the DM leg
+      // after this needs its own headroom; a slow sources call must hand over
+      // to the curl rung instead of eating the whole budget.
+      const body = await gs.httpGet(url, { headers, timeout: 14000, onResponse: (eff) => assertPublicFinalHopUrl(eff) });
       if (body && String(body).length > 0 && !isChallengeBody(body)) text = String(body);
     } catch { }
   }
   if (!text) {
     try {
-      const r = await fetchWithCurlGuarded(url, { headers, maxTimeSec: 18 });
+      const r = await fetchWithCurlGuarded(url, { headers, maxTimeSec: 16 });
       text = r && r.text ? String(r.text) : '';
     } catch { }
   }
@@ -281,12 +284,16 @@ async function resolveDailymotionMaster(videoId, animeCode) {
   if (hit && Date.now() - hit.at < DM_TTL_MS) return hit.masterUrl;
   const referer = 'https://geo.dailymotion.com/';
   const embedder = encodeURIComponent(`${BASE_URL}/title/${encodeURIComponent(animeCode)}`);
-  // 2 attempts — geo is IP-class flaky (measured {access_id, error} rounds)
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  // Task 623d: 3 attempts at 7s (was 2×10s) — the .json leg is the chain's
+  // one IP-class-flaky hop (measured {access_id, error} rounds on Render);
+  // more, shorter attempts fit the merged 35s budget and ride out the flap
+  // windows that made the monitor's probe honest-zero (the monitor-down gate
+  // then excluded the lane from whole rounds despite isolated successes).
+  for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       const data = await fetchJson(
         `https://geo.dailymotion.com/video/${encodeURIComponent(videoId)}.json?legacy=true&embedder=${embedder}`,
-        referer, 10000
+        referer, 7000
       );
       const masterUrl = data && !data.error && data.qualities && data.qualities.auto
         && data.qualities.auto[0] && data.qualities.auto[0].url;
@@ -295,7 +302,7 @@ async function resolveDailymotionMaster(videoId, animeCode) {
         return masterUrl;
       }
     } catch { }
-    if (attempt < 2) await new Promise((r) => setTimeout(r, 1200));
+    if (attempt < 3) await new Promise((r) => setTimeout(r, 1000));
   }
   return null;
 }
@@ -408,7 +415,14 @@ async function getStreams(tmdbId, mediaType, season, episode, preTitle) {
     );
 
     const seen = new Set();
-    return resolved.flat().filter((s) => s.url && !seen.has(s.url) && seen.add(s.url));
+    const out = resolved.flat().filter((s) => s.url && !seen.has(s.url) && seen.add(s.url));
+    // Task 623d observability rider (the Task-622 filmu class): a silent zero
+    // is indistinguishable from an upstream failure in the monitor history —
+    // log WHICH stage delivered nothing so probe verdicts are diagnosable.
+    if (out.length === 0) {
+      console.log(`[animecube] honest zero: matched=${animeCode || 'none'} episodeCode=${episodeCode || 'none'} sources=${sources.length} resolved=${resolved.flat().length}`);
+    }
+    return out;
   } catch (e) {
     console.error(`[animecube] sweep error: ${e?.message || e}`);
     return [];
