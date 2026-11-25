@@ -95,15 +95,24 @@ async function mineApiPayload(tmdb, mediaType, season, episode) {
     // Same acceptance contract the provider uses — NOTE status_code arrives
     // as a STRING ("200", measured); the obfuscated original compared loosely.
     const data = j && (String(j.status_code || '') === '200' || j.status === 'success') && j.data ? j.data : null;
-    if (!data || !Array.isArray(data.stream_urls) || data.stream_urls.length === 0) throw new Error('no stream_urls');
+    // Task 623 CONTRACT CHANGE (measured 2026-11-25, Inception tt1375666):
+    // the upstream payload no longer carries data.stream_urls — the mirror
+    // list MOVED to data.cast_urls (same operator host family the old
+    // stream_urls entries rode: onlinevisibilitysystem.site/…). Both field
+    // names are accepted so a future rotation back can never re-zero the
+    // mine; file_name stays the release-grammar carrier either way.
+    const mirrorList = Array.isArray(data?.stream_urls) && data.stream_urls.length > 0
+      ? data.stream_urls
+      : (Array.isArray(data?.cast_urls) ? data.cast_urls : []);
+    if (!data || mirrorList.length === 0) throw new Error('no stream_urls/cast_urls');
     // file_name is a pseudo-path "Dir/basename.ext" — the basename carries the
     // release grammar. A per-mirror file_names[] variant is accepted defensively.
     const base = (s) => String(s || '').split('/').pop().trim();
     const fileNames = Array.isArray(data.file_names)
       ? data.file_names.map(base)
-      : (data.file_name ? data.stream_urls.map(() => base(data.file_name)) : []);
+      : (data.file_name ? mirrorList.map(() => base(data.file_name)) : []);
     const payload = {
-      streamUrls: data.stream_urls.map(String),
+      streamUrls: mirrorList.map(String),
       fileNames,
       defaultSubs: Array.isArray(j.default_subs) ? j.default_subs : [],
     };
@@ -179,8 +188,34 @@ export class PlayImdb extends Source {
     // fail-open (null → cards ship exactly as before).
     const enrichedStreams = (mined && streams.length > 0) ? attachMined(streams, mined) : streams;
 
+    // Task 623 MINE-FALLBACK CARDS: the obfuscated provider still reads only
+    // data.stream_urls — empty upstream → 0 provider streams even though the
+    // SAME api.php response carries the moved mirror list (cast_urls). When
+    // the provider came back empty but the mine holds mirrors, build the
+    // exact provider-shaped stream objects the mine's payload implies and
+    // run them through the same buildStreamResults path. Headers = the
+    // VapLayer player contract (the same Origin/Referer the api.php request
+    // itself rides — measured required on the old stream_urls mirrors).
+    let finalStreams = enrichedStreams;
+    if (finalStreams.length === 0 && mined && mined.streamUrls.length > 0) {
+      finalStreams = mined.streamUrls.map((u, i) => {
+        const label = String(mined.fileNames[i] || '').trim();
+        const isHls = /\.m3u8(\?|$)/i.test(u);
+        return {
+          name: `PlayIMDb Mine Server ${i + 1}`,
+          title: label || undefined,
+          url: u,
+          quality: 'Auto',
+          type: isHls ? 'hls' : 'mp4',
+          headers: API_HEADERS,
+        };
+      });
+      finalStreams = attachMined(finalStreams, mined);
+      console.log(`[playimdb] provider empty — mine-fallback built ${finalStreams.length} card(s) from cast_urls/stream_urls`);
+    }
+
     const results = buildStreamResults({
-      streams: enrichedStreams,
+      streams: finalStreams,
       title,
       sourceId: this.id,
       sourceLabel: this.label,
@@ -194,7 +229,7 @@ export class PlayImdb extends Source {
     // delivery rides the direct API (streamdata.vaplayer.ru — alive again,
     // mirror list upstream-empty as of 2026-11-15; this source self-heals the
     // moment mirrors return, provider + mine both fail-open).
-    if (enrichedStreams.length === 0) {
+    if (finalStreams.length === 0) {
       console.log(`[playimdb] ${title} → 0 (upstream mirror list empty — honest)`);
       return [];
     }

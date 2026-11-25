@@ -155,6 +155,43 @@ async function absoluteEpisode(ctx, fetcher, tmdbNum, season, episode) {
   }
 }
 
+// Task 623: the API's episode payload grew EMBED-PAGE lanes (measured
+// 2026-11-25: {source:'myasiantv.es', url:'https://vidbasic.top/embed/<id>'}
+// for Squid Game S1E1) whose page carries the site's own server picker:
+//   <li class="linkserver" data-provider="doodstream" data-video="https://dood.wf/e/<id>">Doodstream</li>
+//   (+ streamwish/vidhide siblings — JS-packed shells, not extractable).
+// The old code shipped the EMBED PAGE URL itself as an mp4 card — a
+// guaranteed-dead card that never plays (measured). Fix: parse the page,
+// keep ONLY dood-family sub-servers (the DoodStream extractor claims them
+// and resolves real mp4s) and skip everything else honestly.
+const EMBED_LANES_MAX = 2; // bounded page fetches per resolve — rate-limit friendly
+const DOOD_URL_RE = /(^|\.)(dood|do[0-9]go|doood|dooood|ds2play|ds2video|dsvplay|d0o0d|do0od|d0000d|d000d|myvidplay|vidply|all3do|doply|vide0|vvide0|d-s|playmogo)/i;
+const MEDIA_FILE_RE = /\.(mp4|mkv|webm|m4v|mov)(\?|$)/i;
+
+async function extractEmbedLanes(url) {
+  try {
+    const res = await fetch(url, {
+      headers: { 'user-agent': BROWSER_UA, referer: 'https://onetouchtv.xyz/' },
+      signal: AbortSignal.timeout(MASTER_PROBE_TIMEOUT),
+    });
+    if (!res.ok) return [];
+    const html = await boundedFetchText(res); // Task 621 audit (run-16, L2): bounded read
+    const lanes = [];
+    for (const m of html.matchAll(/<li[^>]*class="[^"]*linkserver[^"]*"[^>]*>/g)) {
+      const tag = m[0];
+      const vm = tag.match(/data-video="([^"]+)"/);
+      const pv = tag.match(/data-provider="([^"]+)"/);
+      if (!vm) continue;
+      const sub = vm[1].replace(/&amp;/g, '&');
+      if (!/^https?:\/\//i.test(sub)) continue;
+      lanes.push({ url: sub, provider: (pv && pv[1]) || '' });
+    }
+    return lanes;
+  } catch {
+    return [];
+  }
+}
+
 // Bounded master probe — the card-level "works" bar: only lanes whose master
 // answers 200 #EXTM3U ship. Also yields the honest height badge.
 async function probeMaster(url) {
@@ -224,10 +261,32 @@ export class OneTouchTV extends Source {
 
     let playId = null;
     if (isTv) {
+      // Task 623 WRONG-EPISODE GUARD (measured: Squid Game S3E1 landed on the
+      // API's S1-only entry's episode 1 — the site's vidbasic page title
+      // literally read "Squid Games (2021) Episode 1" for an S03E01 request).
+      // Law: for S>1 the ABSOLUTE number is authoritative when TMDB offsets
+      // are known — and the entry must actually COVER it. The bare-number
+      // fallback stays only when (a) the request is S1, or (b) the offsets
+      // were unavailable, or (c) the matched entry's own title explicitly
+      // names the requested season (a per-season entry, where bare == S#E#).
       const abs = await absoluteEpisode(ctx, this.fetcher, Number(tmdbId.id), season, episode);
-      const wantNums = [abs, episode].filter((n) => Number.isFinite(n)).map(String);
-      const hit = episodes.find((e) => wantNums.includes(String(e?.episode))) ||
-                  episodes.find((e) => wantNums.includes(String(e?.playId)));
+      const entryTitle = String(match?.title || match?.vod_name || detail?.title || detail?.name || '');
+      const entryNamesSeason = new RegExp(`season\\s*0*${season}\\b`, 'i').test(entryTitle);
+      const wantNums = [];
+      if (Number.isFinite(abs)) {
+        if (abs >= 1 && abs <= episodes.length) wantNums.push(String(abs)); // entry covers the absolute number
+        else if (!entryNamesSeason && season > 1) {
+          console.log(`[onetouchtv] season-coverage guard: abs ${abs} > ${episodes.length} episodes and entry "${entryTitle}" is not a season-${season} entry — honest skip`);
+          return [];
+        }
+      }
+      if (wantNums.length === 0 && (season <= 1 || Number.isFinite(abs) === false || entryNamesSeason)) {
+        wantNums.push(String(episode)); // bare-number fallback, guard-conditioned
+      }
+      const hit = wantNums.length ? (
+        episodes.find((e) => wantNums.includes(String(e?.episode))) ||
+        episodes.find((e) => wantNums.includes(String(e?.playId)))
+      ) : null;
       if (!hit) {
         console.log(`[onetouchtv] episode ${season}x${episode} (abs ${abs}) not in ${episodes.length} entries for ${showId}`);
         return [];
@@ -253,9 +312,27 @@ export class OneTouchTV extends Source {
 
     // Card-level works bar: probe every lane master in parallel, ship only
     // lanes whose master answers 200 #EXTM3U (bare — measured for kisskh +
-    // loklok). Non-m3u8 sources (mp4 lanes) ship unlabeled only if the URL
-    // clearly points at a media file; otherwise skipped.
-    const lanes = sources.filter((s) => /^https?:\/\//i.test(s?.url || ''));
+    // loklok). Non-m3u8 lanes: direct MEDIA-FILE urls ship; EMBED-PAGE urls
+    // are parsed for dood-family sub-servers (Task 623) — the page URL itself
+    // is never shipped (measured dead class).
+    const rawLanes = sources.filter((s) => /^https?:\/\//i.test(s?.url || ''));
+    const lanes = [];
+    let embedFetches = 0;
+    for (const s of rawLanes) {
+      const u = String(s.url || '');
+      if (/m3u8/i.test(u)) { lanes.push(s); continue; }
+      if (MEDIA_FILE_RE.test(u)) { lanes.push(s); continue; } // direct media file
+      // Embed-page lane — parse the site's own server picker.
+      if (embedFetches < EMBED_LANES_MAX) {
+        embedFetches++;
+        const subs = await extractEmbedLanes(u);
+        const dood = subs.filter((x) => DOOD_URL_RE.test(x.url));
+        console.log(`[onetouchtv] embed lane ${String(s.source || '')}: ${subs.length} sub-server(s), ${dood.length} dood-family`);
+        for (const d of dood.slice(0, 2)) {
+          lanes.push({ ...s, url: d.url, source: `${s.source || 'embed'}-${d.provider || 'dood'}` });
+        }
+      }
+    }
     const probed = await Promise.all(lanes.map((s) => (
       /m3u8/i.test(s?.url || '') ? probeMaster(s.url) : Promise.resolve('non-m3u8')
     )));
