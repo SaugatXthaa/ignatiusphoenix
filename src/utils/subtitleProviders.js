@@ -3010,399 +3010,480 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // a keyless layer contributed nothing (timeout / upstream rot / honest
     // zero inventory). Counts only — never any secret.
     const kMs = {};
-    const settled = await Promise.allSettled([
+    // Task 624 (the user's "not a single subtitle for all movies and
+    // series"): production measured a HEALTHY cold /subtitles round answering
+    // at ~19s — past every real player's subtitle-query window — so each new
+    // title's first picker open showed ONLY the stream's embedded tracks
+    // ("English (2)" in the owner's screenshot) and the addon read as "zero
+    // subtitles everywhere". The searcher fan is now tracked individually and
+    // the engine resolves a FIRST WAVE: whoever settled inside
+    // SUBS_FIRST_WAVE_MS (default 7000ms) ships its VERIFIED subset (Task 315
+    // doctrine intact — only probe-verified labels ship), the cache entry is
+    // forced non-rich (never a 6h pin of a partial set), and the full fan
+    // continues: the SAME processing re-runs on the complete candidate list
+    // with the caller's inline budget and upgrades the cache in place (the
+    // drain's "labels only get more correct" law, now covering the late
+    // providers too). SUBS_FIRST_WAVE_MS=0 restores the old
+    // wait-for-everything behavior exactly.
+    const FIRST_WAVE_MS = Math.max(0, parseInt(process.env.SUBS_FIRST_WAVE_MS, 10) || 7000);
+    // Wave verify budget: the wave must ship INSIDE the player's query
+    // window, so it verifies with its own tighter wall (default 3500ms,
+    // concurrency 10 → ~25-35 probes) and leaves the rest to the full round.
+    const WAVE_VERIFY_BUDGET_MS = Math.max(1500, parseInt(process.env.SUBS_WAVE_VERIFY_MS, 10) || 3500);
+    const searcherPs = [
       ...active.map((p) => { const t0 = Date.now(); return SEARCHERS[p.id](fetcher, ctx, q, log).finally(() => { pMs[p.id] = Date.now() - t0; }); }),
       ...KEYLESS_SEARCHERS.map((run, i) => { const t0 = Date.now(); return run(fetcher, ctx, q, log).finally(() => { kMs[KEYLESS_IDS[i]] = Date.now() - t0; }); }),
-    ]);
-    // Task 286: per-provider outcome summary — rides the result so the
-    // /subtitles debug header can show WHY a keyed provider contributed
-    // nothing (auth cooldown / upstream error / zero candidates) instead of
-    // only the last engine log. Counts only — never key material.
-    // Task 401: the summary also carries the ship-stage instrumentation —
-    // ms (the adapter's measured wall time) fills in below; shipped /
-    // shippedDual fill in AFTER the track set is built.
-    const perProvider = {};
-    let keyedAuthIssue = false;
-    active.forEach((p, i) => {
-      const s = settled[i];
-      const cands = s.status === 'fulfilled' && Array.isArray(s.value) ? s.value.length : 0;
-      const cool = authBlocked(p.id, keys[p.configKey]);
-      if (cool) { keyedAuthIssue = true; perProvider[p.id] = { candidates: cands, authCooldownMin: Math.ceil(cool / 60000), note: authCooldown.get(p.id)?.reason || 'auth' }; }
-      else if (s.status === 'rejected') { perProvider[p.id] = { candidates: 0, error: String(s.reason?.status ?? s.reason?.message ?? 'error').slice(0, 40) }; }
-      else perProvider[p.id] = { candidates: cands };
-      if (Number.isFinite(pMs[p.id])) perProvider[p.id].ms = pMs[p.id];
+    ];
+    const settledState = searcherPs.map(() => ({ done: false, s: null }));
+    searcherPs.forEach((pr, i) => {
+      pr.then((v) => { settledState[i] = { done: true, s: { status: 'fulfilled', value: v } }; })
+        .catch((e) => { settledState[i] = { done: true, s: { status: 'rejected', reason: e } }; });
     });
-    // Task 599: the keyless outcome rows (same shape; keyedAuthIssue stays a
-    // keyed-only concept — a keyless failure never cools the cache TTL).
-    KEYLESS_IDS.forEach((pid, j) => {
-      const s = settled[active.length + j];
-      const cands = s?.status === 'fulfilled' && Array.isArray(s.value) ? s.value.length : 0;
-      const e = perProvider[pid] = { candidates: cands };
-      if (Number.isFinite(kMs[pid])) e.ms = kMs[pid];
-      if (s?.status === 'rejected') e.error = String(s.reason?.status ?? s.reason?.message ?? 'error').slice(0, 40);
-    });
-    const candidates = [];
-    for (const s of settled) {
-      if (s.status === 'fulfilled' && Array.isArray(s.value)) candidates.push(...s.value);
-      else if (s.status === 'rejected') log(`provider rejected: ${s.reason?.message || s.reason}`);
-    }
-    // r19 audit fix: search-time host validation (the granite doctrine, now
-    // everywhere) — a candidate whose download URL points outside its own
-    // provider's allowlist can only die at materialization (assertAllowedUrl
-    // 404s it AFTER the picker already offered it). Drop it here instead:
-    // dead UX never reaches the player. Path-shaped refs (subdl's
-    // '/subtitle/…' → dl.subdl.com) have no host at search time — they pass.
-    const hostValid = (c) => {
-      const u = c?.ref?.u;
-      if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) return true;
-      try { return !!assertAllowedUrl(c.ref.p, u); } catch { return false; }
-    };
-    const hostChecked = candidates.filter((c) => hostValid(c));
-    if (hostChecked.length !== candidates.length) log(`hosts: ${candidates.length} → ${hostChecked.length} after search-time allowlist`);
-    // Task 267: preference filter runs BEFORE per-language best-picking so a
-    // filtered-out candidate can never consume one of the per-lang slots.
-    const filtered = filterBySubPrefs(hostChecked, subPrefs);
-    if (filtered.length !== hostChecked.length) log(`prefs: ${hostChecked.length} → ${filtered.length} after type/HI filter`);
-
-    // Task 315: ORCHESTRATOR-LEVEL content-language verification — ONE
-    // concurrent bounded pass over EVERY provider's candidates (granite,
-    // natsuki, subtitlecat, osub + keyed). The r20 per-searcher pass probed
-    // perLang=2/max=6 and left 97% of a 107-candidate set unverified — 12
-    // Arabic/Devanagari/Han files reached the picker labeled "English"
-    // (img_5237/5238: track labeled English rendering Arabic). Whatever this
-    // wall-clock budget leaves behind is verified fire-and-forget below and
-    // the cached set is upgraded in place. The inline budget adapts to the
-    // caller: the /subtitles route (no card deadline attached) passes a
-    // larger window so a direct picker-open verifies nearly everything
-    // inline; the /stream card path keeps the tight default.
-    const vr = await verifyCandidatesDetailed(fetcher, ctx, filtered, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: Number(opts.verifyInlineBudgetMs) > 0 ? Number(opts.verifyInlineBudgetMs) : SUB_VERIFY_INLINE_BUDGET_MS });
-    const verified = vr.verified;
-
-    const langLabel = (code) => SUB_LANG_BY_CODE[code]?.name || code;
-    // k = capability token, NOT the raw sync id — the token resolves keys
-    // server-side (tok→sid map + vault) while leaking nothing if the URL
-    // is exposed (subtitle picker URL fallback, copy-url, logs).
-    // Task 335: anon-namespace rows mint k='' refs — every shared-row
-    // materialization deterministically resolves envProviderKeys().
-    const installTok = refNamespace === 'anon' ? '' : installTokenForSid(opts.syncId);
-    if (installTok) rememberInstallToken(opts.syncId);
-    const refOf = (cand) => ({ ...cand.ref, k: installTok });
-
-    // Task 315: track building extracted into buildTrackSet(cands) so the
-    // background verification upgrade can rebuild the FULL set (duals +
-    // singles + honest relabels) from the merged candidate list and replace
-    // the cached entry — labels only ever get MORE correct between rounds.
-    // Task 315: the 3rd arg excludes candidates whose probes stayed
-    // INCONCLUSIVE (throttled/timeout even after the bg pass): a picker must
-    // never show a label nobody has verified — those tracks reappear the
-    // moment a probe reads them (deferred truth, never a permanent loss).
-    // Task 320: per-language VARIANT ceiling (after clone dedup). Task 278's
-    // unlimited-per-language order was about never CUTTING a selected
-    // language's tracks — but the live result (Barbie: 253 en-claimed rows,
-    // most token-identical release copies) is itself the user's new report
-    // (img_5241/5242/5244/5245: a 150+-row wall of identical "English
-    // (PhoeniX)" entries burying every other language AND the dual tracks).
-    // Content-clone dedup collapses identical files first; the ceiling then
-    // bounds genuinely distinct sync variants per language at 16 — far above
-    // any useful sync-choice count, far below the wall.
-    const MAX_VARIANTS_PER_LANG = 16;
-    const buildTrackSet = (cands, relabeledCodes, throttledSet, fingerprints) => {
-      const skipSet = throttledSet || null;
-      const bl = bestCandidatesPerLang(cands);
-      const tracks = [];
-      const push = (ref, lang, langName, label, dual = false) => {
-        const url = trackUrlFor(opts.hostUrl, ref);
-        if (!url) return;
-        tracks.push({ id: `phoenix-${tracks.length + 1}`, url, lang, langName, label, dual });
-      };
-      const ship = (cand) => !(skipSet && skipSet.has(cand));
-      // Task 320: per-language clone dedup + variant ceiling iterator.
-      // fingerprints = Map candidate → contentFingerprint (probed files only;
-      // unprobed candidates keep shipping — no evidence, no dedup). Returns
-      // the deduped, capped candidate list for one language.
-      const dedupedPerLang = (arr, fps) => {
-        const seenFp = new Set();
-        const outArr = [];
-        let clones = 0;
-        for (const c of arr) {
-          const fp = fps ? fps.get(c) : null;
-          if (fp) {
-            if (seenFp.has(fp)) { clones++; continue; }
-            seenFp.add(fp);
-          }
-          outArr.push(c);
-          if (outArr.length >= MAX_VARIANTS_PER_LANG) break;
+    const allSettledP = Promise.allSettled(searcherPs);
+    let settled = null;
+    let earlyWave = false;
+    if (FIRST_WAVE_MS > 0) {
+      const fanWon = await Promise.race([
+        allSettledP.then(() => true),
+        new Promise((r) => setTimeout(() => r(false), FIRST_WAVE_MS)),
+      ]);
+      if (!fanWon) {
+        const doneList = settledState.filter((x) => x.done).map((x) => x.s);
+        const hasCands = doneList.some((s) => s.status === 'fulfilled' && Array.isArray(s.value) && s.value.length > 0);
+        if (hasCands) {
+          settled = doneList;
+          earlyWave = true;
+          log(`first-wave: ${doneList.filter((s) => s.status === 'fulfilled').length}/${settledState.length} provider(s) settled at ${FIRST_WAVE_MS}ms — shipping the verified subset now, the full fan continues`);
         }
-        if (clones) log(`dedup: ${clones} content-clone(s) collapsed`);
-        return outArr;
+      }
+    }
+    if (!settled) settled = await allSettledP;
+    // finalize(settledArr, wave) — the shared processing (per-provider
+    // summary → candidates → verify → build → cache → drain). Runs TWICE on a
+    // first-wave round: wave=true resolves the engine early with the verified
+    // subset; wave=false is the full round that upgrades the cache.
+    const finalize = async (settledArr, wave) => {
+      // Task 286: per-provider outcome summary — rides the result so the
+      // /subtitles debug header can show WHY a keyed provider contributed
+      // nothing (auth cooldown / upstream error / zero candidates) instead of
+      // only the last engine log. Counts only — never key material.
+      // Task 401: the summary also carries the ship-stage instrumentation —
+      // ms (the adapter's measured wall time) fills in below; shipped /
+      // shippedDual fill in AFTER the track set is built.
+      const perProvider = {};
+      let keyedAuthIssue = false;
+      active.forEach((p, i) => {
+        const s = settledArr[i];
+        const cands = s.status === 'fulfilled' && Array.isArray(s.value) ? s.value.length : 0;
+        const cool = authBlocked(p.id, keys[p.configKey]);
+        if (cool) { keyedAuthIssue = true; perProvider[p.id] = { candidates: cands, authCooldownMin: Math.ceil(cool / 60000), note: authCooldown.get(p.id)?.reason || 'auth' }; }
+        else if (s.status === 'rejected') { perProvider[p.id] = { candidates: 0, error: String(s.reason?.status ?? s.reason?.message ?? 'error').slice(0, 40) }; }
+        else perProvider[p.id] = { candidates: cands };
+        if (Number.isFinite(pMs[p.id])) perProvider[p.id].ms = pMs[p.id];
+      });
+      // Task 599: the keyless outcome rows (same shape; keyedAuthIssue stays a
+      // keyed-only concept — a keyless failure never cools the cache TTL).
+      KEYLESS_IDS.forEach((pid, j) => {
+        const s = settledArr[active.length + j];
+        const cands = s?.status === 'fulfilled' && Array.isArray(s.value) ? s.value.length : 0;
+        const e = perProvider[pid] = { candidates: cands };
+        if (Number.isFinite(kMs[pid])) e.ms = kMs[pid];
+        if (s?.status === 'rejected') e.error = String(s.reason?.status ?? s.reason?.message ?? 'error').slice(0, 40);
+      });
+      const candidates = [];
+      for (const s of settledArr) {
+        if (s.status === 'fulfilled' && Array.isArray(s.value)) candidates.push(...s.value);
+        else if (s.status === 'rejected') log(`provider rejected: ${s.reason?.message || s.reason}`);
+      }
+      // r19 audit fix: search-time host validation (the granite doctrine, now
+      // everywhere) — a candidate whose download URL points outside its own
+      // provider's allowlist can only die at materialization (assertAllowedUrl
+      // 404s it AFTER the picker already offered it). Drop it here instead:
+      // dead UX never reaches the player. Path-shaped refs (subdl's
+      // '/subtitle/…' → dl.subdl.com) have no host at search time — they pass.
+      const hostValid = (c) => {
+        const u = c?.ref?.u;
+        if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) return true;
+        try { return !!assertAllowedUrl(c.ref.p, u); } catch { return false; }
       };
+      const hostChecked = candidates.filter((c) => hostValid(c));
+      if (hostChecked.length !== candidates.length) log(`hosts: ${candidates.length} → ${hostChecked.length} after search-time allowlist`);
+      // Task 267: preference filter runs BEFORE per-language best-picking so a
+      // filtered-out candidate can never consume one of the per-lang slots.
+      const filtered = filterBySubPrefs(hostChecked, subPrefs);
+      if (filtered.length !== hostChecked.length) log(`prefs: ${hostChecked.length} → ${filtered.length} after type/HI filter`);
 
-    // DUAL mode: ONE merged track per primary×secondary pair with candidates
-    // (user order respected). Task 278 measured the old shape dropping pairs
-    // twice over: secondary list [en, es] with primary en produced ZERO duals
-    // (the same-language guard did `break`, killing the whole inner loop —
-    // any primary/secondary overlap silently disabled dual) and multiple
-    // secondaries shipped only the FIRST pair (en+es; en+fr never listed).
-    // Both are real "dual subtitles are not working" reports. Single tracks
-    // for BOTH lists follow as fallbacks — turning the toggle off or picking
-    // a single track in the player both behave as expected.
-    // Task 316 (user: "Make dual subtitles work for any language for both
-    // dual subtitles language"): the pair list must not depend on which box
-    // the user put the languages in. Measured live: any primary×secondary
-    // pair materializes (ar+fr, zh+ko, es+pt-br all verified end-to-end on
-    // prod), but selecting BOTH languages in the PRIMARY list (secondary
-    // empty) silently produced ZERO duals — `primary.length &&
-    // secondary.length` gated the whole loop on the second list. That is
-    // the configure UI's most natural gesture for "dual X+Y" and it shipped
-    // nothing. Now: when the secondary list is empty and ≥2 primaries are
-    // selected, the pair list IS the primary set (first-listed = primary
-    // side of each pair, both orders bounded by MAX_DUAL_TRACKS). The
-    // explicit primary×secondary contract is unchanged.
-    const dualPrimaries = opts.dual && primary.length
-      ? (secondary.length ? primary : (primary.length >= 2 ? primary : []))
-      : [];
-    const dualSecondaries = opts.dual && secondary.length ? secondary : (opts.dual && !secondary.length ? primary : []);
-    if (dualPrimaries.length && dualSecondaries.length) {
-      dualLoop:
-      for (const pl of dualPrimaries) {
-        const pCands = (bl.get(pl) || []).filter(ship);
-        if (!pCands.length) { log(`dual: no candidates for primary ${pl}`); continue; }
-        for (const sl of dualSecondaries) {
-          if (pl === sl) continue; // same-language dual is meaningless (strelingo guard) — skip, don't stop
-          const sCands = (bl.get(sl) || []).filter(ship);
-          if (!sCands.length) continue;
-          // Task 285 (repo same-to-same): the dual ref carries up to
-          // MAX_PAIR_ATTEMPTS ranked (main, trans) pairs. Materialization
-          // merges the first pair whose matchRate clears the repo's 0.85
-          // QUALITY_GATE_THRESHOLD, else serves the best pair seen — the
-          // repo's selectAndMergeBestPair policy applied to our providers'
-          // ranked candidate lists.
-          const alts = [];
-          for (let i = 0; i < pCands.length && alts.length < MAX_PAIR_ATTEMPTS - 1; i++) {
-            for (let j = 0; j < sCands.length && alts.length < MAX_PAIR_ATTEMPTS - 1; j++) {
-              if (i === 0 && j === 0) continue;
-              alts.push([refOf(pCands[i]), refOf(sCands[j])]);
+      // Task 315: ORCHESTRATOR-LEVEL content-language verification — ONE
+      // concurrent bounded pass over EVERY provider's candidates (granite,
+      // natsuki, subtitlecat, osub + keyed). The r20 per-searcher pass probed
+      // perLang=2/max=6 and left 97% of a 107-candidate set unverified — 12
+      // Arabic/Devanagari/Han files reached the picker labeled "English"
+      // (img_5237/5238: track labeled English rendering Arabic). Whatever this
+      // wall-clock budget leaves behind is verified fire-and-forget below and
+      // the cached set is upgraded in place. The inline budget adapts to the
+      // caller: the /subtitles route (no card deadline attached) passes a
+      // larger window so a direct picker-open verifies nearly everything
+      // inline; the /stream card path keeps the tight default.
+      const vr = await verifyCandidatesDetailed(fetcher, ctx, filtered, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: (wave ? WAVE_VERIFY_BUDGET_MS : (Number(opts.verifyInlineBudgetMs) > 0 ? Number(opts.verifyInlineBudgetMs) : SUB_VERIFY_INLINE_BUDGET_MS)) });
+      const verified = vr.verified;
+
+      const langLabel = (code) => SUB_LANG_BY_CODE[code]?.name || code;
+      // k = capability token, NOT the raw sync id — the token resolves keys
+      // server-side (tok→sid map + vault) while leaking nothing if the URL
+      // is exposed (subtitle picker URL fallback, copy-url, logs).
+      // Task 335: anon-namespace rows mint k='' refs — every shared-row
+      // materialization deterministically resolves envProviderKeys().
+      const installTok = refNamespace === 'anon' ? '' : installTokenForSid(opts.syncId);
+      if (installTok) rememberInstallToken(opts.syncId);
+      const refOf = (cand) => ({ ...cand.ref, k: installTok });
+
+      // Task 315: track building extracted into buildTrackSet(cands) so the
+      // background verification upgrade can rebuild the FULL set (duals +
+      // singles + honest relabels) from the merged candidate list and replace
+      // the cached entry — labels only ever get MORE correct between rounds.
+      // Task 315: the 3rd arg excludes candidates whose probes stayed
+      // INCONCLUSIVE (throttled/timeout even after the bg pass): a picker must
+      // never show a label nobody has verified — those tracks reappear the
+      // moment a probe reads them (deferred truth, never a permanent loss).
+      // Task 320: per-language VARIANT ceiling (after clone dedup). Task 278's
+      // unlimited-per-language order was about never CUTTING a selected
+      // language's tracks — but the live result (Barbie: 253 en-claimed rows,
+      // most token-identical release copies) is itself the user's new report
+      // (img_5241/5242/5244/5245: a 150+-row wall of identical "English
+      // (PhoeniX)" entries burying every other language AND the dual tracks).
+      // Content-clone dedup collapses identical files first; the ceiling then
+      // bounds genuinely distinct sync variants per language at 16 — far above
+      // any useful sync-choice count, far below the wall.
+      const MAX_VARIANTS_PER_LANG = 16;
+      const buildTrackSet = (cands, relabeledCodes, throttledSet, fingerprints) => {
+        const skipSet = throttledSet || null;
+        const bl = bestCandidatesPerLang(cands);
+        const tracks = [];
+        const push = (ref, lang, langName, label, dual = false) => {
+          const url = trackUrlFor(opts.hostUrl, ref);
+          if (!url) return;
+          tracks.push({ id: `phoenix-${tracks.length + 1}`, url, lang, langName, label, dual });
+        };
+        const ship = (cand) => !(skipSet && skipSet.has(cand));
+        // Task 320: per-language clone dedup + variant ceiling iterator.
+        // fingerprints = Map candidate → contentFingerprint (probed files only;
+        // unprobed candidates keep shipping — no evidence, no dedup). Returns
+        // the deduped, capped candidate list for one language.
+        const dedupedPerLang = (arr, fps) => {
+          const seenFp = new Set();
+          const outArr = [];
+          let clones = 0;
+          for (const c of arr) {
+            const fp = fps ? fps.get(c) : null;
+            if (fp) {
+              if (seenFp.has(fp)) { clones++; continue; }
+              seenFp.add(fp);
+            }
+            outArr.push(c);
+            if (outArr.length >= MAX_VARIANTS_PER_LANG) break;
+          }
+          if (clones) log(`dedup: ${clones} content-clone(s) collapsed`);
+          return outArr;
+        };
+
+      // DUAL mode: ONE merged track per primary×secondary pair with candidates
+      // (user order respected). Task 278 measured the old shape dropping pairs
+      // twice over: secondary list [en, es] with primary en produced ZERO duals
+      // (the same-language guard did `break`, killing the whole inner loop —
+      // any primary/secondary overlap silently disabled dual) and multiple
+      // secondaries shipped only the FIRST pair (en+es; en+fr never listed).
+      // Both are real "dual subtitles are not working" reports. Single tracks
+      // for BOTH lists follow as fallbacks — turning the toggle off or picking
+      // a single track in the player both behave as expected.
+      // Task 316 (user: "Make dual subtitles work for any language for both
+      // dual subtitles language"): the pair list must not depend on which box
+      // the user put the languages in. Measured live: any primary×secondary
+      // pair materializes (ar+fr, zh+ko, es+pt-br all verified end-to-end on
+      // prod), but selecting BOTH languages in the PRIMARY list (secondary
+      // empty) silently produced ZERO duals — `primary.length &&
+      // secondary.length` gated the whole loop on the second list. That is
+      // the configure UI's most natural gesture for "dual X+Y" and it shipped
+      // nothing. Now: when the secondary list is empty and ≥2 primaries are
+      // selected, the pair list IS the primary set (first-listed = primary
+      // side of each pair, both orders bounded by MAX_DUAL_TRACKS). The
+      // explicit primary×secondary contract is unchanged.
+      const dualPrimaries = opts.dual && primary.length
+        ? (secondary.length ? primary : (primary.length >= 2 ? primary : []))
+        : [];
+      const dualSecondaries = opts.dual && secondary.length ? secondary : (opts.dual && !secondary.length ? primary : []);
+      if (dualPrimaries.length && dualSecondaries.length) {
+        dualLoop:
+        for (const pl of dualPrimaries) {
+          const pCands = (bl.get(pl) || []).filter(ship);
+          if (!pCands.length) { log(`dual: no candidates for primary ${pl}`); continue; }
+          for (const sl of dualSecondaries) {
+            if (pl === sl) continue; // same-language dual is meaningless (strelingo guard) — skip, don't stop
+            const sCands = (bl.get(sl) || []).filter(ship);
+            if (!sCands.length) continue;
+            // Task 285 (repo same-to-same): the dual ref carries up to
+            // MAX_PAIR_ATTEMPTS ranked (main, trans) pairs. Materialization
+            // merges the first pair whose matchRate clears the repo's 0.85
+            // QUALITY_GATE_THRESHOLD, else serves the best pair seen — the
+            // repo's selectAndMergeBestPair policy applied to our providers'
+            // ranked candidate lists.
+            const alts = [];
+            for (let i = 0; i < pCands.length && alts.length < MAX_PAIR_ATTEMPTS - 1; i++) {
+              for (let j = 0; j < sCands.length && alts.length < MAX_PAIR_ATTEMPTS - 1; j++) {
+                if (i === 0 && j === 0) continue;
+                alts.push([refOf(pCands[i]), refOf(sCands[j])]);
+              }
+            }
+            push(
+              { p: 'dual', a: refOf(pCands[0]), b: refOf(sCands[0]), k: installTok, m: osub3(pl), t: osub3(sl), alts },
+              // Task 320 (user: "still no dual subtitles languages"): the lang
+              // code MUST stay a single primary-side ISO code ('en'), not the
+              // 'en+ko' pair — Nuvio's picker renders ONLY "lang (addonName)"
+              // through its own language table (memory §pickers: the label
+              // field never reaches it), and 'en+ko' has no table entry, so
+              // every dual track rendered unmappable/hidden and the user's
+              // picker showed zero duals even when the engine shipped them
+              // (prod-measured: 4 duals on every rich round). Under the
+              // primary code the dual renders inside the primary language's
+              // group — where the engine already ranks it FIRST (duals push
+              // before singles) — and Stremio additionally shows the
+              // "Dual (ENG+KOR) - …" label. The PAIR text stays in
+              // langName/label for every player that can show it.
+              pl,
+              `Dual: ${langLabel(pl)} + ${langLabel(sl)}`,
+              // Repo's SubtitlesName format, verbatim: "Dual (ENG+TUR) - English + Turkish"
+              `Dual (${osub3(pl).toUpperCase()}+${osub3(sl).toUpperCase()}) - ${langLabel(pl)} + ${langLabel(sl)}`,
+              true,
+            );
+            if (tracks.filter((t) => t.dual).length >= MAX_DUAL_TRACKS) {
+              log(`dual: MAX_DUAL_TRACKS (${MAX_DUAL_TRACKS}) reached — remaining pairs bounded`);
+              break dualLoop;
             }
           }
-          push(
-            { p: 'dual', a: refOf(pCands[0]), b: refOf(sCands[0]), k: installTok, m: osub3(pl), t: osub3(sl), alts },
-            // Task 320 (user: "still no dual subtitles languages"): the lang
-            // code MUST stay a single primary-side ISO code ('en'), not the
-            // 'en+ko' pair — Nuvio's picker renders ONLY "lang (addonName)"
-            // through its own language table (memory §pickers: the label
-            // field never reaches it), and 'en+ko' has no table entry, so
-            // every dual track rendered unmappable/hidden and the user's
-            // picker showed zero duals even when the engine shipped them
-            // (prod-measured: 4 duals on every rich round). Under the
-            // primary code the dual renders inside the primary language's
-            // group — where the engine already ranks it FIRST (duals push
-            // before singles) — and Stremio additionally shows the
-            // "Dual (ENG+KOR) - …" label. The PAIR text stays in
-            // langName/label for every player that can show it.
-            pl,
-            `Dual: ${langLabel(pl)} + ${langLabel(sl)}`,
-            // Repo's SubtitlesName format, verbatim: "Dual (ENG+TUR) - English + Turkish"
-            `Dual (${osub3(pl).toUpperCase()}+${osub3(sl).toUpperCase()}) - ${langLabel(pl)} + ${langLabel(sl)}`,
-            true,
-          );
-          if (tracks.filter((t) => t.dual).length >= MAX_DUAL_TRACKS) {
-            log(`dual: MAX_DUAL_TRACKS (${MAX_DUAL_TRACKS}) reached — remaining pairs bounded`);
-            break dualLoop;
-          }
         }
       }
-    }
 
-    // Single tracks: both language lists (primary first), ALL ranked
-    // candidates per lang (Task 278 unlimited), bounded only by the overall
-    // MAX_SINGLE_TRACKS ceiling.
-    // Task 285 r16 (img_5161 — user: "no random subtitle strings in
-    // players"): the label used to embed a 26-character fragment of the
-    // scene-release name (frieren.s01e01.1080p.W…) that rendered in the
-    // player's subtitle picker as random noise after the language name.
-    // Labels are now clean "English (SubDL)"; same-language alternates get
-    // a plain ordinal ("English (SubDL) #2") so the Task 278 multi-
-    // candidate sync doctrine (a bad-sync track has an alternate one tap
-    // away) stays usable without leaking release-name garbage.
-    // Task 599: the singles ship order — explicit selections first (their
-    // order preserved), then the REST of the wanted set (the all-languages
-    // fallback fills the unselected codes; ALL_LANG_CODES starts with en so
-    // the unconfigured face still leads with English).
-    for (const code of [...new Set([...primary, ...secondary, ...wanted])]) {
-      // Task 402 (user: "tune the en-only jimaku behavior — its anime ladder
-      // currently answers 0 candidates without ja selected"): candidates with
-      // ALT codes (jimaku bilingual "Japanese + English" files claim their
-      // truthful primary 'ja' — kana content keeps the verify wall at
-      // keep:true — but carry alts:['en']) ALSO join the bucket of a SELECTED
-      // language they serve, while their own primary is NOT selected (a
-      // selected primary already pushes them from its own bucket — never a
-      // double row). The pushed track rides the SELECTED code so the picker
-      // groups it where the user is looking, with the honest bilingual
-      // langName intact.
-      const altArr = cands.filter((c) => c && Array.isArray(c.alts) && c.alts.includes(code)
-        && c.langCode !== code && !langSet.has(c.langCode));
-      if (altArr.length) log(`alts: ${altArr.length} bilingual candidate(s) also serve ${code}`);
-      const arr = dedupedPerLang([...(bl.get(code) || []), ...altArr].filter(ship), fingerprints);
-      const labelCount = {};
-      for (const c of arr) {
-        const base = `${langLabel(code)}${c.provider ? ` (${c.provider})` : ''}`;
-        labelCount[base] = (labelCount[base] || 0) + 1;
-        push(refOf(c), langSet.has(c.langCode) ? c.langCode : code, c.langName, labelCount[base] > 1 ? `${base} #${labelCount[base]}` : base);
-        if (tracks.length >= MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS) break;
-      }
-    }
-      // Task 315: relabel-introduced languages ship under their TRUE name
-      // even when the user never selected them — these files already shipped
-      // under a false claim (Arabic inside the 'en' bucket), so honest
-      // relabeling must not silently remove a track the user was watching.
-      // Dual pairing for them rides byLang above when they are selected as
-      // secondary; here they surface as honest singles.
-      for (const code of relabeledCodes || []) {
-        if (primary.includes(code) || secondary.includes(code)) continue; // already pushed above
-        const arr = dedupedPerLang((bl.get(code) || []).filter(ship), fingerprints);
+      // Single tracks: both language lists (primary first), ALL ranked
+      // candidates per lang (Task 278 unlimited), bounded only by the overall
+      // MAX_SINGLE_TRACKS ceiling.
+      // Task 285 r16 (img_5161 — user: "no random subtitle strings in
+      // players"): the label used to embed a 26-character fragment of the
+      // scene-release name (frieren.s01e01.1080p.W…) that rendered in the
+      // player's subtitle picker as random noise after the language name.
+      // Labels are now clean "English (SubDL)"; same-language alternates get
+      // a plain ordinal ("English (SubDL) #2") so the Task 278 multi-
+      // candidate sync doctrine (a bad-sync track has an alternate one tap
+      // away) stays usable without leaking release-name garbage.
+      // Task 599: the singles ship order — explicit selections first (their
+      // order preserved), then the REST of the wanted set (the all-languages
+      // fallback fills the unselected codes; ALL_LANG_CODES starts with en so
+      // the unconfigured face still leads with English).
+      for (const code of [...new Set([...primary, ...secondary, ...wanted])]) {
+        // Task 402 (user: "tune the en-only jimaku behavior — its anime ladder
+        // currently answers 0 candidates without ja selected"): candidates with
+        // ALT codes (jimaku bilingual "Japanese + English" files claim their
+        // truthful primary 'ja' — kana content keeps the verify wall at
+        // keep:true — but carry alts:['en']) ALSO join the bucket of a SELECTED
+        // language they serve, while their own primary is NOT selected (a
+        // selected primary already pushes them from its own bucket — never a
+        // double row). The pushed track rides the SELECTED code so the picker
+        // groups it where the user is looking, with the honest bilingual
+        // langName intact.
+        const altArr = cands.filter((c) => c && Array.isArray(c.alts) && c.alts.includes(code)
+          && c.langCode !== code && !langSet.has(c.langCode));
+        if (altArr.length) log(`alts: ${altArr.length} bilingual candidate(s) also serve ${code}`);
+        const arr = dedupedPerLang([...(bl.get(code) || []), ...altArr].filter(ship), fingerprints);
         const labelCount = {};
         for (const c of arr) {
           const base = `${langLabel(code)}${c.provider ? ` (${c.provider})` : ''}`;
           labelCount[base] = (labelCount[base] || 0) + 1;
-          push(refOf(c), c.langCode, c.langName, labelCount[base] > 1 ? `${base} #${labelCount[base]}` : base);
+          push(refOf(c), langSet.has(c.langCode) ? c.langCode : code, c.langName, labelCount[base] > 1 ? `${base} #${labelCount[base]}` : base);
           if (tracks.length >= MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS) break;
         }
       }
-      return tracks;
-    };
-    // Task 315 (user doctrine): the /subtitles route runs with
-    // excludeThrottled — a picker never shows a label nobody verified. The
-    // /stream card path keeps them (subs chips ride content, and the bg
-    // upgrade heals the shared cache within the minute either way).
-    const tracks = buildTrackSet(
-      opts.excludeThrottled ? verified.filter((c) => !(vr.throttledSet && vr.throttledSet.has(c))) : verified,
-      vr.relabeledCodes,
-      opts.excludeThrottled ? vr.throttledSet : null,
-      vr.fingerprints,
-    );
-    log(`${candidates.length} candidates → ${tracks.length} tracks from ${active.length + KEYLESS_SEARCHERS.length} provider(s)`);
-
-    // Task 401: SHIP-STAGE instrumentation — count what actually SHIPPED per
-    // provider. The search-stage perProvider.candidates counts raw rows; the
-    // ship stage is everything AFTER (verify-wall verdicts, preference
-    // filter, clone dedup, variant ceilings, track ceilings, picker
-    // excludeThrottled) and until now its per-provider outcome was
-    // invisible: a jimaku round returning 12 candidates that shipped 0
-    // tracks was indistinguishable from one that shipped 12. The final track
-    // URLs are decoded back to their refs (the same decode the /subtitles
-    // route already uses for labels) — singles count by ref.p; dual pairs
-    // count BOTH side refs (a jimaku file inside Dual(en+ja) is a jimaku
-    // ship). Keyless layers included — the map is the honest whole.
-    const shipCountsFor = (list) => {
-      const out = {};
-      for (const t of Array.isArray(list) ? list : []) {
-        try {
-          const m = /\/subtitle-file\/([A-Za-z0-9_-]+?)(?:\.vtt)?(?:[?#]|$)/i.exec(String(t?.url || ''));
-          const ref = m ? decodeTrackRef(m[1]) : null;
-          if (!ref?.p) continue;
-          if (ref.p === 'dual') {
-            for (const side of [ref.a, ref.b]) {
-              if (side?.p) { const e = out[side.p] = out[side.p] || { singles: 0, duals: 0 }; e.duals++; }
-            }
-          } else { const e = out[ref.p] = out[ref.p] || { singles: 0, duals: 0 }; e.singles++; }
-        } catch { /* ship counting is best-effort — never breaks the result */ }
-      }
-      return out;
-    };
-    const shipByProvider = shipCountsFor(tracks);
-    for (const [pid, sc] of Object.entries(shipByProvider)) {
-      if (perProvider[pid]) { perProvider[pid].shipped = sc.singles; perProvider[pid].shippedDual = sc.duals; }
-    }
-    // The ship summary rides as the LAST engine log line — StreamResolver's
-    // /stream path already logger.info's the last log (auto-prints on prod)
-    // and the /subtitles route mirrors it into the debug header's last=.
-    // ALWAYS present (even on empty sets) — the 0-shipped round is exactly
-    // the diagnostic case the instrumentation exists for.
-    const shipLine = Object.entries(shipByProvider)
-      .map(([pid, sc]) => `${pid}=${sc.singles}s${sc.duals ? `+${sc.duals}d` : ''}`)
-      .join(' ') || '(none)';
-    log(`ship: ${tracks.length} tracks → ${shipLine}`);
-
-    // Task 286: the result carries the per-provider outcome summary for the
-    // /subtitles debug header. A round where any keyed provider was auth-
-    // cooled or rejected caps the cache at the POOR ttl (10min) — a 6h rich
-    // pin would outlive both the cooldown AND a same-length key fix, serving
-    // keyless-only sets long after the real cause healed.
-    const result = { tracks: tracks.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs, perProvider, keyedAuthIssue, unverified: vr.unprobed.length, shipByProvider };
-    const richOk = tracks.length >= 8 && !keyedAuthIssue;
-    if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: richOk, unverified: vr.unprobed.length, shipByProvider, perProvider });
-    else searchCache.set(fp, { ts: Date.now(), tracks: [], logs, rich: false, unverified: 0, shipByProvider: {}, perProvider });
-    // Task 320: background verification DRAIN — the Task 315 one-shot pass
-    // (30s budget) left a permanent unprobed tail on big buckets: a
-    // 326-candidate round probes ~15-25 inline + ~40-60 in the one bg pass,
-    // and the remaining ~70-100 shipped their CLAIMED label for the full 6h
-    // cache window — the exact mechanism behind "English label, Portuguese
-    // content" and "no Korean" (the Korean/Portuguese files sat mislabeled
-    // inside the en bucket, never probed, never relabeled, never eligible
-    // for dual pairing). The drain now loops up to DRAIN_MAX_PASSES passes:
-    // each pass re-probes whoever is still unread (unprobed ∪ throttled),
-    // merges verdicts + fingerprints cumulatively, and rebuilds/re-caches
-    // the FULL set after every pass — labels only ever get more correct and
-    // the picker picks the upgraded set up on its next fetch (the route
-    // serves max-age=75 while unverified remain, so Nuvio refetches inside
-    // the drain window instead of pinning the pre-drain set for 10 min).
-    if (vr.unprobed.length && tracks.length) {
-      const excludeThrottled = Boolean(opts.excludeThrottled);
-      (async () => {
-        let currentCands = verified;         // cumulative verified candidate list
-        let currentFps = vr.fingerprints;    // cumulative fingerprint map
-        let mergedCodes = new Set(vr.relabeledCodes);
-        let pending = [...vr.unprobed];      // still-unread candidates
-        for (let pass = 1; pass <= SUB_VERIFY_DRAIN_MAX_PASSES && pending.length; pass++) {
-          const bg = await verifyCandidatesDetailed(fetcher, ctx, pending, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: SUB_VERIFY_BACKGROUND_BUDGET_MS });
-          if (bg.fingerprints && bg.fingerprints.size) {
-            currentFps = new Map([...currentFps, ...bg.fingerprints]);
-          }
-          const leftSet = new Set(pending);
-          // Task 315 double-count doctrine per drain pass: the bg copies
-          // REPLACE the pending candidates they re-probed (bg.verified covers
-          // exactly the readable ones; bg.unprobed models the rest for the
-          // next pass). Still-unread candidates drop from the rebuilt set —
-          // the Task 315 rebuild already shipped that semantics (deferred
-          // truth, never a permanent loss: the drain keeps re-probing them).
-          currentCands = [
-            ...currentCands.filter((c) => !leftSet.has(c)),
-            ...bg.verified,
-          ];
-          // Deduplicate by candidate identity (belt-and-braces across passes).
-          const seen = new Set();
-          currentCands = currentCands.filter((c) => (seen.has(c) ? false : (seen.add(c), true)));
-          mergedCodes = new Set([...mergedCodes, ...bg.relabeledCodes]);
-          pending = bg.unprobed;
-          // Picker doctrine: candidates NO pass could read stay out of the
-          // cached set for route rounds (deferred truth — they return once
-          // a probe can read them).
-          const stillUnread = excludeThrottled ? new Set([...(bg.throttledSet || [])]) : null;
-          const rebuilt = buildTrackSet(
-            currentCands.filter((c) => !(stillUnread && stillUnread.has(c))),
-            mergedCodes,
-            stillUnread,
-            currentFps,
-          );
-          if (rebuilt.length) {
-            const upLogs = [...logs, `lang-verify bg drain p${pass}: +${bg.verified.length} verified, ${pending.length} still unread → cache upgraded (${rebuilt.length} tracks)`];
-            // Task 401: the rebuilt set re-derives its ship counts — the
-            // cached entry must describe the set it actually holds.
-            const upShip = shipCountsFor(rebuilt);
-            for (const [pid, sc] of Object.entries(upShip)) {
-              if (perProvider[pid]) { perProvider[pid].shipped = sc.singles; perProvider[pid].shippedDual = sc.duals; }
-            }
-            searchCache.set(fp, { ts: Date.now(), tracks: rebuilt.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs: upLogs, rich: richOk, unverified: pending.length, shipByProvider: upShip, perProvider });
-          }
-          if (!bg.verified.length && pending.length) {
-            // Nothing readable this pass (provider-side throttle window) —
-            // one short pause then keep draining, bounded by the pass cap.
-            await new Promise((r) => setTimeout(r, 4000));
+        // Task 315: relabel-introduced languages ship under their TRUE name
+        // even when the user never selected them — these files already shipped
+        // under a false claim (Arabic inside the 'en' bucket), so honest
+        // relabeling must not silently remove a track the user was watching.
+        // Dual pairing for them rides byLang above when they are selected as
+        // secondary; here they surface as honest singles.
+        for (const code of relabeledCodes || []) {
+          if (primary.includes(code) || secondary.includes(code)) continue; // already pushed above
+          const arr = dedupedPerLang((bl.get(code) || []).filter(ship), fingerprints);
+          const labelCount = {};
+          for (const c of arr) {
+            const base = `${langLabel(code)}${c.provider ? ` (${c.provider})` : ''}`;
+            labelCount[base] = (labelCount[base] || 0) + 1;
+            push(refOf(c), c.langCode, c.langName, labelCount[base] > 1 ? `${base} #${labelCount[base]}` : base);
+            if (tracks.length >= MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS) break;
           }
         }
-      })().catch(() => { });
+        return tracks;
+      };
+      // Task 315 (user doctrine): the /subtitles route runs with
+      // excludeThrottled — a picker never shows a label nobody verified. The
+      // /stream card path keeps them (subs chips ride content, and the bg
+      // upgrade heals the shared cache within the minute either way).
+      const tracks = buildTrackSet(
+        opts.excludeThrottled ? verified.filter((c) => !(vr.throttledSet && vr.throttledSet.has(c))) : verified,
+        vr.relabeledCodes,
+        opts.excludeThrottled ? vr.throttledSet : null,
+        vr.fingerprints,
+      );
+      log(`${candidates.length} candidates → ${tracks.length} tracks from ${active.length + KEYLESS_SEARCHERS.length} provider(s)`);
+
+      // Task 401: SHIP-STAGE instrumentation — count what actually SHIPPED per
+      // provider. The search-stage perProvider.candidates counts raw rows; the
+      // ship stage is everything AFTER (verify-wall verdicts, preference
+      // filter, clone dedup, variant ceilings, track ceilings, picker
+      // excludeThrottled) and until now its per-provider outcome was
+      // invisible: a jimaku round returning 12 candidates that shipped 0
+      // tracks was indistinguishable from one that shipped 12. The final track
+      // URLs are decoded back to their refs (the same decode the /subtitles
+      // route already uses for labels) — singles count by ref.p; dual pairs
+      // count BOTH side refs (a jimaku file inside Dual(en+ja) is a jimaku
+      // ship). Keyless layers included — the map is the honest whole.
+      const shipCountsFor = (list) => {
+        const out = {};
+        for (const t of Array.isArray(list) ? list : []) {
+          try {
+            const m = /\/subtitle-file\/([A-Za-z0-9_-]+?)(?:\.vtt)?(?:[?#]|$)/i.exec(String(t?.url || ''));
+            const ref = m ? decodeTrackRef(m[1]) : null;
+            if (!ref?.p) continue;
+            if (ref.p === 'dual') {
+              for (const side of [ref.a, ref.b]) {
+                if (side?.p) { const e = out[side.p] = out[side.p] || { singles: 0, duals: 0 }; e.duals++; }
+              }
+            } else { const e = out[ref.p] = out[ref.p] || { singles: 0, duals: 0 }; e.singles++; }
+          } catch { /* ship counting is best-effort — never breaks the result */ }
+        }
+        return out;
+      };
+      const shipByProvider = shipCountsFor(tracks);
+      for (const [pid, sc] of Object.entries(shipByProvider)) {
+        if (perProvider[pid]) { perProvider[pid].shipped = sc.singles; perProvider[pid].shippedDual = sc.duals; }
+      }
+      // The ship summary rides as the LAST engine log line — StreamResolver's
+      // /stream path already logger.info's the last log (auto-prints on prod)
+      // and the /subtitles route mirrors it into the debug header's last=.
+      // ALWAYS present (even on empty sets) — the 0-shipped round is exactly
+      // the diagnostic case the instrumentation exists for.
+      const shipLine = Object.entries(shipByProvider)
+        .map(([pid, sc]) => `${pid}=${sc.singles}s${sc.duals ? `+${sc.duals}d` : ''}`)
+        .join(' ') || '(none)';
+      log(`ship${wave ? " [first-wave]" : ""}: ${tracks.length} tracks → ${shipLine}`);
+
+      // Task 286: the result carries the per-provider outcome summary for the
+      // /subtitles debug header. A round where any keyed provider was auth-
+      // cooled or rejected caps the cache at the POOR ttl (10min) — a 6h rich
+      // pin would outlive both the cooldown AND a same-length key fix, serving
+      // keyless-only sets long after the real cause healed.
+      const result = { tracks: tracks.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs, perProvider, keyedAuthIssue, unverified: vr.unprobed.length, shipByProvider };
+      // Task 624: distinguish an honest zero-inventory round (all providers
+      // answered, nobody stocked this title) from a STORM round (most of the
+      // fan errored — CPU starvation, upstream outage). A storm's empty set is
+      // never cached: the next picker open retries instead of serving a sticky
+      // 5-min empty (the user's "zero subtitles everywhere" persistence).
+      const rejCount = settledArr.filter((s) => s.status === 'rejected').length;
+      const stormHit = rejCount > 0 && rejCount * 2 >= settledArr.length;
+      const richOk = tracks.length >= 8 && !keyedAuthIssue;
+      if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: (wave ? false : richOk), unverified: vr.unprobed.length, shipByProvider, perProvider });
+      else if (!stormHit) searchCache.set(fp, { ts: Date.now(), tracks: [], logs, rich: false, unverified: 0, shipByProvider: {}, perProvider });
+      else log(`neg-skip: ${rejCount}/${settledArr.length} provider(s) errored — the empty set is NOT cached, the next picker open retries`);
+      // Task 320: background verification DRAIN — the Task 315 one-shot pass
+      // (30s budget) left a permanent unprobed tail on big buckets: a
+      // 326-candidate round probes ~15-25 inline + ~40-60 in the one bg pass,
+      // and the remaining ~70-100 shipped their CLAIMED label for the full 6h
+      // cache window — the exact mechanism behind "English label, Portuguese
+      // content" and "no Korean" (the Korean/Portuguese files sat mislabeled
+      // inside the en bucket, never probed, never relabeled, never eligible
+      // for dual pairing). The drain now loops up to DRAIN_MAX_PASSES passes:
+      // each pass re-probes whoever is still unread (unprobed ∪ throttled),
+      // merges verdicts + fingerprints cumulatively, and rebuilds/re-caches
+      // the FULL set after every pass — labels only ever get more correct and
+      // the picker picks the upgraded set up on its next fetch (the route
+      // serves max-age=75 while unverified remain, so Nuvio refetches inside
+      // the drain window instead of pinning the pre-drain set for 10 min).
+      if (!wave && vr.unprobed.length && tracks.length) {
+        const excludeThrottled = Boolean(opts.excludeThrottled);
+        (async () => {
+          let currentCands = verified;         // cumulative verified candidate list
+          let currentFps = vr.fingerprints;    // cumulative fingerprint map
+          let mergedCodes = new Set(vr.relabeledCodes);
+          let pending = [...vr.unprobed];      // still-unread candidates
+          for (let pass = 1; pass <= SUB_VERIFY_DRAIN_MAX_PASSES && pending.length; pass++) {
+            const bg = await verifyCandidatesDetailed(fetcher, ctx, pending, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: SUB_VERIFY_BACKGROUND_BUDGET_MS });
+            if (bg.fingerprints && bg.fingerprints.size) {
+              currentFps = new Map([...currentFps, ...bg.fingerprints]);
+            }
+            const leftSet = new Set(pending);
+            // Task 315 double-count doctrine per drain pass: the bg copies
+            // REPLACE the pending candidates they re-probed (bg.verified covers
+            // exactly the readable ones; bg.unprobed models the rest for the
+            // next pass). Still-unread candidates drop from the rebuilt set —
+            // the Task 315 rebuild already shipped that semantics (deferred
+            // truth, never a permanent loss: the drain keeps re-probing them).
+            currentCands = [
+              ...currentCands.filter((c) => !leftSet.has(c)),
+              ...bg.verified,
+            ];
+            // Deduplicate by candidate identity (belt-and-braces across passes).
+            const seen = new Set();
+            currentCands = currentCands.filter((c) => (seen.has(c) ? false : (seen.add(c), true)));
+            mergedCodes = new Set([...mergedCodes, ...bg.relabeledCodes]);
+            pending = bg.unprobed;
+            // Picker doctrine: candidates NO pass could read stay out of the
+            // cached set for route rounds (deferred truth — they return once
+            // a probe can read them).
+            const stillUnread = excludeThrottled ? new Set([...(bg.throttledSet || [])]) : null;
+            const rebuilt = buildTrackSet(
+              currentCands.filter((c) => !(stillUnread && stillUnread.has(c))),
+              mergedCodes,
+              stillUnread,
+              currentFps,
+            );
+            if (rebuilt.length) {
+              const upLogs = [...logs, `lang-verify bg drain p${pass}: +${bg.verified.length} verified, ${pending.length} still unread → cache upgraded (${rebuilt.length} tracks)`];
+              // Task 401: the rebuilt set re-derives its ship counts — the
+              // cached entry must describe the set it actually holds.
+              const upShip = shipCountsFor(rebuilt);
+              for (const [pid, sc] of Object.entries(upShip)) {
+                if (perProvider[pid]) { perProvider[pid].shipped = sc.singles; perProvider[pid].shippedDual = sc.duals; }
+              }
+              searchCache.set(fp, { ts: Date.now(), tracks: rebuilt.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs: upLogs, rich: richOk, unverified: pending.length, shipByProvider: upShip, perProvider });
+            }
+            if (!bg.verified.length && pending.length) {
+              // Nothing readable this pass (provider-side throttle window) —
+              // one short pause then keep draining, bounded by the pass cap.
+              await new Promise((r) => setTimeout(r, 4000));
+            }
+          }
+        })().catch(() => { });
+      }
+      return result;
+    };
+
+    if (earlyWave) {
+      const earlyResult = await finalize(settled, true);
+      if (earlyResult.tracks.length) {
+        // Continuation: the full fan keeps running and the SAME processing
+        // upgrades the cache with the complete, fully-verified set. The
+        // route's max-age=75 (while unverified remain) makes the player
+        // refetch and pick the upgraded set up inside the minute.
+        (async () => {
+          try {
+            const fullSettled = await allSettledP;
+            await finalize(fullSettled, false);
+          } catch { /* cache upgrade is best-effort */ }
+        })();
+        return earlyResult;
+      }
+      // The wave verified nothing (probes slow/starved) — undo the wave's
+      // cache write and fall through to the full fan (the route race still
+      // bounds the wait; NEG semantics stay with the full round).
+      searchCache.delete(fp);
+      settled = await allSettledP;
     }
-    return result;
+    return await finalize(settled, false);
   })();
 
   searchInflight.set(fp, job);
