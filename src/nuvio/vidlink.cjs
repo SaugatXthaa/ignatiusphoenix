@@ -419,7 +419,24 @@ function getStreams(tmdbId, mediaType = "movie", seasonNum = null, episodeNum = 
         vidlinkUrl = `${VIDLINK_API}/movie/${encryptedId}`;
       }
       console.log(`[Vidlink] Requesting: ${vidlinkUrl}`);
-      const response = yield makeRequest(vidlinkUrl, { headers: VIDLINK_HEADERS });
+      // Task 625: one fast retry for NETWORK-class failures on the API dial —
+      // the measured Render-egress storm window (2026-11-25 16:26-16:29Z)
+      // dropped the TLS handshake to vidlink.pro in the SAME minutes it
+      // dropped the Atlantic masters ("fetch failed" → "Source vidlink2
+      // returned 0 results") while the sandbox answered vidlink.pro 200 in
+      // 0.47s. HTTP-status throws (HTTP 4xx/5xx) are real answers — never
+      // retried; only connection-level failures get the 400ms-waited retry.
+      let response;
+      for (let vAttempt = 1; vAttempt <= 2; vAttempt++) {
+        try {
+          response = yield makeRequest(vidlinkUrl, { headers: VIDLINK_HEADERS });
+          break;
+        } catch (e) {
+          if (vAttempt === 2 || /^HTTP \d{3}/.test(String(e?.message || ""))) throw e;
+          console.log(`[Vidlink] network-class dial failure (attempt ${vAttempt}/2) — retrying in 400ms`);
+          yield new Promise((r) => setTimeout(r, 400));
+        }
+      }
       const data = yield boundedFetchJson(response)
       console.log(`[Vidlink] Received response from Vidlink API`);
       const mediaInfo = {

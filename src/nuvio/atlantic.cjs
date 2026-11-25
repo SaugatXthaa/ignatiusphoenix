@@ -396,6 +396,15 @@ void isDatacenterGated;
 // fast retry per call absorbs it. HTTP-status answers (404/403/429/5xx) are
 // REAL answers — returned as-is, never retried.
 //
+// Task 625 (the owner's Render-log report, 2026-11-25 16:26-16:29Z window):
+// every delivery-class call below runs attempts:2 — the SAME storm window
+// dropped the TLS handshake to moscow-master/helios-master/shegu-master AND
+// vidlink.pro simultaneously ("Client network socket disconnected before
+// secure TLS connection was established", lanes dropped at attempt 1/1 while
+// the sandbox answered the same hosts 200 in <1s). One fast 400ms-waited
+// retry on connection-level errors rides the storm out; HTTP-status answers
+// still return as-is (never retried — gated/quota hosts are not hammered).
+// The anilist/anilist-gate observability probes stay at 1 (fast fail-open).
 // Task 55: when the caller provides the addon Fetcher (preloaded.fetcher +
 // preloaded.ctx), all GETs route through it — family:4 forced, node-level
 // timeout, got-scraping CF fallback. Bare undici fetch hangs on Render during
@@ -430,6 +439,33 @@ async function ftext(url, { headers = {}, timeoutMs = MASTER_TIMEOUT_MS, fetcher
     }
   }
   return { ok: false, status: 0, data: '' };
+}
+
+// Task 625b (bridge heal — complements the attempts:2 storm retry): the
+// upstream's m3u8-proxy bridge HOST ROTATES and the new one (measured live
+// 2026-11-25: lookup.insidethisplaceiswarm.cc) can be DEAD from both Render
+// and sandbox egress — connection-level failure in ~0.13s on EVERY attempt,
+// so no retry count heals it. Measured: the SAME ?data= payload served on the
+// live bridge route.transcode.cfd returns the full #EXTM3U master (children
+// rewritten to the live host — the whole tree plays through it). The heal
+// fires ONLY when every attempt ended transport-dead (status 0, no HTTP
+// answer) on a bridge-shaped URL: one retry on the live bridge, and the
+// chain ships the HEALED url (validation, stashValidatedBody and the card
+// all carry it — the player never sees the dead host). An alive bridge (any
+// HTTP status) or a non-bridge URL is never touched; a healed master that
+// still fails validation drops honestly exactly as before.
+const BRIDGE_URL_RE = /^https?:\/\/[^/]+\/m3u8-proxy\.m3u8\?/;
+const BRIDGE_LIVE_HOST = process.env.ATLANTIC_BRIDGE_LIVE || 'route.transcode.cfd';
+async function fetchMasterHealed(url, opts) {
+  const r = await ftext(url, opts);
+  if (r.ok || r.status !== 0 || !BRIDGE_LIVE_HOST || !BRIDGE_URL_RE.test(String(url || ''))) return { r, url };
+  let u;
+  try { u = new URL(url); } catch { return { r, url }; }
+  if (u.hostname === BRIDGE_LIVE_HOST) return { r, url };
+  const healed = `${u.protocol}//${BRIDGE_LIVE_HOST}${u.pathname}${u.search}`;
+  console.log(`[Atlantic] bridge heal: ${u.hostname} → ${BRIDGE_LIVE_HOST} (${opts.tag || 'master'}) — dead bridge host swapped, master validation still gates the swap`);
+  const r2 = await ftext(healed, { ...opts, tag: `${opts.tag || 'master'}-healed` });
+  return { r: r2, url: healed };
 }
 
 // ─── HLS.LOL gates (two gates, identical protocol, Task 79) ───
@@ -581,7 +617,7 @@ async function gateGet(g, url, path, fetcher, ctx) {
       return unsignedGateGet(url, fetcher, ctx); // gate gone — plain GET fallback (decoy-guarded by callers)
     }
     const r = await ftext(url, {
-      headers: { ...gateSignHeaders(g, sess, path), ...HEADERS }, fetcher, ctx, attempts: 1, tag: `gate-${g.cLabel}`,
+      headers: { ...gateSignHeaders(g, sess, path), ...HEADERS }, fetcher, ctx, attempts: 2, tag: `gate-${g.cLabel}`,
     });
     if (r.status === 401 || r.status === 403) {
       gateReset(g.cLabel);
@@ -604,7 +640,7 @@ async function gateGet(g, url, path, fetcher, ctx) {
 // Unsigned GET of a gate-path — fallback when the gate is down/rotated.
 // Decoy classes on this path are guarded by the callers (m3u8 sniff + title match).
 function unsignedGateGet(url, fetcher, ctx) {
-  return ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'gate-plain' })
+  return ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'gate-plain' })
     .then((r) => {
       if (!r.ok) return r;
       if (!r.data || r.data[0] !== '{') return { ok: false, status: r.status, data: '' };
@@ -644,7 +680,7 @@ async function resolveHelios(tmdbId, type, season, episode, fetcher, ctx) {
     q.set('episodeId', String(episode || 1));
   }
   const url = `${HELIOS_BASE}/helios?${q.toString()}`;
-  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'helios' });
+  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'helios' });
   if (!r.ok || !r.data || r.data[0] !== '{') return [];
   let j;
   try { j = JSON.parse(r.data); } catch { return []; }
@@ -681,7 +717,7 @@ async function resolveVidbox(tmdbId, type, season, episode, fetcher, ctx) {
   let lastStatus = 0;
   for (let i = 0; i < tries; i++) {
     if (i > 0) await new Promise(r => setTimeout(r, 900));
-    const r = await ftext(url, { headers: { ...HEADERS, Referer: VIDBOX_REF_X }, fetcher, ctx, attempts: 1, tag: 'vidbox' });
+    const r = await ftext(url, { headers: { ...HEADERS, Referer: VIDBOX_REF_X }, fetcher, ctx, attempts: 2, tag: 'vidbox' });
     lastStatus = r.status;
     if (!r.ok || !r.data || r.data[0] !== '{') continue;
     let j;
@@ -713,7 +749,7 @@ async function resolveAmnesty(tmdbId, type, season, episode, fetcher, ctx) {
     q.set('episodeId', String(episode || 1));
   }
   const url = `${HELIOS_BASE}/amnesty?${q.toString()}`;
-  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'amnesty' });
+  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'amnesty' });
   if (!r.ok || !r.data || r.data[0] !== '{') return null;
   let j;
   try { j = JSON.parse(r.data); } catch { return null; }
@@ -808,7 +844,7 @@ function plainLaneParams(tmdbId, type, season, episode) {
 
 async function resolveMoscow(tmdbId, type, season, episode, fetcher, ctx) {
   const url = `${HELIOS_BASE}/moscow?${plainLaneParams(tmdbId, type, season, episode)}`;
-  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'moscow' });
+  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'moscow' });
   if (!r.ok || !r.data || r.data[0] !== '{') return null;
   let j;
   try { j = JSON.parse(r.data); } catch { return null; }
@@ -825,7 +861,7 @@ async function resolveMoscow(tmdbId, type, season, episode, fetcher, ctx) {
 // (Render-egress verified 200; no signing, plain bz referer).
 async function resolveSilvia(tmdbId, type, season, episode, fetcher, ctx) {
   const url = `${IT_BASE}/resolve?${plainLaneParams(tmdbId, type, season, episode)}`;
-  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'silvia' });
+  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'silvia' });
   if (!r.ok || !r.data || r.data[0] !== '{') return null;
   let j;
   try { j = JSON.parse(r.data); } catch { return null; }
@@ -853,7 +889,7 @@ async function resolveTheia(tmdbId, type, season, episode, fetcher, ctx) {
     q.set('episode', String(episode || 1));
   }
   const url = `${THEIA_BASE}/v1/source?${q.toString()}`;
-  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'theia' });
+  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'theia' });
   if (!r.ok || !r.data || r.data[0] !== '{') return null;
   let j;
   try { j = JSON.parse(r.data); } catch { return null; }
@@ -1002,7 +1038,7 @@ async function resolveAnimegg(anilist, episode, lang, fetcher, ctx) {
   if (anilist.episodes) q.set('episodes', String(anilist.episodes));
   if (anilist.format) q.set('format', String(anilist.format));
   const url = `${ANIME_BASE}/animegg?${q.toString()}`;
-  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'animegg' });
+  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'animegg' });
   if (!r.ok || !r.data || r.data[0] !== '{') return null;
   let j;
   try { j = JSON.parse(r.data); } catch { return null; }
@@ -1021,7 +1057,7 @@ async function resolveShegu(id, type, season, episode, fetcher, ctx) {
   const path = type === 'tv'
     ? `/resolve/tv/${season || 1}/${episode || 1}/${id}`
     : `/resolve/movie/${id}`;
-  const r = await ftext(`${SHEGU_BASE}${path}`, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'shegu' });
+  const r = await ftext(`${SHEGU_BASE}${path}`, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'shegu' });
   // 403/503/502 are REAL answers (header gate / weather / per-title miss) —
   // returned as-is by ftext's law, mapped to an honest null here.
   if (!r.ok || !r.data || r.data[0] !== '{') return null;
@@ -1201,7 +1237,7 @@ async function buildDashLaneCards(serverName, tracks, subtitles, h) {
       const mpdUrl = unwrapped.mpdUrl;
       const cfAuth = unwrapped.cfAuth;
       if (unwrapped.decoy) return { t, plan: null, decoy: true };
-      const r = await ftext(mpdUrl, { headers: HEADERS, fetcher: h.fetcher, ctx: h.ctx, attempts: 1, tag: `${serverName.toLowerCase()}-mpd`, timeoutMs: 8000 });
+      const r = await ftext(mpdUrl, { headers: HEADERS, fetcher: h.fetcher, ctx: h.ctx, attempts: 2, tag: `${serverName.toLowerCase()}-mpd`, timeoutMs: 8000 });
       if (!r.ok || !r.data || r.data[0] !== '<') return { t, plan: null, decoy: false };
       const parsed = dash.parseDASH(r.data, mpdUrl);
       if (parsed.error === 'decoy-host') return { t, plan: null, decoy: true };
@@ -1318,7 +1354,7 @@ function treeHasPlaceholderSegments(body, baseUrl) {
 }
 
 async function validatePlaylistChild(url, fetcher, ctx) {
-  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'child' });
+  const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'child' });
   if (!r.ok) return false;
   if (!r.data.startsWith('#EXTM3U')) return false;
   // Task 287: full-tree scan BEFORE stashing — a stashed body must never be
@@ -1563,7 +1599,7 @@ async function getTmdbMeta(tmdbId, mediaType, fetcher, ctx) {
   const type = mediaType === 'tv' ? 'tv' : 'movie';
   const key = process.env.TMDB_API_KEY || '439c478a771f35c05022f9feabcca01c';
   const r = await ftext(`https://api.themoviedb.org/3/${type}/${tmdbId}?api_key=${key}&append_to_response=external_ids`, {
-    timeoutMs: 8000, fetcher, ctx, attempts: 1, tag: 'tmdb',
+    timeoutMs: 8000, fetcher, ctx, attempts: 2, tag: 'tmdb',
   });
   if (!r.ok) return null;
   try {
@@ -1599,7 +1635,7 @@ async function resolveFsEmbed(type, season, episode, title, year, fetcher, ctx) 
     qs.set('seasonId', String(season || 1));
     qs.set('episodeId', String(episode || 1));
   }
-  const r = await ftext(`${PAL_FS_BASE}/fs/embed?${qs.toString()}`, { headers: HEADERS, fetcher, ctx, attempts: 1, timeoutMs: RESOLVE_TIMEOUT_MS, tag: 'fs-embed' });
+  const r = await ftext(`${PAL_FS_BASE}/fs/embed?${qs.toString()}`, { headers: HEADERS, fetcher, ctx, attempts: 2, timeoutMs: RESOLVE_TIMEOUT_MS, tag: 'fs-embed' });
   if (!r.ok || !r.data) return [];
   let j = null;
   try { j = JSON.parse(r.data); } catch { return []; }
@@ -1608,7 +1644,7 @@ async function resolveFsEmbed(type, season, episode, title, year, fetcher, ctx) 
   // shipping is against the Task-60 law).
   const fs = j.embeds.find(e => e && /embedsun\.cc/i.test(String(e.url || '')));
   if (!fs) return [];
-  const page = await ftext(String(fs.url), { headers: HEADERS, fetcher, ctx, attempts: 1, timeoutMs: RESOLVE_TIMEOUT_MS, tag: 'fs-page' });
+  const page = await ftext(String(fs.url), { headers: HEADERS, fetcher, ctx, attempts: 2, timeoutMs: RESOLVE_TIMEOUT_MS, tag: 'fs-page' });
   if (!page.ok || !page.data) return [];
   const masters = [...page.data.matchAll(/https?:\/\/[^'"\s\\]+master\.m3u8[^'"\s\\]*/g)].map(m => m[0]);
   return [...new Set(masters)].slice(0, 2).map(u => ({ server: 'Fs', url: u }));
@@ -1670,11 +1706,12 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     const heliosChain = (async () => {
       const candidates = await resolveHelios(id, type, season, episode, fetcher, ctx);
       for (const a of candidates) {
-        const r = await ftext(a.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'helios-master' });
+        const mh = await fetchMasterHealed(a.url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'helios-master' });
+        const r = mh.r;
         if (r.ok && r.data.startsWith('#EXTM3U')) {
-          stashValidatedBody(a.url, r.data); // Task 153: validation→play master handoff
+          stashValidatedBody(mh.url, r.data); // Task 153: validation→play master handoff
           // flatBody: raw master kept for the Task 71 flat-media-playlist branch
-          return { ...a, parsed: parseMaster(r.data), masterOk: true, flatBody: r.data };
+          return { ...a, url: mh.url, parsed: parseMaster(r.data), masterOk: true, flatBody: r.data };
         }
         console.log(`[Atlantic] helios master failed (${r ? r.status : 'no-response'}) for ${a.server} — trying next candidate`);
       }
@@ -1692,10 +1729,11 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     const aphroditeChain = (async () => {
       const a = await resolveAphrodite(id, type, season, episode, fetcher, ctx, preloaded?.title || '');
       if (!a) return null;
-      const r = await ftext(a.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'aphrodite-master' });
+      const mh = await fetchMasterHealed(a.url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'aphrodite-master' });
+      const r = mh.r;
       if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
-      stashValidatedBody(a.url, r.data); // Task 153: validation→play master handoff
-      return { ...a, body: r.data, parsed: parseMaster(r.data) };
+      stashValidatedBody(mh.url, r.data); // Task 153: validation→play master handoff
+      return { ...a, url: mh.url, body: r.data, parsed: parseMaster(r.data) };
     })();
 
     // — Task 493: Vidbox/Abigail + Amnesty — the bz bundle's plain lanes.
@@ -1704,19 +1742,21 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     const vidboxChain = (async () => {
       const v = await resolveVidbox(id, type, season, episode, fetcher, ctx);
       if (!v) return null;
-      const r = await ftext(v.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'vidbox-master' });
+      const mh = await fetchMasterHealed(v.url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'vidbox-master' });
+      const r = mh.r;
       if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
-      stashValidatedBody(v.url, r.data);
-      return { ...v, body: r.data, parsed: parseMaster(r.data) };
+      stashValidatedBody(mh.url, r.data);
+      return { ...v, url: mh.url, body: r.data, parsed: parseMaster(r.data) };
     })();
 
     const amnestyChain = (async () => {
       const a = await resolveAmnesty(id, type, season, episode, fetcher, ctx);
       if (!a) return null;
-      const r = await ftext(a.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'amnesty-master' });
+      const mh = await fetchMasterHealed(a.url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'amnesty-master' });
+      const r = mh.r;
       if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
-      stashValidatedBody(a.url, r.data);
-      return { ...a, body: r.data, parsed: parseMaster(r.data) };
+      stashValidatedBody(mh.url, r.data);
+      return { ...a, url: mh.url, body: r.data, parsed: parseMaster(r.data) };
     })();
 
     // — Task 494: Moscow / Silvia / Theia — the bz bundle's additional plain
@@ -1725,28 +1765,31 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     const moscowChain = (async () => {
       const v = await resolveMoscow(id, type, season, episode, fetcher, ctx);
       if (!v) return null;
-      const r = await ftext(v.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'moscow-master' });
+      const mh = await fetchMasterHealed(v.url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'moscow-master' });
+      const r = mh.r;
       if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
-      stashValidatedBody(v.url, r.data);
-      return { ...v, body: r.data, parsed: parseMaster(r.data), flatBody: r.data };
+      stashValidatedBody(mh.url, r.data);
+      return { ...v, url: mh.url, body: r.data, parsed: parseMaster(r.data), flatBody: r.data };
     })();
 
     const silviaChain = (async () => {
       const v = await resolveSilvia(id, type, season, episode, fetcher, ctx);
       if (!v) return null;
-      const r = await ftext(v.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'silvia-master' });
+      const mh = await fetchMasterHealed(v.url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'silvia-master' });
+      const r = mh.r;
       if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
-      stashValidatedBody(v.url, r.data);
-      return { ...v, body: r.data, parsed: parseMaster(r.data), flatBody: r.data };
+      stashValidatedBody(mh.url, r.data);
+      return { ...v, url: mh.url, body: r.data, parsed: parseMaster(r.data), flatBody: r.data };
     })();
 
     const theiaChain = (async () => {
       const v = await resolveTheia(id, type, season, episode, fetcher, ctx);
       if (!v) return null;
-      const r = await ftext(v.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'theia-master' });
+      const mh = await fetchMasterHealed(v.url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'theia-master' });
+      const r = mh.r;
       if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
-      stashValidatedBody(v.url, r.data);
-      return { ...v, body: r.data, parsed: parseMaster(r.data), flatBody: r.data };
+      stashValidatedBody(mh.url, r.data);
+      return { ...v, url: mh.url, body: r.data, parsed: parseMaster(r.data), flatBody: r.data };
     })();
 
     // — Task 592: Vespera/shegu — the RELOCATED lane (shegu.hls.lol, new
@@ -1758,11 +1801,12 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     const sheguChain = (async () => {
       const v = await resolveShegu(id, type, season, episode, fetcher, ctx);
       if (!v) return null;
-      const r = await ftext(v.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'shegu-master' });
+      const mh = await fetchMasterHealed(v.url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'shegu-master' });
+      const r = mh.r;
       if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
-      stashValidatedBody(v.url, r.data);
+      stashValidatedBody(mh.url, r.data);
       const parsed = parseMaster(r.data);
-      const out = { ...v, body: r.data, parsed, flatBody: r.data };
+      const out = { ...v, url: mh.url, body: r.data, parsed, flatBody: r.data };
       // Task 592: the master-card child validation runs INSIDE the chain —
       // the assembly is serial (artemis's splash probes ahead of it pushed
       // shegu's verdict to +10.5s locally, the deadline edge); from t0 the
@@ -1816,11 +1860,12 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     const fsChain = (async () => {
       const candidates = await resolveFsEmbed(type, season, episode, String(preloaded?.title || ''), String(preloaded?.year || ''), fetcher, ctx);
       for (const a of candidates) {
-        const r = await ftext(a.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'fs-master' });
+        const mh = await fetchMasterHealed(a.url, { headers: HEADERS, fetcher, ctx, attempts: 2, tag: 'fs-master' });
+        const r = mh.r;
         if (r.ok && r.data.startsWith('#EXTM3U')) {
-          stashValidatedBody(a.url, r.data);
+          stashValidatedBody(mh.url, r.data);
           const parsed = parseMaster(r.data);
-          const out = { ...a, body: r.data, parsed, flatBody: r.data };
+          const out = { ...a, url: mh.url, body: r.data, parsed, flatBody: r.data };
           if (parsed.variants.length > 0) {
             if (parsed.separateAudio || !isMuxedVariants(parsed)) {
               out.topChildOk = parsed.variants[0].uri ? await validatePlaylistChild(parsed.variants[0].uri, fetcher, ctx) : false;
