@@ -3030,6 +3030,20 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // window, so it verifies with its own tighter wall (default 3500ms,
     // concurrency 10 → ~25-35 probes) and leaves the rest to the full round.
     const WAVE_VERIFY_BUDGET_MS = Math.max(1500, parseInt(process.env.SUBS_WAVE_VERIFY_MS, 10) || 3500);
+    // Task 625 (the owner's "still not returning any single subtitles"): the
+    // wave only fires when the FAN is slow — but the Shawshank cold round
+    // measured the fan settling at ~4s and the answer STILL landing at 20.7s,
+    // because the route's 9s inline verify wall + build ran AFTER the fan. The
+    // response-bearing round now carries a SHIP DEADLINE (opts.shipDeadlineMs,
+    // the /subtitles route passes SUBS_SHIP_DEADLINE_MS default 8500): the
+    // verify budget shrinks to fit fanMs + verify inside the deadline (floor
+    // 1500ms), so a fast-fan round ships inside the player window too; the
+    // background drain + the route's max-age=75 refetch upgrade the rest
+    // exactly as before. SUBS_SHIP_DEADLINE_MS=0 restores the old
+    // wait-for-verify behavior. The continuation round keeps the caller's
+    // FULL budget (it is background cache-upgrade work, no player waiting).
+    const SHIP_DEADLINE_MS = Math.max(0, parseInt(process.env.SUBS_SHIP_DEADLINE_MS, 10) || 8500);
+    const fanT0 = Date.now();
     const searcherPs = [
       ...active.map((p) => { const t0 = Date.now(); return SEARCHERS[p.id](fetcher, ctx, q, log).finally(() => { pMs[p.id] = Date.now() - t0; }); }),
       ...KEYLESS_SEARCHERS.map((run, i) => { const t0 = Date.now(); return run(fetcher, ctx, q, log).finally(() => { kMs[KEYLESS_IDS[i]] = Date.now() - t0; }); }),
@@ -3058,11 +3072,14 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       }
     }
     if (!settled) settled = await allSettledP;
-    // finalize(settledArr, wave) — the shared processing (per-provider
-    // summary → candidates → verify → build → cache → drain). Runs TWICE on a
-    // first-wave round: wave=true resolves the engine early with the verified
-    // subset; wave=false is the full round that upgrades the cache.
-    const finalize = async (settledArr, wave) => {
+    const fanMs = Date.now() - fanT0;
+    // finalize(settledArr, phase) — the shared processing (per-provider
+    // summary → candidates → verify → build → cache → drain). phase:
+    //   'wave'         — first-wave early ship (verified subset, non-rich cache)
+    //   'primary'      — the response-bearing full round (ship-deadline capped)
+    //   'continuation' — background full-fan upgrade (caller's full budget)
+    // A non-wave round runs ONLY primary; a wave round runs wave + continuation.
+    const finalize = async (settledArr, phase) => {
       // Task 286: per-provider outcome summary — rides the result so the
       // /subtitles debug header can show WHY a keyed provider contributed
       // nothing (auth cooldown / upstream error / zero candidates) instead of
@@ -3124,7 +3141,14 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       // caller: the /subtitles route (no card deadline attached) passes a
       // larger window so a direct picker-open verifies nearly everything
       // inline; the /stream card path keeps the tight default.
-      const vr = await verifyCandidatesDetailed(fetcher, ctx, filtered, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: (wave ? WAVE_VERIFY_BUDGET_MS : (Number(opts.verifyInlineBudgetMs) > 0 ? Number(opts.verifyInlineBudgetMs) : SUB_VERIFY_INLINE_BUDGET_MS)) });
+      const vr = await verifyCandidatesDetailed(fetcher, ctx, filtered, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: (() => {
+          const callerBudget = Number(opts.verifyInlineBudgetMs) > 0 ? Number(opts.verifyInlineBudgetMs) : SUB_VERIFY_INLINE_BUDGET_MS;
+          if (phase === 'wave') return WAVE_VERIFY_BUDGET_MS;
+          if (phase === 'continuation' || !(SHIP_DEADLINE_MS > 0)) return callerBudget;
+          const capped = Math.max(1500, Math.min(callerBudget, SHIP_DEADLINE_MS - fanMs));
+          if (capped < callerBudget) log(`ship-deadline: fan settled +${fanMs}ms → verify wall capped ${callerBudget}→${capped}ms (answers inside ~${SHIP_DEADLINE_MS}ms)`);
+          return capped;
+        })() });
       const verified = vr.verified;
 
       const langLabel = (code) => SUB_LANG_BY_CODE[code]?.name || code;
@@ -3370,7 +3394,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       const shipLine = Object.entries(shipByProvider)
         .map(([pid, sc]) => `${pid}=${sc.singles}s${sc.duals ? `+${sc.duals}d` : ''}`)
         .join(' ') || '(none)';
-      log(`ship${wave ? " [first-wave]" : ""}: ${tracks.length} tracks → ${shipLine}`);
+      log(`ship${phase === "wave" ? " [first-wave]" : phase === "continuation" ? " [upgrade]" : ""}: ${tracks.length} tracks → ${shipLine}`);
 
       // Task 286: the result carries the per-provider outcome summary for the
       // /subtitles debug header. A round where any keyed provider was auth-
@@ -3386,7 +3410,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       const rejCount = settledArr.filter((s) => s.status === 'rejected').length;
       const stormHit = rejCount > 0 && rejCount * 2 >= settledArr.length;
       const richOk = tracks.length >= 8 && !keyedAuthIssue;
-      if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: (wave ? false : richOk), unverified: vr.unprobed.length, shipByProvider, perProvider });
+      if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: (phase === 'wave' ? false : richOk), unverified: vr.unprobed.length, shipByProvider, perProvider });
       else if (!stormHit) searchCache.set(fp, { ts: Date.now(), tracks: [], logs, rich: false, unverified: 0, shipByProvider: {}, perProvider });
       else log(`neg-skip: ${rejCount}/${settledArr.length} provider(s) errored — the empty set is NOT cached, the next picker open retries`);
       // Task 320: background verification DRAIN — the Task 315 one-shot pass
@@ -3403,7 +3427,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       // the picker picks the upgraded set up on its next fetch (the route
       // serves max-age=75 while unverified remain, so Nuvio refetches inside
       // the drain window instead of pinning the pre-drain set for 10 min).
-      if (!wave && vr.unprobed.length && tracks.length) {
+      if (phase !== 'wave' && vr.unprobed.length && tracks.length) {
         const excludeThrottled = Boolean(opts.excludeThrottled);
         (async () => {
           let currentCands = verified;         // cumulative verified candidate list
@@ -3463,7 +3487,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     };
 
     if (earlyWave) {
-      const earlyResult = await finalize(settled, true);
+      const earlyResult = await finalize(settled, 'wave');
       if (earlyResult.tracks.length) {
         // Continuation: the full fan keeps running and the SAME processing
         // upgrades the cache with the complete, fully-verified set. The
@@ -3472,7 +3496,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
         (async () => {
           try {
             const fullSettled = await allSettledP;
-            await finalize(fullSettled, false);
+            await finalize(fullSettled, 'continuation');
           } catch { /* cache upgrade is best-effort */ }
         })();
         return earlyResult;
@@ -3483,7 +3507,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       searchCache.delete(fp);
       settled = await allSettledP;
     }
-    return await finalize(settled, false);
+    return await finalize(settled, 'primary');
   })();
 
   searchInflight.set(fp, job);
