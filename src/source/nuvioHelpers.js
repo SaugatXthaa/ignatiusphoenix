@@ -402,7 +402,14 @@ export function buildStreamResults({ streams, title, sourceId, sourceLabel, coun
     // 2026-09 encrypted-sources change) hard-403 ALL DATACENTER IPs —
     // /proxy would fetch from THIS server and always 403. Skipping Referer
     // routes them as direct HLS so the PLAYER's residential IP fetches them.
-    const NO_REFERER_HOSTS = /pixeldrain\.(com|dev)|fastdlserver\.site|googleusercontent\.com|vimeos\.(zip|net)|nexabloom\.top|vyrnex\.top/i;
+    // Task 623: cdndirector.dailymotion.com joins this class — MEASURED: the
+    // animecube DM manifests now 403 EVERY datacenter egress (sandbox AND
+    // Render rawfetch, fresh-minted sec tokens, full cookie-jar session,
+    // all referer shapes — the site's own player only works because it
+    // fetches from the user's residential IP). /proxy would fetch from
+    // THIS server and always 403; skipping Referer routes the master as
+    // direct HLS so the PLAYER's residential IP fetches it.
+    const NO_REFERER_HOSTS = /pixeldrain\.(com|dev)|fastdlserver\.site|googleusercontent\.com|vimeos\.(zip|net)|nexabloom\.top|vyrnex\.top|cdndirector\.dailymotion\.com/i;
     const skipReferer = NO_REFERER_HOSTS.test(url.hostname);
 
     const meta = {

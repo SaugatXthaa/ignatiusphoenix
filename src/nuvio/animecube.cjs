@@ -36,10 +36,13 @@
 //   4. platform=dailymotion → geo.dailymotion.com/video/<privateId||videoId>
 //      .json?legacy=true&embedder=https://animecube.live/title/<animeCode>
 //      (Referer geo.dailymotion.com) → qualities.auto[0].url = signed master
-//      m3u8. The master is EGRESS-BOUND (a master minted from one egress
-//      403s from another — measured); the resolve and the /proxy playback
-//      both ride the SAME server egress at runtime, same contract as the
-//      Task-209 port. 2 attempts — geo is IP-class flaky on some rounds.
+//      m3u8. 2 attempts — geo is IP-class flaky on some rounds.
+//      PLAYBACK CLASS (measured 2026-11-25): cdndirector.dailymotion.com now
+//      403s EVERY datacenter egress (sandbox + Render rawfetch, fresh-minted
+//      tokens, cookie-jar session, all referer shapes) — the site's own
+//      player works only from the user's residential IP. The card therefore
+//      ships DIRECT via the nuvioHelpers NO_REFERER_HOSTS class (nexabloom
+//      precedent): the PLAYER's IP fetches the master, never our /proxy.
 //      DM videos are PRIVATE domain-locked; the .json hop with the site
 //      embedder is what unlocks them (measured 200 on a private 4K video).
 //   5. platform=rumble → rumble.com/embedJS/u3/?request=video&ver=2&v=<id>
