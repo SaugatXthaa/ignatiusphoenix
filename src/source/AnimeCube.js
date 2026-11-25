@@ -120,7 +120,11 @@ export class AnimeCube extends Source {
     let streams;
     try {
       streams = await Promise.race([
-        mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null),
+        // Task 623c: pass the wrapper's TMDB-resolved name down (repo 429-backoff
+        // + cache law) — the provider's own raw TMDB fetch 429'd under the
+        // 82-source burst and honest-zeroed every merged round while the
+        // isolated /debug call succeeded.
+        mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null, name),
         new Promise((r) => setTimeout(() => r(null), 28000)),
       ]);
     } catch (e) {

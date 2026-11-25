@@ -321,19 +321,48 @@ async function resolveRumbleStreams(videoId) {
   return streams;
 }
 
-// ─── TMDB title (Task-209 law: name for tv, title for movie) ────────────────
+// ─── TMDB title ─────────────────────────────────────────────────────────────
+// Task 623c: under the 82-source merged burst a raw TMDB fetch rides the
+// SAME rate-limit window as every other source — a bare 429 → null → honest
+// zero EVERY round while the isolated /debug call (cold cache, no contention)
+// succeeds. Two fixes: the wrapper's getTmdbNameAndYear (repo 429-backoff +
+// cache law) result is passed down as preTitle and used directly when real;
+// the standalone fallback retries 429/5xx once with a short backoff instead
+// of instantly honest-zeroing.
 async function resolveTmdbTitle(tmdbId, mediaType) {
   const endpoint = mediaType === 'tv' ? 'tv' : 'movie';
-  const data = await fetchJson(`${TMDB_API}/${endpoint}/${tmdbId}?api_key=${TMDB_PRIMARY}`, TMDB_API);
-  if (!data) return null;
-  return (mediaType === 'tv' ? data.name : data.title) || null;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let data = null;
+    try {
+      const res = await fetch(`${TMDB_API}/${endpoint}/${tmdbId}?api_key=${TMDB_PRIMARY}`, {
+        headers: { 'User-Agent': UA, Referer: TMDB_API },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (res.status === 429 || res.status >= 500) {
+        if (attempt < 2) { await new Promise((r) => setTimeout(r, 900)); continue; }
+        return null;
+      }
+      if (!res.ok) return null;
+      data = JSON.parse(await boundedFetchText(res));
+    } catch {
+      if (attempt < 2) { await new Promise((r) => setTimeout(r, 700)); continue; }
+      return null;
+    }
+    return (mediaType === 'tv' ? data.name : data.title) || null;
+  }
+  return null;
 }
 
 // ─── main sweep ─────────────────────────────────────────────────────────────
-async function getStreams(tmdbId, mediaType, season, episode) {
+async function getStreams(tmdbId, mediaType, season, episode, preTitle) {
   try {
     if (mediaType === 'tv' && (season == null || episode == null)) return [];
-    const title = await resolveTmdbTitle(tmdbId, mediaType);
+    // preTitle: the Source wrapper already resolved the name through the
+    // repo's getTmdbNameAndYear (429-backoff + cache law) — a real name skips
+    // the redundant upstream fetch entirely; the "TMDB <id>" degraded face
+    // and absent values fall through to the retrying standalone path.
+    const pt = typeof preTitle === 'string' ? preTitle.trim() : '';
+    const title = (pt && !/^TMDB \d/.test(pt)) ? pt : await resolveTmdbTitle(tmdbId, mediaType);
     if (!title) return [];
 
     const hit = await resolveAnimeCode(title, null, mediaType);
