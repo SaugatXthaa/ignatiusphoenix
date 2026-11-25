@@ -68,10 +68,29 @@ function makeRequest(_0) {
     try {
       // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier vidlink): the playlist leg dials an upstream body
       // URL — guardedProbeFetch owns entry+DNS+hops+final for every provider leg; refusal throws EGRESS_PRIVATE.
-      const response = yield guardedProbeFetch(url, __spreadValues({
-        method: options.method || "GET",
-        headers: defaultHeaders
-      }, options));
+      // Task 625: the shared transport carries ONE fast retry for NETWORK-class failures — the measured
+      // Render-egress storm window (2026-11-25 16:26-16:29Z) dropped the TLS handshakes to enc-dec.app AND
+      // vidlink.pro in the same minutes (the live probe: the lane died at encryptTmdbId BEFORE the API dial —
+      // "Request failed for https://enc-dec.app/api/enc-vidlink?text=1726: fetch failed" → "Source vidlink2
+      // returned 0 results") while the sandbox answered both hosts 200 in <1s. HTTP-status throws (HTTP 4xx/5xx)
+      // are real answers — never retried; only connection-level failures get the 400ms-waited retry.
+      let response;
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        try {
+          response = yield guardedProbeFetch(url, __spreadValues({
+            method: options.method || "GET",
+            headers: defaultHeaders
+          }, options));
+          break;
+        } catch (error) {
+          const httpAnswer = /^HTTP \d{3}/.test(String(error?.message || ""));
+          if (attempt === 2 || httpAnswer) {
+            throw error;
+          }
+          console.log(`[Vidlink] network-class failure (attempt ${attempt}/2) — retrying in 400ms: ${error.message}`);
+          yield new Promise((r) => setTimeout(r, 400));
+        }
+      }
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}: ${response.statusText}`);
       }
@@ -419,24 +438,10 @@ function getStreams(tmdbId, mediaType = "movie", seasonNum = null, episodeNum = 
         vidlinkUrl = `${VIDLINK_API}/movie/${encryptedId}`;
       }
       console.log(`[Vidlink] Requesting: ${vidlinkUrl}`);
-      // Task 625: one fast retry for NETWORK-class failures on the API dial —
-      // the measured Render-egress storm window (2026-11-25 16:26-16:29Z)
-      // dropped the TLS handshake to vidlink.pro in the SAME minutes it
-      // dropped the Atlantic masters ("fetch failed" → "Source vidlink2
-      // returned 0 results") while the sandbox answered vidlink.pro 200 in
-      // 0.47s. HTTP-status throws (HTTP 4xx/5xx) are real answers — never
-      // retried; only connection-level failures get the 400ms-waited retry.
-      let response;
-      for (let vAttempt = 1; vAttempt <= 2; vAttempt++) {
-        try {
-          response = yield makeRequest(vidlinkUrl, { headers: VIDLINK_HEADERS });
-          break;
-        } catch (e) {
-          if (vAttempt === 2 || /^HTTP \d{3}/.test(String(e?.message || ""))) throw e;
-          console.log(`[Vidlink] network-class dial failure (attempt ${vAttempt}/2) — retrying in 400ms`);
-          yield new Promise((r) => setTimeout(r, 400));
-        }
-      }
+      // Task 625: the shared makeRequest transport (below) carries the network-class
+      // retry for EVERY hop this lane dials (enc-dec encrypt, TMDB info, the API dial,
+      // playlist fetches) — one storm window dropped enc-dec.app BEFORE this dial ran.
+      const response = yield makeRequest(vidlinkUrl, { headers: VIDLINK_HEADERS });
       const data = yield boundedFetchJson(response)
       console.log(`[Vidlink] Received response from Vidlink API`);
       const mediaInfo = {
