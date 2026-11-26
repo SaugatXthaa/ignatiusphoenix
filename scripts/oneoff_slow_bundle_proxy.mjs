@@ -11,7 +11,30 @@ const PORT = 7364;
 
 const srv = http.createServer((req, res) => {
   const isBundle = /^\/public\/configure\.js(\?|$)/.test(req.url || '');
-  const upstream = http.request({ ...UP, path: req.url, method: req.method, headers: { ...req.headers, host: `${UP.host}:${UP.port}` } }, (ur) => {
+  const isHtml = /^\/configure(\?|$)/.test(req.url || '');
+  console.log(`[proxy-t630] t=${Math.round(process.uptime() * 1000)}ms ${req.method} ${req.url}`);
+  // Task 630 walk harness: the HTML path rewrites bytes, so it must receive
+  // IDENTITY encoding (a gzipped body would defeat the nonce rewrite and the
+  // browser would fail content-decoding — measured as a stalled load).
+  const upHeaders = { ...req.headers, host: `${UP.host}:${UP.port}` };
+  if (isHtml) upHeaders['accept-encoding'] = 'identity';
+  const upstream = http.request({ ...UP, path: req.url, method: req.method, headers: upHeaders }, (ur) => {
+    if (isHtml && (ur.headers['content-type'] || '').includes('text/html')) {
+      // Task 630 walk harness: nonce the bundle URL so the browser's 7-day
+      // immutable ?v= cache can never serve it — the 9.5s hold then applies
+      // on EVERY walk (the app rewrites the ?v= by file bytes at serve time).
+      const chunks = [];
+      ur.on('data', (c) => chunks.push(c));
+      ur.on('end', () => {
+        let html = Buffer.concat(chunks).toString('utf8');
+        const nonce = Date.now().toString(16);
+        html = html.replace(/configure\.js\?v=[0-9a-f]*/gi, `configure.js?v=${nonce}`);
+        res.writeHead(ur.statusCode, { ...ur.headers, 'content-length': Buffer.byteLength(html) });
+        res.end(html);
+      });
+      ur.on('error', () => { try { res.destroy(); } catch {} });
+      return;
+    }
     const finish = () => {
       res.writeHead(ur.statusCode, ur.headers);
       ur.pipe(res);

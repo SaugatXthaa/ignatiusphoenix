@@ -2073,8 +2073,25 @@ async function fetchResilient(url, opts = {}, { attempts = 8, timeoutMs = 30000,
 let REGISTRY_FETCH_TICK0 = null;
 function startRegistryFetchTick0() {
   if (!REGISTRY_FETCH_TICK0) {
-    REGISTRY_FETCH_TICK0 = fetchResilient("/sources.json", { cache: "no-store" }, { attempts: 4, timeoutMs: 20000 })
+    // Task 630 (owner: "after showing welcome to Phoenix make it open the
+    // configuration ui page instantly fast without latency"): boot-eyes.js
+    // starts the /sources.json fetch at INTRO START (window.__phoenixRegis
+    // tryEarly), in parallel with THIS bundle's download — previously the
+    // fetch waited for the bundle to download+execute first, and the splash
+    // hold waits for exactly this fetch, so WELCOME sat on screen for the
+    // whole bundle+registry tail. Adopt the early attempt as tick 0 when it
+    // is present and carries the registry (an array): the hold and the
+    // mount effect consume the SAME promise — no duplicate network call.
+    // A failed/absent early attempt (non-ok, abort at 10s, network error,
+    // boot-eyes never ran) falls back to the exact pre-Task-630 resilient
+    // path — never worse than before, never fabricated data (the early
+    // promise resolves null on failure, real bytes only on r.ok).
+    const early = (typeof window !== "undefined" && window.__phoenixRegistryEarly) || null;
+    const runResilient = () => fetchResilient("/sources.json", { cache: "no-store" }, { attempts: 4, timeoutMs: 20000 })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("registry"))));
+    REGISTRY_FETCH_TICK0 = early
+      ? early.then((data) => (Array.isArray(data) && data.length ? data : runResilient()))
+      : runResilient();
   }
   return REGISTRY_FETCH_TICK0;
 }

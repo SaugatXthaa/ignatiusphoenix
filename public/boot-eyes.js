@@ -73,6 +73,33 @@
 //     flash mid-boot.
 (function () {
   "use strict";
+  // Task 630 (owner: "Now its stuck long time in welcome to phoenix, after
+  // showing welcome to Phoenix make it open the configuration ui page
+  // instantly fast without latency"): the boot-critical /sources.json fetch
+  // used to start only after the ~0.9MB configure.js bundle had downloaded
+  // and executed — on a phone that put the registry round trip BEHIND the
+  // bundle download, and the splash hold waits for exactly this fetch, so
+  // WELCOME sat on screen for that entire tail (measured: the endpoint
+  // answers in ~0.5s warm; the bundle delays its start by seconds; a cold
+  // Render + loop-lag spike stretches it further). Start the fetch HERE at
+  // intro start, in parallel with the bundle download; configure.js adopts
+  // this promise as its attempt zero (startRegistryFetchTick0) and falls
+  // back to its own resilient retries when this early attempt fails, is
+  // slow past the 10s abort, or never ran (no canvas). Freshness unchanged:
+  // same endpoint, no-store, and it is the SAME single consumed fetch (the
+  // first effect consumes the adopted promise — no duplicate network call,
+  // no fabricated data — a failure resolves null and the resilient path
+  // takes over, exactly the pre-Task-630 behavior plus a head start).
+  try {
+    var __regCtrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
+    if (__regCtrl) setTimeout(function () { try { __regCtrl.abort(); } catch (e) {} }, 10000);
+    window.__phoenixRegistryEarly = fetch("/sources.json", {
+      cache: "no-store",
+      signal: __regCtrl ? __regCtrl.signal : undefined
+    }).then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+  } catch (e) { window.__phoenixRegistryEarly = null; }
+
   var canvas = document.getElementById("boot-eyes");
   if (!canvas || canvas.tagName !== "CANVAS") return;
 
@@ -523,7 +550,15 @@
   // fired from BOTH readiness sides: handoff() (bundle executed) and the
   // holdUntil settle handler (registry data in hand) — whichever lands last.
   function maybeEarlyLift() {
-    if (handoffCalled && holdSettled) endIntroEarly();
+    if (!(handoffCalled && holdSettled)) return;
+    if (!doneFired) { endIntroEarly(); return; }
+    // Task 630: the WELCOME reveal is already on screen and the app is ready
+    // (both readiness sides hold) — any pending reveal-hold delay only keeps
+    // the owner waiting after WELCOME ("open the configuration ui page
+    // instantly fast without latency"). Cancel the pending delay: the
+    // hold-gated fade starts the moment the app is ready (the reveal text
+    // rides the splash's own fade out).
+    if (fadeState) fadeState.go();
   }
 
   // ── handoff: wait for the choreography → welcome reveal → splash gone ──
@@ -610,7 +645,18 @@
         // delay, still hold-gated (settled by definition on this path).
         if (liftEarly) return afterFade(0, 300);
         if (reveal) reveal.classList.add("boot-welcome-in");
-        return reduceMotion ? afterFade(120, 200) : afterFade(1750, 300);
+        // Task 630: when the registry hold is ALREADY settled (data in hand)
+        // the only beat that remains is the 1.4s reveal animation itself —
+        // the fade starts at the reveal-landed moment (never mid-ramp) with
+        // the old 1.75s hold's extra margin collapsed to zero; when the
+        // bundle lands after the text has landed, revealLeftMs is 0 and the
+        // fade is instant ("open the configuration ui page instantly fast
+        // without latency"). A pending hold keeps the natural beat; the
+        // settle handler (maybeEarlyLift) cancels it the moment data lands.
+        var revealLeftMs = Math.max(0, Math.round((DONE_T + 1.4 - elapsed) * 1000));
+        return reduceMotion ? afterFade(120, 200)
+             : holdSettled ? afterFade(revealLeftMs, 300)
+             : afterFade(1750, 300);
       }
     });
     // force-resolve belt: the splash must ALWAYS leave the DOM — by
@@ -627,7 +673,17 @@
       setTimeout(function () {
         stopLoop();
         holdGate(function () {
-          if (splash && splash.parentNode) splash.parentNode.removeChild(splash);
+          // Task 630: the early registry fetch (started at intro start) can
+          // settle the hold while a slow configure.js bundle is STILL
+          // downloading — the splash is the boot-wait cover for exactly that
+          // window (WELCOME + honest label), so the belt may only remove it
+          // once the bundle has actually EXECUTED (handoff called). Without
+          // this guard the belt would yank the splash at start+10.4s onto an
+          // empty #root (2.5s-grace watchdog error box) whenever the bundle
+          // is slow but the registry is fast. A never-executing bundle keeps
+          // the splash through the designed 20s/45s watchdog path (Task 628:
+          // label at 20s, honest box replaces the reveal at 45s).
+          if (handoffCalled && splash && splash.parentNode) splash.parentNode.removeChild(splash);
           res();
         });
       }, wait);
