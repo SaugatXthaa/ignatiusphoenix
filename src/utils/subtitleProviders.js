@@ -1595,7 +1595,7 @@ const SUB_VERIFY_CONCURRENCY = 10;
 const SUB_VERIFY_PER_LANG = 200;  // Task 315 fix6: the 60 cap amputated the inline pass at 60/lang — the mislabels lived at positions 61-107 and shipped claimed in the first response; the wall-clock budget is the real bound
 const SUB_VERIFY_MAX = 200;
 // Full-capability pass: { verified, unprobed, relabeledCodes }.
-async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { perLang = SUB_VERIFY_PER_LANG, max = SUB_VERIFY_MAX, headers = {}, headersFor = null, budgetMs = SUB_VERIFY_INLINE_BUDGET_MS, concurrency = SUB_VERIFY_CONCURRENCY } = {}) {
+async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { perLang = SUB_VERIFY_PER_LANG, max = SUB_VERIFY_MAX, headers = {}, headersFor = null, budgetMs = SUB_VERIFY_INLINE_BUDGET_MS, concurrency = SUB_VERIFY_CONCURRENCY, probeTimeoutMs = LANG_VERIFY_PROBE_TIMEOUT_MS } = {}) {
   if (!cands.length) return { verified: [], unprobed: [], relabeledCodes: new Set() };
   const perLangCount = {};
   const toProbe = [];
@@ -1627,7 +1627,7 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
       try { probeUrl = new URL(c.ref.u); } catch { verdicts.set(c, { keep: true }); return; }
       if (!isPublicHttpUrl(probeUrl)) { verdicts.set(c, { keep: true }); return; }
       let r = await fetcher.fetchWithTimeout(ctx, probeUrl, {
-        timeout: LANG_VERIFY_PROBE_TIMEOUT_MS,
+        timeout: probeTimeoutMs,
         headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...(headersFor ? (headersFor(c) || {}) : {}), ...headers },
       });
       // Task 315 prod finding: probing a 100+-row bucket at concurrency 10
@@ -1637,9 +1637,14 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
       // once past the throttle window; if it still refuses, mark the verdict
       // `throttled` so the candidate rides the background re-probe instead
       // of being treated as verified-keep.
-      if ([403, 429, 500, 502, 503, 504].includes(r.status)) {
+      // Task 631: the retry is BUDGET-AWARE — the old unconditional
+      // 700ms pause + full-length second probe overran the wave's wall by
+      // up to ~12s (the "first wave" shipped at 19s). When the wall has no
+      // room for the retry, skip it: the candidate stays inconclusive and
+      // the background drain re-probes it exactly as before.
+      if ([403, 429, 500, 502, 503, 504].includes(r.status) && Date.now() - t0 < budgetMs) {
         await new Promise((res) => setTimeout(res, 700));
-        try { r = await fetcher.fetchWithTimeout(ctx, probeUrl, { timeout: LANG_VERIFY_PROBE_TIMEOUT_MS, headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...(headersFor ? (headersFor(c) || {}) : {}), ...headers } }); } catch { /* retry flake → fall through with the first status */ }
+        try { r = await fetcher.fetchWithTimeout(ctx, probeUrl, { timeout: probeTimeoutMs, headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...(headersFor ? (headersFor(c) || {}) : {}), ...headers } }); } catch { /* retry flake → fall through with the first status */ }
       }
       if (r.status !== 200 && r.status !== 206) {
         // 404/410 = definitive file-gone evidence (unlike throttles) — the
@@ -3017,19 +3022,34 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // ("English (2)" in the owner's screenshot) and the addon read as "zero
     // subtitles everywhere". The searcher fan is now tracked individually and
     // the engine resolves a FIRST WAVE: whoever settled inside
-    // SUBS_FIRST_WAVE_MS (default 7000ms) ships its VERIFIED subset (Task 315
-    // doctrine intact — only probe-verified labels ship), the cache entry is
+    // SUBS_FIRST_WAVE_MS ships its VERIFIED subset (Task 315 doctrine intact —
+    // only probe-verified labels ship), the cache entry is
     // forced non-rich (never a 6h pin of a partial set), and the full fan
     // continues: the SAME processing re-runs on the complete candidate list
     // with the caller's inline budget and upgrades the cache in place (the
     // drain's "labels only get more correct" law, now covering the late
     // providers too). SUBS_FIRST_WAVE_MS=0 restores the old
     // wait-for-everything behavior exactly.
-    const FIRST_WAVE_MS = Math.max(0, parseInt(process.env.SUBS_FIRST_WAVE_MS, 10) || 7000);
+    // Task 631 (the user's "still no single subtitle for any movie/series/
+    // anime" — production re-measured): the wave STILL shipped at 16.4-19.8s
+    // in prod. The 7s wave fired, but the verify probes were NOT deadline-
+    // aware — each probe rides a 6s fetch timeout, the worker budget is only
+    // checked BETWEEN probes, and a throttled probe retried (+700ms + another
+    // 6s) — so the verify wall overran 3500ms by up to ~13s and the "first
+    // wave" shipped at 7s + 12s = 19s. The wave is now sized to actually
+    // answer inside the player's window: the fan cut drops 7000 → 4500ms and
+    // the wave verify wall gets a HARD probe timeout (2.5s) + a budget-aware
+    // retry gate, bounding the wave at ~4.5s fan + ≤5s verify ≈ 7-9.5s worst,
+    // typically ~5-6s (was 16-21s). The probe-timeout files ride the
+    // background re-probe exactly as before (deferred truth, never a loss).
+    const FIRST_WAVE_MS = Math.max(0, parseInt(process.env.SUBS_FIRST_WAVE_MS, 10) || 4500);
     // Wave verify budget: the wave must ship INSIDE the player's query
-    // window, so it verifies with its own tighter wall (default 3500ms,
-    // concurrency 10 → ~25-35 probes) and leaves the rest to the full round.
-    const WAVE_VERIFY_BUDGET_MS = Math.max(1500, parseInt(process.env.SUBS_WAVE_VERIFY_MS, 10) || 3500);
+    // window, so it verifies with its own tighter wall (default 2500ms,
+    // concurrency 10 → ~20-30 probes) and leaves the rest to the full round.
+    // Task 631: 3500 → 2500 with the HARD probe timeout below (the budget
+    // alone couldn't hold the wall — in-flight probes overran it by up to
+    // 2×6s + retry).
+    const WAVE_VERIFY_BUDGET_MS = Math.max(1500, parseInt(process.env.SUBS_WAVE_VERIFY_MS, 10) || 2500);
     // Task 625 (the owner's "still not returning any single subtitles"): the
     // wave only fires when the FAN is slow — but the Shawshank cold round
     // measured the fan settling at ~4s and the answer STILL landing at 20.7s,
@@ -3141,7 +3161,18 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       // caller: the /subtitles route (no card deadline attached) passes a
       // larger window so a direct picker-open verifies nearly everything
       // inline; the /stream card path keeps the tight default.
-      const vr = await verifyCandidatesDetailed(fetcher, ctx, filtered, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: (() => {
+      const vr = await verifyCandidatesDetailed(fetcher, ctx, filtered, langSet, log, { headersFor: probeHeadersForCandidate,
+        // Task 631: the wave passes its own HARD probe timeout — the 6s
+        // default is what overran the wave's wall by ~12s in prod (budget
+        // checks only happen BETWEEN probes; an in-flight 6s probe + its
+        // 700ms+6s throttle retry blew straight past 3500ms). 2500ms bounds
+        // the worst-case overrun at one in-flight probe per worker; the
+        // budget-aware retry gate in verifyCandidatesDetailed keeps the
+        // throttle-retry inside the wall too. Files the shorter timeout
+        // could not read stay inconclusive → they ride the background
+        // re-probe exactly as before (deferred truth, never a loss).
+        probeTimeoutMs: phase === 'wave' ? Math.min(2500, WAVE_VERIFY_BUDGET_MS) : LANG_VERIFY_PROBE_TIMEOUT_MS,
+        budgetMs: (() => {
           const callerBudget = Number(opts.verifyInlineBudgetMs) > 0 ? Number(opts.verifyInlineBudgetMs) : SUB_VERIFY_INLINE_BUDGET_MS;
           if (phase === 'wave') return WAVE_VERIFY_BUDGET_MS;
           if (phase === 'continuation' || !(SHIP_DEADLINE_MS > 0)) return callerBudget;
@@ -3347,10 +3378,25 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       // excludeThrottled — a picker never shows a label nobody verified. The
       // /stream card path keeps them (subs chips ride content, and the bg
       // upgrade heals the shared cache within the minute either way).
+      // Task 631 — the WAVE is the exception, and prod proved it must be:
+      // the wave's probes read with a hard 2.5s timeout under Render load,
+      // so on slow rounds the wave verified NOTHING, dropped everything,
+      // fell through to the full fan and the route's 22s race shipped an
+      // EMPTY picker (measured: Breaking Bad S1E1 32.7s → 0 tracks, AoT S1E1
+      // 24.1s → 0 tracks — while round-2 after the drain answered 101/92
+      // tracks). An inconclusive probe is NOT evidence of a wrong label —
+      // the claimed language is the provider's own declaration, the same
+      // contract every other subtitle addon ships — so the wave now ships
+      // verified rows first and CLAIMED rows underneath them. Confirmed-
+      // wrong/dead files (404/410/html/stub/wrong-language verdicts) still
+      // never ship anywhere. The full round keeps the route's
+      // excludeThrottled doctrine and the drain's relabels upgrade the set
+      // through max-age=75 exactly as before.
+      const waveShipsClaimed = phase === 'wave';
       const tracks = buildTrackSet(
-        opts.excludeThrottled ? verified.filter((c) => !(vr.throttledSet && vr.throttledSet.has(c))) : verified,
+        waveShipsClaimed ? verified : (opts.excludeThrottled ? verified.filter((c) => !(vr.throttledSet && vr.throttledSet.has(c))) : verified),
         vr.relabeledCodes,
-        opts.excludeThrottled ? vr.throttledSet : null,
+        waveShipsClaimed ? null : (opts.excludeThrottled ? vr.throttledSet : null),
         vr.fingerprints,
       );
       log(`${candidates.length} candidates → ${tracks.length} tracks from ${active.length + KEYLESS_SEARCHERS.length} provider(s)`);
@@ -3501,9 +3547,11 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
         })();
         return earlyResult;
       }
-      // The wave verified nothing (probes slow/starved) — undo the wave's
-      // cache write and fall through to the full fan (the route race still
-      // bounds the wait; NEG semantics stay with the full round).
+      // The wave shipped nothing (zero candidates from every provider that
+      // settled inside the fan window — genuinely empty, not an
+      // inconclusive-probe class since Task 631 ships claimed) — undo the
+      // wave's cache write and fall through to the full fan (the route race
+      // still bounds the wait; NEG semantics stay with the full round).
       searchCache.delete(fp);
       settled = await allSettledP;
     }
