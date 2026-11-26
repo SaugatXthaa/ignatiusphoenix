@@ -1737,6 +1737,11 @@ async function verifyCandidateLanguages(fetcher, ctx, cands, langSet, log, opts 
 // exercised directly and must keep returning the candidate ARRAY.
 export const __verifyForTest = verifyCandidateLanguages;
 export const __verifyDetailedForTest = verifyCandidatesDetailed;
+// Task 632: parse-worker test hooks — the worker path, the sync fallback and
+// the worker handle itself (for loop-lag measurement + lifecycle tests).
+export const __bytesToVttForTest = bytesToVtt;
+export const __bytesToVttSyncForTest = bytesToVttSync;
+export const __parseWorkerStateForTest = () => ({ broken: parseWorkerBroken, alive: !!parseWorker, pending: parseWorkerPending.size });
 // Task 317 test hooks: the Latin-vs-Latin discriminator + HTML sniff contract.
 export const __latinForTest = { detectLatinLanguage, latinVerdictFor, verdictForCandidate };
 // (graniteFileHealthy retired in Task 285 r20 — the verify pass covers the
@@ -2551,20 +2556,94 @@ async function downloadBytes(fetcher, ctx, provider, url, extraHeaders = {}) {
   if (!u) throw new Error(`blocked subtitle host for ${provider}`);
   const r = await fget(fetcher, ctx, u.href, { rawBuffer: true, timeoutMs: DOWNLOAD_TIMEOUT_MS, headers: { 'User-Agent': UA_PHOENIX, ...extraHeaders } });
   if (r.status !== 200) throw new Error(`download HTTP ${r.status}`);
-  const buf = Buffer.isBuffer(r.body) ? r.body : Buffer.from(String(r.body));
+  // Task 632: the RAW payload now flows to bytesToVtt — the gzip/zip/parse
+  // decompression moved to the parse worker (subParseWorker.cjs). The old
+  // inline gunzipSync here blocked the event loop for up to 8MB of inflate
+  // per download (measured in the 20.8s loop-storm). Bombs stay bounded by
+  // the same maxOutputLength law INSIDE the worker.
+  return Buffer.isBuffer(r.body) ? r.body : Buffer.from(String(r.body));
+}
+
+// ─── Task 632: the parse worker ──────────────────────────────────────────
+// One reusable worker_threads worker runs the heavy materialize pipeline
+// (gzip gunzip ≤8MB → fflate zip inflate ≤16MB → full-text regex normalize)
+// OFF the event loop. Production-measured motivation: four sequential
+// /subtitles rounds on 1.9.439 stalled the loop up to 20.8s (loopLag x15
+// spikes) from back-to-back warmTracks materializations, stretching the
+// engine's own deadlines past the player windows → race-expiry empty
+// pickers. Fail-open law: spawn failure / worker fatal / per-request error
+// → the legacy in-process sync path (bytesToVttSync below, byte-identical
+// semantics); a wedged worker (no response inside the hard wall) is
+// terminated + respawned and the REQUEST fails honest-null (never a sync
+// re-parse of a monster on the loop).
+import { Worker } from 'node:worker_threads';
+const SUB_PARSE_HARD_WALL_MS = Math.max(4000, parseInt(process.env.SUBS_PARSE_WALL_MS, 10) || 15_000);
+let parseWorker = null;          // the live Worker
+let parseWorkerBroken = false;   // spawn/import failed permanently → sync path only
+let parseWorkerSeq = 0;          // request id
+const parseWorkerPending = new Map(); // id → {resolve, reject, timer}
+
+function killParseWorker(pendingReason) {
+  if (parseWorker) {
+    try { parseWorker.terminate(); } catch { /* already dead */ }
+    parseWorker = null;
+  }
+  for (const [id, p] of parseWorkerPending) {
+    clearTimeout(p.timer);
+    p.reject(new Error(pendingReason || 'parse worker recycled'));
+  }
+  parseWorkerPending.clear();
+}
+
+function spawnParseWorker() {
+  parseWorker = new Worker(new URL('./subParseWorker.cjs', import.meta.url));
+  parseWorker.unref?.();
+  parseWorker.on('message', (msg) => {
+    const p = parseWorkerPending.get(msg?.id);
+    if (!p) return;
+    parseWorkerPending.delete(msg.id);
+    clearTimeout(p.timer);
+    if (msg.err) p.reject(new Error(`parse worker: ${msg.err}`));
+    else p.resolve(msg.vtt);
+  });
+  parseWorker.on('error', () => killParseWorker('parse worker crashed'));
+  parseWorker.on('exit', () => { if (parseWorker) { parseWorker = null; killParseWorker('parse worker exited'); } });
+}
+
+async function parseViaWorker(bytes) {
+  const id = ++parseWorkerSeq;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      // The worker never answered — recycle (terminate + respawn lazily on
+      // the next call) and fail THIS request honest-null. Never fall back to
+      // a sync re-parse: the request that wedged it was likely a monster
+      // input and the sync path would stall the loop with the same bytes.
+      killParseWorker('parse worker wall expired');
+      reject(new Error('parse worker wall expired'));
+    }, SUB_PARSE_HARD_WALL_MS);
+    parseWorkerPending.set(id, { resolve, reject, timer });
+    try {
+      parseWorker.postMessage({ id, buf: bytes });
+    } catch (e) {
+      clearTimeout(timer);
+      parseWorkerPending.delete(id);
+      reject(e);
+    }
+  });
+}
+
+// The legacy in-process parse (the pre-worker bytesToVtt body, kept as the
+// fail-open path — byte-identical semantics, still bounded by the same caps).
+async function bytesToVttSync(provider, bytes) {
+  let payload = bytes;
   // gzip payload (some provider downloads serve gzipped subtitles — the
   // measured Task 201 class). r19 audit fix: maxOutputLength bounds the
   // decompression — a gzip bomb from a keyless third-party upstream must
   // throw (→ honest null) instead of OOM-ing the 512MB tier (the same
   // Task-252/253 bound subSanitize.cjs already carries).
-  if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
-    try { return gunzipSync(buf, { maxOutputLength: 8 * 1024 * 1024 }); } catch { /* fall through */ }
+  if (payload.length > 2 && payload[0] === 0x1f && payload[1] === 0x8b) {
+    try { payload = gunzipSync(payload, { maxOutputLength: 8 * 1024 * 1024 }); } catch { /* fall through */ }
   }
-  return buf;
-}
-
-async function bytesToVtt(provider, bytes) {
-  let payload = bytes;
   // ZIP payloads (SubSource/SubDL downloads, Jimaku packs).
   if (payload.length > 4 && payload[0] === 0x50 && payload[1] === 0x4b) {
     const inner = await extractSubtitleFromZip(payload);
@@ -2582,6 +2661,28 @@ async function bytesToVtt(provider, bytes) {
   }
   const norm = normalizeToVtt(payload);
   return norm ? norm.vtt : null;
+}
+
+async function bytesToVtt(provider, bytes) {
+  // Worker path (the default): any worker-layer failure (crash, wall expiry,
+  // message error, honest-empty) resolves/rejects THROUGH parseViaWorker —
+  // errors are honest misses (never a sync re-parse of the same bytes on the
+  // loop). The in-process sync path runs ONLY when the worker can never
+  // exist (worker_threads unavailable / spawn failure), preserving the
+  // pre-worker behavior exactly for degraded environments.
+  if (!parseWorkerBroken) {
+    if (!parseWorker) {
+      try { spawnParseWorker(); } catch { parseWorkerBroken = true; }
+    }
+    if (parseWorker) {
+      try {
+        return await parseViaWorker(bytes);
+      } catch {
+        return null; // honest miss — the short cache TTL + drain re-probe retry
+      }
+    }
+  }
+  return await bytesToVttSync(provider, bytes);
 }
 
 // Resolve the API keys for a ref's install token: vault first, store
