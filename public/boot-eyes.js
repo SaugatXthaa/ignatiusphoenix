@@ -168,6 +168,22 @@
   // Task 628: skip-intro + splash-fade coordination state
   var skipRequested = false;
   var fadeState = null;       // pending fadeOutSplash (handoff's removal path)
+  // Task 629 (owner: "before it use to show configuration ui page ... it was
+  // instantly showing the configuration ui page you broke something else there
+  // ... without affecting the configuration ui and its fast load up"): the
+  // config UI must show the moment the app is actually READY — the eyes
+  // choreography exists to cover a boot that is still in progress (the owner's
+  // own Task-587 design: "the loader IS the boot wait"), not to tax a warm
+  // boot that already finished. When the bundle has executed (handoff called)
+  // AND the boot-critical hold has settled (registry data ready to paint the
+  // dashboard directly), the remaining beats only delay the UI — the intro is
+  // ended with the EXACT mechanics the owner approved for the Skip pill
+  // (loop stop + 180ms canvas dissolve + hold-gated fade, never a spinner
+  // flash). Slow boots keep the full animation, the 7.55s reveal backstop,
+  // the belt and the watchdog — every pre-existing law untouched.
+  var handoffCalled = false;
+  var holdSettled = false;
+  var liftEarly = false;
 
   function mixRGB(c0, c1, t) {
     return [
@@ -488,6 +504,28 @@
     running = false;
   }
 
+  // Task 629: end the intro early — the app is ready and the hold has
+  // settled, so the dashboard can paint directly. Same dissolve the approved
+  // Skip path uses (owner-approved mechanics); never runs once the natural
+  // DONE_T beat has fired (the reveal owns that path) or a skip was clicked.
+  function endIntroEarly() {
+    if (liftEarly || skipRequested || doneFired) return;
+    liftEarly = true;
+    stopLoop();
+    doneFired = true;
+    doneResolve();
+    try {
+      canvas.style.transition = "opacity 180ms ease";
+      canvas.style.opacity = "0";
+    } catch (e) { /* cosmetic only */ }
+    if (fadeState) fadeState.go(); // cancel a pending natural delay if one exists
+  }
+  // fired from BOTH readiness sides: handoff() (bundle executed) and the
+  // holdUntil settle handler (registry data in hand) — whichever lands last.
+  function maybeEarlyLift() {
+    if (handoffCalled && holdSettled) endIntroEarly();
+  }
+
   // ── handoff: wait for the choreography → welcome reveal → splash gone ──
   // Task 601: HOLD GATE — configure.js arms holdUntil(promise) before handoff.
   // While the hold is pending the splash stays OPAQUE (never fades, never
@@ -560,8 +598,17 @@
   function handoff() {
     clearInterval(failPoll);
     if (!splash) return Promise.resolve();
+    // Task 629: the bundle has executed — one readiness side is now true. If
+    // the hold already settled too, the intro ends here instead of playing
+    // out beats that only delay the dashboard the owner wants instantly.
+    handoffCalled = true;
+    maybeEarlyLift();
     var p = loaderDone.then(function () {
       if (splash && splash.parentNode) {
+        // Task 629: the early-lift path fades straight into the ready UI —
+        // no reveal beat (the dashboard is already coming), zero natural
+        // delay, still hold-gated (settled by definition on this path).
+        if (liftEarly) return afterFade(0, 300);
         if (reveal) reveal.classList.add("boot-welcome-in");
         return reduceMotion ? afterFade(120, 200) : afterFade(1750, 300);
       }
@@ -601,12 +648,20 @@
       holdPromise = (p && typeof p.then === "function")
         ? Promise.resolve(p).then(function () {}, function () {})
         : null;
+      // Task 629: settle semantics unchanged (errors release the hold) — the
+      // settle also marks the second readiness side of the early lift: once
+      // the registry data is in hand AND the bundle has executed, the config
+      // UI shows immediately instead of waiting out the remaining beats.
+      if (holdPromise) {
+        holdPromise.then(function () { holdSettled = true; maybeEarlyLift(); });
+      } else { holdSettled = true; maybeEarlyLift(); }
     },
     // read-only diagnostics for verification walks (no app behavior)
     debug: function () {
       return { W: W, H: H, bitmap: canvas.width + "x" + canvas.height,
         elapsed: Math.round(elapsed * 1000) / 1000, done: doneFired, stopped: stopped,
-        skipRequested: skipRequested };
+        skipRequested: skipRequested, liftEarly: liftEarly,
+        handoffCalled: handoffCalled, holdSettled: holdSettled };
     }
   };
 

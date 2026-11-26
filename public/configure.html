@@ -96,16 +96,21 @@
       /* Task 628 (owner, img_5792): "add a skip intro in loading animation same to
          same way like in this reference image … same transparency way without
          affecting the animation" — a translucent top-right pill OVER the splash:
-         white 600 label, semi-transparent dark fill + hairline border + backdrop
-         blur so the eyes animation reads straight through it (the reference is a
-         floating translucent Skip chip over the promo art). Purely an overlay —
+         white 600 label, semi-transparent dark fill + backdrop blur so the eyes
+         animation reads straight through it (the reference is a floating
+         translucent Skip chip over the promo art). Purely an overlay —
          the choreography itself is untouched; the click path lives in
-         boot-eyes.js (external listener, no inline handler → no CSP churn). */
+         boot-eyes.js (external listener, no inline handler → no CSP churn).
+         Task 629 (owner: "Remove the outline box for skip option for animation
+         on top and text make it little bit smaller"): the hairline border is
+         GONE (no outline box — pure translucent chip) and the label drops
+         .85rem → .72rem with slightly tighter padding; fill/blur/opacity
+         (the approved transparency) unchanged. */
       #boot-skip { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 16px);
-        right: 16px; z-index: 4; padding: 8px 18px; border-radius: 999px;
-        border: 1px solid rgba(255, 255, 255, 0.26); background: rgba(10, 10, 14, 0.42);
+        right: 16px; z-index: 4; padding: 7px 14px; border-radius: 999px;
+        border: none; background: rgba(10, 10, 14, 0.42);
         color: #fff; font-family: Inter, system-ui, -apple-system, sans-serif;
-        font-size: .85rem; font-weight: 600; letter-spacing: .02em; cursor: pointer;
+        font-size: .72rem; font-weight: 600; letter-spacing: .02em; cursor: pointer;
         -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
         opacity: .92; transition: opacity .2s ease, background .2s ease, transform .1s ease; }
       #boot-skip:hover { opacity: 1; background: rgba(10, 10, 14, 0.58); }
