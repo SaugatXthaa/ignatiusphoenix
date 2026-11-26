@@ -49,13 +49,26 @@ async function layer1() {
   // Real DB login → remember (mirrors the route's remember contract).
   const verified = await userStore.verifyUserGetConfigAndHash(uuid, pw);
   t('DB verify succeeds', !!verified, JSON.stringify(verified));
+  // Task 634: the row's updated_at rides the verified tuple — the login
+  // route's per-hit revalidation compares it against the CURRENT row before
+  // serving a cached login (the 24h-TTL correctness belt).
+  t('verifyUserGetConfigAndHash carries updatedAt (row updated_at)',
+    typeof verified.updatedAt === 'string' && verified.updatedAt.length >= 19, JSON.stringify(verified.updatedAt));
+  const rowAtNow = await userStore.getUserConfigUpdatedAt(uuid);
+  t('getUserConfigUpdatedAt matches the verify tuple', rowAtNow === verified.updatedAt, `row=${rowAtNow} verified=${verified.updatedAt}`);
+  t('getUserConfigUpdatedAt returns null for a missing row',
+    (await userStore.getUserConfigUpdatedAt(userStore.generateUserUUID())) === null, 'expected null');
   userStore.credCacheRemember(uuid, {
     passwordHash: verified.passwordHash,
     config: verified.config,
     badgePack: null,
     securityEmail: 't621@example.com',
     trusted: true,
+    updatedAt: verified.updatedAt,
   });
+  const cachedEntry = userStore.credCacheGet(uuid, pw);
+  t('cache tuple carries updatedAt through get', cachedEntry && cachedEntry.updatedAt === verified.updatedAt,
+    JSON.stringify(cachedEntry && cachedEntry.updatedAt));
 
   // ZERO-QUERY PROOF: delete the row entirely — the cache must still serve.
   const delRes = await (function () {

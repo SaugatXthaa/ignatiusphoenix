@@ -2012,11 +2012,48 @@ function wakeProbeOnce(url, timeoutMs) {
     .catch(() => false)
     .finally(() => { if (timer) clearTimeout(timer); });
 }
+// ── Task 634 (owner: "server takes more than 1 minutes every time when user
+// tries to login … verify in production for multiple times") — MEASURED from
+// the owner's own screen recording (89.9s, 02:32): Load pressed at ~13s, the
+// button sat on "Loading…" for a FULL 30s while the first login POST hung
+// against a server that was coming back up (a deploy restart window — commits
+// 18:43Z/18:58Z/19:03Z/19:21Z/19:28Z bracket the recording), THEN the wake-
+// probe phase ran ~32s more. Total ≈ 74s. The first attempt's 30s timeout is
+// dead weight whenever the server is actually DOWN: no response can arrive,
+// so waiting it out only delays the probes that already know how to find the
+// boot. The DOWN-WATCH runs the same light probe CONCURRENTLY with the first
+// attempt (wakeProbeMs>0 callers = the login only): two consecutive probe
+// failures prove the server is not answering anything, so the pending attempt
+// is aborted immediately and the flow lands in the proven wake-probe phase —
+// login fires ≤2.5s after the server's first 200 instead of ≤32.5s. When the
+// probes ANSWER (the measured degraded-Turso class: the login itself can take
+// 3.6→22.3s while /health holds 0.21s) the watch never aborts — a slow-but-
+// alive login keeps its full 30s window. Probe budget inside the watch is
+// capped at 5s each so the worst case (router holding every request) still
+// aborts by ~10s instead of burning the full 30s.
+function startLoginDownWatch(ctrl, probeUrl, probeTimeoutMs) {
+  let stopped = false;
+  (async () => {
+    let fails = 0;
+    while (!stopped) {
+      const ok = await wakeProbeOnce(probeUrl, Math.min(probeTimeoutMs, 5000));
+      if (stopped) return; // the attempt settled on its own — the watch stands down
+      fails = ok ? 0 : fails + 1;
+      if (fails >= 2) { try { ctrl.abort(); } catch { /* already aborted */ } return; }
+    }
+  })();
+  return () => { stopped = true; };
+}
 async function fetchResilient(url, opts = {}, { attempts = 8, timeoutMs = 30000, onRetry, onWake, wakeProbeMs = 0, probeUrl = "/manifest.json", probeEveryMs = 2500, probeTimeoutMs = 10000 } = {}) {
   let wakeDeadline = 0;
   for (let i = 1; ; i++) {
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    // Task 634: the down-watch rides ONLY the first attempt (later attempts
+    // fire right after a probe proved the server up) and only for callers
+    // that opted into wake-probing — every other call site is byte-untouched.
+    let stopDownWatch = null;
+    if (i === 1 && wakeProbeMs > 0 && ctrl) stopDownWatch = startLoginDownWatch(ctrl, probeUrl, probeTimeoutMs);
     try {
       const res = await fetch(url, { ...opts, ...(ctrl ? { signal: ctrl.signal } : {}) });
       if (WAKE_RETRY_STATUS.has(res.status) && i < attempts) {
@@ -2053,6 +2090,7 @@ async function fetchResilient(url, opts = {}, { attempts = 8, timeoutMs = 30000,
       await new Promise((r) => setTimeout(r, WAKE_BACKOFF_MS[Math.min(i - 1, WAKE_BACKOFF_MS.length - 1)]));
     } finally {
       if (timer) clearTimeout(timer);
+      if (stopDownWatch) stopDownWatch(); // Task 634: the watch stands down the moment the attempt settles
     }
   }
 }

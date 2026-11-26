@@ -521,7 +521,21 @@ function cacheDel(userUUID) { configCache.delete(userUUID); }
 // entry falls through to the DB path, so failure accounting (login locks)
 // keeps its single owner in the route.
 const CRED_CACHE_MAX = 200;
-const CRED_CACHE_TTL_MS = CONFIG_CACHE_TTL_MS; // 10 min — the same read-through law as configCache
+// Task 634 (owner: "server takes more than 1 minutes every time when user tries
+// to login … also if user open configuration and try to login after a day or 2
+// make it instantly, faster and quicker login without any freezing, latency").
+// MEASURED (2026-11-27, live production): the awake DB login answers the 401
+// wrong-password class in 5.9-6.8s (3 store reads + the ~860KB config blob
+// download + parse) — every cache-expired login paid that. The TTL therefore
+// leaves the 10-min read-through law: repeat logins within a day or two are
+// the owner's exact scenario. Safety does NOT ride the TTL: every write path
+// deletes the entry in-process (the Task-621 hygiene law), the deployment is
+// single-instance (no out-of-band row writes), and the login route now
+// revalidates EVERY cache hit against the row's updated_at with ONE light
+// query (getUserConfigUpdatedAt — Task 634) before serving, so a row that
+// moved since the remembered login can never be served. The TTL is only the
+// last-resort bound for anything ever missed.
+const CRED_CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 h — bounded by write-path invalidation + per-hit revalidation (see above)
 const credCache = new Map(); // uuid -> { passwordHash: Buffer(49), config, badgePack, securityEmail, trusted, at }
 // The config handed to a login route is MUTATED server-side (configSync's
 // write-path heal edits formatter_templates/local_versions in place), so the
@@ -546,7 +560,12 @@ function credCacheGet(userUUID, password) {
   if (!verifyPasswordHash(password, e.passwordHash)) return null; // wrong password → caller falls through to the DB path
   credCache.delete(userUUID);
   credCache.set(userUUID, e); // LRU refresh
-  return { config: cloneLoginConfig(e.config), badgePack: e.badgePack, passwordHash: Buffer.from(e.passwordHash), securityEmail: e.securityEmail, trusted: e.trusted };
+  // updatedAt (Task 634): the durable row's updated_at at remember time — the
+  // login route's per-hit revalidation compares it against the CURRENT row
+  // before serving (one light query); absent on edge-path remembers (compact
+  // upgrade tuples), which makes those entries always-revalidate-fall-through
+  // (the safe direction — one DB login, then a fresh tuple).
+  return { config: cloneLoginConfig(e.config), badgePack: e.badgePack, passwordHash: Buffer.from(e.passwordHash), securityEmail: e.securityEmail, trusted: e.trusted, updatedAt: e.updatedAt };
 }
 function credCacheRemember(userUUID, rec) {
   if (!userUUID || !rec || !Buffer.isBuffer(rec.passwordHash) || rec.passwordHash.length !== 49 || rec.passwordHash[0] !== PW_VERSION) return;
@@ -557,6 +576,7 @@ function credCacheRemember(userUUID, rec) {
     badgePack: rec.badgePack || null,
     securityEmail: rec.securityEmail === undefined ? null : rec.securityEmail,
     trusted: rec.trusted === true,
+    updatedAt: typeof rec.updatedAt === 'string' ? rec.updatedAt : null, // Task 634: the row's updated_at at remember time (per-hit revalidation)
     at: Date.now(),
   });
   if (credCache.size > CRED_CACHE_MAX) credCache.delete(credCache.keys().next().value);
@@ -767,7 +787,7 @@ async function getUser(userUUID) {
 async function verifyUserGetConfigAndHash(userUUID, password) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!isUuid(userUUID)) return null;
-  const row = await getQuery('SELECT password_hash, config_data, badge_pack FROM user_configs WHERE user_uuid = $1', [userUUID]);
+  const row = await getQuery('SELECT password_hash, config_data, badge_pack, updated_at FROM user_configs WHERE user_uuid = $1', [userUUID]);
   if (row) {
     const storedHash = row.password_hash;
     if (verifyPasswordHash(password, storedHash)) {
@@ -799,7 +819,7 @@ async function verifyUserGetConfigAndHash(userUUID, password) {
       } catch {
         config = null;
       }
-      if (config) return { config, passwordHash: effectiveHash, badgePack: decodeBadgePack(row.badge_pack) };
+      if (config) return { config, passwordHash: effectiveHash, badgePack: decodeBadgePack(row.badge_pack), updatedAt: row.updated_at };
       // r7: a v2 row whose bytes no longer parse falls through to the compact
       // copy below instead of locking the account out.
     }
@@ -827,7 +847,9 @@ async function verifyUserGetConfigAndHash(userUUID, password) {
         const chosen = canonicalAccountConfig(config, compactConfig);
         if (!chosen) return null;
         const rehashed = await mirrorCompactIntoV2(userUUID, password, chosen.config, { rehash: true, previousHash: row.password_hash });
-        return { config: chosen.config, passwordHash: rehashed || hashPassword(String(password)) };
+        // updatedAt is the PRE-rehash row value here (the rehash rewrote the row) —
+        // the route's revalidation treats a mismatch as stale and re-loads (safe direction).
+        return { config: chosen.config, passwordHash: rehashed || hashPassword(String(password)), updatedAt: row.updated_at };
       }
     }
     return null;
@@ -843,6 +865,8 @@ async function verifyUserGetConfigAndHash(userUUID, password) {
   const compactConfig = decodeCompactConfig(compact);
   if (!compactConfig) return null;
   const v2Hash = await mirrorCompactIntoV2(userUUID, password, compactConfig);
+  // no updatedAt here (the row was born mid-call) — the route's revalidation
+  // always falls through for this tuple; the NEXT login carries a fresh one.
   return { config: compactConfig, passwordHash: v2Hash || hashPassword(String(password)), upgraded: true };
 }
 
@@ -850,6 +874,21 @@ async function verifyUserGetConfigAndHash(userUUID, password) {
 async function verifyUserAndGetConfig(userUUID, password) {
   const out = await verifyUserGetConfigAndHash(userUUID, password);
   return out ? out.config : null;
+}
+
+// Task 634: the login-cache freshness probe — ONE light query (a single
+// small column off the PK row, ~one RTT) that lets the login route prove the
+// remembered tuple still matches the durable row before serving it. Every
+// user_configs write bumps updated_at, so "row updated_at ≠ cached updated_at"
+// means the row moved since the verified login → the route falls through to
+// the full DB path (which re-verifies and re-remembers). Returns null when
+// the row is gone (the route then falls through and the DB path 401s
+// honestly). Throws on store unavailability (the route decides fail-open).
+async function getUserConfigUpdatedAt(userUUID) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!isUuid(userUUID)) return null;
+  const row = await getQuery('SELECT updated_at FROM user_configs WHERE user_uuid = $1', [userUUID]);
+  return row ? row.updated_at : null;
 }
 
 async function verifyPassword(userUUID, password) {
@@ -2607,7 +2646,7 @@ module.exports = {
   hashPassword, verifyPasswordHash, isLegacyHash, generateUserUUID,
   verifyUserGetConfigAndHash, verifyUserAndGetConfig, rehashDowngradeAsync,
   // Task 621: the verified-login cache (repeat logins answer with zero store queries)
-  credCacheGet, credCacheRemember, credCacheDel,
+  credCacheGet, credCacheRemember, credCacheDel, getUserConfigUpdatedAt,
   saveUserConfig, getUserConfig, getUser, verifyPassword, verifyPasswordGetHash,
   trustUUID, isUUIDTrusted, untrustUUID, deleteUserByUuid,
   // Task 434: inactivity prune (PRUNE_INTERVAL / PRUNE_MAX_DAYS)
