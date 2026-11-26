@@ -13297,7 +13297,24 @@ function App() {
 // blocked/failed) → mount immediately AND surface the sleeping label so the
 // boot never looks like a dead black screen.
 function mountPhoenixApp() {
-  createRoot(document.getElementById("root")).render(h(App));
+  // Task 628 (owner, img_5793/5794: "After animation its stuck on black screen for
+  // long time and showing this error, fix it properly now"): MEASURED with the
+  // vendored react-dom@18.3.1 (scripts/oneoff_react_wipe_test.mjs): createRoot()
+  // .render() REMOVES the container's pre-existing children — so the Task-601
+  // hold law ("the splash stays opaque until the registry settles, the spinner
+  // gate must never flash mid-boot") was silently defeated whenever the 10.6s
+  // mount cap fired before the hold released: the mount wiped the splash and
+  // exposed the registry spinner gate. Re-parent the splash to <body> BEFORE
+  // the render so the mount cannot remove it; boot-eyes.js keeps sole ownership
+  // of the removal (handoff fade / belt / skip — all ride the hold gate), and
+  // the configure.html watchdog was made parent-agnostic in the same task
+  // (splash present anywhere = booting/held; empty root + badges = the same
+  // mounted-then-crashed verdict as r19). Fixed inset-0 z-9 splash renders
+  // identically from <body>; configure.css has no #root-scoped boot selectors.
+  const rootEl = document.getElementById("root");
+  const splashEl = document.getElementById("boot-splash");
+  if (splashEl && splashEl.parentNode === rootEl) document.body.appendChild(splashEl);
+  createRoot(rootEl).render(h(App));
 }
 const bootEyes = typeof window !== "undefined" ? window.__bootEyes : null;
 if (bootEyes && typeof bootEyes.handoff === "function") {

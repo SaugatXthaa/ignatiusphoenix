@@ -40,14 +40,19 @@
 //   the almond spans ~[8..182]×[16..44] local with the iris at (95,32) r≈44.
 //
 // CONTRACT with the boot flow (all pre-existing laws preserved):
-//   • The splash (#boot-splash) lives inside #root; React's first render wipes
-//     #root. configure.js calls __bootEyes.handoff() BEFORE mounting. handoff
-//     WAITS for the choreography to finish (same-to-same: the reference always
-//     plays the full loader before the text), then plays the welcome reveal,
-//     fades the splash and REMOVES ITSELF from the DOM, then resolves — mount
-//     starts on a clean #root. configure.js caps the wait at 10.6s and this
-//     file force-resolves (belt) at start+10.4s (or handoff+2.4s when the
-//     handoff arrives late), so the app can NEVER hang on this animation.
+//   • The splash (#boot-splash) lives inside #root UNTIL the app mounts; the
+//     moment the bundle mounts (mountPhoenixApp), it re-parents the splash to
+//     <body> (Task 628 — React 18 createRoot().render() removes the container's
+//     pre-existing children, which silently defeated the hold law past the 10.6s
+//     mount cap). Every removal path here (handoff fade, belt, skip) is
+//     parent-agnostic and rides the hold gate. configure.js calls
+//     __bootEyes.handoff() BEFORE mounting. handoff WAITS for the choreography
+//     to finish (same-to-same: the reference always plays the full loader
+//     before the text), then plays the welcome reveal, fades the splash and
+//     REMOVES ITSELF from the DOM, then resolves — mount starts on a clean
+//     #root. configure.js caps the wait at 10.6s and this file force-resolves
+//     (belt) at start+10.4s (or handoff+2.4s when the handoff arrives late),
+//     so the app can NEVER hang on this animation.
 //   • The 20s/45s watchdog (inline in configure.html) keeps its exact two-stage
 //     behavior; this file independently watches #boot-err and stops the
 //     animation loop the moment the failure box becomes visible.
@@ -57,6 +62,15 @@
 //     frames, exactly like the reference — a hidden tab freezes the timeline).
 //   • DPR capped at 2. Zero idle cost after handoff (loop stopped, splash
 //     removed from the DOM).
+//   • Task 628: the WELCOME reveal is the choreography's OWN final beat — it
+//     plays at DONE_T from THIS file even if the bundle never arrived (the old
+//     handoff-only reveal left a dead black screen from ~7.1s until the 45s
+//     watchdog whenever configure.js was still downloading). #boot-skip (the
+//     translucent top-right pill in configure.html) ends the intro immediately:
+//     loop stops + canvas dissolves, reveal + label take over, and the splash
+//     lifts through the normal hold-gated fade as soon as it can — never
+//     bypassing the Task-601 law that the app's own loading state must not
+//     flash mid-boot.
 (function () {
   "use strict";
   var canvas = document.getElementById("boot-eyes");
@@ -151,6 +165,9 @@
   var doneFired = false;
   var doneResolve = null;
   var loaderDone = new Promise(function (res) { doneResolve = res; });
+  // Task 628: skip-intro + splash-fade coordination state
+  var skipRequested = false;
+  var fadeState = null;       // pending fadeOutSplash (handoff's removal path)
 
   function mixRGB(c0, c1, t) {
     return [
@@ -425,6 +442,13 @@
     if (!reduceMotion) drawFrame(elapsed);
     if (!doneFired && elapsed >= DONE_T) {
       doneFired = true;
+      // Task 628: the reveal is the choreography's own 7.55s beat — play it
+      // HERE, not only inside handoff(): a bundle still downloading behind a
+      // waking server never calls handoff, and the old code left a dead black
+      // screen from 7.1s (eyes closed) until the 45s watchdog (img_5794). The
+      // handoff-side add stays as the idempotent backstop and covers the
+      // prefers-reduced-motion path, where this loop never runs.
+      if (reveal && splash && splash.parentNode) reveal.classList.add("boot-welcome-in");
       stopLoop();
       doneResolve();
       return;
@@ -483,7 +507,9 @@
   }
   function afterFade(delayMs, fadeMs) {
     return new Promise(function (res) {
-      setTimeout(function () {
+      var timer = null;
+      var go = function () {
+        if (timer) { clearTimeout(timer); timer = null; }
         // Task 601: the hold gates the FADE ITSELF (not just the removal) —
         // the splash stays OPAQUE while the app boots behind it, then fades
         // straight into the ready UI (never a spinner frame, never a black
@@ -498,8 +524,37 @@
             res();
           }, fadeMs + 40);
         });
-      }, delayMs);
+      };
+      fadeState = { go: go };
+      // Task 628: a requested skip collapses the natural reveal-hold delay to
+      // zero (the fade itself still rides the hold gate).
+      if (delayMs > 0 && !skipRequested) timer = setTimeout(go, delayMs);
+      else go();
     });
+  }
+
+  // Task 628: SKIP INTRO — wired to the #boot-skip pill (external listener, no
+  // inline handler). Ends the intro experience immediately: the loop stops and
+  // the frozen canvas dissolves into the splash's black, the WELCOME reveal +
+  // honest label take over, and the splash lifts through the NORMAL hold-gated
+  // fade the moment it can — instantly when the app can show, and as soon as
+  // the boot-critical data settles when it cannot (the Task-601 law that the
+  // app's own loading state must never flash mid-boot is NOT bypassed).
+  function skipIntro() {
+    if (skipRequested) return;
+    skipRequested = true;
+    stopLoop();
+    if (!doneFired) { doneFired = true; doneResolve(); }
+    try {
+      canvas.style.transition = "opacity 180ms ease";
+      canvas.style.opacity = "0";
+    } catch (e) { /* cosmetic only */ }
+    var btn = document.getElementById("boot-skip");
+    if (btn) btn.style.display = "none";
+    if (reveal && splash && splash.parentNode) reveal.classList.add("boot-welcome-in");
+    var lbl = document.getElementById("boot-label");
+    if (lbl && splash && splash.parentNode) lbl.style.opacity = "1";
+    if (fadeState) fadeState.go(); // cancel a pending natural delay — fade as soon as the hold allows
   }
 
   function handoff() {
@@ -536,6 +591,9 @@
   window.__bootEyes = {
     handoff: handoff,
     stop: stopLoop,
+    // Task 628: skip the intro programmatically (the #boot-skip pill calls the
+    // same path; exposed for verification walks).
+    skip: skipIntro,
     // Task 601: arm the splash-removal hold (see holdGate above). configure.js
     // calls this BEFORE handoff with the boot-critical data promise; a
     // settled/rejected promise releases the hold immediately.
@@ -547,7 +605,13 @@
     // read-only diagnostics for verification walks (no app behavior)
     debug: function () {
       return { W: W, H: H, bitmap: canvas.width + "x" + canvas.height,
-        elapsed: Math.round(elapsed * 1000) / 1000, done: doneFired, stopped: stopped };
+        elapsed: Math.round(elapsed * 1000) / 1000, done: doneFired, stopped: stopped,
+        skipRequested: skipRequested };
     }
   };
+
+  // Task 628: wire the Skip Intro pill (external listener — no inline handler,
+  // so the boot-derived CSP script hashes are untouched by this feature).
+  var skipBtn = document.getElementById("boot-skip");
+  if (skipBtn) skipBtn.addEventListener("click", function () { skipIntro(); }, { once: true });
 })();

@@ -55,7 +55,16 @@
          the inline 20s/45s watchdog (#boot-label honest escalation + #boot-err Reload
          box, Task 476/285/r19) byte-identical; the r21 pre-warm script byte-identical;
          prefers-reduced-motion (static eyes, no choreography wait); the label sleeps
-         during normal loading and lights at the watchdog's 20s escalation. -->
+         during normal loading and lights at the watchdog's 20s escalation.
+         Task 628 (owner, img_5793/5794 — "After animation its stuck on black screen for
+         long time and showing this error, fix it properly now" + the Skip Intro order):
+         the reveal now plays at the choreography's OWN 7.55s beat from boot-eyes.js
+         (it used to wait for the bundle's handoff — a bundle still downloading behind
+         a waking server left a dead black screen until the 45s box); the splash
+         SURVIVES the React mount (re-parented to <body> first — see mountPhoenixApp)
+         so the Task-601 hold actually holds past the 10.6s cap; the watchdog reads
+         splash presence parent-agnostic; and the translucent #boot-skip pill skips
+         the intro (listener in boot-eyes.js, hold-gated lift — no spinner flash). -->
     <style>
       #boot-splash { position: fixed; inset: 0; display: flex; flex-direction: column;
         align-items: center; justify-content: center;
@@ -84,6 +93,24 @@
         position: relative; }
       #boot-err button { margin-top: 10px; padding: 7px 16px; border-radius: 8px;
         border: 1px solid #374151; background: #1f2937; color: #e5e7eb; cursor: pointer; }
+      /* Task 628 (owner, img_5792): "add a skip intro in loading animation same to
+         same way like in this reference image … same transparency way without
+         affecting the animation" — a translucent top-right pill OVER the splash:
+         white 600 label, semi-transparent dark fill + hairline border + backdrop
+         blur so the eyes animation reads straight through it (the reference is a
+         floating translucent Skip chip over the promo art). Purely an overlay —
+         the choreography itself is untouched; the click path lives in
+         boot-eyes.js (external listener, no inline handler → no CSP churn). */
+      #boot-skip { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 16px);
+        right: 16px; z-index: 4; padding: 8px 18px; border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.26); background: rgba(10, 10, 14, 0.42);
+        color: #fff; font-family: Inter, system-ui, -apple-system, sans-serif;
+        font-size: .85rem; font-weight: 600; letter-spacing: .02em; cursor: pointer;
+        -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+        opacity: .92; transition: opacity .2s ease, background .2s ease, transform .1s ease; }
+      #boot-skip:hover { opacity: 1; background: rgba(10, 10, 14, 0.58); }
+      #boot-skip:active { transform: scale(0.97); }
+      #boot-skip:focus-visible { outline: 2px solid rgba(255, 255, 255, 0.55); outline-offset: 2px; }
       @media (prefers-reduced-motion: reduce) {
         #boot-welcome { opacity: 1; visibility: visible; }
         #boot-welcome.boot-welcome-in { animation: none; } }
@@ -121,6 +148,10 @@
           Check your connection, keep waiting, or reload.
           <button onclick="window.location.reload()">Reload</button>
         </div>
+        <!-- Task 628: Skip Intro — wired by boot-eyes.js (external listener);
+             skipping ends the choreography immediately and lifts the splash
+             through the normal hold-gated fade as soon as the app can show. -->
+        <button id="boot-skip" type="button" aria-label="Skip the intro animation">Skip Intro</button>
       </div>
     </div>
     <script>
@@ -185,9 +216,23 @@
       window.setTimeout(function () {
         var root = document.getElementById('root');
         var s = document.getElementById('boot-splash');
-        var splashVisible = s && root && root.contains(s);
-        var emptyRoot = root && root.childElementCount === 0;
-        if (emptyRoot && !splashVisible) {
+        // Task 628: the splash now SURVIVES the mount (mountPhoenixApp re-parents
+        // it to <body> before render — React 18 createRoot().render() removes the
+        // container's pre-existing children, measured in
+        // scripts/oneoff_react_wipe_test.mjs), so splash presence is checked
+        // parent-agnostic (isConnected) and the states are:
+        //   • empty root + no splash      → the r19/591/602 verdicts (bundle
+        //     failed / mounted-then-crashed with the splash already lifted),
+        //   • empty root + splash (in <body>) → mounted-then-crashed with the
+        //     splash still held — SAME verdicts, SAME 2.5s grace,
+        //   • splash present + app mounted (in <body>) → a legitimate held data
+        //     wait behind the opaque splash (Task 601 law) — reassure, escalate
+        //     at 45s,
+        //   • splash present + pre-mount (in #root) → the old slow-boot path —
+        //     reassure, escalate at 45s.
+        var splashPresent = !!(s && s.isConnected);
+        var emptyRoot = !!root && root.childElementCount === 0;
+        if (emptyRoot && !splashPresent) {
           // Task 602: a KNOWN bundle failure (the script element's own error event)
           // is an honest verdict immediately — no 20s wait, no 45s wait.
           if (window.__cfgBundleFailed === true) { __bootFail591(); return; }
@@ -202,19 +247,45 @@
           }
           return;
         }
-        if (splashVisible) {
-          // Still legitimately booting — reassure, escalate only at 45s.
+        if (emptyRoot && splashPresent) {
+          // Task 628: mounted-then-crashed while the splash is still held — the
+          // app unmounted itself out of #root behind the opaque splash. Same
+          // verdicts and grace as the r19 law above (the bundle is known to
+          // have executed here: the re-parent only happens inside the mount).
+          if (window.__cfgBundleFailed === true) { __bootFail591(); return; }
+          if (typeof window.__phoenixBadges !== 'undefined') {
+            window.setTimeout(function () {
+              var rootA = document.getElementById('root');
+              if (rootA && rootA.childElementCount === 0) __bootFail591();
+            }, 2500);
+          }
+          return;
+        }
+        if (splashPresent) {
+          // Still legitimately booting (splash pre-mount inside #root) or held
+          // over the mounted app (registry pending behind the opaque splash).
           // Task 587: the label now sleeps during normal loading (the loading
-          // experience is the eyes loader) — the watchdog LIGHTS it here.
+          // experience is the eyes loader) — the watchdog LIGHTS it here, with
+          // state-aware copy (Task 628: a held post-mount wait is a server
+          // wake, not a slow download).
           var lbl = document.getElementById('boot-label');
-          if (lbl) { lbl.textContent = 'Still loading — the app is large and your connection looks slow…'; lbl.style.opacity = '1'; }
+          var held = !!(s && s.parentNode && s.parentNode !== root);
+          if (lbl) { lbl.textContent = held ? 'Still loading — the server is waking up…' : 'Still loading — the app is large and your connection looks slow…'; lbl.style.opacity = '1'; }
           window.setTimeout(function () {
-            var root2 = document.getElementById('root');
             var s2 = document.getElementById('boot-splash');
             var lbl2 = document.getElementById('boot-label');
             var err2 = document.getElementById('boot-err');
-            if (s2 && root2 && root2.contains(s2)) {
+            // Parent-agnostic (Task 628): the splash may be pre-mount inside
+            // #root or held over the mounted app from <body>.
+            if (s2 && s2.isConnected) {
               if (lbl2) lbl2.style.display = 'none';
+              // Task 628: the escalation REPLACES the resting reveal as the
+              // message (the old dead-black state had no reveal to collide
+              // with; now both are centered — the honest box wins cleanly).
+              var wel2 = document.getElementById('boot-welcome');
+              if (wel2) wel2.style.display = 'none';
+              var sk2 = document.getElementById('boot-skip');
+              if (sk2) sk2.style.display = 'none';
               if (err2) err2.style.display = 'block';
             }
           }, 25000);
