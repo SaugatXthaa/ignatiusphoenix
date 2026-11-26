@@ -978,6 +978,25 @@ export function startSourceMonitor(sources, animeOnlyIds) {
   const set = animeOnlyIds instanceof Set ? animeOnlyIds : new Set(animeOnlyIds || []);
   for (const s of sources) record(s.id, s.label || s.id);
   // First sweep starts after a short settle (let boot finish allocating).
+  // Task 632 (production-measured 2026-11-26): 20s was MID-BOOT-STORM —
+  // the fresh 1.9.437 boot showed 20 event-loop stalls ≥9.5s inside the
+  // first 5 minutes (Turso warms, the sync-store rehydrate burst, the
+  // antarctica vendor-seed guard scans, the boot self-pings), and a sweep
+  // starting into that window (82 sources × 5-8 titles × the real extraction
+  // chains, 3 workers) kept the loop saturated exactly when a user's
+  // /stream + /subtitles queries landed — the subtitle answer stretched to
+  // 17.5-45s, past every player's query window, and the picker shipped ZERO
+  // PhoeniX rows. The first sweep now waits 150s: boot work has drained,
+  // the foreground gate (playbackGate quiet, Task 632) is armed, and the
+  // ~20-minute sweep cadence is untouched — a probe set delayed 2 minutes
+  // costs the status page nothing, while the user's first open after a
+  // deploy/wake stops racing the prober. PHOENIX_SWEEP_FIRST_DELAY_MS
+  // env-overrides the delay (a set, numeric value always wins; unset or
+  // garbage keeps the 150s default).
+  const envFirstDelay = Number(process.env.PHOENIX_SWEEP_FIRST_DELAY_MS);
+  const firstSweepDelayMs = Number.isFinite(envFirstDelay) && envFirstDelay >= 0
+    ? envFirstDelay
+    : 150_000;
   monitorTimer = setTimeout(() => {
     (async () => {
       while (started) {
@@ -992,7 +1011,7 @@ export function startSourceMonitor(sources, animeOnlyIds) {
         }
       }
     })().catch(() => {});
-  }, 20_000);
+  }, firstSweepDelayMs);
   if (monitorTimer.unref) monitorTimer.unref();
 }
 

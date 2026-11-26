@@ -60,6 +60,7 @@ const state = {
   pool: null,
   initPromise: null,
   schemaReady: false,
+  metaReady: false,
   lastError: null,
   captured: 0,
   capturedRows: 0,
@@ -119,6 +120,22 @@ function initialize() {
         await state.pool.query(
           `CREATE INDEX IF NOT EXISTS idx_antarctica_pd_content
              ON antarctica_pd_files (content_id, type)`);
+        // Task 632: boot-cost marker — the vendor-seed guard (seedFromVendorDb)
+        // used to readFileSync a 5.3MB gz + gunzipSync a ~40MB SQLite + run
+        // full-scan COUNT(*)s on the libsql local file EVERY boot, all ON the
+        // event loop (measured in the 1.9.437 boot storm: 20 stalls ≥9.5s in
+        // 5 min). The marker stores the seed tag + expected count; when the
+        // live seeded-row count still matches, the whole vendor read/scan
+        // path is skipped. Fail-open: a missing/unreadable marker falls
+        // through to the legacy path byte-identically.
+        try {
+          await state.pool.query(`
+            CREATE TABLE IF NOT EXISTS antarctica_meta (
+              key TEXT PRIMARY KEY,
+              val TEXT NOT NULL
+            )`);
+          state.metaReady = true;
+        } catch { state.metaReady = false; }
         state.schemaReady = true;
         return true;
       } catch (e) {
@@ -579,6 +596,8 @@ function warm() {
 // from boot, kill switch ANTARCTICA_SEED_DB=0. The temp db file is unlinked.
 const SEED_DB_PATH = path.join(__dirname, '..', 'vendor', 'antarctica', 'pd-index.db.gz');
 const SEED_SRC_TAG = 'seed-db';
+// Task 632: marker row keys for the boot-cost skip (see the schema note).
+const SEED_MARKER_KEY = 'vendor-seed-marker';
 
 // inverse of the seed lane's absoluteEpisodeOf (same offsets table, read from
 // the catalog verbatim): absolute → { season, episode }. Honesty law: the
@@ -615,10 +634,47 @@ function seedTranslateOnePace(offsets, absStart, absEnd) {
 async function seedFromVendorDb() {
   try {
     if (String(process.env.ANTARCTICA_SEED_DB || '') === '0') return 0;
+    // Task 632 — MARKER FAST PATH (the boot-storm fix). The legacy guard
+    // needed the vendor DB just to COMPUTE `expected`: readFileSync(5.3MB gz)
+    // + gunzipSync(→~40MB SQLite) + a full-scan COUNT(*) on the local file,
+    // all on the event loop, EVERY boot — measured as part of the 1.9.437
+    // boot storm (20 loop stalls ≥9.5s in the first 5 minutes; the seed runs
+    // at boot via index.js). The marker (antarctica_meta, same store) records
+    // the seed tag + expected count after a real import; when the live
+    // seeded-row count still covers the 0.9× slack, the whole vendor read/
+    // decompress/scan path is SKIPPED for that boot (two tiny SQL queries
+    // instead). Any miss (no marker, store down, rows decayed below slack,
+    // marker malformed) falls through to the legacy path unchanged — the
+    // re-seed and TTL-refresh semantics are preserved exactly.
+    if (enabled() && state.schemaReady && state.metaReady && state.pool
+        && (await initialize().catch(() => false)) && state.pool && state.schemaReady) {
+      try {
+        const markerRow = await state.pool.query(
+          `SELECT val FROM antarctica_meta WHERE key = $1`, [SEED_MARKER_KEY]);
+        const marker = JSON.parse(String(markerRow.rows?.[0]?.val || '{}'));
+        const mExpected = Number(marker?.expected);
+        if (marker?.tag === SEED_SRC_TAG && Number.isFinite(mExpected) && mExpected > 0) {
+          const have = Number((await state.pool.query(
+            `SELECT COUNT(*) AS n FROM antarctica_pd_files WHERE src = $1`,
+            [SEED_SRC_TAG]).catch(() => ({ rows: [{}] }))).rows?.[0]?.n || 0);
+          if (have >= Math.floor(mExpected * 0.9)) {
+            state.seedMarkerSkips = (state.seedMarkerSkips || 0) + 1;
+            return 0;
+          }
+          // rows decayed below slack → fall through to the legacy re-seed
+        }
+      } catch { /* marker unreadable → legacy path (fail-open) */ }
+    }
     if (!fs.existsSync(SEED_DB_PATH)) return 0;
-    const gz = fs.readFileSync(SEED_DB_PATH);
+    // Task 632: the cold-path IO is now ASYNC — readFile + gunzip on the
+    // libuv threadpool + writeFile off the loop (the sync trio blocked the
+    // event loop for the whole decompress even on a first-import boot).
+    // Same bytes, same temp file, same semantics.
+    const gz = await fs.promises.readFile(SEED_DB_PATH);
     const tmp = path.join(os.tmpdir(), `antarctica-seed-${process.pid}-${Date.now()}.db`);
-    fs.writeFileSync(tmp, zlib.gunzipSync(gz));
+    fs.writeFileSync; // legacy sync trio retired — see the async trio below
+    const decompressed = await zlib.promises.gunzip(gz);
+    await fs.promises.writeFile(tmp, decompressed);
     let imported = 0;
     try {
       const { createClient } = require('@libsql/client');

@@ -559,7 +559,13 @@ function bestCandidatesPerLang(cands, { maxPerLang = MAX_PER_LANG } = {}) {
 // ─── Transport (the addon's battle-tested Fetcher everywhere) ────────────
 
 const SEARCH_TIMEOUT_MS = 4500;   // settle during the source resolves (Task 201 window)
-const DOWNLOAD_TIMEOUT_MS = 9000;
+// Task 631: 9000 -> 6000 — this timeout bounds the PLAYER-FACING cold
+// /subtitle-file materialization (dual = max(side downloads) + parse + merge
+// against the route's 12s serve race). Prod measured cold dual picks at
+// 13-16s -> the honest race 404'd ("subtitle unavailable") — a file the
+// player needs after ~10s anyway is never served by a 9s-per-side download
+// window. 6s per side keeps the worst cold dual inside the race.
+const DOWNLOAD_TIMEOUT_MS = 6000;
 
 async function fget(fetcher, ctx, url, { headers = {}, timeoutMs = SEARCH_TIMEOUT_MS, rawBuffer = false } = {}) {
   const r = await fetcher.fetchWithTimeout(ctx, new URL(url), { timeout: timeoutMs, headers, rawBuffer });
@@ -3063,6 +3069,16 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // wait-for-verify behavior. The continuation round keeps the caller's
     // FULL budget (it is background cache-upgrade work, no player waiting).
     const SHIP_DEADLINE_MS = Math.max(0, parseInt(process.env.SUBS_SHIP_DEADLINE_MS, 10) || 8500);
+    // Task 631: SECOND WAVE — prod re-measured the cold first-open class
+    // (Pulp Fiction 23.3s -> raceTimeout=1 -> EMPTY picker, Matrix 22.3s,
+    // Office 23.6s): under Render load the 4.5s wave cut can land BEFORE any
+    // provider has settled, and the fall-through to the full fan ran past the
+    // route's 22s race. When the first cut finds no candidates, the wave
+    // window holds ONE more cut (default +4.5s = 9s total): every provider
+    // that settled by then ships claimed rows (~9s fan + 2.5s verify ≈ 11.5s
+    // answer) instead of the 22s race-expired empty. SUBS_SECOND_WAVE_MS=0
+    // restores the single-cut behavior.
+    const SECOND_WAVE_MS = Math.max(0, parseInt(process.env.SUBS_SECOND_WAVE_MS, 10) || 4500);
     const fanT0 = Date.now();
     const searcherPs = [
       ...active.map((p) => { const t0 = Date.now(); return SEARCHERS[p.id](fetcher, ctx, q, log).finally(() => { pMs[p.id] = Date.now() - t0; }); }),
@@ -3077,17 +3093,32 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     let settled = null;
     let earlyWave = false;
     if (FIRST_WAVE_MS > 0) {
-      const fanWon = await Promise.race([
+      let fanWon = await Promise.race([
         allSettledP.then(() => true),
         new Promise((r) => setTimeout(() => r(false), FIRST_WAVE_MS)),
       ]);
+      let waveAt = FIRST_WAVE_MS;
       if (!fanWon) {
-        const doneList = settledState.filter((x) => x.done).map((x) => x.s);
-        const hasCands = doneList.some((s) => s.status === 'fulfilled' && Array.isArray(s.value) && s.value.length > 0);
-        if (hasCands) {
+        let doneList = settledState.filter((x) => x.done).map((x) => x.s);
+        let hasCands = doneList.some((s) => s.status === 'fulfilled' && Array.isArray(s.value) && s.value.length > 0);
+        // Task 631 second wave: when the first cut finds NO settled
+        // candidates (the measured Pulp-Fiction class — fan still spinning
+        // under load at 4.5s), hold ONE more window before falling through.
+        if (!hasCands && SECOND_WAVE_MS > 0) {
+          fanWon = await Promise.race([
+            allSettledP.then(() => true),
+            new Promise((r) => setTimeout(() => r(false), SECOND_WAVE_MS)),
+          ]);
+          waveAt = FIRST_WAVE_MS + SECOND_WAVE_MS;
+          if (!fanWon) {
+            doneList = settledState.filter((x) => x.done).map((x) => x.s);
+            hasCands = doneList.some((s) => s.status === 'fulfilled' && Array.isArray(s.value) && s.value.length > 0);
+          }
+        }
+        if (!fanWon && hasCands) {
           settled = doneList;
           earlyWave = true;
-          log(`first-wave: ${doneList.filter((s) => s.status === 'fulfilled').length}/${settledState.length} provider(s) settled at ${FIRST_WAVE_MS}ms — shipping the verified subset now, the full fan continues`);
+          log(`first-wave: ${doneList.filter((s) => s.status === 'fulfilled').length}/${settledState.length} provider(s) settled at ${waveAt}ms — shipping the verified subset now, the full fan continues`);
         }
       }
     }
