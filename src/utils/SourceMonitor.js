@@ -937,7 +937,18 @@ async function runPool(list, concurrency, worker) {
 // for its settle window (bounded by maxMs, so sweeps still progress during
 // very long continuous playback).
 async function waitWhilePlayback(maxWaitMs = 60_000) {
-  await playbackGate.quiet(maxWaitMs, 1_500);
+  // Task 632 round-2: the probe pool's settle after the last foreground
+  // request is 10s (was 1.5s — the playback-serving hysteresis). MEASURED on
+  // production 1.9.441: the first sweep started at 150s and four sequential
+  // /subtitles rounds around it still produced a 18.2s loop stall (5 spikes)
+  // — the 1.5s settle let probes start in the ~1.5s gaps BETWEEN the
+  // user's sequential resource queries, so the sweep's extraction-chain CPU
+  // kept interleaving with the user's window. 10s means: while the user is
+  // actively browsing (queries within 10s of each other — every real
+  // picker/play session), probes NEVER start; the sweep resumes only after
+  // a genuine 10s quiet. Playback serving keeps its own 1.5s hysteresis via
+  // the StreamResolver's gate calls — only the MONITOR's wait is widened.
+  await playbackGate.quiet(maxWaitMs, 10_000);
 }
 
 async function runSweep(sources, animeOnlyIds, isAborted = () => false) {
