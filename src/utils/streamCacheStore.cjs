@@ -105,6 +105,12 @@
 //    recent titles) and fail-open — those sources re-run live as always.
 
 const zlib = require('zlib');
+// Task 632: async gzip twins — the callback API runs on the libuv threadpool
+// (zlib.promises was removed in modern Node; util.promisify is the stable
+// door to the SAME async behavior).
+const { promisify } = require('util');
+const gzipP = promisify(zlib.gzip);
+const gunzipP = promisify(zlib.gunzip);
 const sqlPool = require('./sqlPool.cjs'); // Task 273: dual-mode driver
 
 const state = {
@@ -306,30 +312,61 @@ function reviveValue(v, depth = 0) {
 }
 
 // Serialize one source's extracted cards. Returns a gzip Buffer or null.
+// Task 632: the REQUEST-PATH consumers now use serializeCardsAsync below —
+// gzipSync ran ON the event loop (up to 120 rich cards per row × a whole
+// resolve's sources in one debounced flush = the measured multi-second
+// loop stalls on the 0.1-CPU Render tier). The sync version stays exported
+// for compatibility with any external caller.
 function serializeCards(cards) {
   if (!Array.isArray(cards) || cards.length === 0) return null;
   try {
     // Task 325: level 9 — these writes are fire-and-forget background work
     // (never on the request path), so the extra CPU buys ~5-10% fewer durable
-    // bytes per row for free.
+    // bytes per row for free. Task 632: the gzip itself moved OFF the event
+    // loop (zlib.promises → libuv threadpool) — same bytes, no loop stall.
     return zlib.gzipSync(JSON.stringify(cards.map(r => serializeValue(r))), { level: 9 });
   } catch { return null; }
 }
 
+// Async twin of serializeCards — identical bytes, gzip on the threadpool.
+async function serializeCardsAsync(cards) {
+  if (!Array.isArray(cards) || cards.length === 0) return null;
+  try {
+    return await gzipP(JSON.stringify(cards.map(r => serializeValue(r))), { level: 9 });
+  } catch { return null; }
+}
+
 // Revive stored cards. Returns [] when nothing usable survived.
+// Task 632: the resolve-path hydrate (loadBundle) now uses the async twin —
+// gunzipSync of every fresh row ran ON the event loop during the /stream
+// resolve (hydration is the pre-race first leg). The sync version stays
+// exported for compatibility.
 function reviveCards(buf) {
   try {
     const raw = JSON.parse(zlib.gunzipSync(Buffer.from(buf)).toString('utf8'));
-    const out = [];
-    for (const card of raw) {
-      const revived = reviveValue(card);
-      if (revived && revived.url instanceof URL && revived.url.href.startsWith('http')) {
-        out.push(revived);
-      } else if (revived && revived.externalUrl) {
-        out.push(revived); // external-link cards carry externalUrl, not url
-      }
+    return reviveCardsFromRaw(raw);
+  } catch { return []; }
+}
+
+// Shared revive walk (parse input) — used by both the sync and async paths.
+function reviveCardsFromRaw(raw) {
+  const out = [];
+  for (const card of raw) {
+    const revived = reviveValue(card);
+    if (revived && revived.url instanceof URL && revived.url.href.startsWith('http')) {
+      out.push(revived);
+    } else if (revived && revived.externalUrl) {
+      out.push(revived); // external-link cards carry externalUrl, not url
     }
-    return out;
+  }
+  return out;
+}
+
+// Async twin of reviveCards — identical output, gunzip on the threadpool.
+async function reviveCardsAsync(buf) {
+  try {
+    const raw = JSON.parse((await gunzipP(Buffer.from(buf))).toString('utf8'));
+    return reviveCardsFromRaw(raw);
   } catch { return []; }
 }
 
@@ -359,13 +396,13 @@ async function loadBundle(type, id, timeoutMs = parseInt(process.env.STREAM_CACH
       ),
       new Promise((_, rej) => setTimeout(() => rej(new Error('loadBundle bound')), timeoutMs)),
     ]);
-    const out = new Map();
-    for (const row of res.rows) {
-      const cards = reviveCards(row.data);
-      if (cards.length) {
-        out.set(row.source_id, { cards, ts: Number(row.ts), ttl: Number(row.ttl_ms) });
+      const out = new Map();
+      for (const row of res.rows) {
+        const cards = await reviveCardsAsync(row.data);
+        if (cards.length) {
+          out.set(row.source_id, { cards, ts: Number(row.ts), ttl: Number(row.ttl_ms) });
+        }
       }
-    }
     if (out.size) state.hydrateHits++;
     return out;
   } catch (e) {
@@ -452,7 +489,11 @@ async function saveEntries(type, id, entries) {
       plain = en.cards.map(r => serializeValue(r));
       json = JSON.stringify(plain);
     } catch { plain = null; }
-    const data = (json != null) ? zlib.gzipSync(json, { level: 9 }) : serializeCards(en.cards);
+    // Task 632: the gzip rides the libuv threadpool (promisified zlib — the
+    // write path runs up to one row per delivering source per debounced
+    // flush, and its gzipSync blocked the event loop for the whole batch
+    // (the measured multi-second stall class). Identical bytes.
+    const data = (json != null) ? await gzipP(json, { level: 9 }) : await serializeCardsAsync(en.cards);
     if (!data || !data.length) continue;
     const ttl = Math.max(60000, Math.min(Number(en.ttl) || PERSIST_TTL_CAP_MS, PERSIST_TTL_CAP_MS));
     rows.push([keyOf(type, id), en.sourceId, data, Number(en.ts) || Date.now(), ttl]);
@@ -669,4 +710,4 @@ async function cleanupExpired() {
   return purged;
 }
 
-module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, reviveCards, warm, cleanupExpired, rowsCount, setSchemaVersion, saveKv, loadKv };
+module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, serializeCardsAsync, reviveCards, reviveCardsAsync, warm, cleanupExpired, rowsCount, setSchemaVersion, saveKv, loadKv };

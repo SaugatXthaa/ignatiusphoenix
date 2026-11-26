@@ -47,6 +47,10 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
+// Task 632: async gunzip — the callback API rides the libuv threadpool
+// (zlib.promises was removed in modern Node; util.promisify is the stable door).
+const { promisify } = require('util');
+const gunzipP = promisify(zlib.gunzip);
 
 const MAX_ROWS = Math.max(100, Number(process.env.ANTARCTICA_INDEX_MAX_ROWS) || 2000);
 // memory fallback caps (same doctrine as every module-level Map in this repo)
@@ -646,24 +650,26 @@ async function seedFromVendorDb() {
     // instead). Any miss (no marker, store down, rows decayed below slack,
     // marker malformed) falls through to the legacy path unchanged — the
     // re-seed and TTL-refresh semantics are preserved exactly.
-    if (enabled() && state.schemaReady && state.metaReady && state.pool
-        && (await initialize().catch(() => false)) && state.pool && state.schemaReady) {
-      try {
-        const markerRow = await state.pool.query(
-          `SELECT val FROM antarctica_meta WHERE key = $1`, [SEED_MARKER_KEY]);
-        const marker = JSON.parse(String(markerRow.rows?.[0]?.val || '{}'));
-        const mExpected = Number(marker?.expected);
-        if (marker?.tag === SEED_SRC_TAG && Number.isFinite(mExpected) && mExpected > 0) {
-          const have = Number((await state.pool.query(
-            `SELECT COUNT(*) AS n FROM antarctica_pd_files WHERE src = $1`,
-            [SEED_SRC_TAG]).catch(() => ({ rows: [{}] }))).rows?.[0]?.n || 0);
-          if (have >= Math.floor(mExpected * 0.9)) {
-            state.seedMarkerSkips = (state.seedMarkerSkips || 0) + 1;
-            return 0;
+    if (enabled()) {
+      const inited = await initialize().catch(() => false);
+      if (inited && state.pool && state.schemaReady && state.metaReady) {
+        try {
+          const markerRow = await state.pool.query(
+            `SELECT val FROM antarctica_meta WHERE key = $1`, [SEED_MARKER_KEY]);
+          const marker = JSON.parse(String(markerRow.rows?.[0]?.val || '{}'));
+          const mExpected = Number(marker?.expected);
+          if (marker?.tag === SEED_SRC_TAG && Number.isFinite(mExpected) && mExpected > 0) {
+            const have = Number((await state.pool.query(
+              `SELECT COUNT(*) AS n FROM antarctica_pd_files WHERE src = $1`,
+              [SEED_SRC_TAG]).catch(() => ({ rows: [{}] }))).rows?.[0]?.n || 0);
+            if (have >= Math.floor(mExpected * 0.9)) {
+              state.seedMarkerSkips = (state.seedMarkerSkips || 0) + 1;
+              return 0;
+            }
+            // rows decayed below slack → fall through to the legacy re-seed
           }
-          // rows decayed below slack → fall through to the legacy re-seed
-        }
-      } catch { /* marker unreadable → legacy path (fail-open) */ }
+        } catch { /* marker unreadable → legacy path (fail-open) */ }
+      }
     }
     if (!fs.existsSync(SEED_DB_PATH)) return 0;
     // Task 632: the cold-path IO is now ASYNC — readFile + gunzip on the
@@ -672,8 +678,7 @@ async function seedFromVendorDb() {
     // Same bytes, same temp file, same semantics.
     const gz = await fs.promises.readFile(SEED_DB_PATH);
     const tmp = path.join(os.tmpdir(), `antarctica-seed-${process.pid}-${Date.now()}.db`);
-    fs.writeFileSync; // legacy sync trio retired — see the async trio below
-    const decompressed = await zlib.promises.gunzip(gz);
+    const decompressed = await gunzipP(gz);
     await fs.promises.writeFile(tmp, decompressed);
     let imported = 0;
     try {
@@ -736,9 +741,21 @@ async function seedFromVendorDb() {
       for (let i = 0; i < rows.length; i += 100) staged += ingestRows(rows.slice(i, i + 100), SEED_SRC_TAG);
       imported = staged;
       console.log(`[antarctica-seed] vendor pd-index: staged ${staged}/${rows.length} direct-playable rows (of ${expected} candidates; dropped unbindable-series ${droppedUnbindable}, junk ${rows.length - staged - droppedUnbindable < 0 ? 0 : rows.length - staged - droppedUnbindable}; resolver-backed/unbound/untyped classes not imported — Task-491/492 verdicts)`);
+      // Task 632: record the marker so every SUBSEQUENT boot skips the whole
+      // vendor read/decompress/scan (fail-open: a marker write failure just
+      // means the legacy guard runs next boot). Row-stamp re-stamps by later
+      // captures stay inside the same 0.9× slack the legacy guard used.
+      if (staged > 0 && state.schemaReady && state.metaReady && state.pool) {
+        try {
+          await state.pool.query(
+            `INSERT INTO antarctica_meta (key, val) VALUES ($1, $2)
+             ON CONFLICT(key) DO UPDATE SET val = $2`,
+            [SEED_MARKER_KEY, JSON.stringify({ tag: SEED_SRC_TAG, expected, staged, at: new Date().toISOString() })]);
+        } catch { /* fail-open */ }
+      }
       try { vendor.close(); } catch { }
     } finally {
-      try { fs.unlinkSync(tmp); } catch { }
+      try { await fs.promises.unlink(tmp); } catch { }
     }
     return imported;
   } catch (e) {
