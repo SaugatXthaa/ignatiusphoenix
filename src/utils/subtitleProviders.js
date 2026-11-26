@@ -3099,7 +3099,21 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       ]);
       let waveAt = FIRST_WAVE_MS;
       if (!fanWon) {
-        let doneList = settledState.filter((x) => x.done).map((x) => x.s);
+        // Task 631 crash fix (prod-measured: GoT S1E1 round-A -> route-catch
+        // "Cannot read properties of undefined (reading 'status')" -> EMPTY
+        // picker): the old wave list COMPACTED settledState
+        // (filter(done).map(s)) — finalize's per-provider loops index
+        // settledArr[i] against active.length + keyless count, so ANY
+        // unsettled provider at the wave cut shifted every later index AND
+        // truncated the tail: settledArr[i] went undefined and s.status
+        // threw inside the forEach, rejecting the whole engine job (the
+        // route's observed catch then shipped an honest-looking empty). The
+        // wave list is now INDEX-ALIGNED with settledState: not-yet-settled
+        // providers ride an empty-fulfilled sentinel (candidates 0 — the
+        // honest wave snapshot for that provider) instead of being removed.
+        // Storm counting (rejCount) is untouched — sentinels are fulfilled.
+        const alignedList = () => settledState.map((x) => (x.done && x.s ? x.s : { status: 'fulfilled', value: [] }));
+        let doneList = alignedList();
         let hasCands = doneList.some((s) => s.status === 'fulfilled' && Array.isArray(s.value) && s.value.length > 0);
         // Task 631 second wave: when the first cut finds NO settled
         // candidates (the measured Pulp-Fiction class — fan still spinning
@@ -3111,14 +3125,14 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
           ]);
           waveAt = FIRST_WAVE_MS + SECOND_WAVE_MS;
           if (!fanWon) {
-            doneList = settledState.filter((x) => x.done).map((x) => x.s);
+            doneList = alignedList();
             hasCands = doneList.some((s) => s.status === 'fulfilled' && Array.isArray(s.value) && s.value.length > 0);
           }
         }
         if (!fanWon && hasCands) {
           settled = doneList;
           earlyWave = true;
-          log(`first-wave: ${doneList.filter((s) => s.status === 'fulfilled').length}/${settledState.length} provider(s) settled at ${waveAt}ms — shipping the verified subset now, the full fan continues`);
+          log(`first-wave: ${settledState.filter((x) => x.done).length}/${settledState.length} provider(s) settled at ${waveAt}ms — shipping the verified subset now, the full fan continues`);
         }
       }
     }
