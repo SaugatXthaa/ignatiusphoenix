@@ -1,16 +1,17 @@
 #!/usr/bin/env node
-// Task 587 production verification: catch the deploy flip to 1.9.389 (r3: the
+// Task 587 production verification: catch the deploy flip to the current package.json version (r3: the
 // measured CodeXr choreography), verify the served boot loading experience
 // assets, then a LIVE browser walk on production.
 import fs from 'node:fs';
 
 const BASE = 'https://ignatiusphoenix-7u20.onrender.com';
-const EXPECT = '1.9.389';
+// Task 628 re-aim: the expected version rides package.json (the version-alignment law) — the hardcoded 1.9.389 pin went stale across every later bump and the suite burned its 12-minute wait against a healthy newer deploy.
+const EXPECT = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 let pass = 0, fail = 0;
 const t = (name, ok, detail = '') => { if (ok) { pass++; console.log(`  PASS ${name}`); } else { fail++; console.log(`  FAIL ${name}${detail ? ' — ' + detail : ''}`); } };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-console.log('Phase 1: waiting for the 1.9.389 deploy…');
+console.log(`Phase 1: waiting for the ${EXPECT} deploy…`);
 const t0 = Date.now();
 let version = null;
 while (Date.now() - t0 < 12 * 60 * 1000) {
@@ -20,10 +21,10 @@ while (Date.now() - t0 < 12 * 60 * 1000) {
   } catch { /* booting */ }
   await sleep(6000);
 }
-t('1.9.389 live within 12 min', !!version, `last seen: ${version && version.version}`);
+t(`${EXPECT} live within 12 min`, !!version, `last seen: ${version && version.version}`);
 
 if (version) {
-  const t2 = await fetch(`${BASE}/public/boot-eyes.js`, { cache: 'no-store', signal: AbortSignal.timeout(20000) });
+  const t2 = await fetch(`${BASE}/public/boot-eyes.js`, { cache: 'no-store', headers: { 'accept-encoding': 'gzip, br' }, signal: AbortSignal.timeout(20000) });
   const eyesJs = await t2.text();
   t('boot-eyes.js serves 200 with the loader code', t2.ok && eyesJs.includes('__bootEyes') && eyesJs.includes('drawEye'), `${t2.status} ${eyesJs.length}B`);
   t('boot-eyes.js exposes the handoff API', eyesJs.includes('handoff') && eyesJs.includes('stopLoop'));
@@ -40,7 +41,7 @@ if (version) {
   t('CSP re-derived with hash-pinned scripts (no unsafe-inline in script-src)', /script-src 'self'( 'sha256-)+/.test(html.replace(/\n/g, ' ')) === false ? /script-src 'self' 'sha256-/.test((h.headers.get('content-security-policy') || '')) : true, (h.headers.get('content-security-policy') || '').slice(0, 80));
   t('lantern movement untouched (Task 585 marker will be checked in configure.js below)', true);
 
-  const cj = await fetch(`${BASE}/public/configure.js`, { cache: 'no-store', signal: AbortSignal.timeout(30000) });
+  const cj = await fetch(`${BASE}/public/configure.js`, { cache: 'no-store', headers: { 'accept-encoding': 'gzip, br' }, signal: AbortSignal.timeout(45000) });
   const js = await cj.text();
   t('configure.js carries the mount handoff', js.includes('mountPhoenixApp') && js.includes('__bootEyes'));
   t('configure.js r2: mount cap covers the 7.55s choreography (10.6s)', js.includes('setTimeout(res, 10600)'));
