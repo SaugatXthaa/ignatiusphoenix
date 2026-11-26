@@ -13336,19 +13336,35 @@ function mountPhoenixApp() {
 const bootEyes = typeof window !== "undefined" ? window.__bootEyes : null;
 if (bootEyes && typeof bootEyes.handoff === "function") {
   // Task 601: HOLD the splash until the sources registry settles — the app
-  // mounts BEHIND the opaque splash on the normal 10.6s cap, the registry
-  // gate's spinner renders invisibly, and the splash lifts straight into the
-  // ready dashboard/logging box (never the circled loading screen the owner
-  // ordered removed). Settle semantics: a rejected registry (honest error
-  // card + Try again) lifts the hold too; the 20s/45s watchdog contract in
-  // configure.html still owns a dead server.
+  // mounts BEHIND the opaque splash, the registry gate's spinner renders
+  // invisibly, and the splash lifts straight into the ready dashboard/logging
+  // box (never the circled loading screen the owner ordered removed). Settle
+  // semantics: a rejected registry (honest error card + Try again) lifts the
+  // hold too; the 20s/45s watchdog contract in configure.html still owns a
+  // dead server.
   if (typeof bootEyes.holdUntil === "function") {
     try { bootEyes.holdUntil(startRegistryFetchTick0().catch(() => {})); } catch { /* hold is best-effort */ }
   }
-  Promise.race([
-    Promise.resolve(bootEyes.handoff()).catch(() => {}),
-    new Promise((res) => setTimeout(res, 10600)),
-  ]).then(mountPhoenixApp, mountPhoenixApp);
+  // Task 633 (owner, screen recording: "when loading animation is started make
+  // and prepare all the configuration ui and server, DB in background and
+  // after loading animation finished then show the configuration ui instantly
+  // and quickly without any latency"): the app now mounts AT BUNDLE EXECUTION,
+  // BEHIND the opaque splash. The old sequencing mounted only after handoff()
+  // RESOLVED (splash already lifted), so the fade revealed an empty #root and
+  // the app's first painted frame was the registry spinner gate before the
+  // dashboard — the post-animation "Loading sources…" beat in the recording.
+  // Task 628's splash re-parent (below, inside mountPhoenixApp) already makes
+  // a mount under a visible splash safe — React wipes #root, the splash rides
+  // on <body> — and the watchdog was made parent-agnostic for exactly that
+  // state. The mount-time effect consumes the SAME registry prefetch that
+  // started at intro start (Task 630), so the dashboard is fully prepared
+  // behind the black splash while the choreography plays out and the
+  // reveal-landed fade shows it directly — no empty frame, no spinner frame.
+  // handoff() stays armed for the removal chain (reveal at the choreography's
+  // own beat → hold-gated fade → belt) but no longer gates the mount; the
+  // 10.6s race cap existed only for that gate and is gone with it.
+  try { bootEyes.handoff(); } catch { /* removal chain is best-effort — the belt/watchdog laws still own the splash */ }
+  mountPhoenixApp();
 } else {
   const bootLbl = document.getElementById("boot-label");
   if (bootLbl) bootLbl.style.opacity = "1";

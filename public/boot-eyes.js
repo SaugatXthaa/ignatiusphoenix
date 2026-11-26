@@ -549,17 +549,25 @@
   }
   // fired from BOTH readiness sides: handoff() (bundle executed) and the
   // holdUntil settle handler (registry data in hand) — whichever lands last.
+  // Task 633 (owner, screen recording: "first show the loading animation …
+  // after loading animation finished then show the configuration ui instantly
+  // … only skip the animation when user presses the skip option"): the
+  // Task-629 AUTO early-lift is DISARMED. The app now mounts BEHIND the opaque
+  // splash at bundle execution (configure.js), so a ready app no longer
+  // justifies cutting the choreography short — the intro always plays to its
+  // natural end and ends ONLY via the Skip pill (or the belt/watchdog safety
+  // laws). What survives here is the Task-630 no-stuck-WELCOME law: once the
+  // reveal is on screen (doneFired) and the hold has settled, any pending fade
+  // delay collapses so the splash never sits on WELCOME after the animation
+  // has finished — the ready dashboard is already mounted behind it.
   function maybeEarlyLift() {
     if (!(handoffCalled && holdSettled)) return;
-    if (!doneFired) { endIntroEarly(); return; }
-    // Task 630: the WELCOME reveal is already on screen and the app is ready
-    // (both readiness sides hold) — any pending reveal-hold delay only keeps
-    // the owner waiting after WELCOME ("open the configuration ui page
-    // instantly fast without latency"). Cancel the pending delay: the
-    // hold-gated fade starts the moment the app is ready (the reveal text
-    // rides the splash's own fade out).
-    if (fadeState) fadeState.go();
+    if (doneFired && fadeState) fadeState.go();
   }
+  // Task 633: endIntroEarly() is now UNREACHABLE (its only caller was the
+  // disarmed auto-lift branch above) — kept for reference with the liftEarly
+  // flag it set; the natural DONE_T beat, the Skip pill and the belt/watchdog
+  // laws own every splash-removal path.
 
   // ── handoff: wait for the choreography → welcome reveal → splash gone ──
   // Task 601: HOLD GATE — configure.js arms holdUntil(promise) before handoff.
