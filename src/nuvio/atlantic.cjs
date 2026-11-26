@@ -422,7 +422,16 @@ async function ftext(url, { headers = {}, timeoutMs = MASTER_TIMEOUT_MS, fetcher
         const r = await fetcher.fetchWithTimeout(ctx, new URL(url), { timeout: timeoutMs, headers, ...(method ? { method } : {}), ...(data ? { data } : {}) });
         return { ok: r.status >= 200 && r.status < 300, status: r.status, data: String(r.data || '') };
       } catch (e) {
-        const status = e?.statusCode || 0;
+        // Task 626 FIX: this read was DEAD since the fetcher path shipped —
+        // the Fetcher error classes carry .status (HttpError) or nothing at
+        // all (NotFoundError / TooManyRequestsError / BlockedError carried
+        // neither), so status was ALWAYS 0 and every real HTTP answer (404
+        // not-found, 403 gated, 429 datacenter gate) burned a second attempt
+        // + 400ms inside the lane deadline — measured eating the whole
+        // 10.5s budget on 404-ing masters during storm windows. The classes
+        // now carry their real status (Task 626 additive fields), so this
+        // read finally does what its comment always claimed.
+        const status = (e?.status ?? e?.statusCode) || 0;
         console.log(`[Atlantic] fetcher fail${tag ? ` (${tag})` : ''} attempt ${i + 1}/${attempts}: ${e?.constructor?.name || ''} ${e?.message || e} (${url.slice(0, 70)})`);
         // Real HTTP answers are not retried (404 = not-found, 403 = gated,
         // 429 = datacenter gate — the ipGated advisory logic handles them).
@@ -457,15 +466,36 @@ async function ftext(url, { headers = {}, timeoutMs = MASTER_TIMEOUT_MS, fetcher
 const BRIDGE_URL_RE = /^https?:\/\/[^/]+\/m3u8-proxy\.m3u8\?/;
 const BRIDGE_LIVE_HOST = process.env.ATLANTIC_BRIDGE_LIVE || 'route.transcode.cfd';
 async function fetchMasterHealed(url, opts) {
-  const r = await ftext(url, opts);
-  if (r.ok || r.status !== 0 || !BRIDGE_LIVE_HOST || !BRIDGE_URL_RE.test(String(url || ''))) return { r, url };
-  let u;
-  try { u = new URL(url); } catch { return { r, url }; }
-  if (u.hostname === BRIDGE_LIVE_HOST) return { r, url };
+  // Task 626 hedge: attempt 1 on the original; the moment it ends
+  // transport-dead (status 0 — no HTTP answer), the healed-bridge fetch races
+  // the original's remaining attempt INSTEAD of waiting for it to exhaust
+  // first. The 625b serial order spent 2 stalled attempts + 400ms BEFORE the
+  // heal even started — during TLS-storm windows that alone ate the whole
+  // lane deadline (measured: moscow/helios "null +10907ms" with both bridge
+  // heals still mid-flight). First usable answer wins; on any non-ok outcome
+  // the HEALED result is preferred so validation, stash and the card never
+  // carry the dead host (the 625b contract). An alive bridge (any HTTP
+  // status) or a non-bridge URL is never touched; a healed master that still
+  // fails validation drops honestly exactly as before.
+  let u = null;
+  if (BRIDGE_LIVE_HOST && BRIDGE_URL_RE.test(String(url || ''))) {
+    try { u = new URL(url); } catch { u = null; }
+  }
+  const healable = !!(u && u.hostname && u.hostname !== BRIDGE_LIVE_HOST);
+  if (!healable) return { r: await ftext(url, opts), url };
+  const r1 = await ftext(url, { ...opts, attempts: 1 });
+  if (r1.ok || r1.status !== 0) return { r: r1, url };
   const healed = `${u.protocol}//${BRIDGE_LIVE_HOST}${u.pathname}${u.search}`;
   console.log(`[Atlantic] bridge heal: ${u.hostname} → ${BRIDGE_LIVE_HOST} (${opts.tag || 'master'}) — dead bridge host swapped, master validation still gates the swap`);
-  const r2 = await ftext(healed, { ...opts, tag: `${opts.tag || 'master'}-healed` });
-  return { r: r2, url: healed };
+  const [rh, r2] = await Promise.all([
+    ftext(healed, { ...opts, attempts: 2, tag: `${opts.tag || 'master'}-healed` }),
+    ftext(url, { ...opts, attempts: 1 }),
+  ]);
+  if (rh.ok) return { r: rh, url: healed };
+  if (r2.ok) return { r: r2, url };
+  if (rh.status > 0) return { r: rh, url: healed };
+  if (r2.status > 0) return { r: r2, url };
+  return { r: rh, url: healed };
 }
 
 // ─── HLS.LOL gates (two gates, identical protocol, Task 79) ───
@@ -713,10 +743,17 @@ async function resolveVidbox(tmdbId, type, season, episode, fetcher, ctx) {
     q.set('episodeId', String(episode || 1));
   }
   const url = `${HELIOS_BASE}/vidbox?${q.toString()}`;
-  const tries = 3; // decoy alternates per-request (measured: Tik/Tik/Vidbox windows)
+  // Task 626: the decoy alternates per-request and the measured window shape
+  // ("Tik/Tik/Vidbox") has drifted — recent rounds rolled Tik on every one of
+  // the 3 tries ("no real Vidbox in 3 tries (last HTTP 200)") while the REAL
+  // face carries the source's only 4K rendition (3840x2160 PQ, measured). One
+  // more bounded roll (4 tries, 700ms waits ≈ +1.5s worst case inside the
+  // lane's own raced budget) — the lane is deadline-capped, so the round can
+  // never exceed it; the extra roll only widens the 4K acquisition window.
+  const tries = 4; // decoy alternates per-request (measured: Tik/Tik/Vidbox windows)
   let lastStatus = 0;
   for (let i = 0; i < tries; i++) {
-    if (i > 0) await new Promise(r => setTimeout(r, 900));
+    if (i > 0) await new Promise(r => setTimeout(r, 700));
     const r = await ftext(url, { headers: { ...HEADERS, Referer: VIDBOX_REF_X }, fetcher, ctx, attempts: 2, tag: 'vidbox' });
     lastStatus = r.status;
     if (!r.ok || !r.data || r.data[0] !== '{') continue;
@@ -1268,7 +1305,8 @@ async function buildDashLaneCards(serverName, tracks, subtitles, h) {
     if (wrappedSubs.length) card.subtitles = wrappedSubs;
     h.streams.push(card);
   }
-  console.log(`[Atlantic] ${serverName.toLowerCase()}: ${verdicts.filter(v => v.plan).length}/${chosen.length} tracks bridged${decoy ? ' (decoy faces seen + refused)' : ''} +${Date.now() - h.t0}ms`);
+  const dashHs = [...new Set(verdicts.filter(v => v.plan).map(v => v.plan.videoReps[0]?.height).filter(Boolean))].sort((a, b) => b - a);
+  console.log(`[Atlantic] ${serverName.toLowerCase()}: ${verdicts.filter(v => v.plan).length}/${chosen.length} tracks bridged${decoy ? ' (decoy faces seen + refused)' : ''} heights=[${dashHs.join(',')}] +${Date.now() - h.t0}ms`);
   return { cards: verdicts.filter(v => v.plan).length, decoy };
 }
 
@@ -1565,6 +1603,11 @@ async function assemblePlainMasterCards(m, { push, withDeadline, fetcher, ctx, t
   const { variants, audioTracks, separateAudio } = m.parsed;
   if (variants.length > 0) {
     const maxH = variants[0].h;
+    // Task 626: one roster line per master round — the per-lane height face
+    // (up to 4K) becomes visible in every debug probe instead of only inside
+    // the card titles, so a missing 4K is diagnosable upstream-vs-us.
+    const rosterHs = [...new Set(variants.map(v => v.h).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
+    console.log(`[Atlantic] ${label} roster heights=[${rosterHs.join(',')}] audio=${audioTracks.length}`);
     const audioNote = audioTracks.length > 1
       ? `, ${audioTracks.length} audio tracks (player audio menu)`
       : (audioTracks.length === 1 ? ', 1 audio track' : '');
@@ -1668,7 +1711,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
     // Task 55: SHARED DEADLINE. Everything is raced against it so this
     // function always RETURNS (with whatever validated in time) instead of
     // being truncated by the resolver's client budget with zero cards.
-    const DEADLINE_MS = Math.max(4000, parseInt(process.env.ATLANTIC_DEADLINE_MS, 10) || 10500);
+    const DEADLINE_MS = Math.max(4000, parseInt(process.env.ATLANTIC_DEADLINE_MS, 10) || 12000);
     const t0 = Date.now();
     const remainingMs = () => DEADLINE_MS - (Date.now() - t0);
     const withDeadline = (p) => Promise.race([
@@ -2097,7 +2140,12 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       const { variants, audioTracks } = aphroditeMaster.parsed;
       if (variants.length > 0) {
         // Real master (probed earlier: single 2160p variant + audio group)
+        // Task 626: roster line + top-child log parity (this block was the
+        // only silent top-child gate — a dropped 4K face was invisible).
+        const aphHs = [...new Set(variants.map(v => v.h).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
+        console.log(`[Atlantic] aphrodite roster heights=[${aphHs.join(',')}] audio=${audioTracks.length}`);
         const topChildOk = variants[0].uri ? await withDeadline(validatePlaylistChild(variants[0].uri, fetcher, ctx)) : false;
+        console.log(`[Atlantic] aphrodite top-child validation: ${topChildOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
         if (topChildOk) {
           const audioNote = audioTracks.length > 1 ? `, ${audioTracks.length} audio tracks` : '';
           push(aphroditeMaster.url, qualityLabel(variants[0].h), `Aphrodite — ${qualityLabel(variants[0].h)}${audioNote}`);
@@ -2132,6 +2180,12 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       const { variants, audioTracks, separateAudio } = vidboxMaster.parsed;
       if (variants.length > 0) {
         const maxH = variants[0].h;
+        // Task 626: roster line incl. the API's OWN resolution/range faces —
+        // the 3840x2160 PQ 4K face becomes visible even when the master
+        // fetch or a child validation later drops the lane.
+        const vbHs = [...new Set(variants.map(v => v.h).filter(Boolean))].sort((a, b) => b - a).slice(0, 6);
+        const vbFaces = (vidboxMaster.qualities || []).map(q => `${q?.resolution || '?'}${q?.range ? '@' + q.range : ''}`).slice(0, 6);
+        console.log(`[Atlantic] vidbox roster heights=[${vbHs.join(',')}] faces=[${vbFaces.join(',')}]`);
         const rangeTag = (q) => {
           const mh = parseInt(String(q?.resolution || '').split('x')[1], 10);
           if (!mh || mh !== maxH) return '';

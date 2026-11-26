@@ -15,6 +15,9 @@ export class BlockedError extends Error {
     const host = safeHost(url);
     super(`blocked by upstream guard${host ? `: ${host}` : ''}${reason ? ` (${reason})` : ''}`);
     this.url = url; this.reason = reason; this.headers = headers;
+    // Task 626 (additive): HTTP-status class so ftext-style final-answer laws
+    // see a real answer (a guard verdict is final — never retried).
+    this.status = 403;
   }
 }
 export class HttpError extends Error {
@@ -33,6 +36,9 @@ export class NotFoundError extends Error {
     const host = msg ? '' : safeHost(urlOrMessage);
     super(msg || `not found (404 class)${host ? `: ${host}` : ''}`);
     if (urlOrMessage && typeof urlOrMessage !== 'string') this.url = urlOrMessage;
+    // Task 626 (additive): real-HTTP-answer class — 404 is final in retry
+    // ladders (the answer exists; a retry cannot change it).
+    this.status = 404;
   }
 }
 export class TimeoutError extends Error {
@@ -52,6 +58,9 @@ export class TooManyRequestsError extends Error {
     const host = safeHost(url);
     super(`HTTP 429 (too many requests)${host ? ` from ${host}` : ''}${retryAfter ? ` — retry after ${retryAfter}` : ''}`);
     this.url = url; this.retryAfter = retryAfter;
+    // Task 626 (additive): real-HTTP-answer class — 429 is final in retry
+    // ladders (an immediate retry is what caused the 429).
+    this.status = 429;
   }
 }
 export class TooManyTimeoutsError extends Error {

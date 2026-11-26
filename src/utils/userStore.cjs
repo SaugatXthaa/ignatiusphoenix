@@ -288,7 +288,16 @@ async function createTables() {
       UNIQUE (uuid, t, m)
     )`,
   ];
-  for (const query of queries) await runQuery(query);
+  // Task 626 LATENCY FIX: this used to be ~10 SEQUENTIAL Turso round-trips —
+  // and because initialize() is lazy (single-flight), the FIRST user request
+  // after a cold boot could pay every one of them inside its own wall (the
+  // measured pre-race class: the 43.7s subtitle wall carried the store
+  // phase). The statements are idempotent (IF NOT EXISTS) and mutually
+  // independent, so they run as ONE parallel round (allSettled). ~10 RTTs →
+  // 1; a real CREATE failure still throws exactly as the sequential loop did.
+  const createResults = await Promise.allSettled(queries.map(q => runQuery(q)));
+  const createFail = createResults.find(r => r.status === 'rejected');
+  if (createFail) throw createFail.reason;
   // Task 285 r13 — SECURITY EMAIL (user order: "add box for Email Address
   // below of confirm password ... as a security for when users tries to reset
   // password", OPTIONAL). Fresh databases get the column from the CREATE
@@ -298,80 +307,74 @@ async function createTables() {
   // error means a previous boot already added it — that is success, not
   // failure. emailColumnsOk gates every INSERT that references the column so
   // account creation can never break on an exotic store state.
-  for (const table of ['user_configs', 'users']) {
+  // Task 626 LATENCY FIX: the column migrations used to run as ~9 SEQUENTIAL
+  // round-trips (each try/catch flipping its module flag). All the ALTERs are
+  // idempotent, mutually independent ADD COLUMNs on tables this function just
+  // guaranteed to exist, so they now run as ONE parallel round (plus the
+  // gist bookkeeping trio gated on gistColumnsOk exactly as before). Flag
+  // semantics preserved: success OR "duplicate column" = true; a real failure
+  // warns and leaves the flag false so the gated INSERTs stay safe.
+  // Fresh databases get every column from the CREATE TABLE statements above;
+  // pre-existing databases are migrated here with idempotent ADD COLUMNs (a
+  // nullable TEXT/BLOB/INTEGER column is a metadata-only change: zero rows
+  // are touched, zero data can be lost). "duplicate column" = a previous
+  // boot (or the fresh CREATE) already added it — success, not failure.
+  // emailColumnsOk gates every INSERT referencing the column; the Task-404
+  // addon_protected flag never enters config_data; the Task-516/558/555 gist
+  // + badge columns carry the hash/enc/fp/gist_id/login and badge pack.
+  const alterOutcome = async (sql) => {
     try {
-      await runQuery(`ALTER TABLE ${table} ADD COLUMN security_email TEXT`);
-      emailColumnsOk = true;
+      await runQuery(sql);
+      return true;
     } catch (error) {
-      if (/duplicate column/i.test(String(error?.message || error))) emailColumnsOk = true;
+      if (/duplicate column/i.test(String(error?.message || error))) return true;
+      console.warn(`[userStore] ALTER failed (${sql.slice(12, 60)}…): ${String(error?.message || error).slice(0, 120)}`);
+      return false;
     }
-  }
-  // r23: uploads.parts — chunked-durable marker (1 = legacy single row, N =
-  // the upload persists as N upload_chunks rows). Same idempotent pattern.
-  try {
-    await runQuery(`ALTER TABLE uploads ADD COLUMN parts INTEGER DEFAULT 1`);
-    uploadPartsColumnOk = true;
-  } catch (error) {
-    if (/duplicate column/i.test(String(error?.message || error))) uploadPartsColumnOk = true;
-  }
-  // Task 404 — ACCOUNT PROTECTION: per-account addon auth mode. 0 = open
-  // (default — the legacy credential-free /stremio/<uuid>/… URL serves, the
-  // Task-211 authenticated form ALSO serves: byte-identical to every
-  // pre-404 deployment), 1 = protected (the credential-free doors refuse;
-  // only /stremio/<uuid>/<encryptedPassword>/… authenticates — the
-  // Stremio-compatible auth shape where the credential rides the URL).
-  // Server-authoritative by design: the flag NEVER enters config_data, so
-  // the segment sync store, the version snapshots and every /api/config
-  // payload stay free of it — protection cannot break sync.
-  try {
-    await runQuery(`ALTER TABLE users ADD COLUMN addon_protected INTEGER DEFAULT 0`);
-    addonProtectedColumnOk = true;
-  } catch (error) {
-    if (/duplicate column/i.test(String(error?.message || error))) addonProtectedColumnOk = true;
-  }
-  // Task 516 — STREAM BADGE GIST-TOKEN REMEMBER (owner: "Make sure users github gits
-  // tokens are safely store in the server with extremely less storage with hash. Make
-  // sure don't save it as a plain text. Do same like you store the passwords."):
-  // four nullable columns on the account row this account ALREADY has — a 49-byte
-  // salted+peppered digest (the exact account-password format), a 4-char display
-  // fingerprint, and the gist id + login bookkeeping. ~120 bytes per user, zero new
-  // tables. Same idempotent pattern as security_email above: fresh CREATE TABLEs get
-  // nothing extra (the columns are added here), "duplicate column" = a previous boot
-  // already migrated = success. gistColumnsOk gates the writes.
-  try {
-    await runQuery(`ALTER TABLE user_configs ADD COLUMN gist_token_hash BLOB`);
-    gistColumnsOk = true;
-  } catch (error) {
-    if (/duplicate column/i.test(String(error?.message || error))) gistColumnsOk = true;
-  }
-  // Task 558 — gist_token_enc: the REMEMBERED TOKEN ITSELF, AES-256-GCM ciphertext
-  // ('PHX1.' + base64url(iv||tag||ct) — the SAME codec the account config blob and the
-  // compact install-URL credential already ride). Nullable TEXT, ~90 bytes per account.
-  // Fresh tables get nothing extra; 'duplicate column' = a previous boot migrated = success.
-  try {
-    await runQuery(`ALTER TABLE user_configs ADD COLUMN gist_token_enc TEXT`);
-  } catch (error) {
-    if (!/duplicate column/i.test(String(error?.message || error))) console.warn(`[userStore] gist_token_enc column: ${String(error?.message || error).slice(0, 120)}`);
-  }
-  // Task 555 — the badge_pack column (same idempotent pattern as the gist columns above:
-  // fresh tables already carry it, 'duplicate column' = a previous boot migrated = success).
-  try {
-    await runQuery(`ALTER TABLE user_configs ADD COLUMN badge_pack BLOB`);
-  } catch (error) {
-    if (!/duplicate column/i.test(String(error?.message || error))) console.warn(`[userStore] badge_pack column: ${String(error?.message || error).slice(0, 120)}`);
-  }
+  };
+  const [emailOkA, emailOkB, partsOk, protOk, hashOk, encOk, packOk] = await Promise.all([
+    alterOutcome(`ALTER TABLE user_configs ADD COLUMN security_email TEXT`),
+    alterOutcome(`ALTER TABLE users ADD COLUMN security_email TEXT`),
+    alterOutcome(`ALTER TABLE uploads ADD COLUMN parts INTEGER DEFAULT 1`),
+    alterOutcome(`ALTER TABLE users ADD COLUMN addon_protected INTEGER DEFAULT 0`),
+    alterOutcome(`ALTER TABLE user_configs ADD COLUMN gist_token_hash BLOB`),
+    alterOutcome(`ALTER TABLE user_configs ADD COLUMN gist_token_enc TEXT`),
+    alterOutcome(`ALTER TABLE user_configs ADD COLUMN badge_pack BLOB`),
+  ]);
+  emailColumnsOk = emailOkA && emailOkB;
+  uploadPartsColumnOk = partsOk;
+  addonProtectedColumnOk = protOk;
+  gistColumnsOk = hashOk;
   if (gistColumnsOk) {
-    for (const col of ['gist_token_fp TEXT', 'gist_gist_id TEXT', 'gist_login TEXT']) {
-      try { await runQuery(`ALTER TABLE user_configs ADD COLUMN ${col}`); } catch (error) {
-        if (!/duplicate column/i.test(String(error?.message || error))) console.warn(`[userStore] gist column ${col.split(' ')[0]}: ${String(error?.message || error).slice(0, 120)}`);
-      }
-    }
+    await Promise.all([
+      alterOutcome(`ALTER TABLE user_configs ADD COLUMN gist_token_fp TEXT`),
+      alterOutcome(`ALTER TABLE user_configs ADD COLUMN gist_gist_id TEXT`),
+      alterOutcome(`ALTER TABLE user_configs ADD COLUMN gist_login TEXT`),
+    ]);
   }
 }
 
 // ── low-level helpers ───────────────────────────────────────────────────────
 async function runQuery(query, params = []) {
   return state.pool.query(query, params);
+}
+
+// Task 626: light keepalive for the config client. The userStore client had
+// NO warm probe (streamCacheStore.warm() covered only the stream-cache
+// client), so the rotted-socket class — the documented "27.8s → 52.7s →
+// 101.7s" /debug/userstore degradation — was first felt by a USER's login or
+// subtitle request. One SELECT 1 through the SAME pool query path feeds the
+// sqlPool slow-watchdog (recycle after 2 consecutive ≥5s queries) and keeps
+// the HTTP connection fresh between real traffic. Silent no-op when the
+// store is disabled or not connected; never throws.
+async function warmPing() {
+  try {
+    if (!enabled() || !state.connected || !state.pool) return false;
+    await state.pool.query('SELECT 1');
+    return true;
+  } catch {
+    return false;
+  }
 }
 async function getQuery(query, params = []) {
   const result = await state.pool.query(query, params);
@@ -2611,7 +2614,7 @@ module.exports = {
   pruneInactiveUsers, startPruneLoop, pruneIntervalSeconds, pruneMaxDays,
   // Task 404: addon auth mode (account protection)
   retireAddonProtection,
-  sidForUuid, isUuid, rehydrateIntoSyncStore, listAccountUuids,
+  sidForUuid, isUuid, rehydrateIntoSyncStore, listAccountUuids, warmPing,
   saveUpload, getUpload, cleanupOldUploads, uploadsDayBytes,
   // Task 232: install hints
   noteInstallHit, getInstallHints, HINT_MAIN,
