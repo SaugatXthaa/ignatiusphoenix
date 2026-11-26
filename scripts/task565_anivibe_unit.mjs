@@ -66,7 +66,10 @@ if (process.env.ANIVIBE_SKIP_LIVE) console.log('(live probes disabled via ANIVIB
   t('A27 SOURCE_TAGS anivibe row', cfg.includes("'anivibe':"), 'tags');
 
   const s408 = fs.readFileSync(`${ROOT}/scripts/task408_4k_sources_unit.mjs`, 'utf8');
-  t('A28 task408 re-pinned to 80 (Task 571 kdramain added; anivibe row kept)', s408.includes('length === 80') && s408.includes('anivibe in boot roster'), 'pin');
+  // Task 627 re-pin 80→82 (A/B-proven pre-existing on pristine HEAD: the pin
+  // failed identically BEFORE this session's edits — Task 595 movies4u,
+  // 596 vidbolt, 619 cinesrc all landed without re-aiming this A28 line).
+  t('A28 task408 re-pinned to 82 (Task 619 cinesrc was last; anivibe row kept)', s408.includes('length === 82') && s408.includes('anivibe in boot roster'), 'pin');
 
   // Zero-blast-radius law: shared helpers byte-identical (no behavioral
   // change for AniMoTVSlash / AnimeSuge / Megaplay).

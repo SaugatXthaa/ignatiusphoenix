@@ -1,31 +1,30 @@
 #!/usr/bin/env node
-// Task 395 — SINGLE-PRESS DECLINE + TWO SEPARATE FOOTER NOTICES (rework of
-// the Task-393 consent gate; supersedes the Task-393 pins).
-// User orders: "After they press I DO NOT CONSENT, do not show the
-// confirmation again, after they press directly show 404 landing page. Don't
-// add anything else below and above of i consent and i do not consent. Only
-// remove conformation after pressing i do not consent. Create its own notice
-// for privacy and policy and disclaimer. First show the privacy and policy
-// beside of that add disclaimer option at the bottom footer. … re-verify
-// mobile layout and continue with the P2/P3 hunt backlog."
+// Task 627 — CONSENT GATE REMOVAL (supersedes the Task-393/395 gate pins).
+// User order: "remove the legal disclaimer from showing when user refresh or
+// open configuration ui, and also remove I DONOT CONSENT option for legal
+// disclaimer, don't remove legal disclaimer from the bottom footer, only
+// remove from showing while login and opening the configuration ui page every
+// time. Do a clean proper code without mess up and remove unwanted codes and
+// files before that verify first if there is any references or connection to
+// others. Do not break others."
 //
 // Shipped:
-//   ① configure.js — the press-then-confirm arm step is GONE: ONE press of
-//     I DO NOT CONSENT swaps the whole app for the 404 landing page (no
-//     arming, no CONFIRM label, no warning strip); the button row carries
-//     NOTHING above or below it but the two buttons. I CONSENT still opens
-//     the dashboard; consent stays in-memory per page-load (every-load law).
-//   ② The footer's combined modal is SPLIT into TWO SEPARATE notices —
-//     Privacy Policy (PrivacyPolicyBody only) and Disclaimer
-//     (LegalDisclaimerBody only) — opened by TWO side-by-side footer links,
-//     Privacy Policy first, Disclaimer beside it.
-//   ③ status.html parity: openLegalModal(kind), both footer links, both
-//     modals.
-//   ④ LEGAL_CONSENT_KEY unchanged ("phoenix-legal-consent-v1") — still the
-//     one-line bump; per-load consent keeps the re-prompt inherent.
+//   ① configure.js — the EVERY-LOAD consent gate and its 404 landing page
+//     are GONE: no legalAgreed/legalDeclined state, no LEGAL_CONSENT_KEY,
+//     no I CONSENT / I DO NOT CONSENT buttons, no data-legal-key stamp.
+//     The dashboard renders directly on every load/refresh/login.
+//   ② The footer's TWO SEPARATE notices are KEPT verbatim — Privacy Policy
+//     and Disclaimer modals (LegalDisclaimerBody / PrivacyPolicyBody), both
+//     footer links, both closable. The legal text is unchanged.
+//   ③ configure.css — the gate-only styles are removed
+//     (.legal-gate-backdrop/-modal/-actions, .legal-decline-btn,
+//     .legal-notfound*); the shared body typography (.legal-gate-body,
+//     .legal-doc-*) and the footer styles remain.
+//   ④ The stale Task-392 device flag is still scrubbed at boot (old browsers
+//     keep no consent state; the scrub list stays explicit).
 // §1 static source pins (configure.js / css / html / status.html / server)
 // §2 real-server E2E: pages + bumped asset pins serve 200, the served
-//    configure.js bytes carry the single-press decline + split modals, the
+//    configure.js bytes carry NO gate and the kept footer notices, the
 //    manifest is untouched.
 // Run: node scripts/task393_consent_unit.mjs  (boots its own server on 7167)
 
@@ -50,73 +49,48 @@ const srv = fs.readFileSync(path.join(ROOT, 'src/index.js'), 'utf8');
 // ══ §1 static source pins ═══════════════════════════════════════════════════
 console.log('§1 static source pins (configure page)');
 
-// ① The gate — early return, full copy, I CONSENT / I DO NOT CONSENT,
-//    SINGLE-PRESS decline (Task 395).
+// ① The gate machinery is GONE — every identifier, render branch and button.
 {
-  const gateIdx = js.indexOf('if (!legalAgreed) {');
-  // Anchor on the check FOLLOWED by its sourcesError branch — a Task-388
-  // comment earlier in the file quotes the bare signature text.
+  t('gate early-return is GONE', !js.includes('if (!legalAgreed) {'));
+  t('legalAgreed state is GONE', !js.includes('legalAgreed'));
+  t('legalDeclined state is GONE', !js.includes('legalDeclined'));
+  t('LEGAL_CONSENT_KEY is GONE', !js.includes('LEGAL_CONSENT_KEY'));
+  t('I CONSENT button is GONE', !js.includes('"I CONSENT"'));
+  t('I DO NOT CONSENT button is GONE', !js.includes('"I DO NOT CONSENT"'));
+  t('data-legal-key stamp is GONE', !js.includes('data-legal-key'));
+  t('404 landing page is GONE', !js.includes('if (legalDeclined) {') && !js.includes('legal-notfound'));
+  t('decline 404 title swap is GONE', !js.includes('document.title = "404 Not Found"'));
+  t('the gate renders-above-loading comment is GONE', !js.includes('declined wins over !legalAgreed'));
+
+  // The loading gate is now the FIRST render barrier (registry load).
   const loadGateIdx = js.indexOf('if (!sourcesReady || !selectedSources) {\n    if (sourcesError) {');
-  t('gate early-return exists', gateIdx > 0, gateIdx);
-  t('gate renders ABOVE the loading gate (first thing a new visitor sees)', gateIdx > 0 && loadGateIdx > 0 && gateIdx < loadGateIdx, `gate@${gateIdx} load@${loadGateIdx}`);
-  t('gate title is LEGAL DISCLAIMER', js.includes('"LEGAL DISCLAIMER"'));
+  t('loading gate still exists', loadGateIdx > 0, loadGateIdx);
+
+  // Dead CSS is GONE — gate-only classes must not ship.
+  t('css: gate backdrop/modal/actions styles are GONE', !css.includes('.legal-gate-backdrop') && !css.includes('.legal-gate-modal') && !css.includes('.legal-gate-actions'));
+  t('css: decline button style is GONE', !css.includes('.legal-decline-btn'));
+  t('css: 404 landing styles are GONE', !css.includes('.legal-notfound'));
+  t('css: consent button style is GONE', !css.includes('.legal-consent-btn'));
+}
+
+// ② The legal TEXT is untouched and the footer notices are KEPT.
+{
+  t('LegalDisclaimerBody still defined', js.includes('function LegalDisclaimerBody()'));
   t('LEGAL_ADDON_NAME is PhoeniX', js.includes('const LEGAL_ADDON_NAME = "PhoeniX";'));
-  t('all four sections of the user copy present', ['How it works:', 'The developer of ', 'User Responsibility:', 'DMCA / Copyright Takedown:'].every((s) => js.includes(s)));
+  t('all four sections of the legal copy present', ['How it works:', 'The developer of ', 'User Responsibility:', 'DMCA / Copyright Takedown:'].every((s) => js.includes(s)));
   t('AS-IS warranty line present', js.includes('without warranty of any kind'));
   t('DMCA contact line present', js.includes('the hosting websites or file hosts rather than to this website'));
-
-  // Task 393: the consent buttons — NO checkbox anywhere in the gate.
-  t('the Task-392 checkbox is GONE', !/type: "checkbox", checked: legalTick/.test(js) && !js.includes('legal-agree-row'));
-  t('I CONSENT button exists', /"I CONSENT"/.test(js));
-  t('I DO NOT CONSENT button exists', /"I DO NOT CONSENT"/.test(js));
-  t('consent opens the dashboard (setLegalAgreed(true))', /onClick: \(\) => setLegalAgreed\(true\) \}, "I CONSENT"/.test(js));
-  t('consent is IN-MEMORY ONLY (useState(false), no LS read/write)', /const \[legalAgreed, setLegalAgreed\] = useState\(false\);/.test(js) && !js.includes('localStorage.getItem(LS.legal)') && !js.includes('localStorage.setItem(LS.legal'));
-
-  // Task 395: the decline is SINGLE-PRESS — the whole arm/confirm machinery
-  // is GONE (no state, no CONFIRM label, no warning strip, no armed class).
-  t('arm/confirm state is GONE', !js.includes('legalDeclineArm') && !js.includes('setLegalDeclineArm'));
-  t('CONFIRM — I DO NOT CONSENT label is GONE', !js.includes('CONFIRM — I DO NOT CONSENT'));
-  t('warning strip element is GONE (nothing above/below the buttons)', !js.includes('legal-decline-warn'));
-  t('decline is SINGLE-PRESS (one press → document.title + setLegalDeclined(true))', /onClick: \(\) => \{\s*try \{ document\.title = "404 Not Found"; \} catch \{ \/\* nothing \*\/ \}\s*setLegalDeclined\(true\);\s*\} \}, "I DO NOT CONSENT"/.test(js));
-  t('armed decline class is GONE from the gate buttons', !/legal-decline-btn armed/.test(js));
-  t('CONFIRM sets the 404 document title', js.includes('document.title = "404 Not Found"'));
-
-  // Task 393: the 404 landing page — ABOVE the gate check (a declined user
-  // has !legalAgreed too; the 404 must win), below all hooks.
-  const nfIdx = js.indexOf('if (legalDeclined) {');
-  t('404 landing page early-return exists', nfIdx > 0, nfIdx);
-  t('404 page renders ABOVE the gate (declined wins over !legalAgreed)', nfIdx > 0 && gateIdx > 0 && nfIdx < gateIdx, `nf@${nfIdx} gate@${gateIdx}`);
-  t('404 page is a real not-found landing', js.includes('"Page Not Found"') && js.includes("The page you are looking for doesn't exist or may have been moved."));
-  t('404 page carries no footer and no app chrome', (js.slice(nfIdx, js.indexOf('// ── Task 395 (rework of the Task-393 gate)')).match(/app-footer|Privacy Policy|sidebar|main-col/g) || []).length === 0);
-  t('gate modal carries the consent key stamp (data-legal-key)', /"data-legal-key": LEGAL_CONSENT_KEY/.test(js));
-
-  // Task 393: no ✕ and no backdrop-dismiss on the gate (cannot be bypassed).
-  t('gate has no ✕ and no backdrop-dismiss', (js.slice(gateIdx, js.indexOf('if (legalDeclined)')).match(/install-modal-close|onMouseDown/g) || []).length === 0);
-}
-
-// ② The consent key + the purged browser (zero legal state survives).
-{
-  t('LEGAL_CONSENT_KEY defined as phoenix-legal-consent-v1 (the one-line bump)', js.includes('const LEGAL_CONSENT_KEY = "phoenix-legal-consent-v1";'));
-  t('LS.legal key removed from the LS map', !js.includes('legal: "phoenix-legal-agreed"'));
-  const purgeBlock = js.slice(js.indexOf('localStorage.removeItem(LS.config);'), js.indexOf('} catch {}', js.indexOf('localStorage.removeItem(LS.config);')));
-  t('boot purge scrubs the obsolete Task-392 consent flag', purgeBlock.includes('localStorage.removeItem("phoenix-legal-agreed")'), purgeBlock.slice(-200));
-  t('no localStorage.clear() anywhere (the purge stays an explicit list)', !js.includes('localStorage.clear()'));
-}
-
-// ③ Bold letter highlights + TWO SEPARATE footer notices + TWO footer links.
-{
   t('lead no-hosting phrase is bold', js.includes('h("strong", null, "does NOT host, store, upload, encode, or distribute any media files")'));
   t('third-party-servers phrase is bold', js.includes('"directly from those third-party servers"'));
   t('solely responsible is bold', js.includes('"solely responsible"'));
   t('AS IS is bold', js.includes('h("strong", null, "\\u201CAS IS\\u201D")'));
+
   t('PrivacyPolicyBody exists (the plain-language notice)', js.includes('function PrivacyPolicyBody()'));
   t('privacy lead: does not hold your personal data', js.includes('" does not hold your personal data. "'));
   t('privacy notice names the honest truth (saved configuration under UUID+password)', js.includes('The only data that exists — your own saved configuration:'));
   t('privacy notice names the erase path (Danger Zone → Delete account)', js.includes('"Danger Zone → Delete account"'));
-  t('privacy one-sentence summary present', js.includes('"In one sentence: "'));
-  t('privacy cross-reference points at the footer Disclaimer notice (no longer "below")', js.includes('the Disclaimer notice in the footer has the full detail') && !js.includes('see the Legal Disclaimer below'));
+  t('privacy cross-reference points at the footer Disclaimer notice', js.includes('the Disclaimer notice in the footer has the full detail') && !js.includes('see the Legal Disclaimer below'));
 
-  // Task 395: the split — two separate noticeOpen modals, one body each.
   t('noticeOpen state exists (null | "privacy" | "disclaimer")', /const \[noticeOpen, setNoticeOpen\] = useState\(null\);/.test(js));
   const privacyIdx = js.indexOf('noticeOpen === "privacy" ? h("div", { className: "install-modal-backdrop"');
   const disclaimerIdx = js.indexOf('noticeOpen === "disclaimer" ? h("div", { className: "install-modal-backdrop"');
@@ -125,40 +99,33 @@ console.log('§1 static source pins (configure page)');
   t('privacy modal renders ONLY PrivacyPolicyBody (no disclaimer inside)', privacyIdx > 0 && (() => { const seg = js.slice(privacyIdx, privacyIdx + 1400); return seg.includes('h(PrivacyPolicyBody)') && !seg.includes('LegalDisclaimerBody'); })());
   t('disclaimer modal renders ONLY LegalDisclaimerBody', disclaimerIdx > 0 && (() => { const seg = js.slice(disclaimerIdx, disclaimerIdx + 1400); return seg.includes('h(LegalDisclaimerBody)') && !seg.includes('PrivacyPolicyBody'); })());
   t('both notice modals are closable (✕ + Close + backdrop-dismiss)', privacyIdx > 0 && disclaimerIdx > 0 && (js.slice(privacyIdx, privacyIdx + 1400).includes('install-modal-close')) && (js.slice(disclaimerIdx, disclaimerIdx + 1400).includes('install-modal-close')));
-  t('combined two-section modal is GONE (no divider inside the modals)', !js.includes('legal-doc-divider') && !js.includes('legal-doc-section-title'));
-  t('old privacyOpen state is GONE', !js.includes('privacyOpen') && !js.includes('setPrivacyOpen'));
 
   const footIdx = js.indexOf('h("footer", { className: "app-footer" }');
   t('app-footer exists', footIdx > 0, footIdx);
   t('footer sits AFTER the content div (bottom of .main-col)', footIdx > js.indexOf('className: "content"'), footIdx);
-  // Task 430 re-pin (owner: "only keep privacy and policy and disclaimer"): the
-  // one-line no-hosting notice is REMOVED — the footer is exactly the two links.
-  t('footer one-liner REMOVED (Task 430: no description text)', !js.includes('hosts no media files.') || !/app-footer-text/.test(js));
   t('footer carries NO app-footer-text span at all', !js.includes('app-footer-text'));
   t('footer link 1 is Privacy Policy (opens the privacy-only modal)', /onClick: \(\) => setNoticeOpen\("privacy"\), "aria-haspopup": "dialog" \}, "Privacy Policy"/.test(js));
   t('footer link 2 is Disclaimer BESIDE it (opens the disclaimer-only modal)', /onClick: \(\) => setNoticeOpen\("disclaimer"\), "aria-haspopup": "dialog" \}, "Disclaimer"/.test(js));
   t('Privacy Policy link comes FIRST, Disclaimer beside it', (() => { const seg = js.slice(footIdx, footIdx + 1200); const p = seg.indexOf('"Privacy Policy"'); const d = seg.indexOf('"Disclaimer"'); return p >= 0 && d > p; })());
   t('footer CSS ships', css.includes('.app-footer') && css.includes('.app-footer-link'));
+
+  // Shared body typography: both footer modals still ride .legal-gate-body.
+  t('footer modals still use the shared legal-gate-body class', (js.match(/className: "legal-gate-body"/g) || []).length >= 2);
+  t('css: shared body + notice-modal + doc styles still ship', css.includes('.legal-gate-body') && css.includes('.legal-notice-modal') && css.includes('.legal-doc-lead'));
 }
 
-// ④ CSS: new classes ship, dead ones are gone.
+// ③ The purged browser — zero legal state survives (the Task-392 scrub stays).
 {
-  t('arm/confirm CSS is GONE (warning strip + armed button)', !css.includes('.legal-decline-warn') && !css.includes('.legal-decline-btn.armed'));
-  t('decline button base style ships', css.includes('.legal-decline-btn'));
-  t('notice modal class ships (renamed legal-privacy-modal → legal-notice-modal)', css.includes('.legal-notice-modal') && !css.includes('.legal-privacy-modal'));
-  t('two-section modal CSS is GONE (divider + section title)', !css.includes('.legal-doc-divider') && !css.includes('.legal-doc-section-title'));
-  t('privacy lead style ships', css.includes('.legal-doc-lead'));
-  t('404 landing page CSS ships (opaque, topmost)', css.includes('.legal-notfound') && /z-index:\s*2000/.test(css));
-  t('Task-392 checkbox/declined CSS is GONE', !css.includes('.legal-agree-row') && !css.includes('.legal-declined'));
-  t('gate modal styles ship', css.includes('.legal-gate-modal'));
+  const purgeBlock = js.slice(js.indexOf('localStorage.removeItem(LS.config);'), js.indexOf('} catch {}', js.indexOf('localStorage.removeItem(LS.config);')));
+  t('boot purge scrubs the obsolete Task-392 consent flag', purgeBlock.includes('localStorage.removeItem("phoenix-legal-agreed")'), purgeBlock.slice(-200));
+  t('no localStorage.clear() anywhere (the purge stays an explicit list)', !js.includes('localStorage.clear()'));
 }
 
-// ⑤ Asset pins bumped (stale-cache class).
+// ④ Asset pins bumped (stale-cache class).
 {
-  // Task 523 re-aim, carried forward: the pins ride the CURRENT tags (css v=269 Task 522,
-  // js v=287 since Task 536 bumped the tag because configure.js's iframe busters moved to
-  // ?v=537) — the forward-only re-tag chain; the suite's intent is 'the html pins the
-  // FRESH tag' so caches bust; historical needles (v=268/282/284/285) go stale per re-tag.
+  // Task 523 re-aim, carried forward: the pins ride the CURRENT tags
+  // (css v=271 / js v=303 since Task 604) — the forward-only re-tag chain;
+  // the suite's intent is 'the html pins the FRESH tag' so caches bust.
   t('configure.html pins css v=271 (Task 537, forward-only)', html.includes('/public/configure.css?v=271'));
   t('configure.html pins js v=303 (forward-only re-tag chain; Task 604 bump)', html.includes('/public/configure.js?v=303'));
   t('no stale v=263/v=273/v=275 pins remain', !html.includes('configure.css?v=263') && !html.includes('configure.js?v=273') && !html.includes('configure.js?v=275'));
@@ -166,31 +133,28 @@ console.log('§1 static source pins (configure page)');
 
 console.log('§1b static source pins (status page parity)');
 
-// ⑥ status.html — split notices, two footer links, bold one-liner.
+// ⑤ status.html — split notices, two footer links, bold one-liner (KEPT).
 {
   t('status footer gains BOTH legal buttons (Privacy Policy + Disclaimer)', /const legalBtn = h\("button", \{ type: "button", class: "footer-legal-btn", text: "Privacy Policy" \}\);[\s\S]*?const disclaimerBtn = h\("button", \{ type: "button", class: "footer-legal-btn", text: "Disclaimer" \}\);/.test(statusHtml));
   t('status buttons wired to the two openers', statusHtml.includes('legalBtn.addEventListener("click", openPrivacyModal)') && statusHtml.includes('disclaimerBtn.addEventListener("click", openDisclaimerModal)'));
   t('status openLegalModal(kind) builds each notice modal', /function openLegalModal\(kind\) \{[\s\S]*?kind === "disclaimer" \? buildLegalDoc\(\) : buildPrivacyDoc\(\)/.test(statusHtml));
-  t('status embed mode still drops the footer (links cannot double-render in the dashboard iframe)', /if \(EMBED_MODE\) \{[\s\S]*?document\.body\.classList\.add\("embed-mode"\);[\s\S]*?\} else \{\s*\n\s*\/\/ Task 392/.test(statusHtml));
+  t('status embed mode still drops the footer (links cannot double-render in the dashboard iframe)', /if \(EMBED_MODE\) \{[\s\S]*?document\.body\.classList\.add\("embed-mode"\);/.test(statusHtml));
   t('status privacy doc mirrors the copy (same section headings)', ['What we never collect:', 'The only data that exists — your own saved configuration:', 'Danger Zone → Delete account', 'In one sentence: '].every((s) => statusHtml.includes(s)));
   t('status disclaimer mirrors the copy (same section headings + bold)', ['How it works:', 'User Responsibility:', 'DMCA / Copyright Takedown:', 'without warranty of any kind', 'b("does NOT host, store, upload, encode, or distribute any media files")'].every((s) => statusHtml.includes(s)));
   t('status cross-reference points at the footer Disclaimer notice', statusHtml.includes('the Disclaimer notice in the footer has the full detail') && !statusHtml.includes('see the Legal Disclaimer below'));
-  t('status combined two-section modal is GONE (no divider/section-title)', !statusHtml.includes('legal-doc-divider') && !statusHtml.includes('legal-doc-section-title'));
-  // Task 430 re-pin: the status page's no-hosting one-liner is REMOVED too —
-  // the footer keeps exactly the monitor line + the two legal links.
-  t('status footer one-liner REMOVED (Task 430: no description text)', !statusHtml.includes('footer-legal-text') && !statusHtml.includes('hosts no media files.'));
   t('status modals closable (Close + backdrop + Escape)', statusHtml.includes('backdrop.addEventListener("mousedown"') && statusHtml.includes('if (e.key === "Escape")'));
   t('status light theme handled (:root[data-theme="light"] backdrop)', statusHtml.includes(':root[data-theme="light"] .legal-backdrop'));
+  t('status page has NO consent gate either', !statusHtml.includes('I DO NOT CONSENT') && !statusHtml.includes('legalAgreed'));
 }
 
-// ⑦ Server version bump.
+// ⑥ Server version bump.
 {
   t('VERSION is a 1.9.x literal (shape pin, memory s66)', /const VERSION = '1\.9\.\d+';/.test(srv));
   t('a task record comment rides the version line', /const VERSION = '1\.9\.\d+';  \/\/ Task \d+/.test(srv));
 }
 
 // ══ §2 real-server E2E ══════════════════════════════════════════════════════
-console.log('§2 real-server E2E (pages + asset pins serve; served bytes carry the gate)');
+console.log('§2 real-server E2E (pages + asset pins serve; served bytes carry NO gate)');
 const PORT = 7167;
 const BASE = `http://127.0.0.1:${PORT}`;
 const DB_DIR = path.join(os.tmpdir(), `task393-db-${Date.now()}`);
@@ -224,22 +188,20 @@ try {
   const pageHtml = await page.text();
   // Task 354: the server rewrites both pins from the ASSET BYTES (sha1, 12
   // hex) at serve time — the hand-written ?v= literals are only the fallback.
-  // Assert the served pin is a 12-hex content buster that DIFFERS from the
-  // hand pin — proving the served HTML carries the fresh bytes' hash.
   const servedPin = pageHtml.match(/configure\.js\?v=([0-9a-f]{12})/)?.[1];
   t('served js pin is the Task-354 content buster (12-hex sha1, not the hand pin)', typeof servedPin === 'string' && servedPin.length === 12 && servedPin !== '274', pageHtml.match(/configure\.js\?v=[0-9a-f]*/)?.[0]);
   const jsRes = await fetch(`${BASE}/public/configure.js?v=275`);
   t('GET configure.js?v=275 → 200', jsRes.status === 200, jsRes.status);
   const servedJs = await jsRes.text();
-  t('served configure.js carries the gate early-return', servedJs.includes('if (!legalAgreed) {'));
-  t('served configure.js carries the 404 landing page', servedJs.includes('if (legalDeclined) {') && servedJs.includes('"Page Not Found"'));
-  t('served configure.js carries the consent buttons (single-press decline)', servedJs.includes('"I CONSENT"') && servedJs.includes('"I DO NOT CONSENT"') && !servedJs.includes('legalDeclineArm'));
-  t('served configure.js carries the split notices + footer links', servedJs.includes('function PrivacyPolicyBody()') && servedJs.includes('className: "app-footer"') && servedJs.includes('noticeOpen === "privacy" ? h("div", { className: "install-modal-backdrop"') && servedJs.includes('noticeOpen === "disclaimer" ? h("div", { className: "install-modal-backdrop"'));
+  t('served configure.js carries NO gate and no consent state', !servedJs.includes('if (!legalAgreed) {') && !servedJs.includes('legalAgreed') && !servedJs.includes('LEGAL_CONSENT_KEY'));
+  t('served configure.js carries NO consent buttons', !servedJs.includes('"I CONSENT"') && !servedJs.includes('"I DO NOT CONSENT"'));
+  t('served configure.js carries NO 404 landing', !servedJs.includes('legal-notfound') && !servedJs.includes('"Page Not Found"'));
+  t('served configure.js carries the split notices + footer links', servedJs.includes('function PrivacyPolicyBody()') && servedJs.includes('function LegalDisclaimerBody()') && servedJs.includes('className: "app-footer"') && servedJs.includes('noticeOpen === "privacy" ? h("div", { className: "install-modal-backdrop"') && servedJs.includes('noticeOpen === "disclaimer" ? h("div", { className: "install-modal-backdrop"'));
   t('served configure.js scrubs the stale consent flag', servedJs.slice(servedJs.indexOf('localStorage.removeItem(LS.config);'), servedJs.indexOf('} catch {}', servedJs.indexOf('localStorage.removeItem(LS.config);'))).includes('localStorage.removeItem("phoenix-legal-agreed")'));
   const cssRes = await fetch(`${BASE}/public/configure.css?v=271`);
   t('GET configure.css?v=271 → 200', cssRes.status === 200, cssRes.status);
   const servedCss = await cssRes.text();
-  t('served css carries the gate + 404 + footer + notice-modal styles', servedCss.includes('.legal-gate-backdrop') && servedCss.includes('.legal-notfound') && servedCss.includes('.app-footer') && servedCss.includes('.legal-notice-modal'));
+  t('served css carries NO gate styles and the kept footer/notice styles', !servedCss.includes('.legal-gate-backdrop') && !servedCss.includes('.legal-notfound') && !servedCss.includes('.legal-decline-btn') && servedCss.includes('.legal-gate-body') && servedCss.includes('.legal-notice-modal') && servedCss.includes('.app-footer'));
 
   // The status page serves and its bytes ship the split modals + links wiring.
   const st = await fetch(`${BASE}/status`);
@@ -247,7 +209,7 @@ try {
   const stHtml = await st.text();
   t('served status page carries the legal modals + both footer links', stHtml.includes('openLegalModal') && stHtml.includes('openDisclaimerModal') && stHtml.includes('footer-legal-btn') && stHtml.includes('buildPrivacyDoc') && stHtml.includes('buildLegalDoc'));
 
-  // The addon manifest is untouched (the gate is UI-only; no manifest drift).
+  // The addon manifest is untouched (the gate removal is UI-only; no manifest drift).
   const mf = await (await fetch(`${BASE}/manifest.json`)).json();
   t('manifest still PhoeniX (the legal copy names the addon correctly)', (mf.name || '').toLowerCase().includes('phoenix'), mf.name);
 } catch (e) {

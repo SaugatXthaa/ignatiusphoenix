@@ -111,16 +111,41 @@ function meguaUrl(anilistId, category, ep) {
 // Build-time validation gate — megua serves MEDIA playlists (no
 // #EXT-X-STREAM-INF): 200 + #EXTM3U + at least one #EXTINF segment entry.
 // Never ship a dead card; a 404 (unmapped id / gap episode) drops honestly.
+//
+// Task 627 transport retry (measured on the production egress 2026-11-26:
+// /debug/rawfetch to lib.meguanime.com answered ETIMEDOUT on 3/4 dials and
+// 200 on the others — the Task-626 TLS-storm class; the single-attempt gate
+// turned every storm window into a silent honest-0 for the whole source,
+// count=0 in ~5s while the SAME round from the sandbox engine returned both
+// cards). The ftext doctrine applies verbatim: HTTP-status answers are REAL
+// answers and stay final (a 404 unmapped id must not burn retries), while a
+// transport-dead dial (guardedText status 0 — ETIMEDOUT/TLS/socket classes)
+// gets ONE fast retry after a 400ms backoff. Two legs race in parallel, so
+// the worst case stays inside the source's 30s Promise.race.
 async function validatePlaylist(url) {
-  try {
-    const { status, text } = await guardedText(url, { headers: { 'User-Agent': UA, 'Accept': '*/*' } });
-    return status === 200
-      && text.includes('#EXTM3U')
-      && text.includes('#EXTINF')
-      && /\n[^#\s][^\r\n]*\r?\n?$|^[^#]/m.test(text.replace(/#EXTINF:[^\n]*\n/g, ''));
-  } catch {
-    return false;
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const { status, text } = await guardedText(url, { headers: { 'User-Agent': UA, 'Accept': '*/*' } });
+      // HTTP-status answers are real answers — never retried.
+      const ok = status === 200
+        && text.includes('#EXTM3U')
+        && text.includes('#EXTINF')
+        && /\n[^#\s][^\r\n]*\r?\n?$|^[^#]/m.test(text.replace(/#EXTINF:[^\n]*\n/g, ''));
+      if (status !== 0) return ok;
+      // status 0 = transport-dead (fetch failed / abort / TLS). One fast
+      // retry absorbs the storm window; a second transport loss drops
+      // honestly.
+      if (attempt === 1) {
+        console.log(`[anivibe] megua transport-dead (ETIMEDOUT class) — retrying in 400ms`);
+        await new Promise((r) => setTimeout(r, 400));
+        continue;
+      }
+      return false;
+    } catch {
+      return false; // EGRESS_-class policy throw — never retried
+    }
   }
+  return false;
 }
 
 // ── resolution core ──────────────────────────────────────────────────────

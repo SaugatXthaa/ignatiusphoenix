@@ -2559,29 +2559,12 @@
         .badges-embed-box { margin-left: -16px; margin-right: -16px; height: calc(100dvh - 80px); }
       } /* Task 537: same 980px tracking as the status box */
 
-      /* ── Task 392 (reworked Task 393): LEGAL DISCLAIMER (every-load consent
-         gate) + Privacy Policy footer + modal ── The gate is an OPAQUE
-         full-viewport layer that replaces the app tree entirely (the early
-         return means nothing renders behind it — the solid background is
-         belt-and-braces for the frame the browser paints before React
-         commits). The body typography (.legal-doc-*) is shared by the gate
-         modal and the footer's Privacy Policy modal so both read identically. */
-      .legal-gate-backdrop {
-        position: fixed;
-        inset: 0;
-        z-index: 2000;
-        display: grid;
-        place-items: center;
-        padding: var(--space-4);
-        background: var(--bg, #101114);
-        overflow-y: auto;
-      }
-
-      .legal-gate-modal {
-        width: min(100%, 620px);
-        margin: auto; /* center when the viewport is taller than the modal */
-      }
-
+      /* ── Task 392 (reworked Task 393; gate removed Task 627): Privacy
+         Policy + Disclaimer FOOTER NOTICES ── the every-load consent gate
+         and its 404 landing page are GONE (owner: the disclaimer must not
+         block the configuration UI any more). The body typography
+         (.legal-gate-body / .legal-doc-*) is shared by the footer's Privacy
+         Policy and Disclaimer modals so both read identically. */
       .legal-notice-modal {
         width: min(100%, 560px);
       }
@@ -2611,62 +2594,12 @@
       }
       .legal-doc-ul li { margin: 0; }
 
-      .legal-decline-btn {
-        color: var(--text);
-      }
-
-      /* ── Task 393: the 404 landing page (declined consent) ── A generic,
-         convincing not-found page: opaque, centered, no branding, no links,
-         no footer — the configuration UI simply is not there. Task 395: the
-         decline is SINGLE-PRESS (the arm/confirm warning strip is gone — the
-         button row carries nothing above or below it but the two buttons). */
-      .legal-notfound {
-        position: fixed;
-        inset: 0;
-        z-index: 2000;
-        display: grid;
-        place-items: center;
-        padding: var(--space-4);
-        background: var(--bg, #101114);
-        color: var(--text);
-        overflow-y: auto;
-      }
-      .legal-notfound-inner {
-        display: grid;
-        justify-items: center;
-        gap: 10px;
-        text-align: center;
-      }
-      .legal-notfound-code {
-        font-size: clamp(72px, 18vw, 128px);
-        font-weight: 800;
-        line-height: 1;
-        letter-spacing: 0.04em;
-        color: var(--text);
-        opacity: 0.92;
-      }
-      .legal-notfound-title {
-        margin: 0;
-        font-size: 1.15rem;
-        font-weight: 700;
-      }
-      .legal-notfound-sub {
-        margin: 0;
-        color: var(--muted);
-        font-size: 0.86rem;
-        line-height: 1.5;
-      }
+      /* ── Task 393: the 404 landing page CSS is GONE with the gate (Task
+         627: the consent gate + declined 404 page were removed together). */
 
       /* Task 395: the footer notices are TWO SEPARATE modals (privacy-only /
          disclaimer-only) — the combined two-section divider layout is gone. */
       .legal-doc-lead { color: var(--text); font-size: 0.9rem; }
-
-      .legal-gate-actions {
-        margin-top: var(--space-4);
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: var(--space-2);
-      }
 
       /* ── Task 392: the site footer (Task 395: Privacy Policy + Disclaimer
          links side by side at the bottom; Task 430: the no-hosting notice
@@ -2709,7 +2642,6 @@
 
       @media (max-width: 900px) {
         .app-footer { padding: 12px 16px; justify-content: flex-start; }
-        .legal-gate-actions { grid-template-columns: 1fr; }
       }
 
       /* ────────────── Task 576/578: lantern sidebar nav ──────────────

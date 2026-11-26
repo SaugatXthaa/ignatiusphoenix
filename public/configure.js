@@ -3768,26 +3768,20 @@ function rankProviders(all, q, opts = {}) {
 // consent then show 404 landing page. Don't open our configuration ui page …
 // Make sure every time ask this for all users … For privacy and policy show
 // them we don't hold your any of the data related notice … with bold letter
-// highlights." Task 395: "After they press I DO NOT CONSENT, do not show the
-// confirmation again, after they press directly show 404 landing page. Don't
-// add anything else below and above of i consent and i do not consent. …
-// Create its own notice for privacy and policy and disclaimer. First show the
-// privacy and policy beside of that add disclaimer option at the bottom
-// footer."
+// highlights." … Create its own notice for privacy and policy and disclaimer.
+// First show the privacy and policy beside of that add disclaimer option at
+// the bottom footer."
+// Task 627 (owner: "remove the legal disclaimer from showing when user
+// refresh or open configuration ui, and also remove I DONOT CONSENT option
+// for legal disclaimer, don't remove legal disclaimer from the bottom
+// footer"): the consent gate + its I DO NOT CONSENT option are GONE — the
+// legal copy renders ONLY through the footer's two notices now.
 // One body component per notice renders the EXACT legal copy in EVERY place
-// (the consent gate + the footer's Disclaimer modal share
-// LegalDisclaimerBody; the footer's Privacy Policy modal renders
-// PrivacyPolicyBody) so the surfaces can never drift. [Our Addon Name] →
-// PhoeniX (the addon's real name, manifest + sidebar brand).
+// (the footer's Disclaimer modal shares LegalDisclaimerBody; the footer's
+// Privacy Policy modal renders PrivacyPolicyBody) so the surfaces can never
+// drift. [Our Addon Name] → PhoeniX (the addon's real name, manifest +
+// sidebar brand).
 const LEGAL_ADDON_NAME = "PhoeniX";
-
-// Task 393: the CONSENT KEY — the ONE-LINE version stamp for the legal text.
-// Consent is per-page-load (the gate re-asks EVERY user on EVERY load /
-// refresh / reopen), so a re-prompt after editing the legal copy is inherent;
-// THIS constant is still the single line to bump (v1 → v2 …) whenever the
-// legal text changes — it rides the gate as data-legal-key (visible to tests
-// + audits) and keys any future persistence layer if one ever returns.
-const LEGAL_CONSENT_KEY = "phoenix-legal-consent-v1";
 
 function LegalDisclaimerBody() {
   const bullet = (text, key) => h("li", { key }, text);
@@ -5470,25 +5464,16 @@ function App() {
   // login always reads "All changes saved" and only a REAL settings edit
   // (which changes buildConfig() output) flips it to "Unsaved changes".
   const pendingBaselineRef = useRef(false);
-  // Task 395 (rework of the Task-393 gate): the EVERY-LOAD consent gate.
-  // User order: "After they press I DO NOT CONSENT, do not show the
-  // confirmation again, after they press directly show 404 landing page.
-  // Don't add anything else below and above of i consent and i do not
-  // consent. Only remove conformation after pressing i do not consent."
-  // → the gate re-asks EVERY user on EVERY page-load/refresh/reopen
-  // (legalAgreed is IN-MEMORY ONLY, useState(false): fresh visitors,
-  // returning UUID users, reloads and refreshes all re-ask; the browser
-  // keeps NO legal state — the stale Task-392 flag is scrubbed at boot).
-  // I DO NOT CONSENT is SINGLE-PRESS: one press swaps the whole app for the
-  // 404 landing page — no arming, no confirm step, no warning strip (the
-  // button row carries NOTHING above or below it but the two buttons).
-  // noticeOpen drives the footer's TWO SEPARATE notices ("Create its own
-  // notice for privacy and policy and disclaimer. First show the privacy
-  // and policy beside of that add disclaimer option at the bottom footer."):
-  // null | "privacy" | "disclaimer". LEGAL_CONSENT_KEY stamps the legal-text
-  // version on the gate (data-legal-key) — the one-line re-prompt bump.
-  const [legalAgreed, setLegalAgreed] = useState(false);
-  const [legalDeclined, setLegalDeclined] = useState(false);
+  // Task 627 (user order: "remove the legal disclaimer from showing when
+  // user refresh or open configuration ui, and also remove I DONOT CONSENT
+  // option for legal disclaimer, don't remove legal disclaimer from the
+  // bottom footer"): the EVERY-LOAD consent gate and its 404 landing page
+  // are REMOVED — the dashboard renders directly on every load/refresh and
+  // no consent state exists any more (the stale Task-392 flag is still
+  // scrubbed at boot). The legal text lives ONLY in the footer's TWO
+  // SEPARATE notices: noticeOpen (null | "privacy" | "disclaimer") opens the
+  // Privacy Policy / Disclaimer modals via LegalDisclaimerBody and
+  // PrivacyPolicyBody — reading is optional, nothing is gated on it.
   const [noticeOpen, setNoticeOpen] = useState(null);
   // ── Task 194: AIO-metadata-parity save/login flow (dialogs) ──
   // Same hook block as the account state ON PURPOSE (Task 193 lesson): every
@@ -10874,60 +10859,10 @@ function App() {
     font: "inherit",
   };
 
-  // ── Task 393: the 404 landing page (declined consent) ──
-  // User order: "If user press and confirm i do not consent then show 404
-  // landing page. Don't open our configuration ui page." A convincing,
-  // generic not-found landing — no branding, no links back, no footer: the
-  // configuration UI is simply not there. The ONLY exit is the browser's
-  // reload (which re-asks the disclaimer — exactly the ordered behavior).
-  // NOTE the order: this check sits ABOVE the gate check — a declined user
-  // has !legalAgreed too, and the 404 must win.
-  if (legalDeclined) {
-    return h("div", { className: "legal-notfound" },
-      h("div", { className: "legal-notfound-inner" },
-        h("div", { className: "legal-notfound-code", "aria-hidden": "true" }, "404"),
-        h("h1", { className: "legal-notfound-title" }, "Page Not Found"),
-        h("p", { className: "legal-notfound-sub" }, "The page you are looking for doesn't exist or may have been moved."),
-      ),
-    );
-  }
-
-  // ── Task 395 (rework of the Task-393 gate): the EVERY-LOAD consent gate
-  // (LEGAL DISCLAIMER) ── User order: "Instead of i agree use I CONSENT /
-  // I DO NOT CONSENT. If user press and confirm i do not consent then show
-  // 404 landing page. Don't open our configuration ui page. And if user
-  // reloads the page then again show the disclaimer and let them choose
-  // again … Make sure every time ask this for all users." + Task 395:
-  // "After they press I DO NOT CONSENT, do not show the confirmation again,
-  // after they press directly show 404 landing page. Don't add anything else
-  // below and above of i consent and i do not consent."
-  // Renders INSTEAD of the whole dashboard (this early return sits above the
-  // loading gate) until the user presses I CONSENT — on EVERY page-load, for
-  // EVERY user (fresh visitor or returning UUID: consent is in-memory only).
-  // Opaque backdrop (the app tree is not rendered behind it at all), no
-  // backdrop-dismiss and no ✕ — a consent gate cannot be bypassed.
-  // "I DO NOT CONSENT" is SINGLE-PRESS: one press swaps the entire app for
-  // the 404 landing page below — no arming, no confirm step, no warning
-  // strip; the actions row carries NOTHING above or below it but the two
-  // buttons. Above every other layer: install-modal-backdrop is z-index
-  // 1000, the gate sits at 2000 if any future overlay ever races it.
-  if (!legalAgreed) {
-    return h("div", { className: "legal-gate-backdrop", role: "dialog", "aria-modal": "true", "aria-labelledby": "legal-gate-title" },
-      h("section", { className: "install-modal legal-gate-modal", "aria-labelledby": "legal-gate-title", "data-legal-key": LEGAL_CONSENT_KEY },
-        h("div", { className: "install-modal-header" },
-          h("h2", { id: "legal-gate-title", className: "install-modal-title" }, "LEGAL DISCLAIMER"),
-        ),
-        h("div", { className: "legal-gate-body" }, h(LegalDisclaimerBody)),
-        h("div", { className: "legal-gate-actions" },
-          h("button", { className: "button primary legal-consent-btn", type: "button", autoFocus: true, onClick: () => setLegalAgreed(true) }, "I CONSENT"),
-          h("button", { className: "button legal-decline-btn", type: "button", onClick: () => {
-            try { document.title = "404 Not Found"; } catch { /* nothing */ }
-            setLegalDeclined(true);
-          } }, "I DO NOT CONSENT"),
-        ),
-      ),
-    );
-  }
+  // ── Task 627: the Task-393/395 consent gate + 404 landing page are GONE
+  // (owner: the disclaimer must not block the configuration UI any more —
+  // it lives in the footer's Privacy Policy / Disclaimer notices). The
+  // first thing an unauthenticated visitor sees is the loading gate below.
 
   // ── loading gate (sources registry) ──
   // Task 388 (P3 hunt): a TERMINAL registry failure is honest — the user gets

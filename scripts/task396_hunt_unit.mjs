@@ -64,7 +64,9 @@ console.log('§1 static source pins');
 {
   t('notice modals close on Escape (both branches)', (js.match(/onKeyDown: \(e\) => \{ if \(e\.key === "Escape"\) \{ e\.stopPropagation\(\); setNoticeOpen\(null\); \} \}/g) || []).length === 2);
   t('notice modals autoFocus their close button', (js.match(/"aria-label": "Close", autoFocus: true \}/g) || []).length === 2);
-  t('consent gate autoFocuses I CONSENT', /className: "button primary legal-consent-btn", type: "button", autoFocus: true, onClick: \(\) => setLegalAgreed\(true\)/.test(js));
+  // Task 627: the consent gate is GONE (owner: the disclaimer must not block
+  // the configuration UI; the legal text lives in the footer notices only).
+  t('consent gate is GONE (no consent autoFocus pin left behind)', !js.includes('legal-consent-btn') && !js.includes('setLegalAgreed'));
   t('copyResetInstallUrl consumes the async backup + watchdog', /res\.asyncOk\.then\(\(\) => \{ settled\.v = true; done\(\); \}, \(\) => \{ settled\.v = true; done\(\); \}\);\s*window\.setTimeout\(\(\) => \{ if \(!settled\.v\) done\(\); \}, 1200\);/.test(js.slice(js.indexOf('function copyResetInstallUrl'), js.indexOf('function copyResetInstallUrl') + 1600)));
   t('changeSnapshot carries the febbox credential', /febbox: String\(s\.febbox \|\| ""\)\.trim\(\),/.test(js));
   t('change feed logs FebBox add/update/remove', /if \(a\.febbox !== b\.febbox\) msgs\.push\(b\.febbox \? \(a\.febbox \? "FebBox cookie updated" : "FebBox cookie added"\) : "FebBox cookie removed"\);/.test(js));
