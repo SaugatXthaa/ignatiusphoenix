@@ -804,6 +804,7 @@ async function verifyUserGetConfigAndHash(userUUID, password) {
             'UPDATE user_configs SET password_hash = ?, updated_at = ? WHERE user_uuid = ? AND password_hash = ?',
             [v2, sqlPool.nowStr(), userUUID, storedHash]
           );
+          credCacheDel(userUUID); // Task 635c audit hygiene: the upgrade bumped the row's credential + updated_at — kill any remembered tuple NOW (the revalidate would catch it anyway; belt-and-braces)
           // The caller may persist this hash back (update route reuses it) — it
           // must be the EFFECTIVE (upgraded) hash, or the upsert would restore
           // the legacy value.

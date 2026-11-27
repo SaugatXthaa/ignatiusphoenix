@@ -364,11 +364,38 @@ function basketFor(source, isAnimeOnly, sweepN) {
 // Bounded basket probe — all titles in parallel (I/O-bound; the per-probe
 // timeout caps the wall). Never throws.
 async function probeBasket(source, basket, opts = {}) {
-  const tested = await Promise.all(basket.map((p) =>
-    probeSource(source, p, { ...opts, silent: true }).catch((e) => ({
-      id: p.raw, label: p.label, type: p.type || 'movie', success: false,
-      streamCount: 0, responseTimeMs: 0, error: String(e?.message || e).slice(0, MAX_ERROR_LEN),
-    }))));
+  // Task 635c — SEQUENTIAL BACKGROUND BASKETS (measured, not guessed: the
+  // 1.9.447 /health stall captures show 9.8s/5.3s/16.9s stalls with
+  // activeProbes=4→10 while a foreground /subtitles request was in flight
+  // (fgInFlight=1) and the fetch-boundary pause had fired a total of 1ms —
+  // probeBasket's Promise.all runs 5-8 titles PER SOURCE at once × 3 sweep
+  // workers = up to ~24 concurrent extraction chains, and most adapter
+  // traffic rides got-scraping (88 files, grep-counted) which never reaches
+  // the Fetcher pause boundary. THE FIX: background baskets walk their
+  // titles ONE AT A TIME (3 workers × 1 title = ≤3 chains — an ~8x churn
+  // cut), with a small gap between titles. Forced probes keep the parallel
+  // walk: they are rare, latency-sensitive (the Task 360 15s-cap contract),
+  // and their per-probe cap bounds the churn by itself.
+  if (opts.timeoutMs === FORCED_PROBE_TIMEOUT_MS) {
+    const tested = await Promise.all(basket.map((p) =>
+      probeSource(source, p, { ...opts, silent: true }).catch((e) => ({
+        id: p.raw, label: p.label, type: p.type || 'movie', success: false,
+        streamCount: 0, responseTimeMs: 0, error: String(e?.message || e).slice(0, MAX_ERROR_LEN),
+      }))));
+    return tested;
+  }
+  const tested = [];
+  for (let i = 0; i < basket.length; i++) {
+    const p = basket[i];
+    try {
+      tested.push(await probeSource(source, p, { ...opts, silent: true }));
+    } catch (e) {
+      tested.push({ id: p.raw, label: p.label, type: p.type || 'movie', success: false, streamCount: 0, responseTimeMs: 0, error: String(e?.message || e).slice(0, MAX_ERROR_LEN) });
+    }
+    // small air between titles keeps the loop's idle share up (the fetch
+    // boundaries inside each chain already pause during foreground traffic)
+    if (i < basket.length - 1) await new Promise((r) => setTimeout(r, 1500));
+  }
   return tested;
 }
 

@@ -91,5 +91,15 @@ const expectEgress = (p) => p.then(() => { throw new Error('expected EGRESS_PRIV
 }
 
 
+// ⑥ Task 635c source laws: background baskets walk titles SEQUENTIALLY,
+//    forced probes keep the parallel walk, and the title gap exists.
+{
+  const src = (await import('fs')).readFileSync(new URL('../src/utils/SourceMonitor.js', import.meta.url), 'utf8');
+  ok(/Task 635c — SEQUENTIAL BACKGROUND BASKETS/.test(src), '⑥ sequential-basket law comment present');
+  ok(/if \(opts\.timeoutMs === FORCED_PROBE_TIMEOUT_MS\) \{[\s\S]{0,400}Promise\.all/.test(src), '⑥ forced probes keep the parallel walk');
+  ok(/for \(let i = 0; i < basket\.length; i\+\+\) \{[\s\S]{0,600}setTimeout\(r, 1500\)/.test(src), '⑥ background titles walk one at a time with a 1.5s gap');
+  ok(/activeProbes\+\+[\s\S]{0,900}\} finally \{\s*activeProbes--;\s*\}/.test(src), '⑥ activeProbes counted around every probe chain (stall telemetry)');
+}
+
 console.log(`\ntask635_fg_pause_unit: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
