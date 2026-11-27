@@ -2714,7 +2714,7 @@ export class StreamResolver {
           seekGate.kick(r.url.href);
         }
       }
-      sourceTimings.push({ id: sid, status: 'ok', count: cards.length, durationMs: 0, queueMs: 0, cached: 'db' });
+      sourceTimings.push({ id: sid, status: 'ok', count: cards.length, delivered: cards.length, durationMs: 0, queueMs: 0, cached: 'db' });
       recordSourceOutcome(sid, type, 'ok', cards.length, 0);
       preResolvedCount++;
       preResolvedCards += cards.length;
@@ -2937,6 +2937,13 @@ export class StreamResolver {
         await playbackGate.quiet(BACKGROUND_PLAYBACK_MAX_WAIT_MS);
       }
       const queueTime = Date.now() - queueStart;
+      // Task 637-r2: DELIVERED vs SCRAPE count — the raw scrape count lied to
+      // the debug telemetry (measured on prod 1.9.455, GoT S1E1 + Frieren S1E1
+      // 15s rounds: "productive 1" while the card died in the extractor stage
+      // and the round shipped 0 streams — the user reads a false positive).
+      // count stays the scrape count (suite pins + history), delivered rides
+      // beside it: cards that actually reached urlResults after extraction.
+      let deliveredCount = 0;
 
       const start = Date.now();
       let status = 'ok';
@@ -2956,6 +2963,7 @@ export class StreamResolver {
           )
         );
         const flatResults = sourceUrlResults.flat();
+        deliveredCount = flatResults.length;
         urlResults.push(...flatResults);
         // Task 225: persist the extracted cards for the NEXT instance lifetime
         // (cross-restart warm rounds — hydrated sources skip scrape+extract).
@@ -2993,6 +3001,7 @@ export class StreamResolver {
           id: source.id,
           status,
           count: resultCount,
+          delivered: deliveredCount,
           durationMs: duration,
           queueMs: queueTime,
         });
