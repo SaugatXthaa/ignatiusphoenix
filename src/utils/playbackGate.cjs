@@ -149,4 +149,14 @@ function fgPausedMsBetween(t0, t1) {
   return sum;
 }
 
-module.exports = { begin, end, beginFg, endFg, quiet, pauseForFg, fgPausedMsBetween };
+/** Task 635b — counts only; lets /health prove the pause machinery actually
+ *  fires in production (a stall with pauses=0 means the churn never reached
+ *  a fetch boundary — the evidence points elsewhere). */
+function fgPauseStats() {
+  let totalMs = 0;
+  for (const ev of fgPauseEvents) totalMs += ev.ms;
+  const last = fgPauseEvents[fgPauseEvents.length - 1] || null;
+  return { events: fgPauseEvents.length, totalMs, lastMs: last ? last.ms : 0, lastAt: last ? new Date(last.at).toISOString() : null, inFlight: fgPressure, playback: pressure };
+}
+
+module.exports = { begin, end, beginFg, endFg, quiet, pauseForFg, fgPausedMsBetween, fgPauseStats };

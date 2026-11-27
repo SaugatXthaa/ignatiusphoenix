@@ -683,20 +683,29 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS, silent
     // settle; a chain rejection re-throws exactly like the old Promise.race
     // did, so the existing catch below keeps its error classes. Cost: one 1s
     // timer per active probe (≤4 incl forced) — noise.
-    const results = await new Promise((resolve, reject) => {
-      const tick = setInterval(() => {
-        const wall = Date.now() - t0;
-        const paused = Math.min(wall, playbackGate.fgPausedMsBetween(t0, Date.now()));
-        if (wall - paused >= timeoutMs) {
-          clearInterval(tick);
-          resolve({ __timeout: true });
-        }
-      }, 1000);
-      source.handleInternal(ctx, tested.type, parsedId).then(
-        (v) => { clearInterval(tick); resolve(v); },
-        (e) => { clearInterval(tick); reject(e); },
-      );
-    });
+    // Task 635b: the stall recorder reads activeProbes at the spike instant —
+    // a 15s stall with 3 probes in flight indicts the sweep's chains; a stall
+    // with 0 in flight indicts something else entirely (the evidence decides).
+    activeProbes++;
+    let results;
+    try {
+      results = await new Promise((resolve, reject) => {
+        const tick = setInterval(() => {
+          const wall = Date.now() - t0;
+          const paused = Math.min(wall, playbackGate.fgPausedMsBetween(t0, Date.now()));
+          if (wall - paused >= timeoutMs) {
+            clearInterval(tick);
+            resolve({ __timeout: true });
+          }
+        }, 1000);
+        source.handleInternal(ctx, tested.type, parsedId).then(
+          (v) => { clearInterval(tick); resolve(v); },
+          (e) => { clearInterval(tick); reject(e); },
+        );
+      });
+    } finally {
+      activeProbes--;
+    }
     const dt = Date.now() - t0;
     tested.responseTimeMs = dt;
     if (results?.__timeout) {
@@ -1175,6 +1184,25 @@ export async function restoreMonitorFromStore() {
 
 export function monitorStoreHealth() {
   return monitorStore.health();
+}
+
+// Task 635b — STALL TELEMETRY. The 1.9.445-class loop stalls (max10min 14-15s,
+// spikes ~985/14h) push every /subtitles first-open past the player's window;
+// the 1.9.446 fetch-boundary pause cut the wave but fresh-boot rounds still
+// measured 19-48s. Before touching anything else the stall's ACTUAL owner
+// must be measured (no guessing): activeProbes counts chains in flight, and
+// getSweepTelemetry() hands the /health spike recorder the sweep state at the
+// stall instant (sweepRunning = startedAt newer than finishedAt).
+let activeProbes = 0;
+export function getSweepTelemetry() {
+  const running = !!lastSweepStartedAt && (!lastSweepFinishedAt || String(lastSweepStartedAt) > String(lastSweepFinishedAt));
+  return {
+    sweepRunning: running,
+    sweepCount,
+    lastSweepStartedAt,
+    lastSweepFinishedAt,
+    activeProbes,
+  };
 }
 
 // Reference-compatible /api/status payload. Sources not yet probed this boot have
