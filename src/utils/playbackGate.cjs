@@ -42,6 +42,27 @@ let pressure = 0;
 let lastReleaseAt = 0;
 let fgPressure = 0;
 let lastFgReleaseAt = 0;
+// Task 635 — the sweep STALL root cause, measured on production 1.9.445
+// (2026-11-27 14:52-14:56Z): loopLag max10min 14.1s, spikes 985 over a 14h
+// uptime (~51 sweeps × ~19 spikes each — monitor-history sweepCount matches),
+// and the /subtitles first-open answering 14.0s/14.3s (wave shipped 63 tracks
+// at 4.5s, the rest eaten by the churn) while the SAME round on a quiet loop
+// lands 0.7s warm. The Task 632 gate only stops probe STARTS during foreground
+// traffic; an in-flight probe chain (82 sources × 5-8 titles × extraction
+// chains, 3 workers, ~20min per sweep, sweeps covering nearly all wall time)
+// keeps running its full course, so the user's picker query lands inside a
+// sweep ALWAYS and its answer stretches past the player's subtitle window —
+// ZERO PhoeniX rows on every fresh title, exactly the owner's repeated
+// "no any single subtitles" report. The cure is a cooperative pause the
+// probes honor at fine granularity: background (ctx.id==='monitor') fetches
+// hold at the fetch boundary while a foreground request is in flight, so the
+// event loop is free for the user's request. Two laws keep it honest:
+//   • the pause is BOUNDED (maxMs per call) so probes still progress during
+//     long user sessions;
+//   • the monitor's probe budget counts only UNPAUSED time (fgPausedMsBetween)
+//     — a paused probe can never be recorded as a false 'timeout' down.
+const fgPauseEvents = []; // { at, ms } — bounded ring for pausedMsBetween
+const FG_PAUSE_EVENTS_CAP = 240;
 
 /** Called when a /proxy or /range-proxy request starts serving. */
 function begin() {
@@ -88,4 +109,44 @@ async function quiet(maxMs = 60000, settleMs = 1500) {
   return false;
 }
 
-module.exports = { begin, end, beginFg, endFg, quiet };
+/**
+ * Task 635 — COOPERATIVE FOREGROUND PAUSE for in-flight background work.
+ * Resolves once no foreground request is in flight AND the surface has been
+ * quiet for `settleMs` (mirrors the Task 632 start-gate doctrine, applied
+ * MID-probe: a chain's next network step never starts into the user's
+ * window). Bounded by `maxMs` — returns the paused wall time so the caller
+ * can account for it. Never throws; the loop-tick sleeps keep the loop free
+ * for the foreground request's own callbacks.
+ */
+async function pauseForFg(maxMs = 25000, settleMs = 10000) {
+  const t0 = Date.now();
+  const deadline = t0 + maxMs;
+  while (Date.now() < deadline) {
+    const settledAt = Math.max(lastFgReleaseAt, lastReleaseAt);
+    if (fgPressure === 0 && Date.now() - settledAt >= settleMs) break;
+    await new Promise(r => setTimeout(r, 150));
+  }
+  const pausedMs = Math.min(maxMs, Date.now() - t0);
+  if (pausedMs > 0) {
+    fgPauseEvents.push({ at: t0, ms: pausedMs });
+    if (fgPauseEvents.length > FG_PAUSE_EVENTS_CAP) fgPauseEvents.shift();
+  }
+  return pausedMs;
+}
+
+/** Wall ms of foreground-induced pause recorded in [t0, t1]. Task 635 — the
+ *  monitor's probe budget subtracts this so a paused probe can never be
+ *  recorded as a false timeout down. */
+function fgPausedMsBetween(t0, t1) {
+  let sum = 0;
+  for (const ev of fgPauseEvents) {
+    if (ev.at < t1 && ev.at + ev.ms > t0) {
+      const from = Math.max(ev.at, t0);
+      const to = Math.min(ev.at + ev.ms, t1);
+      if (to > from) sum += to - from;
+    }
+  }
+  return sum;
+}
+
+module.exports = { begin, end, beginFg, endFg, quiet, pauseForFg, fgPausedMsBetween };

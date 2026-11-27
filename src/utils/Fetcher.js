@@ -7,6 +7,7 @@ import { Mutex, Semaphore, withTimeout } from 'async-mutex';
 import { CookieJar } from 'tough-cookie';
 import { BlockedError, HttpError, NotFoundError, TimeoutError, TooManyRequestsError, TooManyTimeoutsError } from '../error/index.js';
 import { isPrivateHost, isPublicHttpUrl, assertPublicDns } from './egress-guard.cjs';
+import playbackGate from './playbackGate.cjs';
 import { BlockedReason } from '../types.js';
 
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -105,6 +106,19 @@ export class Fetcher {
   }
 
   async queuedFetch(ctx, url, options = {}) {
+    // Task 635 — the sweep-stall cure: background monitor probes hold at the
+    // fetch boundary while a foreground request (stream / subtitles /
+    // subtitle-file / login) is in flight, so the event loop is free for the
+    // user's own work. The pause is bounded (25s cap, 10s settle — the Task
+    // 632 start-gate doctrine applied mid-probe) and the monitor's probe
+    // budget counts only unpaused time (playbackGate.fgPausedMsBetween), so
+    // a paused probe can never be recorded as a false timeout down. Only
+    // ctx.id==='monitor' (SourceMonitor's unique probe ctx — grep-proven the
+    // only construction) pauses; every foreground ctx (x-request-id, subs,
+    // sync ids) never waits here.
+    if (ctx && ctx.id === 'monitor') {
+      await playbackGate.pauseForFg(25_000, 10_000);
+    }
     const queueLimit = options.queueLimit ?? this.DEFAULT_QUEUE_LIMIT;
     const queueTimeout = options.queueTimeout ?? this.DEFAULT_QUEUE_TIMEOUT;
     let sem = this.semaphores.get(url.host);

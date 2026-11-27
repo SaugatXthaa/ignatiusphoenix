@@ -672,10 +672,31 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS, silent
       ip: '',
       config: { multi: 'on', en: 'on' },
     };
-    const results = await Promise.race([
-      source.handleInternal(ctx, tested.type, parsedId),
-      new Promise(resolve => setTimeout(() => resolve({ __timeout: true }), timeoutMs)),
-    ]);
+    // Task 635 — PAUSE-AWARE probe budget. The probe chain now cooperatively
+    // pauses at fetch boundaries while a foreground request is in flight
+    // (playbackGate.pauseForFg inside the Fetcher, ctx.id==='monitor' only).
+    // The old fixed setTimeout race would record every paused probe as a
+    // false 'timeout' down (a 10s user session adds up to tens of seconds of
+    // bounded pause per chain). The budget here counts ONLY UNPAUSED wall
+    // time: effective = wall - fgPausedMsBetween(t0, now), sampled on a 1s
+    // tick, bounded by the same timeoutMs. The interval is always cleared on
+    // settle; a chain rejection re-throws exactly like the old Promise.race
+    // did, so the existing catch below keeps its error classes. Cost: one 1s
+    // timer per active probe (≤4 incl forced) — noise.
+    const results = await new Promise((resolve, reject) => {
+      const tick = setInterval(() => {
+        const wall = Date.now() - t0;
+        const paused = Math.min(wall, playbackGate.fgPausedMsBetween(t0, Date.now()));
+        if (wall - paused >= timeoutMs) {
+          clearInterval(tick);
+          resolve({ __timeout: true });
+        }
+      }, 1000);
+      source.handleInternal(ctx, tested.type, parsedId).then(
+        (v) => { clearInterval(tick); resolve(v); },
+        (e) => { clearInterval(tick); reject(e); },
+      );
+    });
     const dt = Date.now() - t0;
     tested.responseTimeMs = dt;
     if (results?.__timeout) {
