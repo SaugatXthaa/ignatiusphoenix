@@ -101,5 +101,16 @@ const expectEgress = (p) => p.then(() => { throw new Error('expected EGRESS_PRIV
   ok(/activeProbes\+\+[\s\S]{0,900}\} finally \{\s*activeProbes--;\s*\}/.test(src), '⑥ activeProbes counted around every probe chain (stall telemetry)');
 }
 
+// ⑦ Task 635e source laws: the verify probe carries the 64KB Range header
+//    (inline wave verify AND the background drain ride the same runOne), and
+//    the 416 empty-range stub class exists.
+{
+  const src = (await import('fs')).readFileSync(new URL('../src/utils/subtitleProviders.js', import.meta.url), 'utf8');
+  ok(/Task 635e — RANGE PROBE \(64KB\)/.test(src), '⑦ range-probe law comment present');
+  ok(/Range: 'bytes=0-65535'/.test(src), '⑦ probe carries Range bytes=0-65535');
+  ok(/headers: probeHeaders \}/.test(src), '⑦ both fetches (probe + retry) share probeHeaders');
+  ok(/empty range 416/.test(src), '⑦ 416 empty-range stub verdict exists');
+}
+
 console.log(`\ntask635_fg_pause_unit: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

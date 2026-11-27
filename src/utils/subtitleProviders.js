@@ -1632,9 +1632,21 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
       let probeUrl;
       try { probeUrl = new URL(c.ref.u); } catch { verdicts.set(c, { keep: true }); return; }
       if (!isPublicHttpUrl(probeUrl)) { verdicts.set(c, { keep: true }); return; }
+      // Task 635e — RANGE PROBE (64KB). The probe only ever reads the head 16KB
+      // + mid 16KB samples (decodeSubtitleText slices below), but the fetch
+      // downloaded the FULL file — for a 300-candidate background drain that
+      // was tens of MB per pass flowing through the loop (concat + decode +
+      // alloc), and the drain of round N overlapped round N+1: the 1.9.448
+      // phase telemetry measured 10-23s engine walls with activeProbes=0-1
+      // and only the round's own routes in flight — the drain WAS the churn.
+      // bytes=0-65535 cuts the per-probe bytes ~20-50x on every server that
+      // honors Range; servers that answer 200+full body are no worse than
+      // before. 416 (Range Not Satisfiable) on a 0-start range = the file
+      // declares itself empty → honest stub drop, same class as <512B.
+      const probeHeaders = { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...(headersFor ? (headersFor(c) || {}) : {}), ...headers, Range: 'bytes=0-65535' };
       let r = await fetcher.fetchWithTimeout(ctx, probeUrl, {
         timeout: probeTimeoutMs,
-        headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...(headersFor ? (headersFor(c) || {}) : {}), ...headers },
+        headers: probeHeaders,
       });
       // Task 315 prod finding: probing a 100+-row bucket at concurrency 10
       // trips the provider's own throttle on SOME files (natsuki 403s a few
@@ -1650,14 +1662,17 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
       // the background drain re-probes it exactly as before.
       if ([403, 429, 500, 502, 503, 504].includes(r.status) && Date.now() - t0 < budgetMs) {
         await new Promise((res) => setTimeout(res, 700));
-        try { r = await fetcher.fetchWithTimeout(ctx, probeUrl, { timeout: probeTimeoutMs, headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...(headersFor ? (headersFor(c) || {}) : {}), ...headers } }); } catch { /* retry flake → fall through with the first status */ }
+        try { r = await fetcher.fetchWithTimeout(ctx, probeUrl, { timeout: probeTimeoutMs, headers: probeHeaders }); } catch { /* retry flake → fall through with the first status */ }
       }
       if (r.status !== 200 && r.status !== 206) {
         // 404/410 = definitive file-gone evidence (unlike throttles) — the
         // track can never materialize, so shipping it only renders a dead
         // picker row (Task 315 fix7: prod measured a 404 file shipping as a
         // claimed track and dying at every materialization).
+        // Task 635e: 416 on a bytes=0- range = the file declares itself
+        // empty — the honest stub class (same as the <512B check below).
         if (r.status === 404 || r.status === 410) { verdicts.set(c, { keep: false, why: 'file gone ' + r.status }); return; }
+        if (r.status === 416) { verdicts.set(c, { keep: false, why: 'empty range 416' }); return; }
         verdicts.set(c, [403, 429, 500, 502, 503, 504].includes(r.status) ? { keep: true, throttled: true, why: 'probe http ' + r.status } : { keep: true, why: 'probe http ' + r.status });
         return;
       }
