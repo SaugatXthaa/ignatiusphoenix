@@ -2328,6 +2328,20 @@ export class StreamResolver {
     let minTtlMs = Infinity;
     let resolvePartial = false;
 
+    // Task 637-r2: the budget const lives at the TOP of the function now —
+    // the pre-race ladder below (TT→TMDB convert, sweep queue, hydration)
+    // is budget-aware and reads it. Same Task 98/56 expression; nothing
+    // between the old position and here consumed it (TDZ-verified).
+    const CLIENT_BUDGET_MS = (() => {
+      // Task 98: a configured install can set the load timeout (5-45s); it
+      // OVERRIDES the env default (which governs legacy installs). The 5s
+      // floor guards the wave-0 delivery contract — below that even warm
+      // resolves would miss wave 0 entirely.
+      const configSec = ctx.addonConfig?.maxTimeoutSec;
+      if (configSec != null) return Math.max(5000, Math.min(45_000, Math.round(configSec * 1000)));
+      return Math.max(5000, parseInt(process.env.STREAM_CLIENT_BUDGET_MS, 10) || 40000);
+    })();
+
     // Task 266: fire the OFFICIAL provider subtitle search IN PARALLEL with
     // the source resolves — the same universal-layer contract the retired
     // granite+natsuki stack had (zero added latency, in-module caches), now
@@ -2345,10 +2359,16 @@ export class StreamResolver {
         // short-budget round before any source ran. Bounded (fail-open — the
         // same honest imdb-id degrade the catch below provides); the
         // underlying call keeps running and fills its 24h cache for the next
-        // round.
+        // round. Task 637-r2: the cap is ALSO budget-aware — a fixed 3s cap
+        // is 60% of a 5s budget; the ladder below (queue + hydration) and the
+        // hard-ship line (anchored to resolveT0) share the same window, so
+        // every pre-race step now scales with the user's OWN budget (25%
+        // share, 300ms floor).
+        const convertRemainingMs = Math.max(0, CLIENT_BUDGET_MS - (Date.now() - resolveT0));
+        const convertCapMs = Math.max(300, Math.min(STREAM_TMDB_CONVERT_CAP_MS, Math.floor(convertRemainingMs * 0.25)));
         const converted = await Promise.race([
           getTmdbIdFromImdbId(this.fetcher, ctx, { id: subsImdbId, season: id.season, episode: id.episode }),
-          new Promise((resolve) => { const t = setTimeout(() => resolve(null), STREAM_TMDB_CONVERT_CAP_MS); if (typeof t.unref === 'function') t.unref(); }),
+          new Promise((resolve) => { const t = setTimeout(() => resolve(null), convertCapMs); if (typeof t.unref === 'function') t.unref(); }),
         ]);
         if (converted && converted.id) subsTmdbId = converted.id;
       } catch { /* no TMDB mapping — providers degrade to imdb-id search */ }
@@ -2655,9 +2675,20 @@ export class StreamResolver {
       // sources pre-resolved → the race settles or the scaled early-ship gate
       // fires), and every stage stays inside the Task-439 anchored budget.
       const HYDRATE_WAIT_MS = Math.max(500, parseInt(process.env.STREAM_RESOLVE_HYDRATE_WAIT_MS, 10) || 4500);
+      // Task 637-r2: the hydration wait is BUDGET-AWARE — a fixed 4.5s cap
+      // shared the hard-ship line (anchored to resolveT0) with the convert
+      // + queue steps, and on a slow Turso window a 5-10s-budget round could
+      // spend its WHOLE window in the pre-race ladder and ship 0 streams
+      // with 0 timings (measured on prod 1.9.454: T=5 wall 11.2s vs the 5s
+      // budget, T=10 0 timings). The wait now scales with the user's OWN
+      // remaining budget (40% share, 400ms floor) — warm bundles still land
+      // first (the high-value pre-step keeps the biggest share), but the
+      // race below always gets real window and the wall honors the budget.
+      const hydrateRemainingMs = Math.max(0, CLIENT_BUDGET_MS - (Date.now() - resolveT0));
+      const hydrateWaitMs = Math.max(400, Math.min(HYDRATE_WAIT_MS, Math.floor(hydrateRemainingMs * 0.4)));
       const bundle = await Promise.race([
         hydrationP,
-        new Promise(resolve => setTimeout(() => resolve(null), HYDRATE_WAIT_MS)),
+        new Promise(resolve => setTimeout(() => resolve(null), hydrateWaitMs)),
       ]);
       if (bundle && bundle.size) {
         for (const s of sortedSources) {
@@ -2728,15 +2759,8 @@ export class StreamResolver {
     // acquisition block above now consumes it for the queue bound. Same
     // expression, same scope, zero behavior change (it was pure ctx/env math;
     // nothing between the old and new positions read it).
-    const CLIENT_BUDGET_MS = (() => {
-      // Task 98: a configured install can set the load timeout (5-45s); it
-      // OVERRIDES the env default (which governs legacy installs). The 5s
-      // floor guards the wave-0 delivery contract — below that even warm
-      // resolves would miss wave 0 entirely.
-      const configSec = ctx.addonConfig?.maxTimeoutSec;
-      if (configSec != null) return Math.max(5000, Math.min(45_000, Math.round(configSec * 1000)));
-      return Math.max(5000, parseInt(process.env.STREAM_CLIENT_BUDGET_MS, 10) || 40000);
-    })();
+    // Task 637-r2: the const lives at the very TOP of _resolveInternal now
+    // (the TT→TMDB convert bound above the acquisition reads it too).
     let sweepSlotOpen = false;
     let sweepChecker = null;
     let sweepDashLease = null;   // Task 637: set only when running as a shared dash
@@ -3802,12 +3826,20 @@ export class StreamResolver {
     const seen = new Set();
     // Task 256r2: one guaranteed verdict window per round (see consult below).
     let gateSyncWaitDone = false;
+    // Task 637-r2: BUILD-SIDE DROP TELEMETRY — the 0-streams-with-cards corner
+    // (measured twice on prod: timings carry settled sources with counts while
+    // totalStreams ships 0) can only mean cards died inside this loop's
+    // per-card catch or the filter stages above. Production stdout is not
+    // fetchable, so the drop reasons ride the resolver's per-resolve
+    // telemetry and /debug/stream echoes them — the next repro names the
+    // exact stage instead of a silent zero.
+    const buildStats = { urlResultsIn: urlResults.length, errored: 0, dropped: 0, streamsOut: 0, dropReasons: {} };
     for (const urlResult of urlResults) {
     // r19 audit fix: per-card try/catch around the ENTIRE card-build body —
     // a single malformed card (bad meta shape, weird URL object) used to
     // throw past the loop and convert 40s of resolve work into an empty
     // response. The card is skipped with a logged reason; the round ships.
-    try { if (urlResult.error) continue;
+    try { if (urlResult.error) { buildStats.errored++; continue; }
 
       // Filter out HubCloud CDN redirect URLs (pixel/gpdl/gpdl2.hubcloud.*).
       // These return HTML redirect pages (text/html) that redirect to dead
@@ -4398,9 +4430,16 @@ export class StreamResolver {
     // r19: closes the per-card try — a throw inside the body drops THIS card
     // and moves to the next urlResult instead of killing the whole resolve.
     } catch (cardErr) {
-      this.logger.warn(`card build failed for ${urlResult?.url?.hostname || urlResult?.url?.href?.slice(0, 60) || 'a card'} (${cardErr?.message || cardErr}) — card dropped`);
+      // Task 637-r2: the drop reason rides the telemetry, not just stdout.
+      const reason = String(cardErr?.message || cardErr || 'unknown').slice(0, 120);
+      buildStats.dropped++;
+      buildStats.dropReasons[reason] = (buildStats.dropReasons[reason] || 0) + 1;
+      this.logger.warn(`card build failed for ${urlResult?.url?.hostname || urlResult?.url?.href?.slice(0, 60) || 'a card'} (${reason}) — card dropped`);
     }
     }
+
+    buildStats.streamsOut = streams.length;
+    this._lastBuildStats = buildStats;
 
     this.logger.info(`Returning ${streams.length} streams`);
 
@@ -4416,7 +4455,7 @@ export class StreamResolver {
     // buffer flushes NOW (timer cleared first), so nothing depends on a
     // later tick and a spin-down can't drop the tail writes.
     try { flushDbWrites(); } catch { /* store is fail-open */ }
-    return { streams, minTtlMs, partial: resolvePartial, sourceTimings };
+    return { streams, minTtlMs, partial: resolvePartial, sourceTimings, buildStats };
   }
 
   buildUrl(urlResult) {
