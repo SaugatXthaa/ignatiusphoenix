@@ -16,7 +16,22 @@ export class VidFast extends Source {
     super();
     this.id = 'vidfast';
     this.label = 'VidFast';
-    this.contentTypes = ['movie', 'series'];
+    // Task 637-r4 (owner: "fix it properly to return playable streams from
+    // all sources"): MOVIE-ONLY — production-measured on 1.9.455/1.9.456
+    // (GoT S1E1 + Frieren S1E1, R1+R2 each): for series/anime this source
+    // shipped a bare vidfast.vc/tv/... EMBED card with NO meta.vidking (the
+    // series vidking lane is disabled — the speedracelight API returns wrong
+    // content for series, e.g. "Supergirl" for Jujutsu Kaisen requests, and
+    // the encrypted opaque stream URLs give nothing to validate against),
+    // so the extractor resolved it to EMPTY on every round: scrape=1,
+    // delivered=0, zero series streams EVER — a wasted slot per series round
+    // plus a false "productive" row in the debug timings. The Task-91
+    // contentTypes law exists for exactly this shape ("movie-only sources
+    // can never deliver on series — production-measured"). Series vidfast
+    // would need a server-side vidfast.vc SPA extraction or a validated
+    // vidking-tv lane — either is its own measured task; until then the
+    // honest declaration keeps the slot free for productive sources.
+    this.contentTypes = ['movie'];
     this.countryCodes = [CountryCode.multi];
     this.baseUrl = 'https://vidfast.vc';
     this.fetcher = fetcher;
