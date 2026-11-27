@@ -43,6 +43,7 @@ import { createRequire } from 'module';
 // egress policy on the TMDB anime-detection rung.
 import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
 import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const require_ = createRequire(import.meta.url);
 let _provider = null;
@@ -124,7 +125,7 @@ export class Nekowatch extends Source {
           title: name,
           year,
         }),
-        new Promise((r) => setTimeout(() => r(null), 30000)),
+        new Promise((r) => setTimeout(() => r(null), adapterGuardMs(ctx, 30000))),
       ]);
     } catch (e) {
       console.error(`[nekowatch] getStreams error: ${e?.message || e}`);

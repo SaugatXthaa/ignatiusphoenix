@@ -25,6 +25,7 @@ import { buildStreamResults, withRetryOnEmpty } from './nuvioHelpers.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'castle.cjs');
@@ -77,7 +78,7 @@ export class Castle extends Source {
           () => mod.getStreams(descriptor, isTv ? 'tv' : 'movie', tmdbId.season || null, tmdbId.episode || null),
           { maxTotalMs: 26000, tag: 'castle' },
         ),
-        new Promise(r => setTimeout(() => r(null), 27000)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 27000))),
       ]);
     } catch (e) {
       console.error(`[castle] getStreams error: ${e?.message || e}`);

@@ -32,6 +32,7 @@ import { buildStreamResults, withRetryOnEmpty } from './nuvioHelpers.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'anisnatch.cjs');
@@ -130,7 +131,7 @@ export class AniSnatch extends Source {
           () => mod.getStreams(descriptor, isTv ? 'tv' : 'movie', tmdbId.season || null, tmdbId.episode || null),
           { maxTotalMs: 29000, tag: 'anisnatch' },
         ),
-        new Promise(r => setTimeout(() => r(null), 31000)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 31000))),
       ]);
     } catch (e) {
       console.error(`[anisnatch] getStreams error: ${e?.message || e}`);

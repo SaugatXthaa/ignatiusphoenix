@@ -45,6 +45,7 @@ import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
 import { encodeDl } from '../utils/playtimeResolve.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'moviesdrive_v2.cjs');
@@ -134,7 +135,7 @@ export class MoviesDriveV2 extends Source {
     // real slice: 34s + ~1-2s TMDB pre-phase stays ≤35s resolver cap, and the
     // pool-continuation cache harvests chains that kept resolving in
     // background instead of restarting them.
-    const RACE_MS = 34000;
+    const RACE_MS = adapterGuardMs(ctx, 34000);
     const TOPUP_MAX = 2;          // bounded extra sweeps
     const TOPUP_BELOW = 4;        // full quality ladder (2160/1080/720/480) —
                                   // a partial sweep gets topped up; the extra

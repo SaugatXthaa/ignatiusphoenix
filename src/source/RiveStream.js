@@ -27,6 +27,7 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'rivestream.cjs');
@@ -122,7 +123,7 @@ export class RiveStream extends Source {
         // it mid-flight → zero cards on the merged path); 32s stays under the
         // resolver's 35s per-source cap / 40s client budget.
         mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null),
-        new Promise(r => setTimeout(() => r(null), 34500)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 34500))),
       ]);
     } catch (e) {
       console.error(`[rivestream] error: ${e?.message || e}`);

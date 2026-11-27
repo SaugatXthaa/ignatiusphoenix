@@ -32,6 +32,7 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults, parseHeight, parseSize, withRetryOnEmpty } from './nuvioHelpers.js';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require_ = createRequire(import.meta.url);
@@ -85,7 +86,7 @@ export class ToonWorld4All extends Source {
           () => mod.getStreams(tmdbId.id, mediaType, tmdbId.season, tmdbId.episode),
           { maxTotalMs: 34000, tag: 'toonworld4all' },
         ),
-        new Promise(r => setTimeout(() => r(null), 34500)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 34500))),
       ]);
     } catch (e) {
       console.error(`[toonworld4all] getStreams error: ${e?.message || e}`);

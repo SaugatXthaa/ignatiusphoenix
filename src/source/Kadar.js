@@ -30,6 +30,7 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { createRequire } from 'module';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const require_ = createRequire(import.meta.url);
 
@@ -119,7 +120,7 @@ export class Kadar extends Source {
     try {
       lanes = await Promise.race([
         provider.getStreams(String(anilist.id), ep),
-        new Promise((r) => setTimeout(() => r(null), HANDLE_GUARD_MS)),
+        new Promise((r) => setTimeout(() => r(null), adapterGuardMs(ctx, HANDLE_GUARD_MS))),
       ]);
     } catch (e) {
       console.error(`[kadar] resolve error: ${e?.message || e}`);

@@ -28,6 +28,7 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { filterDeadStreams, withRetryOnEmpty } from './nuvioHelpers.js';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require_ = createRequire(import.meta.url);
@@ -114,7 +115,7 @@ export class BollyFlix extends Source {
         // on first open (isolated runs land 5 cards in 3-7s). 32s still sits
         // under the resolver's 35s per-source cap / 40s client budget.
         withRetryOnEmpty(() => mod.getStreams(tmdbId.id, mediaType, tmdbId.season, tmdbId.episode), { maxTotalMs: 34000, tag: 'bollyflix' }),
-        new Promise(r => setTimeout(() => r(null), 34500)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 34500))),
       ]);
     } catch (e) {
       console.error(`[bollyflix] getStreams error: ${e?.message || e}`);

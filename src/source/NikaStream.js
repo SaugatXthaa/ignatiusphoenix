@@ -35,6 +35,7 @@ import { buildStreamResults } from './nuvioHelpers.js';
 // policy explicit and refuses DNS-rebinding-class answers; a refusal lands in
 // the existing catch → miss cache, the rung's existing failure path).
 import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'nikastream.cjs');
@@ -134,7 +135,7 @@ export class NikaStream extends Source {
           title: name,
           anilistId,
         }),
-        new Promise(r => setTimeout(() => r(null), 40000)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 40000))),
       ]);
     } catch (e) {
       console.error(`[nikastream] getStreams error: ${e?.message || e}`);

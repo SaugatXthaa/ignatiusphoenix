@@ -47,6 +47,7 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'vegamovies.cjs');
@@ -133,7 +134,7 @@ export class VegaMoviesNew extends Source {
     try {
       streams = await Promise.race([
         mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null),
-        new Promise(r => setTimeout(() => r(null), 30000)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 30000))),
       ]);
     } catch (e) {
       console.error(`[vegamovies2] error: ${e?.message || e}`);

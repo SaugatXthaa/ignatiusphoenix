@@ -38,6 +38,7 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { createRequire } from 'module';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const require_ = createRequire(import.meta.url);
 let _provider = null;
@@ -96,7 +97,7 @@ export class Gotaku extends Source {
           title: name,
           year,
         }),
-        new Promise((r) => setTimeout(() => r(null), 25000)),
+        new Promise((r) => setTimeout(() => r(null), adapterGuardMs(ctx, 25000))),
       ]);
     } catch (e) {
       console.error(`[gotaku] getStreams error: ${e?.message || e}`);

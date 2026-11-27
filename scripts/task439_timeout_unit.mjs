@@ -19,7 +19,7 @@
 // Plus the config-UI boot: modulepreload hints so the 730KB bundle and its
 // react graph fetch in parallel instead of 3-4 serial discovery round trips.
 
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync as fs_readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,7 +29,7 @@ const indexSrc = readFileSync(join(root, 'src/index.js'), 'utf8');
 const htmlSrc = readFileSync(join(root, 'public/configure.html'), 'utf8');
 
 let passed = 0, failed = 0;
-const ok = (name, cond) => {
+const ok = (name, cond, detail) => {
   if (cond) { passed++; console.log(`  PASS ${name}`); }
   else { failed++; console.error(`  FAIL ${name}`); }
 };
@@ -86,8 +86,52 @@ ok('sweepBindReleaseTo returns the wrapped checker (unbindable)',
   resolverSrc.includes('sweepChecker = sweepBindReleaseTo(') && /function sweepBindReleaseTo\(checker\) \{[\s\S]*?return wrapped;/.test(resolverSrc));
 ok('sweepUnbind exists and never releases',
   /function sweepUnbind\(wrapped\) \{\s*\n\s*sweepSettleCheckers\.delete\(wrapped\);\s*\n\}/.test(resolverSrc));
-ok('acquisition still env-bounded (Task 321 queue shape intact)',
-  resolverSrc.includes('const sweepErr = await acquireSweepSlot();') && resolverSrc.includes('if (sweepErr) throw sweepErr;'));
+ok('acquisition is budget-bounded (Task 637 queue shape: marker + caller-decided 429)',
+  resolverSrc.includes('const slotOutcome = await acquireSweepSlot(queueCapMs);') && resolverSrc.includes("slotOutcome === 'expired'"));
+ok('queue wait capped by the user budget share (2s floor)',
+  /const queueCapMs = Math\.max\(2000, Math\.min\(SWEEP_WAIT_MS, Math\.floor\(budgetRemainingMs \* SWEEP_QUEUE_BUDGET_SHARE\)\)\);/.test(resolverSrc));
+ok('expired queue runs a shared dash; 429 only when dashes are saturated',
+  /if \(sweepDashCount >= SWEEP_DASH_MAX\) \{[\s\S]{0,220}err\.statusCode = 429;/.test(resolverSrc) && /sweepDashLease = sweepDashAcquire\(\);/.test(resolverSrc));
+ok('dash lease released at ship (no counter leak; safety timer as belt)',
+  /if \(sweepDashLease\) \{ sweepDashRelease\(sweepDashLease\); sweepDashLease = null; \}/.test(resolverSrc) && /setTimeout\(\(\) => sweepDashRelease\(lease\), SWEEP_SAFETY_MS\)/.test(resolverSrc));
+ok('in-budget cap shares the CPU envelope across concurrent sweeps',
+  /sweepActive > 1 \? Math\.min\(SWEEP_SHARE_CAP, MAX_CONCURRENT_SOURCES\) : MAX_CONCURRENT_SOURCES/.test(resolverSrc));
+ok('draining tails throttle while dashes run too (tail condition widened)',
+  /\(sweepActive > 0 \|\| sweepDashCount > 0\) \? TAIL_CAP_WHILE_RACING/.test(resolverSrc));
+ok('CLIENT_BUDGET_MS declared before the queue-bound use (no TDZ)',
+  resolverSrc.indexOf('const CLIENT_BUDGET_MS') < resolverSrc.indexOf('const budgetRemainingMs'));
+
+// ─── 4c. Task 637: adapter inner guards follow the configured ceiling ───
+// MEASURED on prod 1.9.453 (STEPS tt14413964): vidlink2's fixed 25s inner race
+// fired null 0.3s BEFORE the API answered (~25.3s) — 3 direct streams
+// discarded, count 0; the warm re-probe returned the same 3 cards in 1.2s.
+// Same fixed-timer shape existed in 26 adapters (20-40s, the pre-Task-299
+// era). The shared adapterGuardMs(ctx, fixed) helper widens every inner guard
+// to at least the resolver's configured per-source cap; legacy installs
+// (no max_timeout key) keep the fixed number byte-identical.
+const { adapterGuardMs } = await import('../src/source/SourceGuard.js');
+ok('SourceGuard: legacy install (no config) keeps the fixed cap byte-identical',
+  adapterGuardMs({}, 25000) === 25000 && adapterGuardMs(undefined, 25000) === 25000 && adapterGuardMs({ addonConfig: {} }, 25000) === 25000);
+ok('SourceGuard: 45s config widens the guard to the configured ceiling',
+  adapterGuardMs({ addonConfig: { maxTimeoutSec: 45 } }, 25000) === 45000);
+ok('SourceGuard: never below the 35s original per-source floor',
+  adapterGuardMs({ addonConfig: { maxTimeoutSec: 5 } }, 25000) === 35000);
+ok('SourceGuard: a larger fixed guard stays (NikaStream 40s class)',
+  adapterGuardMs({ addonConfig: { maxTimeoutSec: 15 } }, 40000) === 40000);
+const sourceDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src', 'source');
+const bareTimers = fs_readdirSync(sourceDir)
+  .filter((f) => f.endsWith('.js') && f !== 'SourceGuard.js')
+  .flatMap((f) => {
+    const s = readFileSync(join(sourceDir, f), 'utf8');
+    return /setTimeout\(\(\) => r\(null\), \d/.test(s) ? [f] : [];
+  });
+ok('no bare fixed inner race timers remain in src/source (all widened via adapterGuardMs)',
+  bareTimers.length === 0, bareTimers.join(', ') || '');
+const guardImporters = fs_readdirSync(sourceDir)
+  .filter((f) => f.endsWith('.js') && f !== 'SourceGuard.js')
+  .filter((f) => readFileSync(join(sourceDir, f), 'utf8').includes('adapterGuardMs(ctx,'))
+  .filter((f) => !readFileSync(join(sourceDir, f), 'utf8').includes("from './SourceGuard.js'"));
+ok('every converted adapter imports the shared helper (26 sites)', guardImporters.length === 0, guardImporters.join(', ') || '');
 
 // ─── 5. config UI: modulepreload graph for instant boot (Task 616 re-pin:
 // the hints are built via the i===1 ternary since Task 587 added boot-eyes;
@@ -138,8 +182,8 @@ ok('deep reserve floor: min(18000, budget*0.4) (Task 620; 440 was min(12000, bud
   resolverSrc.includes('const task439ReserveFloor = CLIENT_BUDGET_MS > 15000 ? Math.min(18000, Math.ceil(CLIENT_BUDGET_MS * 0.4)) : 0;'));
 ok('reserve picks max(budgetAware, task439 floor); env hatch still first',
   /parseInt\(process\.env\.STREAM_HARD_SHIP_RESERVE_MS, 10\) \|\| Math\.max\(budgetAwareReserveMs, task439ReserveFloor\)/.test(resolverSrc));
-ok('tail back-off: endgame (1) → racing (4) → idle (8) ladder intact (Task 616: racing 3→4 with the race cap at 10)',
-  resolverSrc.includes('Math.min(racesInEndgame > 0 ? TAIL_CAP_ENDGAME : (sweepActive > 0 ? TAIL_CAP_WHILE_RACING : BACKGROUND_MAX_CONCURRENT), MAX_CONCURRENT_SOURCES)'));
+ok('tail back-off: endgame (1) → racing (4) → idle (8) ladder intact (Task 616: racing 3→4 with the race cap at 10; Task 637 widened to include dashes)',
+  resolverSrc.includes('Math.min(racesInEndgame > 0 ? TAIL_CAP_ENDGAME : ((sweepActive > 0 || sweepDashCount > 0) ? TAIL_CAP_WHILE_RACING : BACKGROUND_MAX_CONCURRENT), MAX_CONCURRENT_SOURCES)'));
 ok('tail back-off env hatch present',
   resolverSrc.includes("parseInt(process.env.STREAM_TAIL_CAP_WHILE_RACING, 10) || 4"));
 ok('idle tail keeps the full convergence cap (8)',

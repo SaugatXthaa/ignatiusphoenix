@@ -29,6 +29,7 @@ import { encodeDl, heightOf } from '../utils/playtimeResolve.js';
 // Task 390 (audit-cf-run1: got-tier VidEasy.js): entry+final-hop egress policy on scraper rungs
 import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
 import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'filmu.cjs');
@@ -129,7 +130,7 @@ export class VidEasy extends Source {
           }
           return out;
         })(),
-        new Promise(r => setTimeout(() => r(null), 30000)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 30000))),
       ]);
     } catch (e) {
       console.error(`[videasy] getStreams error: ${e?.message || e}`);

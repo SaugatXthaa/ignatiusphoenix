@@ -26,6 +26,7 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'animecube.cjs');
@@ -125,7 +126,7 @@ export class AnimeCube extends Source {
         // 82-source burst and honest-zeroed every merged round while the
         // isolated /debug call succeeded.
         mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null, name),
-        new Promise((r) => setTimeout(() => r(null), 28000)),
+        new Promise((r) => setTimeout(() => r(null), adapterGuardMs(ctx, 28000))),
       ]);
     } catch (e) {
       console.error(`[animecube] error: ${e?.message || e}`);

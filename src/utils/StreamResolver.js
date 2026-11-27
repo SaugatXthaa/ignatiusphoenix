@@ -76,17 +76,20 @@ const sweepSettleCheckers = new Set(); // per-resolve "all chains settled" hooks
 // the racing loop's ship-gate timers stop being starved by convergence work.
 let racesInEndgame = 0;
 
-async function acquireSweepSlot() {
+async function acquireSweepSlot(maxWaitMs) {
   if (SWEEP_MAX <= 0) return null; // env hatch: cap disabled
-  const deadline = Date.now() + SWEEP_WAIT_MS;
+  // Task 637: the wait is now bounded by the CALLER's remaining user budget
+  // (never below a 1s polite floor) — a short-budget resolve must not donate
+  // its whole window to the queue (the measured 0-streams corner).
+  const waitMs = Math.max(1000, Number.isFinite(maxWaitMs) ? Math.min(SWEEP_WAIT_MS, maxWaitMs) : SWEEP_WAIT_MS);
+  const deadline = Date.now() + waitMs;
   for (;;) {
     if (sweepActive < SWEEP_MAX) { sweepActive++; return null; }
     const left = deadline - Date.now();
     if (left <= 0) {
-      const err = new Error('stream resolve concurrency limit reached — retry shortly');
-      err.statusCode = 429;
-      err.retryAfter = Math.max(1, Math.ceil(SWEEP_WAIT_MS / 1000));
-      return err;
+      // Task 637: return a MARKER, not an HTTP error — the caller decides
+      // between the shared-dash fallback and the (now rare-rare) 429.
+      return 'expired';
     }
     // Single-wake bounded wait: the ONLY wake sources are a real release
     // (sweepReleaseSlot pops one waiter) or this waiter's own deadline timer.
@@ -109,6 +112,55 @@ function sweepReleaseSlot() {
   sweepActive--;
   const w = sweepWaiters.shift();
   if (w) { clearTimeout(w.timer); w.resolve(); }
+}
+
+// ─── Task 637 (user: "fix all the sources and configured addon to respect
+// configured timeouts") — CROSS-ROUND CPU SHARE + BUDGET-BOUNDED QUEUE.
+// Measured on prod 1.9.453 (STEPS tt14413964, this session): two concurrent
+// full sweeps (2 users × 10 in-budget chains) oversubscribe the 0.1-CPU loop,
+// ship-gate settle events land 7-16s late (owner walls 36.9-38.5s vs the
+// 30s budget; 51-58s in the Task-635 merged rounds), and a 15s-budget resolve
+// queued the FULL 10s SWEEP_WAIT_MS behind them — its race window collapsed
+// to ~2-3s and the round shipped totalStreams 0 while 2 fast sources had
+// already produced 4 cards. Three bounded repairs, all on the ONE shared
+// scheduling path every adapter (present AND future) rides — the single
+// source.handle site — so future sources inherit them automatically:
+//   ① the queue wait is capped by the user's own remaining budget (30%
+//      share, 2s floor — SWEEP_QUEUE_BUDGET_SHARE);
+//   ② on queue expiry the resolve runs as a SHARED DASH (small bounded
+//      chain cap, lease-counted, safety-released) instead of an HTTP 429 —
+//      hydration + wave-0 still answer; the 429 survives only when dashes
+//      are saturated too (the rare-rare case), preserving the Task-321
+//      semaphore's anti-stacking purpose;
+//   ③ while ≥2 full sweeps hold slots, each resolve's in-budget cap drops
+//      to SWEEP_SHARE_CAP (6 — the Task-616-measured healthy 6-way shape:
+//      wall 30.1s / 27 started / 109 streams) so the PAIR runs ≈ one solo
+//      sweep's load and the settle events land on time.
+const SWEEP_SHARE_CAP = Math.max(2, parseInt(process.env.STREAM_SWEEP_SHARE_CAP, 10) || 6);
+const SWEEP_DASH_CAP = Math.max(2, parseInt(process.env.STREAM_SWEEP_DASH_CAP, 10) || 4);
+const SWEEP_DASH_MAX = Math.max(1, parseInt(process.env.STREAM_SWEEP_DASH_MAX, 10) || 2);
+const SWEEP_QUEUE_BUDGET_SHARE = Math.min(0.6, Math.max(0.1, parseFloat(process.env.STREAM_SWEEP_QUEUE_BUDGET_SHARE) || 0.3));
+const STREAM_TMDB_CONVERT_CAP_MS = Math.max(1000, parseInt(process.env.STREAM_TMDB_CONVERT_CAP_MS, 10) || 3000);
+let sweepDashCount = 0;
+const sweepDashLeases = new Set();
+function sweepDashAcquire() {
+  sweepDashCount++;
+  const lease = { released: false };
+  sweepDashLeases.add(lease);
+  // Belt-and-braces (mirrors the slot safety release): a wedged dash must
+  // never leak its counter — the longest legitimate dash ≈ budget + tail
+  // slack; 3× that can only mean a wedged resolve.
+  const t = setTimeout(() => sweepDashRelease(lease), SWEEP_SAFETY_MS);
+  if (typeof t.unref === 'function') t.unref();
+  lease.safety = t;
+  return lease;
+}
+function sweepDashRelease(lease) {
+  if (!lease || lease.released) return;
+  lease.released = true;
+  if (lease.safety) clearTimeout(lease.safety);
+  sweepDashLeases.delete(lease);
+  sweepDashCount = Math.max(0, sweepDashCount - 1);
 }
 
 // Belt-and-braces: a chain that never settles (wedged upstream socket outside
@@ -2288,7 +2340,16 @@ export class StreamResolver {
     if (subsImdbId) {
       try {
         const { getTmdbIdFromImdbId } = await import('./tmdb.js');
-        const converted = await getTmdbIdFromImdbId(this.fetcher, ctx, { id: subsImdbId, season: id.season, episode: id.episode });
+        // Task 637: this await sits INSIDE the budget BEFORE the sweep queue —
+        // a cold TT→TMDB conversion on a starved loop could eat seconds of a
+        // short-budget round before any source ran. Bounded (fail-open — the
+        // same honest imdb-id degrade the catch below provides); the
+        // underlying call keeps running and fills its 24h cache for the next
+        // round.
+        const converted = await Promise.race([
+          getTmdbIdFromImdbId(this.fetcher, ctx, { id: subsImdbId, season: id.season, episode: id.episode }),
+          new Promise((resolve) => { const t = setTimeout(() => resolve(null), STREAM_TMDB_CONVERT_CAP_MS); if (typeof t.unref === 'function') t.unref(); }),
+        ]);
         if (converted && converted.id) subsTmdbId = converted.id;
       } catch { /* no TMDB mapping — providers degrade to imdb-id search */ }
     }
@@ -2663,11 +2724,47 @@ export class StreamResolver {
     // race ships: a refresh during a tail then acquires instantly and answers
     // from the per-source caches the tail JUST filled — exactly the
     // convergence UX — while two truly concurrent races still queue.
+    // Task 637: the budget const moved UP here from its old spot below — the
+    // acquisition block above now consumes it for the queue bound. Same
+    // expression, same scope, zero behavior change (it was pure ctx/env math;
+    // nothing between the old and new positions read it).
+    const CLIENT_BUDGET_MS = (() => {
+      // Task 98: a configured install can set the load timeout (5-45s); it
+      // OVERRIDES the env default (which governs legacy installs). The 5s
+      // floor guards the wave-0 delivery contract — below that even warm
+      // resolves would miss wave 0 entirely.
+      const configSec = ctx.addonConfig?.maxTimeoutSec;
+      if (configSec != null) return Math.max(5000, Math.min(45_000, Math.round(configSec * 1000)));
+      return Math.max(5000, parseInt(process.env.STREAM_CLIENT_BUDGET_MS, 10) || 40000);
+    })();
     let sweepSlotOpen = false;
     let sweepChecker = null;
+    let sweepDashLease = null;   // Task 637: set only when running as a shared dash
+    let sweepDashMode = false;   // Task 637: this resolve's own dash flag (cap selector)
     if (scheduledSources.length > 0) {
-      const sweepErr = await acquireSweepSlot();
-      if (sweepErr) throw sweepErr;
+      // Task 637: BUDGET-BOUNDED QUEUE. resolveT0 predates this wait, so the
+      // old unbounded-10s shape could spend a 15s user's ENTIRE window in the
+      // queue (measured: 0 streams shipped while 2 fast sources had already
+      // produced 4 cards). The wait is capped by the user's own remaining
+      // budget share (2s polite floor), so the race below always gets real
+      // work window.
+      const budgetRemainingMs = Math.max(0, CLIENT_BUDGET_MS - (Date.now() - resolveT0));
+      const queueCapMs = Math.max(2000, Math.min(SWEEP_WAIT_MS, Math.floor(budgetRemainingMs * SWEEP_QUEUE_BUDGET_SHARE)));
+      const slotOutcome = await acquireSweepSlot(queueCapMs);
+      if (slotOutcome === 'expired') {
+        // Task 637: SHARED DASH instead of an HTTP 429 — the user keeps an
+        // answer path (hydration + wave-0 fast lanes) at a small bounded
+        // chain cap. The 429 survives only when dashes are saturated too.
+        if (sweepDashCount >= SWEEP_DASH_MAX) {
+          const err = new Error('stream resolve concurrency limit reached — retry shortly');
+          err.statusCode = 429;
+          err.retryAfter = Math.max(1, Math.ceil(SWEEP_WAIT_MS / 1000));
+          throw err;
+        }
+        sweepDashMode = true;
+        sweepDashLease = sweepDashAcquire();
+        this.logger.info(`StreamResolver: sweep queue expired after ${queueCapMs}ms (budget ${CLIENT_BUDGET_MS}ms, remaining ${budgetRemainingMs}ms) — shared dash cap ${SWEEP_DASH_CAP} (dashes ${sweepDashCount}/${SWEEP_DASH_MAX}, sweeps ${sweepActive}/${SWEEP_MAX})`);
+      } else {
       // Safety release: the longest legitimate hold is budget (40s) + per-source
       // timeout tail (35s) + queue slack; 3× that can only mean a wedged chain.
       sweepArmSafetyRelease();
@@ -2681,6 +2778,7 @@ export class StreamResolver {
         if (settledCount >= scheduledSources.length) { sweepSlotOpen = true; return true; }
         return false;
       });
+      }
     }
     const skippedCount = sources.length - sortedSources.length;
     if (skippedCount > 0) {
@@ -2762,8 +2860,15 @@ export class StreamResolver {
     const TAIL_CAP_ENDGAME = Math.max(1, parseInt(process.env.STREAM_TAIL_CAP_ENDGAME, 10) || 1);
     const TAIL_ENDGAME_QUIET_MS = Math.max(0, parseInt(process.env.STREAM_TAIL_ENDGAME_QUIET_MS, 10) || 8000);
     const effectiveCap = () => (budgetExpired
-      ? Math.min(racesInEndgame > 0 ? TAIL_CAP_ENDGAME : (sweepActive > 0 ? TAIL_CAP_WHILE_RACING : BACKGROUND_MAX_CONCURRENT), MAX_CONCURRENT_SOURCES)
-      : MAX_CONCURRENT_SOURCES);
+      ? Math.min(racesInEndgame > 0 ? TAIL_CAP_ENDGAME : ((sweepActive > 0 || sweepDashCount > 0) ? TAIL_CAP_WHILE_RACING : BACKGROUND_MAX_CONCURRENT), MAX_CONCURRENT_SOURCES)
+      // Task 637: in-budget cap now shares the CPU envelope across rounds —
+      // a shared dash runs small (SWEEP_DASH_CAP); when ≥2 full sweeps hold
+      // slots (self + ≥1 other) each runs SWEEP_SHARE_CAP so the PAIR runs ≈
+      // one solo sweep's load and the ship-gate settle events land on time;
+      // a solo slot-holder keeps the full MAX_CONCURRENT_SOURCES law.
+      : (sweepDashMode
+        ? Math.min(SWEEP_DASH_CAP, MAX_CONCURRENT_SOURCES)
+        : (sweepActive > 1 ? Math.min(SWEEP_SHARE_CAP, MAX_CONCURRENT_SOURCES) : MAX_CONCURRENT_SOURCES)));
 
     const withTimeout = (promise, ms, sourceId) => {
       let timer;
@@ -2908,15 +3013,9 @@ export class StreamResolver {
     // multi-instance-correct architecture. The background tail is KEPT (it
     // is strictly better than the original's hard cut for sources exceeding
     // 40s) and the Task 54 playback-priority gate stays armed for it.
-    const CLIENT_BUDGET_MS = (() => {
-      // Task 98: a configured install can set the load timeout (5-45s); it
-      // OVERRIDES the env default (which governs legacy installs). The 5s
-      // floor guards the wave-0 delivery contract — below that even warm
-      // resolves would miss wave 0 entirely.
-      const configSec = ctx.addonConfig?.maxTimeoutSec;
-      if (configSec != null) return Math.max(5000, Math.min(45_000, Math.round(configSec * 1000)));
-      return Math.max(5000, parseInt(process.env.STREAM_CLIENT_BUDGET_MS, 10) || 40000);
-    })();
+    // Task 637: the CLIENT_BUDGET_MS declaration itself moved up next to the
+    // acquisition block (which now consumes it for the queue bound) — the
+    // Task 98/56 semantics below are unchanged and live with the moved const.
 
     // Track how many sources have fully settled (scrape + extractor stage).
     let settledCount = 0;
@@ -3225,6 +3324,9 @@ export class StreamResolver {
       sweepReleaseSlot();
     }
     sweepChecker = null;
+    // Task 637: a shared dash holds no slot — its lease is released at ship
+    // instead (the safety timer covers a wedged resolve, mirroring the slot).
+    if (sweepDashLease) { sweepDashRelease(sweepDashLease); sweepDashLease = null; }
     this._lastEarlyShip = { fired: earlyShipFired, late: earlyShipLate, afterMs: EARLY_SHIP_AFTER_MS, maxRemaining: EARLY_SHIP_MAX_REMAINING };
 
     // Task 54: flip the background-tail switch the moment the budget expires —

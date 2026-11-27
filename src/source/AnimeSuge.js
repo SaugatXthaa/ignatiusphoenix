@@ -22,6 +22,7 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { installMegaplayShim } from '../nuvio/megaplay_decrypt.cjs';
+import { adapterGuardMs } from './SourceGuard.js';
 
 // megaplay.buzz's getSourcesNew now returns an encrypted `enc` blob instead of
 // plaintext sources.file (2026-09 change). Install the transparent fetch shim
@@ -65,7 +66,7 @@ export class AnimeSuge extends Source {
     try {
       streams = await Promise.race([
         provider.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null),
-        new Promise(r => setTimeout(() => r(null), 20000)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 20000))),
       ]);
     } catch (e) {
       console.error(`[animesuge] getStreams error: ${e?.message || e}`);

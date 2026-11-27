@@ -30,6 +30,7 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'katdrama.cjs');
@@ -148,7 +149,7 @@ export class KatDrama extends Source {
           // /proxy+accountToken-cookie wrap (the new store gate).
           hostUrl: ctx?.hostUrl ? ctx.hostUrl.href : '',
         }),
-        new Promise((r) => setTimeout(() => r(null), 32000)),
+        new Promise((r) => setTimeout(() => r(null), adapterGuardMs(ctx, 32000))),
       ]);
     } catch (e) {
       console.error(`[katdrama] error: ${e?.message || e}`);

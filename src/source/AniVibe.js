@@ -20,6 +20,7 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 import { createRequire } from 'module';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const TMDB_PRIMARY = process.env.TMDB_API_KEY || '439c478a771f35c05022f9feabcca01c';
@@ -95,7 +96,7 @@ export class AniVibe extends Source {
           title: name,
           isAnime,
         }),
-        new Promise((r) => setTimeout(() => r(null), 30000)),
+        new Promise((r) => setTimeout(() => r(null), adapterGuardMs(ctx, 30000))),
       ]);
     } catch (e) {
       console.error(`[anivibe] getStreams error: ${e?.message || e}`);

@@ -25,6 +25,7 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults, withRetryOnEmpty } from './nuvioHelpers.js';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require_ = createRequire(import.meta.url);
@@ -80,7 +81,7 @@ export class RogMovies extends Source {
           }),
           { maxTotalMs: 34000, tag: 'rogmovies' },
         ),
-        new Promise(r => setTimeout(() => r(null), 34500)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 34500))),
       ]);
     } catch (e) {
       console.error(`[rogmovies] getStreams error: ${e?.message || e}`);

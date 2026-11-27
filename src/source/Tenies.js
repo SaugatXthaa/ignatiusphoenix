@@ -34,6 +34,7 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
 import { createRequire } from 'module';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const require_ = createRequire(import.meta.url);
 let _provider = null;
@@ -85,7 +86,7 @@ export class Tenies extends Source {
           title: name,
           year,
         }),
-        new Promise((r) => setTimeout(() => r(null), 20000)),
+        new Promise((r) => setTimeout(() => r(null), adapterGuardMs(ctx, 20000))),
       ]);
     } catch (e) {
       console.error(`[tenies] getStreams error: ${e?.message || e}`);

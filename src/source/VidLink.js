@@ -21,6 +21,7 @@ import { fileURLToPath } from 'url';
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require_ = createRequire(import.meta.url);
@@ -75,7 +76,7 @@ export class VidLink extends Source {
     try {
       streams = await Promise.race([
         mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null),
-        new Promise(r => setTimeout(() => r(null), 25000)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 25000))),
       ]);
     } catch (e) {
       console.error(`[vidlink] getStreams error: ${e?.message || e}`);

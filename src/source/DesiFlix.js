@@ -24,6 +24,7 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults, filterDeadStreams } from './nuvioHelpers.js';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require_ = createRequire(import.meta.url);
@@ -97,7 +98,7 @@ export class DesiFlix extends Source {
       // retry ladder (Task 165: 3×(9s+2s) ≈ 31s worst case) room to land.
       streams = await Promise.race([
         mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null),
-        new Promise(r => setTimeout(() => r(null), 32000)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 32000))),
       ]);
     } catch (e) {
       console.error(`[desiflix] getStreams error: ${e?.message || e}`);

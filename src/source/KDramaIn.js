@@ -39,6 +39,7 @@ import { buildStreamResults } from './nuvioHelpers.js';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'kdramain.cjs');
@@ -108,7 +109,7 @@ export class KDramaIn extends Source {
           title: name || '',
           hostUrl: ctx?.hostUrl ? ctx.hostUrl.href : '',
         }),
-        new Promise((r) => setTimeout(() => r(null), 32000)),
+        new Promise((r) => setTimeout(() => r(null), adapterGuardMs(ctx, 32000))),
       ]);
     } catch (e) {
       console.error(`[kdramain] error: ${e?.message || e}`);

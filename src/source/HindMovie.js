@@ -24,6 +24,7 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
+import { adapterGuardMs } from './SourceGuard.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'hindmovie.cjs');
@@ -74,7 +75,7 @@ export class HindMovie extends Source {
     try {
       streams = await Promise.race([
         mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null),
-        new Promise(r => setTimeout(() => r(null), 25000)),
+        new Promise(r => setTimeout(() => r(null), adapterGuardMs(ctx, 25000))),
       ]);
     } catch (e) {
       console.error(`[hindmovie] error: ${e?.message || e}`);
