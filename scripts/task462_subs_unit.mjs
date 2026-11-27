@@ -38,7 +38,7 @@ console.log('— Part A: static pins —');
   t('A4 checkpoint survives the error path', /the checkpoint SURVIVES the error/.test(tr) && /trPartials\.set\(key, partial\);\s*\n\s*trPartialsSweep\(\);\s*\n\s*try \{ logger\?\.warn/.test(tr), 'error path drops partial');
   t('A5 stale marker is progress-keyed', /Date\.now\(\) - \(existing\.lastProgressAt \|\| existing\.ts\) > TR_PENDING_STALE_MS/.test(tr), 'stale still elapsed-keyed');
   t('A6 trFetch rides the dedicated guarded dispatcher',
-    /const dispatcher = await trGuardedDispatcher\(\);/.test(tr) && /guardedDispatcher\(\) from '\.\/egress-guard\.cjs'|guardedDispatcher } from '\.\/egress-guard\.cjs'/.test(tr.replace('import { isPublicHttpUrl, guardedDispatcher } from', "import { isPublicHttpUrl, guardedDispatcher } from")),
+    /const dispatcher = await trGuardedDispatcher\(\);/.test(tr) && /guardedDispatcher[,}][^]*?from '\.\/egress-guard\.cjs'/.test(tr),
     'no dispatcher rung in trFetch');
   t('A7 job done clears the checkpoint', /trPartials\.delete\(key\); \/\/ the full VTT now lives/.test(tr), 'done path keeps partial');
 
