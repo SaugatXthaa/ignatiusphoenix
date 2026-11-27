@@ -44,7 +44,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import {
   parseCues, sanitizeCues, cuesToVtt, normalizeToVtt, decodeSubtitleText,
-  extractSubtitleFromZip,
+  extractSubtitleFromZip, looksLikeSami,
 } from './subtitleText.js';
 // Task 285 (user): dual-subtitle engine swapped to the stremio-dual-subtitles
 // repo's engine, vendored VERBATIM under src/vendor/dualsub/ — syncEngine
@@ -420,16 +420,67 @@ function getTokSecret() {
   return tokSecret;
 }
 
+// ─── Task 636: RESTART-PROOF capability tokens (prod-measured defect) ────
+// Task 321's HMAC design kept the token→sid map IN-PROCESS ONLY and the
+// secret in os.tmpdir(). Measured on production 2026-11-28 (this task): the
+// process RESTARTED between a picker mint and the player's track fetch
+// (/health uptime 545s mid-investigation) — the empty map made sidForToken
+// null, resolveKeysForRef SKIPPED the store rung (gated on `sid`), and every
+// key-gated track 404'd ("vault empty + store miss", X-Subtitle-Error).
+// Multi-instance Render widens the class (per-instance tmpdir secret +
+// per-instance map). Every restart/redeploy/deploy stranded every minted
+// ref the player still held: rows rendered, clicks dead — the owner's "no
+// subtitles work" report.
+// NOW: the token IS the sid encrypted — AES-256-GCM under a key derived
+// with HKDF from the deployment secret (ADDON_PASSWORD), identical across
+// instances/restarts BY CONSTRUCTION. The ciphertext is opaque (no raw sid
+// in any URL — the Task-321 law intact), the GCM tag rejects forged tokens
+// (same integrity guarantee as the old HMAC recompute), and sidForToken
+// needs NO process state: it decrypts. The vault (seeded per instance by
+// every /stream + /subtitles request) and the shared Turso store rung now
+// always get a real sid. Legacy 32-char HMAC tokens keep materializing
+// through the retained in-process map (players re-mint on the next picker
+// open — the standing deferred-truth doctrine). ADDON_PASSWORD unset (dev)
+// → the key derives from the existing tmpdir random file (same shape as
+// before, single-process).
+const TOK_KDF_SALT = 'phoenix-subtok-v2-salt';
+const TOK_KDF_INFO = 'phoenix-subtok-v2-capability';
+let tokKeyCache = null;
+function getTokKey() {
+  if (tokKeyCache) return tokKeyCache;
+  const pw = String(process.env.ADDON_PASSWORD || '').trim();
+  if (pw.length >= 8) {
+    try {
+      tokKeyCache = Buffer.from(crypto.hkdfSync('sha256', Buffer.from(pw, 'utf8'),
+        Buffer.from(TOK_KDF_SALT, 'utf8'), Buffer.from(TOK_KDF_INFO, 'utf8'), 32));
+      return tokKeyCache;
+    } catch { /* hkdfSync unavailable → tmpdir fallback */ }
+  }
+  // Dev / no-password fallback: hash the legacy tmpdir secret to the key size.
+  tokKeyCache = crypto.createHash('sha256').update(getTokSecret(), 'utf8').digest();
+  return tokKeyCache;
+}
+
 export function installTokenForSid(sid) {
   const s = String(sid || '').trim();
   if (!s) return '';
-  return crypto.createHmac('sha256', getTokSecret()).update(s).digest('base64url').replace(/[-_]/g, '').slice(0, 32);
+  try {
+    const iv = crypto.randomBytes(12);
+    const c = crypto.createCipheriv('aes-256-gcm', getTokKey(), iv);
+    const enc = Buffer.concat([c.update(s, 'utf8'), c.final()]);
+    const tag = c.getAuthTag();
+    return Buffer.concat([iv, tag, enc]).toString('base64url');
+  } catch { return legacyInstallTokenForSid(s); }
+}
+// The Task-321 HMAC mint, retained verbatim for the legacy-token map path.
+function legacyInstallTokenForSid(sid) {
+  return crypto.createHmac('sha256', getTokSecret()).update(sid).digest('base64url').replace(/[-_]/g, '').slice(0, 32);
 }
 
-const tokToSid = new Map();   // capability token → sync id (in-process)
+const tokToSid = new Map();   // legacy capability token → sync id (in-process)
 const TOK_MAP_MAX = 600;
 function rememberInstallToken(sid) {
-  const tok = installTokenForSid(sid);
+  const tok = legacyInstallTokenForSid(sid);
   if (!tok) return;
   if (tokToSid.size >= TOK_MAP_MAX) {
     const oldest = tokToSid.keys().next().value;
@@ -440,14 +491,31 @@ function rememberInstallToken(sid) {
 
 function sidForToken(tok) {
   const t = String(tok || '');
+  // v2 token: AES-256-GCM(sid) — stateless, restart/instance-proof. The GCM
+  // auth tag makes a forged or corrupted token fail closed (decrypt throws).
+  if (t.length > 32 && /^[A-Za-z0-9_-]+$/.test(t)) {
+    try {
+      const raw = Buffer.from(t, 'base64url');
+      if (raw.length < 12 + 16 + 1) return null;
+      const d = crypto.createDecipheriv('aes-256-gcm', getTokKey(), raw.subarray(0, 12));
+      d.setAuthTag(raw.subarray(12, 28));
+      const sid = Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString('utf8');
+      // Shape guard: a sid is a short printable id (uuid / segment string).
+      // The decrypt itself already proves authenticity — this only rejects
+      // absurd payloads before they reach the store rung.
+      return (sid && sid.length <= 80 && /^[A-Za-z0-9._:\-\/+=@ ]+$/.test(sid)) ? sid : null;
+    } catch { return null; }
+  }
+  // Legacy Task-321 token (exactly 32 alnum chars): in-process map only.
+  if (!/^[A-Za-z0-9]{32}$/.test(t)) return null;
   const sid = tokToSid.get(t);
   if (!sid) return null;
   // run-5 hardening (residual "tokToSid HMAC-recompute"): a map entry is only
-  // trusted when the token is EXACTLY what installTokenForSid(sid) derives —
+  // trusted when the token is EXACTLY what the legacy mint derives —
   // recomputed and compared constant-time. A stale, evicted-and-reused, or
   // otherwise poisoned map row can never mint a capability sid.
   try {
-    const expect = Buffer.from(installTokenForSid(sid));
+    const expect = Buffer.from(legacyInstallTokenForSid(sid));
     const got = Buffer.from(t.slice(0, 32));
     if (expect.length !== got.length || !crypto.timingSafeEqual(expect, got)) return null;
   } catch { return null; }
@@ -1682,8 +1750,12 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
       // CDNs soft-error (200 + "502" @font-face page), and that natsuki page
       // SHIPPED to the player as a live track (measured on prod, 216KB of
       // CSS). Real VTT/SRT cue text never contains these markers.
+      // Task 636: SAMI exemption — a SAMI file legitimately carries
+      // <HEAD>/<BODY> markup (natsuki serves SAMI on .srt URLs); without the
+      // exemption a SAMI header shorter than this window would be rejected
+      // as an error page and its row 404 at materialization.
       const head1024 = buf.slice(0, 1024).toString('utf8').replace(/^\uFEFF/, '');
-      if (/(<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]|@font-face|window\.location\s*=)/i.test(head1024)) {
+      if (!looksLikeSami(head1024) && /(<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]|@font-face|window\.location\s*=)/i.test(head1024)) {
         verdicts.set(c, { keep: false, why: 'html error page' });
         return;
       }
@@ -2670,9 +2742,11 @@ async function bytesToVttSync(provider, bytes) {
   // probe with the real file and the download minutes later with a 200-wrapped
   // 502 @font-face page; that page SHIPPED to the player as a live track,
   // measured on prod). Fail honestly → no cache write, no dead picker row.
+  // Task 636: SAMI exemption (same law as the verify census — a SAMI file's
+  // own <HEAD>/<BODY> markup must never read as an HTML error page).
   if (payload.length >= 64) {
     const sniff = payload.slice(0, 1024).toString('utf8').replace(/^\uFEFF/, '');
-    if (/(<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]|@font-face|window\.location\s*=)/i.test(sniff)) return null;
+    if (!looksLikeSami(sniff) && /(<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]|@font-face|window\.location\s*=)/i.test(sniff)) return null;
   }
   const norm = normalizeToVtt(payload);
   return norm ? norm.vtt : null;
@@ -3332,6 +3406,21 @@ const WAVE_VERIFY_BUDGET_MS = Math.max(1500, parseInt(process.env.SUBS_WAVE_VERI
       // caller: the /subtitles route (no card deadline attached) passes a
       // larger window so a direct picker-open verifies nearly everything
       // inline; the /stream card path keeps the tight default.
+      // Task 636: the response-bearing phase must HOLD the ship deadline too.
+      // Prod-measured 2026-11-28 (this task): fan settled 2.9s, verify wall
+      // capped 3.1s — but the phase's probes rode the 6s LANG wall (the
+      // Task-631 hard-probe law never reached 'primary'), and one in-flight
+      // probe + its throttle retry overran the wall → engine 9.5s, response
+      // 10.2s, past the player's subtitle-query window (the owner's "no any
+      // single subtitles" report on a round whose TRACKS WERE CORRECT). The
+      // same wave law now bounds the primary phase: the probe timeout can
+      // never exceed (deadline − fan − verify floor), so fan + verify budget
+      // + ONE in-flight probe still lands inside the deadline; the budget
+      // reserves the same overrun room. The continuation phase (background
+      // cache upgrade) keeps the full LANG wall — no player is waiting on it.
+      const primaryProbeTimeoutMs = (phase !== 'wave' && SHIP_DEADLINE_MS > 0)
+        ? Math.max(2000, Math.min(LANG_VERIFY_PROBE_TIMEOUT_MS, SHIP_DEADLINE_MS - fanMs - 1500))
+        : LANG_VERIFY_PROBE_TIMEOUT_MS;
       const vr = await verifyCandidatesDetailed(fetcher, ctx, filtered, langSet, log, { headersFor: probeHeadersForCandidate,
         // Task 631: the wave passes its own HARD probe timeout — the 6s
         // default is what overran the wave's wall by ~12s in prod (budget
@@ -3342,13 +3431,16 @@ const WAVE_VERIFY_BUDGET_MS = Math.max(1500, parseInt(process.env.SUBS_WAVE_VERI
         // throttle-retry inside the wall too. Files the shorter timeout
         // could not read stay inconclusive → they ride the background
         // re-probe exactly as before (deferred truth, never a loss).
-        probeTimeoutMs: phase === 'wave' ? Math.min(2500, WAVE_VERIFY_BUDGET_MS) : LANG_VERIFY_PROBE_TIMEOUT_MS,
+        probeTimeoutMs: phase === 'wave' ? Math.min(2500, WAVE_VERIFY_BUDGET_MS) : primaryProbeTimeoutMs,
         budgetMs: (() => {
           const callerBudget = Number(opts.verifyInlineBudgetMs) > 0 ? Number(opts.verifyInlineBudgetMs) : SUB_VERIFY_INLINE_BUDGET_MS;
           if (phase === 'wave') return WAVE_VERIFY_BUDGET_MS;
           if (phase === 'continuation' || !(SHIP_DEADLINE_MS > 0)) return callerBudget;
-          const capped = Math.max(1500, Math.min(callerBudget, SHIP_DEADLINE_MS - fanMs));
-          if (capped < callerBudget) log(`ship-deadline: fan settled +${fanMs}ms → verify wall capped ${callerBudget}→${capped}ms (answers inside ~${SHIP_DEADLINE_MS}ms)`);
+          // Task 636: reserve the probe-overrun room (one in-flight probe at
+          // primaryProbeTimeoutMs) INSIDE the deadline so fan + budget +
+          // overrun ≤ deadline instead of deadline + overrun.
+          const capped = Math.max(1500, Math.min(callerBudget, SHIP_DEADLINE_MS - fanMs - primaryProbeTimeoutMs));
+          if (capped < callerBudget) log(`ship-deadline: fan settled +${fanMs}ms → verify wall capped ${callerBudget}→${capped}ms (probe wall ${primaryProbeTimeoutMs}ms reserved, answers inside ~${SHIP_DEADLINE_MS}ms)`);
           return capped;
         })() });
       const verified = vr.verified;

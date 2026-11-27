@@ -50,9 +50,11 @@ async function parsePayload(rawBuf) {
   }
   // Task 317: materialization-side HTML guard — a 200-wrapped error page
   // must never become a live track. Same regex, same 1024 sniff window.
+  // Task 636: SAMI exemption (a SAMI file's own <HEAD>/<BODY> markup must
+  // never read as an HTML error page — natsuki serves SAMI on .srt URLs).
   if (payload.length >= 64) {
     const sniff = payload.slice(0, 1024).toString('utf8').replace(/^\uFEFF/, '');
-    if (/(<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]|@font-face|window\.location\s*=)/i.test(sniff)) return null;
+    if (!mod.looksLikeSami(sniff) && /(<!doctype\s+html|<html[\s>]|<head[\s>]|<body[\s>]|@font-face|window\.location\s*=)/i.test(sniff)) return null;
   }
   const norm = mod.normalizeToVtt(payload);
   return norm ? norm.vtt : null;

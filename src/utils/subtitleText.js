@@ -138,6 +138,16 @@ export function parseCues(text) {
   if (/<\s*(?:tt\b|tt:tt\b)/i.test(src) && /<\s*p\b[^>]*\bbegin\s*=/i.test(src)) {
     return parseTtmlCues(src);
   }
+  // Task 636: SAMI (Microsoft .smi — <SAMI><Body><Sync Start=ms><p>text).
+  // Prod-measured 2026-11-28: natsuki.hls.lol serves SAMI content on .srt
+  // URLs (180,986 bytes starting "<SAM" = 3c53414d) — the SRT block loop
+  // found zero "-->" cues, materialization answered "payload converted to
+  // zero VTT" and every such row 404'd, taking the xlat (AI-translation)
+  // lane with it (its source ref materializes through the same path). The
+  // files ARE real subtitles — parse them.
+  if (/<\s*sami[>\s]/i.test(src) || (/<\s*sync\b[^>]*\bstart\s*=\s*["']?\d+/i.test(src) && /<\s*p[\s>]/i.test(src) && !TIMING_RE.test(src))) {
+    return parseSamiCues(src);
+  }
   const cues = [];
   // ASS/SSA detection: [Script Info] / Dialogue: lines.
   if (/^\s*\[Script Info\]/m.test(src) || /^\s*Dialogue:/m.test(src)) {
@@ -182,6 +192,58 @@ function parseAssCues(src) {
     cues.push({ startMs, endMs, text });
   }
   return cues;
+}
+
+// ─── SAMI (Microsoft Synchronized Accessible Media Interchange, .smi) ────
+// Task 636: prod-measured natsuki.hls.lol serves SAMI on .srt URLs. Shape:
+//   <SAMI>...<Body>... <Sync Start=1004><p>text<br>&nbsp;</p> ... </Body></SAMI>
+// A Sync whose payload is empty/&nbsp; CLOSES the previous cue (the format's
+// explicit end marker); otherwise the cue runs to the next Sync's start.
+// looksLikeSami guards the HTML-error-page sniffs (verify census +
+// materializer + worker): a SAMI file legitimately contains <HEAD>/<BODY>
+// markup and must never be rejected as an HTML error page. A real 404/502
+// page never carries <SAMI> or <Sync Start=…>.
+export function looksLikeSami(s) {
+  const t = String(s || '');
+  return /<\s*sami[>\s]/i.test(t) || /<\s*sync\b[^>]*\bstart\s*=\s*["']?\d+/i.test(t);
+}
+function parseSamiCues(src) {
+  const cues = [];
+  // One pass over <Sync Start=ms> blocks; payload = everything up to the next
+  // <Sync> / </Body> / end. Bounded: the same 8MB text cap the worker applies.
+  const re = /<\s*sync\b[^>]*\bstart\s*=\s*["']?(\d+)["']?[^>]*>([\s\S]*?)(?=<\s*sync\b|<\s*\/\s*body|<\/\s*SAMI|$)/gi;
+  let m;
+  let prev = null; // { startMs, text } awaiting its end
+  const decode = (t) => t
+    .replace(/<\s*br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0?39;|&apos;/gi, "'")
+    .replace(/&amp;/gi, '&')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{2,}/g, '\n')
+    .trim();
+  while ((m = re.exec(src)) !== null) {
+    const startMs = parseInt(m[1], 10);
+    if (!Number.isFinite(startMs) || startMs < 0) continue;
+    const text = decode(m[2] || '');
+    if (prev) {
+      // The previous cue ends at THIS sync's start (the format's own law —
+      // a cue displays until the next sync, whether that sync opens new text
+      // or carries the empty close marker).
+      if (text) cues.push({ startMs: prev.startMs, endMs: startMs, text: prev.text });
+      else cues.push({ startMs: prev.startMs, endMs: Math.max(prev.startMs + 500, startMs), text: prev.text });
+      prev = null;
+    }
+    if (text) prev = { startMs, text };
+    if (cues.length >= 30000) break; // paranoia bound, SRT-scale safety
+  }
+  // Tail cue: no closing sync — standard ~4s display window.
+  if (prev) cues.push({ startMs: prev.startMs, endMs: prev.startMs + 4000, text: prev.text });
+  return cues.filter((c) => c.endMs > c.startMs);
 }
 
 // ─── SBV (YouTube SubViewer) ─────────────────────────────────────────────
