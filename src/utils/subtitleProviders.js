@@ -3164,14 +3164,24 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // retry gate, bounding the wave at ~4.5s fan + ≤5s verify ≈ 7-9.5s worst,
     // typically ~5-6s (was 16-21s). The probe-timeout files ride the
     // background re-probe exactly as before (deferred truth, never a loss).
-    const FIRST_WAVE_MS = Math.max(0, parseInt(process.env.SUBS_FIRST_WAVE_MS, 10) || 4500);
+    // Task 635e: 4500 -> 3000 — the 1.9.450 fresh-boot rounds measured the engine
+// phase at 9.9-16.8s (wave 4.5s + wave-verify 2.5s + build) — still above the
+// player's ~10s window. The wave ships CLAIMED rows (the Task 631 doctrine:
+// a timed-out probe is not evidence of a wrong label; confirmed-wrong/dead
+// never ship) and the drain + max-age=75 refetch upgrade labels, so an
+// earlier cut is safe: nominal first-open ~3s fan + ~1.5s wave-verify +
+// build ≈ 5.5-6.5s, inside the window even with mild loop contention.
+const FIRST_WAVE_MS = Math.max(0, parseInt(process.env.SUBS_FIRST_WAVE_MS, 10) || 3000);
     // Wave verify budget: the wave must ship INSIDE the player's query
     // window, so it verifies with its own tighter wall (default 2500ms,
     // concurrency 10 → ~20-30 probes) and leaves the rest to the full round.
     // Task 631: 3500 → 2500 with the HARD probe timeout below (the budget
     // alone couldn't hold the wall — in-flight probes overran it by up to
     // 2×6s + retry).
-    const WAVE_VERIFY_BUDGET_MS = Math.max(1500, parseInt(process.env.SUBS_WAVE_VERIFY_MS, 10) || 2500);
+    // Task 635e: 2500 -> 1500 (floor unchanged) — pairs with the 3s wave cut for
+// the ~5.5-6.5s nominal first-open; the drain re-probes what the shorter
+// window leaves inconclusive (deferred truth, never a loss).
+const WAVE_VERIFY_BUDGET_MS = Math.max(1500, parseInt(process.env.SUBS_WAVE_VERIFY_MS, 10) || 1500);
     // Task 625 (the owner's "still not returning any single subtitles"): the
     // wave only fires when the FAN is slow — but the Shawshank cold round
     // measured the fan settling at ~4s and the answer STILL landing at 20.7s,
