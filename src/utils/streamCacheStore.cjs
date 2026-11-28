@@ -262,16 +262,29 @@ function initialize() {
 // Task 305: SCHEMA VERSIONING for the durable rows. The bundle cache is the
 // ONLY cross-restart card persistence — if a deploy changes the CARD SHAPE
 // (e.g. Task 305: Aether cards gained mandatory requestHeaders; the 1.9.99
-// rows had none), the next instance hydrates the STALE shape straight into
-// card-build and ships broken cards while /debug (handleInternal-direct)
-// shows the fixed shape. keyOf() therefore folds the addon VERSION into the
-// content key: every version bump orphans the previous version's rows
-// wholesale (they expire on their own ttl and cleanupExpired purges them —
-// bounded row growth per MAX_ROWS), and hydration can never resurrect a
-// pre-deploy shape. index.js calls setSchemaVersion(VERSION) at boot.
-let SCHEMA_V = '0';
-function setSchemaVersion(v) { SCHEMA_V = String(v || '0'); }
-const keyOf = (type, id) => `v${SCHEMA_V}:${type}:${id}`;
+// rows had none), the next instance must never hydrate the STALE shape
+// straight into card-build.
+//
+// Task 640b (owner: "make sure to get more streams in first try" — MEASURED on
+// prod 1.9.458→459: every deploy bumped the addon VERSION into the content
+// key, wholesale-orphaning every durable row; the fresh boot's first opens
+// re-ran the full starved sweep — the owner's recurring "first try returns
+// almost nothing after an update" class, measured again this session: the
+// 1.9.459 boot hydrated 0/18 despite 200+ fresh rows written by the 1.9.458
+// boot). The key now folds the CARD-SHAPE version — a dedicated constant that
+// changes ONLY when the card object's wire shape changes — so shape-stable
+// deploys (scheduling, telemetry, UI, resolver-ladder work — the large
+// majority of ships) keep hydrating across restarts AND deploys, and the
+// first try after an update serves the converged bundle instantly. The
+// Task-305 intent is preserved EXACTLY: a card-shape change MUST bump
+// CARD_SHAPE_VERSION (the constant's comment is the contract; the resolver's
+// per-card build catch is the second guard), and rows expire on their own
+// ttl + cleanupExpired + MAX_ROWS regardless. The old setSchemaVersion()
+// remains exported as a compatibility no-op — nothing may fold the addon
+// VERSION into a durable key ever again.
+const CARD_SHAPE_VERSION = '1'; // bump ONLY when the card object shape changes (Task-305 contract)
+function setSchemaVersion() { /* Task 640b: compatibility no-op — the key folds CARD_SHAPE_VERSION */ }
+const keyOf = (type, id) => `c${CARD_SHAPE_VERSION}:${type}:${id}`;
 
 // ─── generic card serialization ───
 // urlResult objects carry URL instances (and must keep EVERY other field:

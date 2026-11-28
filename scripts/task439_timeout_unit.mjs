@@ -27,6 +27,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const resolverSrc = readFileSync(join(root, 'src/utils/StreamResolver.js'), 'utf8');
 const indexSrc = readFileSync(join(root, 'src/index.js'), 'utf8');
 const htmlSrc = readFileSync(join(root, 'public/configure.html'), 'utf8');
+const storeSrc = readFileSync(join(root, 'src/utils/streamCacheStore.cjs'), 'utf8');
 
 let passed = 0, failed = 0;
 const ok = (name, cond, detail) => {
@@ -220,6 +221,22 @@ ok('the used line is observable: _lastHardShipLineMs stashed + /debug/stream ech
   indexSrc.includes('hardShipSamples: Array.isArray(streamResolver._hardShipPostCutMs)'));
 ok('no bare process.env hard-ship reserve read outside the hatch (adaptive path is the default)',
   (resolverSrc.match(/process\.env\.STREAM_HARD_SHIP_RESERVE_MS/g) || []).length === 1);
+
+// ─── 9. Task 640b: the durable bundle key folds the CARD-SHAPE version ───
+// MEASURED on prod 1.9.458→459: keyOf folded the addon VERSION, so every
+// deploy wholesale-orphaned the durable rows (hydrates 0/18 on the 459 boot
+// despite 200+ fresh rows) and each fresh boot re-ran the full starved sweep
+// on every title — the owner's recurring "first try returns almost nothing
+// after an update" class. The key now folds CARD_SHAPE_VERSION (bumped ONLY
+// on a card-shape change — the Task-305 stale-shape protection preserved).
+ok('durable key folds the CARD-SHAPE version, not the addon version',
+  storeSrc.includes("const keyOf = (type, id) => `c${CARD_SHAPE_VERSION}:${type}:${id}`;"));
+ok('the card-shape constant carries the bump contract',
+  storeSrc.includes("const CARD_SHAPE_VERSION = '1'; // bump ONLY when the card object shape changes (Task-305 contract)"));
+ok('setSchemaVersion is a compatibility no-op (nothing may fold the addon version into a durable key)',
+  storeSrc.includes('function setSchemaVersion() { /* Task 640b: compatibility no-op') && !storeSrc.includes('let SCHEMA_V'));
+ok('index.js no longer stamps the addon VERSION into the store',
+  !indexSrc.includes('streamCacheStore.setSchemaVersion(VERSION)'));
 ok('tail back-off: endgame (1) → racing (4) → idle (8) ladder intact (Task 616: racing 3→4 with the race cap at 10; Task 637 widened to include dashes)',
   resolverSrc.includes('Math.min(racesInEndgame > 0 ? TAIL_CAP_ENDGAME : ((sweepActive > 0 || sweepDashCount > 0) ? TAIL_CAP_WHILE_RACING : BACKGROUND_MAX_CONCURRENT), MAX_CONCURRENT_SOURCES)'));
 ok('tail back-off env hatch present',
