@@ -37,8 +37,8 @@ const ok = (name, cond, detail) => {
 // ─── 1. budget gate anchored to resolveT0 (the whole-response deadline) ───
 ok('budget gate measures from resolveT0 (elapsedTotal)',
   resolverSrc.includes('const elapsedTotal = Date.now() - resolveT0;'));
-ok('raw-budget gate uses elapsedTotal, not race-elapsed',
-  resolverSrc.includes('if (elapsedTotal >= CLIENT_BUDGET_MS) return raceFinish(false);'));
+ok('raw-budget gate uses elapsedTotal, not race-elapsed (Task 640 block form, flag set for the reserve sampler)',
+  resolverSrc.includes('if (elapsedTotal >= CLIENT_BUDGET_MS) { lateShipFired = true; return raceFinish(false); }'));
 ok('hard-ship gate uses elapsedTotal (resolveT0-anchored)',
   resolverSrc.includes('if (HARD_SHIP_MS > 0 && elapsedTotal >= HARD_SHIP_MS) {'));
 ok('hard-ship log names the total and race segments',
@@ -180,8 +180,46 @@ ok('5s floor / 45s UI ceiling contract intact',
 // can never eat the card-build room.
 ok('deep reserve floor: min(18000, budget*0.4) (Task 620; 440 was min(12000, budget/3))',
   resolverSrc.includes('const task439ReserveFloor = CLIENT_BUDGET_MS > 15000 ? Math.min(18000, Math.ceil(CLIENT_BUDGET_MS * 0.4)) : 0;'));
-ok('reserve picks max(budgetAware, task439 floor); env hatch still first',
-  /parseInt\(process\.env\.STREAM_HARD_SHIP_RESERVE_MS, 10\) \|\| Math\.max\(budgetAwareReserveMs, task439ReserveFloor\)/.test(resolverSrc));
+ok('reserve picks max(budgetAware, task640 floor); env hatch still first',
+  /parseInt\(process\.env\.STREAM_HARD_SHIP_RESERVE_MS, 10\) \|\| Math\.max\(budgetAwareReserveMs, task640ReserveFloor\)/.test(resolverSrc));
+
+// ─── 4d. Task 640: the MEASURED adaptive hard-ship reserve ───
+// MEASURED on prod 1.9.458 (owner: "make sure to get more streams in first
+// try"): cold 45s rounds cut at the static 27s line with 1-12 of 43 chains
+// settled and 0-4 cards built; the real user route returned 2-24 first-try
+// streams vs 33-71 second-try. The static 620 floor covers the WORST post-cut
+// cost; the adaptive reserve covers THIS deploy's measured p90+2500 — bounded
+// [max(6000, budget*0.15), static floor], env hatch wins, <8 samples (fresh
+// boot) keep the exact static floor, ≤15s budgets never read or record.
+ok('adaptive reserve reads the measured window only when >=8 samples',
+  resolverSrc.includes('this._hardShipPostCutMs.length >= 8'));
+ok('adaptive reserve is p90+2500 (the margin covers p90->max spread)',
+  resolverSrc.includes('p90 + 2500'));
+ok('adaptive reserve can never drop below max(6000, budget*0.15) (line stays <=85% of budget)',
+  resolverSrc.includes('Math.max(Math.max(6000, Math.ceil(CLIENT_BUDGET_MS * 0.15)), p90 + 2500)'));
+ok('adaptive reserve is capped at the static 620 floor (only recovers patience, never extends)',
+  resolverSrc.includes('task640ReserveFloor = Math.min(task439ReserveFloor, Math.max(Math.max(6000, Math.ceil(CLIENT_BUDGET_MS * 0.15)), p90 + 2500))'));
+ok('adaptive reserve only active on >15s budgets (Task 390 static semantics preserved)',
+  /if \(CLIENT_BUDGET_MS > 15000 && Array\.isArray\(this\._hardShipPostCutMs\)/.test(resolverSrc));
+ok('fresh install keeps the exact static floor (task640ReserveFloor initializes to task439ReserveFloor)',
+  resolverSrc.includes('let task640ReserveFloor = task439ReserveFloor;'));
+ok('sampler records ONLY late-firing gates (hard ship + budget overrun; early ships excluded)',
+  resolverSrc.includes('if (!allSettled && lateShipFired && CLIENT_BUDGET_MS > 15000) {') &&
+  (resolverSrc.match(/lateShipFired = true;/g) || []).length === 2);
+ok('hard-ship branch sets the sampler flag',
+  /if \(HARD_SHIP_MS > 0 && elapsedTotal >= HARD_SHIP_MS\) \{\s*\n\s*lateShipFired = true;/.test(resolverSrc));
+ok('sampler window bounded at 24 entries',
+  resolverSrc.includes('if (arr640.length > 24) arr640.splice(0, arr640.length - 24);'));
+ok('sampler rejects garbage deltas (finite, >=0, <120s)',
+  /Number\.isFinite\(delta640\) && delta640 >= 0 && delta640 < 120000/.test(resolverSrc));
+ok('sampler never blocks the response (try/catch, telemetry only)',
+  /\} catch \{ \/\* telemetry only — never block the response \*\/ \}/.test(resolverSrc));
+ok('the used line is observable: _lastHardShipLineMs stashed + /debug/stream echo',
+  resolverSrc.includes('this._lastHardShipLineMs = HARD_SHIP_MS;') &&
+  indexSrc.includes('hardShipLineMs: streamResolver._lastHardShipLineMs || null,') &&
+  indexSrc.includes('hardShipSamples: Array.isArray(streamResolver._hardShipPostCutMs)'));
+ok('no bare process.env hard-ship reserve read outside the hatch (adaptive path is the default)',
+  (resolverSrc.match(/process\.env\.STREAM_HARD_SHIP_RESERVE_MS/g) || []).length === 1);
 ok('tail back-off: endgame (1) → racing (4) → idle (8) ladder intact (Task 616: racing 3→4 with the race cap at 10; Task 637 widened to include dashes)',
   resolverSrc.includes('Math.min(racesInEndgame > 0 ? TAIL_CAP_ENDGAME : ((sweepActive > 0 || sweepDashCount > 0) ? TAIL_CAP_WHILE_RACING : BACKGROUND_MAX_CONCURRENT), MAX_CONCURRENT_SOURCES)'));
 ok('tail back-off env hatch present',

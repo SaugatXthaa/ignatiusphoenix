@@ -3226,8 +3226,35 @@ export class StreamResolver {
     //   min(1800, deadline−now) is cap-bound, not deadline-bound, in the common
     //   round). Env override unchanged.
     const task439ReserveFloor = CLIENT_BUDGET_MS > 15000 ? Math.min(18000, Math.ceil(CLIENT_BUDGET_MS * 0.4)) : 0;
+    // Task 640 (owner: "make sure to get more streams in first try") — the
+    // MEASURED adaptive hard-ship reserve. The static 40% floor above covers
+    // the WORST observed post-cut pipeline (gate lateness 10-11s + phases +
+    // build 4-7s, Task 620) — but the steady-state round measures far less
+    // (prod 1.9.458: cold 45s rounds cut at 27.3-35.0s with 1-12 of 43 chains
+    // settled and 0-4 cards built; the real user route returned 2-24 streams
+    // on the first try while the second returned 33-71 — the user's own
+    // patience sitting unused behind a worst-case reserve). This deploy's own
+    // measured hard-ship post-cut samples (recorded at the return site below,
+    // window bounded 24) shrink the reserve to p90+2500ms — never below
+    // max(6000, budget*0.15) (the line can never ride past 85% of the
+    // budget), never ABOVE the static 620 floor (adaptivity only recovers
+    // patience, never extends the reserve), the env hatch still wins outright,
+    // and fewer than 8 samples (fresh boot / small install) keep the exact
+    // static floor — the first 8 hard-ship rounds behave byte-identically to
+    // 1.9.458. Wall guarantee holds by construction: a round fits inside the
+    // budget when its actual post-cut cost ≤ the reserve; p90+margin covers
+    // 90%+ of rounds, an outlier pushes the p90 UP and the reserve self-heals
+    // toward the static floor (the raw-budget gate remains the last backstop).
+    // Budgets ≤15s keep the EXACT Task-390/620 static semantics (adaptive
+    // both reads and records only on >15s installs).
+    let task640ReserveFloor = task439ReserveFloor;
+    if (CLIENT_BUDGET_MS > 15000 && Array.isArray(this._hardShipPostCutMs) && this._hardShipPostCutMs.length >= 8) {
+      const s640 = [...this._hardShipPostCutMs].sort((a, b) => a - b);
+      const p90 = s640[Math.min(s640.length - 1, Math.ceil(s640.length * 0.9) - 1)];
+      task640ReserveFloor = Math.min(task439ReserveFloor, Math.max(Math.max(6000, Math.ceil(CLIENT_BUDGET_MS * 0.15)), p90 + 2500));
+    }
     const POST_RACE_RESERVE_MS = Math.max(800, parseInt(process.env.STREAM_POST_RACE_RESERVE_MS, 10) || 10000);
-    const HARD_SHIP_RESERVE_MS = Math.max(0, parseInt(process.env.STREAM_HARD_SHIP_RESERVE_MS, 10) || Math.max(budgetAwareReserveMs, task439ReserveFloor));
+    const HARD_SHIP_RESERVE_MS = Math.max(0, parseInt(process.env.STREAM_HARD_SHIP_RESERVE_MS, 10) || Math.max(budgetAwareReserveMs, task640ReserveFloor));
     const HARD_SHIP_MS = Math.max(1200, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);
     // Task 440: the endgame window opens this long before the hard-ship line
     // (0-clamped so a tiny budget latches at the first evaluation).
@@ -3236,6 +3263,10 @@ export class StreamResolver {
     let wave0Settled = 0;
     let earlyShipFired = false;
     let earlyShipLate = false;
+    // Task 640: set ONLY by the late-firing gates (raw-budget overrun + hard
+    // ship) — the rounds whose wall the reserve actually protects. Early ships
+    // finish before the line and must never feed the reserve samples.
+    let lateShipFired = false;
     // Task 440: endgame latch — flips once this race enters its final
     // TAIL_ENDGAME_QUIET_MS before the hard-ship line (RACE_ENDGAME_FROM_MS);
     // racesInEndgame (module-level) then counts this race so every DRAINING
@@ -3298,7 +3329,7 @@ export class StreamResolver {
         raceEndgameLatched = true;
         racesInEndgame++;
       }
-      if (elapsedTotal >= CLIENT_BUDGET_MS) return raceFinish(false);
+      if (elapsedTotal >= CLIENT_BUDGET_MS) { lateShipFired = true; return raceFinish(false); }
       if (EARLY_SHIP_AFTER_MS > 0 && elapsed >= EARLY_SHIP_AFTER_MS &&
           (scheduledSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING &&
           wave0Settled >= wave0Ids.size) {
@@ -3332,6 +3363,7 @@ export class StreamResolver {
       // Task 439: anchored to resolveT0 (the whole-response deadline), not
       // raceT0 — see the elapsedTotal comment above.
       if (HARD_SHIP_MS > 0 && elapsedTotal >= HARD_SHIP_MS) {
+        lateShipFired = true;
         earlyShipLate = true;
         this.logger.info(`StreamResolver: hard ship at ${elapsedTotal}ms total (race ${elapsed}ms) — ${scheduledSources.length - settledCount} sources still outstanding, shipping partial to protect the player budget (${CLIENT_BUDGET_MS}ms)`);
         return raceFinish(false);
@@ -3361,6 +3393,10 @@ export class StreamResolver {
     // instead (the safety timer covers a wedged resolve, mirroring the slot).
     if (sweepDashLease) { sweepDashRelease(sweepDashLease); sweepDashLease = null; }
     this._lastEarlyShip = { fired: earlyShipFired, late: earlyShipLate, afterMs: EARLY_SHIP_AFTER_MS, maxRemaining: EARLY_SHIP_MAX_REMAINING };
+    // Task 640: the line this round actually used — /debug/stream echoes it so
+    // the adaptive reserve is observable in production (a line deeper than
+    // the static 27s @45s shape means the measured reserve is active).
+    this._lastHardShipLineMs = HARD_SHIP_MS;
 
     // Task 54: flip the background-tail switch the moment the budget expires —
     // queued sources now start at BACKGROUND_MAX_CONCURRENT and only between
@@ -4449,6 +4485,24 @@ export class StreamResolver {
 
     buildStats.streamsOut = streams.length;
     this._lastBuildStats = buildStats;
+
+    // Task 640: the measured post-cut sample — the reserve's feedback input.
+    // Recorded ONLY for late-firing gates on >15s installs (early ships finish
+    // before the line and would dishonestly shrink the reserve; ≤15s budgets
+    // keep the exact static semantics and never feed the window). delta = how
+    // much of the pipeline ran PAST the planned line (gate lateness + phases +
+    // build) — the next resolve's reserve must cover its p90. Window bounded
+    // 24; garbage deltas rejected.
+    if (!allSettled && lateShipFired && CLIENT_BUDGET_MS > 15000) {
+      try {
+        const delta640 = Date.now() - (resolveT0 + HARD_SHIP_MS);
+        if (Number.isFinite(delta640) && delta640 >= 0 && delta640 < 120000) {
+          const arr640 = this._hardShipPostCutMs || (this._hardShipPostCutMs = []);
+          arr640.push(delta640);
+          if (arr640.length > 24) arr640.splice(0, arr640.length - 24);
+        }
+      } catch { /* telemetry only — never block the response */ }
+    }
 
     this.logger.info(`Returning ${streams.length} streams`);
 

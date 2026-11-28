@@ -18,7 +18,7 @@ const read = (p) => fs.readFile(new URL(p, import.meta.url), 'utf8');
 {
   const src = await read('../src/utils/StreamResolver.js');
   ok('reserve scales with the budget (budgetAwareReserveMs)', src.includes('const budgetAwareReserveMs = Math.min(5000, Math.max(1200, Math.ceil(CLIENT_BUDGET_MS / 3)));'));
-  ok('explicit env reserve still wins as absolute', /parseInt\(process\.env\.STREAM_HARD_SHIP_RESERVE_MS, 10\) \|\| Math\.max\(budgetAwareReserveMs, task439ReserveFloor\)/.test(src));
+  ok('explicit env reserve still wins as absolute (Task 640: the || right side is the adaptive floor task640ReserveFloor — static 620 floor caps it, <8 samples keep it exact)', /parseInt\(process\.env\.STREAM_HARD_SHIP_RESERVE_MS, 10\) \|\| Math\.max\(budgetAwareReserveMs, task640ReserveFloor\)/.test(src));
   ok('Task 620 deep reserve floor present (min(18000, budget*0.4); 440 was min(12000, budget/3))', src.includes('const task439ReserveFloor = CLIENT_BUDGET_MS > 15000 ? Math.min(18000, Math.ceil(CLIENT_BUDGET_MS * 0.4)) : 0;'));
   ok('Task 620 post-race reserve default 10000 (phases never eat the build room)', src.includes('parseInt(process.env.STREAM_POST_RACE_RESERVE_MS, 10) || 10000'));
   ok('hard-ship line always armed (floor 1200ms)', src.includes('const HARD_SHIP_MS = Math.max(1200, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);'));
