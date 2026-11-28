@@ -4231,11 +4231,18 @@ function createNavLantern(nav, layer, opts = {}) {
     // the last row, right past the lamp tail — demo visual, any bar length.
     const contentBottom = items[items.length - 1].getBoundingClientRect().bottom - nb.top + scrollY;
     rail.style.bottom = Math.max(10, nb.height - contentBottom - 2) + "px";
-    // gate: hook + arm + hanging lantern strip — pointer presses here must
-    // NOT select a section (owner: "when user press hook and after hook make
-    // it not to select ... only if user presses after the hook then only
-    // make it open the section"). Ends just right of the lamp's glass.
-    gateX = railX + 14 * T + 3;
+    // gate: the wire + hook graphics column — pointer presses here must NOT
+    // select a section (owner: "when user press hook and after hook make it
+    // not to select ... only if user presses after the hook then only make it
+    // open the section"). Task 639 fix (owner video 2026-11-28: the old
+    // railX+14T+3 column also covered the lamp's whole glass column, which on
+    // the mini bar (75px, icons at 46.5-64.5) dead-zoned every press left of
+    // 39.8px — measured: a tap at the row center (37.5) never reached React's
+    // onClick at all). The strip is the hook's own graphics (wire at hookX-.5,
+    // arm to hookX+10*hookScale, tip ball at hookX+16*hookScale) +3px; the
+    // lamp itself stays press-dead via lampHit in onDown/onClickCapture
+    // (exact painted box, whichever row it hangs on).
+    gateX = hookX + 16 * hookScale + 3;
     hooks.forEach((s, i) => {
       s.style.left = (hookX - 1.2 * hookScale) + "px";
       // row center == iconY (icons are vertically centered); tip y (viewBox
@@ -4306,6 +4313,14 @@ function createNavLantern(nav, layer, opts = {}) {
     for (let i = 0; i < items.length; i++) {
       const c = Math.round(nlClamp(1 - Math.pow(Math.abs(iconYs[i] - y) / span, 1.5), 0, 1) * 40) / 40;
       if (c === lit[i]) continue;
+      // Task 639: settling/hooked boundary hysteresis — the decaying pendulum
+      // micro-motion (±0.3px glass sway) can park the glass exactly ON a 1/40
+      // falloff bucket edge and flip adjacent brightness steps for ~1.5s after
+      // every landing (the owner's "flickering glitching" video 2026-11-28).
+      // One step is 2.5% brightness — invisible; skipping a 1-step write while
+      // parked freezes the boundary chatter without touching travel/drag
+      // painting (settling/hooked modes only).
+      if ((mode === "settling" || mode === "hooked") && Math.abs(c - lit[i]) <= 0.0251) continue;
       lit[i] = c;
       const it = items[i];
       it.style.setProperty("--nl-lit", String(farV + (1 - farV) * c));
@@ -4639,7 +4654,9 @@ function createNavLantern(nav, layer, opts = {}) {
     // onClick. Keyboard activation (detail === 0, clientX 0) passes through.
     if (e.detail > 0) {
       const nb = nav.getBoundingClientRect();
-      if (e.clientX - nb.left < gateX) { e.preventDefault(); e.stopPropagation(); }
+      // Task 639: the gate narrowed to the hook graphics column — presses ON
+      // the lamp itself (any row it hangs on) stay swallow-dead via lampHit.
+      if (e.clientX - nb.left < gateX || lampHit(e, nb)) { e.preventDefault(); e.stopPropagation(); }
     }
   }
 
@@ -4658,13 +4675,30 @@ function createNavLantern(nav, layer, opts = {}) {
     }
   }
 
-  const ro = new ResizeObserver(() => {
-    measure();
-    if (mode === "hooked") snapTo(active);
-    else if (mode !== "drag") { railX = pivots[active].x; main.t = pivots[active].y; }
-  });
+  // Task 639: RO/scroll re-measures ride ONE rAF-coalesced queue — the drawer
+  // slide (the 280ms grid transition) and an iOS momentum scroll both fire
+  // these per frame, and each synchronous measure() forced 10+
+  // getBoundingClientRect reads + style writes inside the same frame (layout
+  // thrash = the phone's visible lantern jitter/flicker; headless hides it,
+  // the owner's iPhone video 2026-11-28 shows it). scrollY itself still
+  // updates synchronously so paint never offsets by a stale scroll delta; the
+  // geometry re-measure + re-snap runs once per frame on fresh rects.
+  let measureQueued = false;
+  let destroyed = false;
+  function queueMeasure() {
+    if (measureQueued || destroyed) return;
+    measureQueued = true;
+    requestAnimationFrame(() => {
+      measureQueued = false;
+      if (destroyed) return;
+      measure();
+      if (mode === "hooked") snapTo(active);
+      else if (mode !== "drag") { railX = pivots[active].x; main.t = pivots[active].y; }
+    });
+  }
+  const ro = new ResizeObserver(() => { queueMeasure(); });
   ro.observe(nav);
-  const onScroll = () => { scrollY = Math.max(0, Math.min(nav.scrollHeight - nav.clientHeight, nav.scrollTop)); if (mode === "hooked") { measure(); snapTo(active); } else { measure(); } };
+  const onScroll = () => { scrollY = Math.max(0, Math.min(nav.scrollHeight - nav.clientHeight, nav.scrollTop)); queueMeasure(); };
   nav.addEventListener("scroll", onScroll, { passive: true });
   nav.addEventListener("pointerdown", onDown);
   // Task 579 (owner: "when user is pressing the lantern its not sliding or
@@ -4694,6 +4728,7 @@ function createNavLantern(nav, layer, opts = {}) {
     select,
     get index() { return active; },
     destroy() {
+      destroyed = true;
       if (drag) detach();
       if (raf) cancelAnimationFrame(raf);
       clearTimeout(liftTimer);
