@@ -1,6 +1,6 @@
 {
   "name": "phoenix",
-  "version": "1.9.462",
+  "version": "1.9.463",
   "description": "PhoeniX — Nuvio/Stremio streaming addon (WebStreamrMBG port)",
   "main": "src/index.js",
   "type": "module",

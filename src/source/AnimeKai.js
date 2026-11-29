@@ -12,7 +12,9 @@
 // animekai.at uses CF JS Detection — requires system curl for search/info fetch.
 // zokoanime.video is accessible via got-scraping.
 
-import { execFileSync } from 'child_process'; // Task 253 run-2: dead execSync import removed (regression trap — every curl call is array-form execFileSync)
+import { execFile } from 'child_process'; // Task 642: execFileSync → promisified execFile — the sync form FREEZES the whole event loop for the child's FULL network duration (the Task-635b stall-telemetry capture class: 14.55s/8.5s/5.4s production stalls with the sweep's chains as the only CPU work; the 246-chain local cpu-prof ranked spawnSync #1 at 10.1s self-time, 6× the next JS-path burner). Same curl binary, same array argv, same maxBuffer/timeout/encoding — only the WAIT moves off the loop (cf-fetch.cjs Task-189 precedent).
+import { promisify } from 'util';
+const execFileP = promisify(execFile);
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
@@ -144,9 +146,14 @@ async function curlGet(url, referer) {
     const args = ['-sS', '-L', '--max-time', '10', '--proto', '=http,https', '--proto-redir', '=http,https', '-A', UA];
     if (referer) args.push('-H', `Referer: ${referer}`);
     args.push('--', url); // Task 253 run-2: URL can never parse as a curl flag
-    return execFileSync('curl', args,
+    // Task 642: was execFileSync (loop-frozen for the full curl duration); now awaited
+    // off-loop. Promise + error classes unchanged (this function was already async;
+    // every caller already awaits) — spawn/timeout/maxBuffer failures reject and the
+    // existing catch returns null byte-identically.
+    const { stdout } = await execFileP('curl', args,
       { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, timeout: 12000 }
     );
+    return stdout;
   } catch { return null; }
 }
 

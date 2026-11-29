@@ -21,7 +21,16 @@
 
 'use strict';
 
-const { execFileSync } = require('child_process');
+// Task 642: execFileSync → promisified execFile — the sync form FREEZES the whole event
+// loop for the child's FULL network duration, and EVERY hindmovie HTTP call rides fetchText
+// (the Task-635b stall-telemetry captures: 14.55s/8.5s/5.4s production stalls with the
+// sweep's chains the only CPU work; the 246-chain local cpu-prof ranked spawnSync #1 at
+// 10.1s self-time, 6× the next JS-path burner). Same curl binary, same array argv, same
+// maxBuffer/timeout/encoding — only the WAIT moves off the loop (cf-fetch.cjs Task-189
+// precedent).
+const { execFile } = require('child_process');
+const { promisify } = require('util');
+const execFileP = promisify(execFile);
 const path = require('path');
 const { HINDMOVIE_TOKEN, TMDB_SECONDARY } = require('../utils/site-secrets.cjs');
 const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
@@ -52,7 +61,12 @@ async function fetchText(url, { headers = {}, timeout = 15000, method = 'GET', b
   if (body) args.push('--data', body);
   args.push('--', url); // Task 253 run-2: end-of-flags before URL
   try {
-    return execFileSync('curl', args, { maxBuffer: 50 * 1024 * 1024, timeout: timeout + 2000, encoding: 'utf8' });
+    // Task 642: was execFileSync (loop-frozen for the full curl duration); now awaited
+    // off-loop. This function was already async and every caller already awaits it, so the
+    // promise/error surface is unchanged — spawn/timeout/maxBuffer failures reject into the
+    // existing catch's `curl failed:` wrapper byte-identically.
+    const { stdout } = await execFileP('curl', args, { maxBuffer: 50 * 1024 * 1024, timeout: timeout + 2000, encoding: 'utf8' });
+    return stdout;
   } catch (e) { throw new Error(`curl failed: ${e.message.slice(0, 80)}`); }
 }
 
