@@ -63,8 +63,16 @@ const DEFAULTS = {
   disabled: false,
   maxAgeMs: envNum(process.env.STREAM_SWR_MAX_AGE_MS, 180 * 60 * 1000), // 180min — matches the durable STREAM_CACHE_TTL_MS ceiling
   maxEntries: envNum(process.env.STREAM_SWR_MAX_ENTRIES, 40),
-  maxEntryBytes: envNum(process.env.STREAM_SWR_MAX_ENTRY_BYTES, 1_500_000),
-  totalBytes: envNum(process.env.STREAM_SWR_TOTAL_BYTES, 8 * 1024 * 1024),
+  // Task 641-r2: the old 1.5MB entry cap silently refused the RICH 4K catalog
+  // class — measured on prod 1.9.461: a 77-card Call-of-the-Wild round
+  // serializes to 5.00MB (rich meta per card: quality chains, filenames,
+  // sizes), so every store of the owner's own failing title hit skippedSize=3
+  // and the instant-serve cure never engaged for exactly that title. The
+  // entry cap rises to 8MB (fits the 5MB class + headroom) and the pool cap
+  // 8MB → 32MB (still strictly bounded — enforceBounds evicts oldest-first —
+  // and ~8% of the observed 400MB RSS). env-tunable as before.
+  maxEntryBytes: envNum(process.env.STREAM_SWR_MAX_ENTRY_BYTES, 8_000_000),
+  totalBytes: envNum(process.env.STREAM_SWR_TOTAL_BYTES, 32 * 1024 * 1024),
   refreshCooldownMs: envNum(process.env.STREAM_SWR_REFRESH_COOLDOWN_MS, 60_000),
 };
 
