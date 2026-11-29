@@ -15,10 +15,22 @@
 // governed the wall time (measured 32-36s all audit day).
 //
 // WHAT IT NEVER DOES (the don't-break laws, each enforced in code):
-//  • NEVER caches a starved/partial round — `partial === true` responses are
-//    the Task-69 class whose no-store law exists precisely so every refresh
-//    reaches the resolver and picks up the warmed per-source caches. Only
-//    converged (allSettled) rounds are stored.
+//  • Task 641 AMENDMENT to the Task-69 starved law: a starved/partial round
+//    WITH CARDS is now admitted as STALE-ONLY material (`staleOnly: true`) —
+//    it never serves fresh (lookup kind is always 'stale', noteServe always
+//    schedules the single background revalidation, and the serve header stays
+//    the entry's own 'no-store' so the CLIENT never caches a partial set —
+//    the Task-69 client law is intact). MEASURED WHY (prod 1.9.460,
+//    2026-11-29): with the current fleet + the monitor-down gate + the
+//    hard-ship cut, swr stats read misses 161 / hits 0 / skippedNoStore 142 —
+//    virtually every round is partial, nothing is EVER stored, so every
+//    refresh re-runs the full 35-38s resolve and the owner's refresh loop
+//    (R1 fewer streams → R2 timeout → R3 few sources → R4 timeout → R5 same)
+//    has no instant answer and the Task-572 busy-429 last-known-good has no
+//    material. Stale-only admission turns R2+ into instant serves + one
+//    bounded background revalidation that converges the entry. Fully
+//    converged (allSettled) rounds keep storing with their public TTL exactly
+//    as before; empty rounds are still never stored.
 //  • NEVER caches an empty round — an honest-empty response must not freeze
 //    the user out of streams a retry would find (transient egress blips).
 //  • NEVER stores a `no-store` header decision — a config written <90s ago
@@ -96,14 +108,18 @@ function createStreamSwr(overrides = {}) {
   }
 
   // Store a converged response. `payload.ccHeader` must be a public TTL form —
-  // the no-store classes (starved, just-saved config) never enter the cache.
+  // the no-store classes (starved, just-saved config) never enter the cache —
+  // EXCEPT the Task-641 staleOnly admission: a no-store round that explicitly
+  // carries `staleOnly: true` and non-empty streams stores as stale-only
+  // material (never fresh, always revalidates; see the header law above).
   function store(key, payload) {
     if (opts.disabled) return false;
     try {
       const streams = payload && payload.streams;
       const ccHeader = payload && payload.ccHeader;
+      const staleOnly = !!(payload && payload.staleOnly);
       if (!Array.isArray(streams) || streams.length === 0) { stats.skippedEmpty++; return false; }
-      if (typeof ccHeader !== 'string' || !ccHeader.startsWith('public,')) { stats.skippedNoStore++; return false; }
+      if (!staleOnly && (typeof ccHeader !== 'string' || !ccHeader.startsWith('public,'))) { stats.skippedNoStore++; return false; }
       const bytes = Buffer.byteLength(JSON.stringify({ streams }));
       if (bytes > opts.maxEntryBytes) { stats.skippedSize++; return false; }
       const prev = entries.get(key);
@@ -113,6 +129,7 @@ function createStreamSwr(overrides = {}) {
         maxAgeSec: Number.isFinite(payload.maxAgeSec) ? payload.maxAgeSec : 150,
         storedAt: now(), bytes,
         refreshes: (prev && prev.refreshes) || 0,
+        staleOnly: staleOnly || undefined,
       });
       stats.stores++;
       stats.lastStoreAt = Date.now();
@@ -148,6 +165,10 @@ function createStreamSwr(overrides = {}) {
     const freshBoundMs = Math.min(e.maxAgeSec * 1000, opts.maxAgeMs);
     stats.hits++;
     stats.lastHitAt = Date.now();
+    // Task 641: stale-only entries NEVER serve fresh — they are last-known-good
+    // partial sets whose whole purpose is the instant serve + the background
+    // revalidation that converges them.
+    if (e.staleOnly) return { kind: 'stale', streams: e.streams, ccHeader: e.ccHeader, ageMs };
     return { kind: ageMs <= freshBoundMs ? 'fresh' : 'stale', streams: e.streams, ccHeader: e.ccHeader, ageMs };
   }
 
@@ -164,7 +185,8 @@ function createStreamSwr(overrides = {}) {
     if (!e) return;
     const ageMs = now() - e.storedAt;
     const freshBoundMs = Math.min(e.maxAgeSec * 1000, opts.maxAgeMs);
-    if (ageMs <= freshBoundMs) return; // fresh — the client-TTL window owns freshness here
+    // Task 641: stale-only entries always revalidate — they are never 'fresh'.
+    if (!e.staleOnly && ageMs <= freshBoundMs) return; // fresh — the client-TTL window owns freshness here
     if (inflight.has(key)) { stats.refreshDeduped++; return; }
     const cdUntil = cooldown.get(key) || 0;
     if (Date.now() < cdUntil) { stats.refreshCool++; return; }

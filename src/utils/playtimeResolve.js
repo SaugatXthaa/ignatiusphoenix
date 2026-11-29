@@ -283,8 +283,32 @@ export async function resolveHubDrive(driveUrlStr) {
     const p2 = await probeStatus(dl.href, headers);
     return p2.status === 200 || p2.status === 206 || p2.status === 416;
   };
+  // Task 641 — the workers.dev "Download File" finals FLAP 206↔403 PER-REQUEST
+  // AT THE PLAYER'S IP. Measured decay curve on prod 1.9.460 (2026-11-29): a
+  // FRESH /dl mint's token answered 403 at +41s, 206 at +44s/+60s, 403 again
+  // at +120s from a non-Render IP ("Access Denied" / {"error":...}), while the
+  // SAME token fetched from the addon's Render egress passed 4/4 with real
+  // Matroska bytes — the /dl double-probe (from Render) passing is therefore
+  // NOT evidence the player's fetch will pass, and the raw 302 ships libmpv a
+  // coin-flip URL: the owner's "[stream] Failed to open …/dl/…" playback-error
+  // screenshots (The Call of the Wild 2020, 4KHDHub/HubCloud cards). FIX:
+  // deliver workers.dev finals through our own /proxy — the byte fetch rides
+  // the SAME egress that just passed the double probe, with the client's Range
+  // forwarded (seek measured: 206 + correct Content-Range at byte 100MB of a
+  // 51.95GB file, 20MB in 2.4s = 8.1MB/s) and the residual-flap machinery
+  // already armed on that path (Task 488 spaced 403/429 re-issues + Task 308
+  // UA-less retry). The /dl re-mint stays (fresh token every play). Raw 302
+  // KEPT for non-workers.dev finals (no measured flap class there) and for
+  // FSL/10Gbps/pixeldrain candidates below (Task 458 measured FSL finals
+  // stable + natively seekable; Task 183/199 cover the 10Gbps translation).
+  const isWorkersDevHref = (href) => {
+    try { return /(^|\.)workers\.dev$/i.test(new URL(href).hostname); } catch { return false; }
+  };
   if (dl) {
     if (await dlOk({})) {
+      if (isWorkersDevHref(dl.href)) {
+        return { location: `/proxy?url=${encodeURIComponent(dl.href)}`, abs: true };
+      }
       return { location: dl.href };
     }
     if (await dlOk({ Referer: driveUrl })) {
@@ -300,7 +324,15 @@ export async function resolveHubDrive(driveUrlStr) {
   const fsl = findBtn(/FSL v2|FSLv2|Stream Server|FSL Server|Stream\b/i);
   if (fsl) {
     const noRef = await probeStatus(fsl.href, {});
-    if (noRef.status === 200 || noRef.status === 206) return { location: fsl.href };
+    if (noRef.status === 200 || noRef.status === 206) {
+      // Task 641: same workers.dev flap class as Candidate 1 — the redirect
+      // hop itself is re-served per request, so a workers.dev-shaped FSL href
+      // rides /proxy too (non-workers.dev FSL finals unchanged, Task-458 law).
+      if (isWorkersDevHref(fsl.href)) {
+        return { location: `/proxy?url=${encodeURIComponent(fsl.href)}`, abs: true };
+      }
+      return { location: fsl.href };
+    }
     const withRef = await probeStatus(fsl.href, { Referer: driveUrl });
     if (withRef.status === 200 || withRef.status === 206) {
       return { location: `/proxy?url=${encodeURIComponent(fsl.href)}&referer=${encodeURIComponent(driveUrl)}`, abs: true };
