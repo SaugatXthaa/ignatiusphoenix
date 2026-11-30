@@ -63,6 +63,14 @@ import { MoviesDriveV2 } from './MoviesDriveV2.js';
 // sites; hubcloud/gdflix pages resolve via HubExtractor. AnimeCube —
 // animecube.live donghua/anime via Dailymotion + Rumble (4K + goodSub).
 import { KatDrama } from './KatDrama.js';
+// MkvDrama — mkvdrama.net (Task 646, owner-pointed github.com/Dhairya3391/mkvdrama.git
+//   ported verbatim): Asian drama/movie direct-file MKV packs, AES-GCM handshake,
+//   ouo.io shortener + container decrypt → pixeldrain direct finals (direct-play,
+//   no Referer), every quality tier the release lists ranked 4K-first. Egress-class
+//   note: CF managed-challenge gated for datacenter IPs (measured both egresses,
+//   Task 646) — challenge detection ships honest empties; the Render got-scraping
+//   rung is measured via /debug/source/mkvdrama on the first prod verify.
+import { MkvDrama } from './MkvDrama.js';
 // ToonWorld4All — toonworld4all.me (toon/anime multi-audio dubs; Task 275)
 import { ToonWorld4All } from './ToonWorld4All.js';
 // AnimeSalt — animesalt.cx (Task 446): anime/toon via WP search → torofilm
@@ -564,6 +572,10 @@ export const createSources = (fetcher) => {
     // KatDrama — movies/TV via new.katmoviehd.top + new.katdrama.my (SvelteKit
     // NDJSON → kmhd/hubcloud/gdflix/mnmcloud/gofile; up to 4K, Task 209)
     new KatDrama(fetcher),
+    // MkvDrama — mkvdrama.net (Task 646): Asian drama/movie direct MKV packs
+    //   (AES-GCM handshake → ouo → container → pixeldrain finals; up to 4K when
+    //   the release carries it; embedded soft-subs + the unified subs engine)
+    new MkvDrama(fetcher),
     // ToonWorld4All — toon/anime via toonworld4all.me (search → archive
     // __PROPS__ → AES-CTR redirect decrypt → hubcloud/gdflix page cards
     // resolved downstream by HubExtractor; multi-audio Hindi dubs, Task 275)

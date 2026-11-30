@@ -218,7 +218,7 @@ try {
     // atlantic shared-resolution memo).
     // Task 619 re-pin 81→82: 'cinesrc' ADDED (cinesrc.st seal-port — the
     // site's own challenge chain replayed server-side, owner-ordered).
-    t('health: 82 sources (Task 619 cinesrc addition after kadar)', (health.sources || []).length === 82, (health.sources || []).length);
+    t('health: 83 sources (Task 646 mkvdrama addition after katdrama)', (health.sources || []).length === 83, (health.sources || []).length);
     t('health: cinesrc in boot roster (Task 619)', (health.sources || []).includes('cinesrc'), 'roster');
     t('health: vidora in boot roster (Task 605)', (health.sources || []).includes('vidora'), 'roster');
     t('health: vidbolt in boot roster (Task 596)', (health.sources || []).includes('vidbolt'), 'roster');
@@ -237,7 +237,7 @@ try {
     // Task 596 re-pin 81→82: 'vidbolt' ADDED (vidbolt.xyz multi-server HLS).
     // Task 605/606 re-pin 78→79: 'vidora' ADDED (vidora.ac).
     // Task 619 re-pin 81→82: 'cinesrc' ADDED (cinesrc.st seal-port).
-    t('/sources.json: 82 rows (Task 619 cinesrc addition after kadar)', arr.length === 82, arr.length);
+    t('/sources.json: 83 rows (Task 646 mkvdrama addition after katdrama)', arr.length === 83, arr.length);
     const crow = arr.find((s) => s.id === 'cinesrc');
     t('/sources.json: cinesrc row present (Task 619)', !!crow, 'row');
     t('/sources.json: cinesrc carries the HLS tag (Task 619)', crow && (crow.tags || []).includes('HLS'), JSON.stringify(crow?.tags));

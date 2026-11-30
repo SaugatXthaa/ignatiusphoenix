@@ -50,6 +50,11 @@ const SOURCE_TAGS = {
   // Task 209 — user-uploaded drafts ported live-verified
   'katdrama':       ['4K', '1080p', 'Hindi', 'Dual Audio', 'Series', 'Direct'],
   'animecube':      ['Anime', '4K', 'HLS', 'Subtitles', 'Dub', 'Fast'],
+  // Task 646 — mkvdrama.net: Asian drama/movie direct MKV packs (pixeldrain
+  //   direct finals; every quality tier ranked 4K-first; embedded soft-subs +
+  //   the unified subs engine; CF-managed-challenge egress class measured —
+  //   challenge-aware honest empties, Render got-scraping rung pending measure)
+  'mkvdrama':       ['Direct', '1080p', 'Series', 'Subtitles', 'Drama'],
   // movieshuntv2 REVIVED Task 410 — 4K verified on new4 (2160p HDR10+/DV
   // R2 finals; ESub baked), anime season packs + series + movies.
   'movieshuntv2':    ['4K', '1080p', 'Hindi', 'Dual Audio', 'Series', 'Anime'],
