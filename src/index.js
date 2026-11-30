@@ -5972,6 +5972,19 @@ app.get('/debug/anilist-gate', async (req, res) => {
   return res.json({ ...(_anilistGate.verdict || verdict), checkedAt: new Date(_anilistGate.at).toISOString() });
 });
 
+app.get('/debug/subroster', async (req, res) => {
+  // Task 649 observability: the durable subtitle roster tier's counters —
+  // lookups/hits/staleServes prove the fresh-boot instant-serve is live and
+  // writesOk proves rich rosters persist (the across-boot picker cure).
+  try {
+    const m = await import('./utils/subRosterStore.cjs');
+    const store = m.default || m;
+    return res.json({ roster: store.stats() });
+  } catch (e) {
+    return res.status(500).json({ error: String(e?.message || e).slice(0, 120) });
+  }
+});
+
 app.get('/debug/streamcache', (req, res) => {
   // run-5 hardening: stats().lastError can carry libsql connect errors with the DB
   // endpoint host — the exact r19 F15 class /debug/userstore redacts. Same shape.
