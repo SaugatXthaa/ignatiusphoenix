@@ -88,7 +88,7 @@ export class Fli extends Source {
         mod.getStreams(String(imdb.id), mediaType, imdb.season || null, imdb.episode || null, {
           hostUrl: ctx?.hostUrl ? ctx.hostUrl.href : '',
         }),
-        new Promise((r) => setTimeout(() => r(null), adapterGuardMs(ctx, 28000))),
+        new Promise((r) => setTimeout(() => r(null), adapterGuardMs(ctx, 32000))), // Task 648 prod-verify fix: the cold anime walk (TMDB imdb map + 7 masters + subs) measured 25.7s — 28s raced it to a loss on the first request
       ]);
     } catch (e) {
       console.error(`[fli] error: ${e?.message || e}`);

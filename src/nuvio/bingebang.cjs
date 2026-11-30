@@ -161,8 +161,11 @@ async function searchWatchUrl(name, year, tmdbId, isTv) {
     const { status, text } = await reqText(`${B}/api/search/multi?query=${encodeURIComponent(name)}`, { headers: apiHeaders(), timeoutMs: 12000 });
     if (status !== 200) { if (isChallenge(status, text)) throw new ChallengeError(`challenge on search (http ${status})`); return null; }
     let d;
-    try { d = JSON.parse(text); } catch { return null; }
-    const res = (d.results || []).filter((r) => r && r.url && (r.media_type === 'tv') === isTv);
+    try { d = JSON.parse(text); } catch { log(`search non-JSON (${String(text).slice(0, 80)})`); return null; }
+    const rawResults = Array.isArray(d.results) ? d.results : (Array.isArray(d) ? d : []);
+    if (!rawResults.length) log(`search "${name}": 0 raw results (keys ${Object.keys(d).slice(0, 6).join(',') || 'array'})`);
+    else log(`search "${name}": ${rawResults.length} raw; sample ${JSON.stringify(rawResults.slice(0, 2).map((r) => ({ t: r.title || r.name, mt: r.media_type, id: r.id, tmdb: r.tmdb_id, url: String(r.url || '').slice(0, 40) }))).slice(0, 220)}`);
+    const res = rawResults.filter((r) => r && r.url && (r.media_type === 'tv') === isTv);
     const byId = res.find((r) => String(r.id) === String(tmdbId) || String(r.tmdb_id) === String(tmdbId));
     if (byId) return byId.url;
     const wanted = norm(name);
