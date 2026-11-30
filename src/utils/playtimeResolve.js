@@ -314,6 +314,23 @@ export async function resolveHubDrive(driveUrlStr) {
     if (await dlOk({ Referer: driveUrl })) {
       return { location: `/proxy?url=${encodeURIComponent(dl.href)}&referer=${encodeURIComponent(driveUrl)}`, abs: true };
     }
+    // Task 649 — THE SPACED FLAP RUNG. Measured on prod 1.9.468 (COTW,
+    // hubcloud.mov/drive walk): 2 of 4 /dl cards 502'd "Resolve failed" while
+    // their siblings 302'd fine seconds later — the Task-641 decay curve
+    // (403@+41s → 206@+44s) and the Task-92 "hosts that 403 the first N
+    // requests then 200" class put the fresh token INSIDE a 403 phase for
+    // both back-to-back dlOk arms (0ms/800ms gaps), every candidate fell
+    // through, and the player's play click died. ONE more probe after a
+    // 2500ms space (Task-488 flap-ladder doctrine) catches the phase flip;
+    // bounded +2.5s+6s only in the failing case, passing cases unchanged.
+    await new Promise((r) => setTimeout(r, 2500));
+    const p3 = await probeStatus(dl.href, { Referer: driveUrl });
+    if (p3.status === 200 || p3.status === 206 || p3.status === 416) {
+      if (isWorkersDevHref(dl.href)) {
+        return { location: `/proxy?url=${encodeURIComponent(dl.href)}`, abs: true };
+      }
+      return { location: dl.href };
+    }
   }
 
   // Candidate 2: FSL / Stream server (the class measured 403ing players)
@@ -565,14 +582,58 @@ async function resolveMdv2(p) {
 
 // ── dispatcher ─────────────────────────────────────────────────────────
 
+// Task 649 — THE /DL WALL + POSITIVE CACHE. Measured on prod 1.9.468 (COTW
+// 4khdhub/hubcloud cards, the owner's "stuck on loading screen" screenshots):
+// every hop IS individually bounded (fetchText 8s, probeStatus 6s, pixel chain
+// 8s/hop) but the LADDER IS SEQUENTIAL — hop1 + 1.5s flap retry + hop2 + two
+// dlOk arms (6+0.8+6 each) + the FSL arm + the 10Gbps chain + pixeldrain sum
+// to ~75s worst-case, and a dead-ladder card measured EXACTLY that: 75s of
+// nothing = the player's infinite "Starting stream...". THE WALL: one overall
+// deadline (env DL_RESOLVE_WALL_MS, default 26s) races the dispatcher so any
+// arm's worst case ends in an honest fast 502 (+ Retry-After: 2 on the route)
+// instead of a spinner — the losing ladder keeps running bounded in the
+// background and its answer, if any, lands in the cache below. THE CACHE: a
+// positive resolve (the 302 target) is remembered for DL_CACHE_TTL_MS
+// (default 30s — INSIDE the Task-641 measured 41s token-decay bound, and the
+// /proxy hop re-fetches bytes fresh every Range anyway) so a re-click, a
+// player retry after a lost race, or a second device playing the same card
+// answers in ~0ms. Bounded 128 entries, oldest-key evicted.
+const DL_RESOLVE_WALL_MS = Math.max(0, parseInt(process.env.DL_RESOLVE_WALL_MS, 10) || 26000);
+const DL_CACHE_TTL_MS = Math.max(0, parseInt(process.env.DL_CACHE_TTL_MS, 10) || 30000);
+const DL_CACHE_MAX = 128;
+const dlCache = new Map(); // payloadKey → { location, ts }
+
+export function dlCacheStats() {
+  return { wallMs: DL_RESOLVE_WALL_MS, cacheTtlMs: DL_CACHE_TTL_MS, entries: dlCache.size, max: DL_CACHE_MAX };
+}
+
 export async function resolveDl(payload, { hostUrl }) {
   const parsed = typeof payload === 'string' ? decodeDl(payload) : payload;
-  const out = await (parsed.r === 'hub' ? resolveHubDrive(parsed.u)
-    : parsed.r === 'videasy' ? resolveVideasy(parsed)
-    : parsed.r === 'gogo' ? resolveGogo(parsed)
-    : parsed.r === 'mdv2' ? resolveMdv2(parsed)
-    : Promise.reject(new Error('unknown resolver')));// run-6 fix: no attacker-controlled string in the /dl 502 body (reflected-XSS class)
-  if (!out || !out.location) throw new Error('resolver produced nothing');
-  const location = out.abs ? new URL(out.location, hostUrl.origin).href : out.location;
-  return { location };
+  const cacheKey = typeof payload === 'string' ? payload : JSON.stringify(parsed);
+  if (DL_CACHE_TTL_MS > 0) {
+    const hit = dlCache.get(cacheKey);
+    if (hit && Date.now() - hit.ts <= DL_CACHE_TTL_MS) return { location: hit.location };
+    if (hit) dlCache.delete(cacheKey);
+  }
+  const run = async () => {
+    const out = await (parsed.r === 'hub' ? resolveHubDrive(parsed.u)
+      : parsed.r === 'videasy' ? resolveVideasy(parsed)
+      : parsed.r === 'gogo' ? resolveGogo(parsed)
+      : parsed.r === 'mdv2' ? resolveMdv2(parsed)
+      : Promise.reject(new Error('unknown resolver')));// run-6 fix: no attacker-controlled string in the /dl 502 body (reflected-XSS class)
+    if (!out || !out.location) throw new Error('resolver produced nothing');
+    const location = out.abs ? new URL(out.location, hostUrl.origin).href : out.location;
+    return { location };
+  };
+  const out = DL_RESOLVE_WALL_MS > 0
+    ? await Promise.race([
+        run(),
+        new Promise((_, rej) => setTimeout(() => rej(new Error(`dl resolve wall ${DL_RESOLVE_WALL_MS}ms exceeded`)), DL_RESOLVE_WALL_MS)),
+      ])
+    : await run();
+  if (DL_CACHE_TTL_MS > 0 && out?.location) {
+    dlCache.set(cacheKey, { location: out.location, ts: Date.now() });
+    while (dlCache.size > DL_CACHE_MAX) dlCache.delete(dlCache.keys().next().value);
+  }
+  return out;
 }

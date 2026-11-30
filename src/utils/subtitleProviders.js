@@ -2865,6 +2865,40 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     try { return await searchInflight.get(fp); } catch { return { tracks: [], logs }; }
   }
 
+  // ── Task 649: THE DURABLE ROSTER STALE-SERVE ──
+  // Fresh boot (Render free spin-down) + first picker open of a known title:
+  // memory cache empty, no flight — the old path started a FULL engine fan
+  // whose answer landed at 8-14s+ under boot contention (Task-635 measured
+  // 14.0-14.3s), past every player's subtitle-query window → the picker
+  // showed ZERO PhoeniX rows (the owner's "no any single subtitles" report).
+  // The durable tier answers the last RICH roster INSTANTLY (≤1.5s race) and
+  // the background re-fan upgrades the set through the normal wave ladder.
+  // The revalidate flag keeps this from recursing (a bg run skips the tier);
+  // the seeded memory entry is NON-rich (10min) so the upgrade actually
+  // replaces it, never pins it.
+  if (!opts.rosterRevalidate) {
+    try {
+      const store = await Promise.race([
+        import('./subRosterStore.cjs').then((m) => m.default || m),
+        new Promise((r) => setTimeout(() => r(null), 2500)),
+      ]);
+      if (store?.getRoster) {
+        const dur = await Promise.race([
+          store.getRoster(fp),
+          new Promise((r) => setTimeout(() => r(null), store.LOOKUP_BUDGET_MS || 1500)),
+        ]);
+        if (dur && Array.isArray(dur.tracks) && dur.tracks.length) {
+          const dLogs = [`durable-serve: ${dur.tracks.length} tracks (age ${Math.round((dur.ageMs || 0) / 1000)}s) — bg refresh fired`];
+          searchCache.set(fp, { ts: Date.now(), tracks: dur.tracks, logs: dLogs, rich: false, unverified: 0, shipByProvider: {}, perProvider: {} });
+          (async () => {
+            try { await fetchProviderSubtitles(fetcher, ctx, { ...opts, rosterRevalidate: true }); } catch { /* bg upgrade never throws */ }
+          })();
+          return { tracks: dur.tracks, logs: dLogs, perProvider: {}, keyedAuthIssue: false, unverified: 0, shipByProvider: {} };
+        }
+      }
+    } catch { /* durable tier must never break the answer */ }
+  }
+
   const job = (async () => {
     const q = {
       imdbId: opts.imdbId && /^tt\d+$/i.test(String(opts.imdbId)) ? String(opts.imdbId) : null,
@@ -3227,7 +3261,23 @@ const WAVE_VERIFY_BUDGET_MS = Math.max(1500, parseInt(process.env.SUBS_WAVE_VERI
           if (!url) return;
           tracks.push({ id: `phoenix-${tracks.length + 1}`, url, lang, langName, label, dual });
         };
-        const ship = (cand) => !(skipSet && skipSet.has(cand));
+        const ship = (cand) => {
+          if (skipSet && skipSet.has(cand)) return false;
+          // Task 649 honest-face law: a candidate whose file ALREADY failed
+          // materialization in-process (failReasons — the same map the 404's
+          // X-Subtitle-Error reads) stops shipping in NEW rosters. Measured
+          // class on prod: dual rows whose main side "materialized empty"
+          // stayed listed and 404'd at selection — the owner's "streams are
+          // showing English, Korean subtitles in formats but it doesn't have
+          // in streams". Existing shipped sets/cards are untouched (no
+          // client-visible breakage); only future lists get honest. The
+          // memory is per-process (bounded 400, LRU) — a restart gives a
+          // recovered upstream a fresh chance.
+          try {
+            if (failReasons.size && failReasons.has(encodeTrackRef(refOf(cand)))) return false;
+          } catch { /* ref encode is best-effort */ }
+          return true;
+        };
         // Task 320: per-language clone dedup + variant ceiling iterator.
         // fingerprints = Map candidate → contentFingerprint (probed files only;
         // unprobed candidates keep shipping — no evidence, no dedup). Returns
@@ -3464,7 +3514,18 @@ const WAVE_VERIFY_BUDGET_MS = Math.max(1500, parseInt(process.env.SUBS_WAVE_VERI
       const rejCount = settledArr.filter((s) => s.status === 'rejected').length;
       const stormHit = rejCount > 0 && rejCount * 2 >= settledArr.length;
       const richOk = tracks.length >= 8 && !keyedAuthIssue;
-      if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: (phase === 'wave' ? false : richOk), unverified: vr.unprobed.length, shipByProvider, perProvider });
+      if (tracks.length) {
+        searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: (phase === 'wave' ? false : richOk), unverified: vr.unprobed.length, shipByProvider, perProvider });
+        // Task 649: rich completions persist to the durable roster tier — the
+        // fresh-boot picker's instant stale-serve source (see the tier's
+        // header). Rich-only (Task-286 richOk): wave/poor/storm sets stay
+        // ephemeral exactly like the Task-624 memory law.
+        if (phase !== 'wave' && richOk) {
+          try {
+            import('./subRosterStore.cjs').then((m) => (m.default || m).putRoster(fp, result.tracks)).catch(() => {});
+          } catch { /* persistence never breaks the answer */ }
+        }
+      }
       else if (!stormHit) searchCache.set(fp, { ts: Date.now(), tracks: [], logs, rich: false, unverified: 0, shipByProvider: {}, perProvider });
       else log(`neg-skip: ${rejCount}/${settledArr.length} provider(s) errored — the empty set is NOT cached, the next picker open retries`);
       // Task 320: background verification DRAIN — the Task 315 one-shot pass
