@@ -244,14 +244,24 @@ async function getStreams(imdbId, mediaType, season, episode, opts = {}) {
       ? `${B}/api/sources/${encodeURIComponent(imdbId)}?s=${seasonNumber}&e=${episodeNumber}`
       : `${B}/api/sources/${encodeURIComponent(imdbId)}`;
 
-    const [srcRes, subtitles] = await Promise.all([
-      reqJson(sourcesPath, { timeoutMs: 14000 }).catch(() => ({ json: null })),
-      fetchSubtitles(imdbId, mediaType, seasonNumber, episodeNumber, hostUrl),
-    ]);
-    const payload = srcRes.json;
+    // Task 648 prod-verify rung: the 85-source user path bursts fli.cx alongside
+    // the sweep — got-scraping THREW (timeout/reset → 'http undefined') on the
+    // first user-path rounds while every solo call delivered (19/19/10 cards
+    // measured). ONE bounded retry with a spaced gap gives the resolve window a
+    // second chance (the Task-488 flap-ladder doctrine; the SWR union then
+    // accumulates the round's finds either way).
+    let payload = null;
+    let lastStatus;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const r = await reqJson(sourcesPath, { timeoutMs: 14000 }).catch((e) => ({ json: null, err: String(e?.message || e).slice(0, 60) }));
+      payload = r.json;
+      lastStatus = r.status != null ? `http ${r.status}` : (r.err ? `throw ${r.err}` : 'no-json');
+      if (payload && Array.isArray(payload.sources) && payload.sources.length) break;
+      if (attempt === 1) await new Promise((r) => setTimeout(r, 2500));
+    }
     const sources = payload && Array.isArray(payload.sources) ? payload.sources : [];
     if (!sources.length) {
-      log(`sources empty for ${imdbId}${mediaType === 'tv' ? ` s${seasonNumber}e${episodeNumber}` : ''} (http ${srcRes.status})`);
+      log(`sources empty for ${imdbId}${mediaType === 'tv' ? ` s${seasonNumber}e${episodeNumber}` : ''} (${lastStatus})`);
       return [];
     }
 
