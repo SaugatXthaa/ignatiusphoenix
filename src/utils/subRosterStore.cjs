@@ -80,7 +80,15 @@ function initPool() {
   if (state.initPromise) return state.initPromise;
   state.initPromise = (async () => {
     try {
-      state.pool = sqlPool.createPool({ name: 'sub-roster', max: 3 });
+      // Task 649: the REAL sqlPool API (the streamCacheStore shape) —
+      // createStorePool resolves { pool }; the first draft's guessed
+      // sqlPool.createPool was a live-caught ReferenceError class
+      // ("sqlPool.createPool is not a function", writesFailed=3 on the
+      // first deployed boot — caught by /debug/subroster within minutes).
+      const { pool } = await sqlPool.createStorePool({ max: 3, connectionTimeoutMs: 5000 });
+      if (!pool) throw new Error('sql driver unavailable');
+      state.pool = pool;
+      if (typeof pool.on === 'function') pool.on('error', () => { /* swallow — fail-open store */ });
       try {
         await state.pool.query(
           `CREATE TABLE IF NOT EXISTS ${TABLE} (
@@ -102,6 +110,10 @@ function initPool() {
     } catch (e) {
       state.lastError = String(e?.message || e).slice(0, 200);
       state.pool = null;
+      // transient-driver failure: let a later call retry the init (the
+      // resolved-with-null promise would otherwise pin the tier dead until
+      // restart — fail-open must not mean fail-forever).
+      state.initPromise = null;
     }
   })();
   return state.initPromise;

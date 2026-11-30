@@ -165,6 +165,12 @@ await t('C3 engine wiring: rich completions persist, non-wave only', () => {
   assert(engSrc.includes("store.LOOKUP_BUDGET_MS || 1500"), 'bounded durable lookup race');
 });
 
+await t('C4 pool init rides the REAL sqlPool API (createStorePool → { pool }) — the live-caught createPin class', () => {
+  assert(storeSrc.includes('sqlPool.createStorePool({ max: 3, connectionTimeoutMs: 5000 })'), 'store must use createStorePool');
+  assert(!storeSrc.includes('sqlPool.createPool('), 'the guessed createPool API must never return');
+  assert(storeSrc.includes('state.initPromise = null'), 'transient init failure must retry, never pin the tier dead');
+});
+
 // ── D. honest face ───────────────────────────────────────────────────────
 await t('D1 ship guard consults failReasons (dead-file rows stop shipping in new rosters)', () => {
   const shipIdx = engSrc.indexOf('const ship = (cand) => {');

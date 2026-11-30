@@ -14,6 +14,7 @@
 //   phase watch  — single /dl card end-to-end byte watch: 302 → /proxy Range →
 //                  first bytes sniffed.
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 const BASE = 'https://ignatiusphoenix-7u20.onrender.com';
 const UUID = '2413105f-bc18-4c58-9c1e-b4bd198d5087';
@@ -49,18 +50,25 @@ if (phase === 'dl') {
   for (let run = 1; run <= 2; run++) {
     for (let i = 0; i < dl.length; i++) {
       const t0 = Date.now();
-      const out = execFileSync('curl', ['-s', '-o', '/tmp/dlv.bin', '-w', '%{http_code} %{size_download}', '--max-time', '40',
-        '-H', 'Range: bytes=0-1023', '-H', 'User-Agent: Lavf/60.16.100', '-L', '--max-redirs', '2', dl[i].url],
-        { encoding: 'buffer', maxBuffer: 8 * 1024 * 1024, timeout: 45000 });
+      let stdoutBuf = Buffer.alloc(0); let err = '';
+      try {
+        stdoutBuf = execFileSync('curl', ['-s', '-o', '/tmp/dlv.bin', '-w', '%{http_code} %{size_download}', '--max-time', '60',
+          '-H', 'Range: bytes=0-1023', '-H', 'User-Agent: Lavf/60.16.100', '-L', '--max-redirs', '2', dl[i].url],
+          { encoding: 'buffer', maxBuffer: 8 * 1024 * 1024, timeout: 65000 });
+      } catch (e) {
+        err = String(e?.message || e).slice(0, 60);
+        try { stdoutBuf = Buffer.from(String(e.stdout || '')); } catch { }
+      }
       const ms = Date.now() - t0;
-      const code = out.buf.toString('utf8').trim().split(' ')[0];
-      const magic = (out.buf.slice(0, 4) || '').toString('hex');
+      const code = err ? 'TIMEOUT' : (stdoutBuf.toString('utf8').trim().split(/\s+/)[0] || '?');
+      const body = readFileSync('/tmp/dlv.bin');
+      const magic = body.slice(0, 4).toString('hex');
       const isEbml = magic.startsWith('1a45dfa3');
-      const isFtyp = out.buf.slice(4, 8).toString('latin1') === 'ftyp';
-      const isHls = out.buf.slice(0, 7).toString('latin1') === '#EXTM3U';
+      const isFtyp = body.slice(4, 8).toString('latin1') === 'ftyp';
+      const isHls = body.slice(0, 7).toString('latin1') === '#EXTM3U';
       const ok = ['200', '206'].includes(code) && (isEbml || isFtyp || isHls);
-      console.log(`run${run} dl[${i}] ${ms}ms http=${code} bytes=${out.buf.length} magic=${magic.slice(0, 8)} ${ok ? 'PLAYABLE' : 'FAIL'}`);
-      if (ms > 40000) console.log(`  HANG-CLASS ${ms}ms — FAIL`);
+      console.log(`run${run} dl[${i}] ${ms}ms http=${code} magic=${magic.slice(0, 8)} ${ok ? 'PLAYABLE' : `FAIL ${err}`}`);
+      if (ms > 40000) console.log(`  SLOW-CLASS ${ms}ms (wall should cap the resolve at ~26s + proxy fetch)`);
     }
   }
 }
@@ -117,9 +125,9 @@ if (phase === 'watch') {
     '-H', 'Range: bytes=0-65535', '-H', 'User-Agent: Lavf/60.16.100', '-L', '--max-redirs', '3', dl.url],
     { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, timeout: 70000 });
   const ms = Date.now() - t0;
-  const code = out.buf.toString('utf8').trim();
-  const hdrs = require('fs').readFileSync('/tmp/watch.h', 'utf8');
+  const finalCode = out.toString('utf8').trim();
+  const hdrs = readFileSync('/tmp/watch.h', 'utf8');
   const cr = (hdrs.match(/content-range:\s*(.+)/i) || [])[1] || '';
-  const magic = out.buf.slice(0, 4).toString('hex');
-  console.log(`watch: ${ms}ms final=${code} bytes=${out.buf.length} contentRange=${cr.trim().slice(0, 40)} magic=${magic} ${magic === '1a45dfa3' ? 'EBML-OK' : magic.startsWith('0000') || out.buf.slice(4, 8).toString('latin1') === 'ftyp' ? 'MP4-OK' : 'SNIFF?'}`);
+  const magic = readFileSync('/tmp/watch.bin').slice(0, 4).toString('hex');
+  console.log(`watch: ${ms}ms final=${finalCode} contentRange=${cr.trim().slice(0, 40)} magic=${magic} ${magic === '1a45dfa3' ? 'EBML-OK' : magic.startsWith('0000') ? 'MP4-OK?' : 'SNIFF?'}`);
 }
