@@ -273,6 +273,14 @@ const SOURCE_ADDED_AT = {
   // before it physically cannot carry the checkbox and get the Task-144
   // fail-open injection; snapshots after it keep explicit-key semantics.
   kadar: '2026-11-23T21:00:00Z',
+  // Task 648 (2026-12-01): fli.cx + bingebang.sx — the owner-provided adapter
+  // pair (multi-server HLS 4K ladders + ticket-gated player stack). ADDED_AT
+  // pinned past the deploy window (the Task-615/616 vivarium/kadar lockout
+  // lesson): snapshots saved before it physically cannot carry the checkbox
+  // and get the Task-144 fail-open injection; snapshots after it keep
+  // explicit-key semantics.
+  fli: '2026-12-01T00:00:00Z',
+  bingebang: '2026-12-01T00:00:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {

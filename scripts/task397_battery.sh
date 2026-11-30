@@ -15,7 +15,14 @@
 # Task 647: +task647_owner_fixes_unit (the owner fix trio floor — slice-before-post
 # byte-identity + wire bounds, the worker slices+legacy shapes, the SWR union/
 # freshness/trim laws, the proxy downloader-headroom source laws).
-# Array now carries 31 suites.
+# Task 648: +task648_owner_trio_unit +task648_new_sources_unit (the fli.cx +
+# bingebang adapter floors — ladder/quality/server laws, the bingebang
+# byte-faithful SHA-256-CTR + XOR crypto round-trips, the challenge detect,
+# the registration laws incl. the nuvio-extractor trap, the card-face subtitle
+# merge law) + task648_third_wave_unit (the third-wave cold-episode zero-ship
+# floor — cut cascade law + the envMs 0-honest kill-switch law + the live
+# slow-fan harness ship/kill-switch pair).
+# Array now carries 34 suites.
 # Authoritative battery: 29 suites. Usage:
 #   bash scripts/task397_battery.sh              # full run, one server boot
 #   bash scripts/task397_battery.sh <first> <last>  # 1-based chunk (sandbox-safe)
@@ -25,7 +32,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 FIRST="${1:-1}"
-LAST="${2:-31}"  # 31 SUITES entries after Task 647 (+task647_owner_fixes_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
+LAST="${2:-34}"  # 34 SUITES entries after Task 648 (+task648_owner_trio_unit +task648_new_sources_unit +task648_third_wave_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
 LOG=/tmp/task397_battery_c${FIRST}-${LAST}.log
 : > "$LOG"
 
@@ -75,6 +82,9 @@ SUITES=(
   task621_login_cache_unit.mjs
   task644_verdict_worker_unit.mjs
   task647_owner_fixes_unit.mjs
+  task648_owner_trio_unit.mjs
+  task648_new_sources_unit.mjs
+  task648_third_wave_unit.mjs
 )
 
 PASS=0; FAIL=0; FAILED=""

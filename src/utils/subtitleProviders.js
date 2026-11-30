@@ -2954,7 +2954,12 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
 // never ship) and the drain + max-age=75 refetch upgrade labels, so an
 // earlier cut is safe: nominal first-open ~3s fan + ~1.5s wave-verify +
 // build ≈ 5.5-6.5s, inside the window even with mild loop contention.
-const FIRST_WAVE_MS = Math.max(0, parseInt(process.env.SUBS_FIRST_WAVE_MS, 10) || 3000);
+    // Task 648 knob-law fix: parseInt(x) || DEFAULT treats an EXPLICIT 0 as
+    // unset — the documented "=0 restores" kill switches for ALL THREE wave
+    // knobs were impossible (0 silently meant the default). envMs honors the
+    // contract: an integer (including 0) wins, anything else takes the default.
+    const envMs = (v, d) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : d; };
+const FIRST_WAVE_MS = Math.max(0, envMs(process.env.SUBS_FIRST_WAVE_MS, 3000));
     // Wave verify budget: the wave must ship INSIDE the player's query
     // window, so it verifies with its own tighter wall (default 2500ms,
     // concurrency 10 → ~20-30 probes) and leaves the rest to the full round.
@@ -2987,7 +2992,24 @@ const WAVE_VERIFY_BUDGET_MS = Math.max(1500, parseInt(process.env.SUBS_WAVE_VERI
     // that settled by then ships claimed rows (~9s fan + 2.5s verify ≈ 11.5s
     // answer) instead of the 22s race-expired empty. SUBS_SECOND_WAVE_MS=0
     // restores the single-cut behavior.
-    const SECOND_WAVE_MS = Math.max(0, parseInt(process.env.SUBS_SECOND_WAVE_MS, 10) || 4500);
+    const SECOND_WAVE_MS = Math.max(0, envMs(process.env.SUBS_SECOND_WAVE_MS, 4500));
+    // Task 648 THIRD WAVE — the prod-measured cold-episode zero class (GoT S1E2
+    // on 1.9.467: BOTH early cuts found nothing settled (every provider still
+    // spinning at 7.5s), the fall-through waited for the FULL fan (30s+), the
+    // route's 22s SUBS_RACE_MS expired first and the player got a 200-with-zero
+    // picker ("no any single subtitles from all providers"); the warm R2
+    // delivered 83 — the inventory was always there, the ship window was not).
+    // Hold ONE more sliding cut: providers settled by the cut ship CLAIMED
+    // rows (Task-631 doctrine — deferred truth, never a loss). Only a
+    // cut-still-empty fall-through rides the full fan (the genuinely-dead
+    // case, which correctly ships an honest empty).
+    // SUBS_THIRD_WAVE_MS=0 restores the old two-cut fall-through. Default
+    // 3500 (11s cumulative cut): the cut must leave room for the wave verify
+    // (nominal 1.5s, in-flight overrun to ~6s under load measured by Task 625)
+    // AND the build INSIDE the route's 22s SUBS_RACE_MS — 11s + ~6s ≈ 17s
+    // ships safely; a 15s cut (measured in the local harness) risks the same
+    // race-expiry empty it exists to prevent.
+    const THIRD_WAVE_MS = Math.max(0, envMs(process.env.SUBS_THIRD_WAVE_MS, 3500));
     const fanT0 = Date.now();
     const searcherPs = [
       ...active.map((p) => { const t0 = Date.now(); return SEARCHERS[p.id](fetcher, ctx, q, log).finally(() => { pMs[p.id] = Date.now() - t0; }); }),
@@ -3036,6 +3058,20 @@ const WAVE_VERIFY_BUDGET_MS = Math.max(1500, parseInt(process.env.SUBS_WAVE_VERI
           if (!fanWon) {
             doneList = alignedList();
             hasCands = doneList.some((s) => s.status === 'fulfilled' && Array.isArray(s.value) && s.value.length > 0);
+          }
+          // Task 648 third wave — see THIRD_WAVE_MS above: the second cut
+          // found NOTHING settled, so the fall-through would ride the full
+          // fan past the route's race. One more sliding cut first.
+          if (!hasCands && THIRD_WAVE_MS > 0) {
+            fanWon = await Promise.race([
+              allSettledP.then(() => true),
+              new Promise((r) => setTimeout(() => r(false), THIRD_WAVE_MS)),
+            ]);
+            waveAt = FIRST_WAVE_MS + SECOND_WAVE_MS + THIRD_WAVE_MS;
+            if (!fanWon) {
+              doneList = alignedList();
+              hasCands = doneList.some((s) => s.status === 'fulfilled' && Array.isArray(s.value) && s.value.length > 0);
+            }
           }
         }
         if (!fanWon && hasCands) {

@@ -71,6 +71,19 @@ import { KatDrama } from './KatDrama.js';
 //   Task 646) — challenge detection ships honest empties; the Render got-scraping
 //   rung is measured via /debug/source/mkvdrama on the first prod verify.
 import { MkvDrama } from './MkvDrama.js';
+// Fli — fli.cx (Task 648, owner-provided adapter ported verbatim): multi-server
+//   HLS aggregator (Flicx/Vega/Sirius/Rigel/Altair/... — measured 4K ladders),
+//   imdb-keyed sources+subtitles APIs (696/615 tracks measured), TLS-shaped
+//   header gate passed by got-scraping + prod /proxy whole-tree injection;
+//   ephemeral source tokens → 3min ttl (Task-65 law).
+import { Fli } from './Fli.js';
+// Bingebang — bingebang.sx (Task 648, owner-provided adapter ported verbatim):
+//   ticket-gated player stack (XOR page config → SHA-256-CTR payload decrypt
+//   → per-server resolve); CF managed-challenge measured terminal on every
+//   transport from both egresses (the Task-646 IP-score class) — challenge
+//   detection ships honest empties, BINGEBANG_PROXY|ALL_PROXY unblock wired;
+//   the prod got-scraping rung is measured via /debug/source/bingebang.
+import { Bingebang } from './Bingebang.js';
 // ToonWorld4All — toonworld4all.me (toon/anime multi-audio dubs; Task 275)
 import { ToonWorld4All } from './ToonWorld4All.js';
 // AnimeSalt — animesalt.cx (Task 446): anime/toon via WP search → torofilm
@@ -576,6 +589,12 @@ export const createSources = (fetcher) => {
     //   (AES-GCM handshake → ouo → container → pixeldrain finals; up to 4K when
     //   the release carries it; embedded soft-subs + the unified subs engine)
     new MkvDrama(fetcher),
+    // Fli — fli.cx (Task 648): multi-server HLS (4K ladders + the site's own
+    //   subtitle CDN 2-per-lang through /proxy; ephemeral tokens, 3min ttl)
+    new Fli(fetcher),
+    // Bingebang — bingebang.sx (Task 648): ticket-gated player stack (4K
+    //   tiers; CF-challenge egress class — honest empties + proxy unblock)
+    new Bingebang(fetcher),
     // ToonWorld4All — toon/anime via toonworld4all.me (search → archive
     // __PROPS__ → AES-CTR redirect decrypt → hubcloud/gdflix page cards
     // resolved downstream by HubExtractor; multi-audio Hindi dubs, Task 275)

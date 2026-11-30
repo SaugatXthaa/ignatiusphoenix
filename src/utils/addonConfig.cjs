@@ -55,6 +55,16 @@ const SOURCE_TAGS = {
   //   the unified subs engine; CF-managed-challenge egress class measured —
   //   challenge-aware honest empties, Render got-scraping rung pending measure)
   'mkvdrama':       ['Direct', '1080p', 'Series', 'Subtitles', 'Drama'],
+  // Task 648 — fli.cx: multi-server HLS aggregator (Flicx/Vega/Sirius/Rigel/…
+  //   measured 4K ladders; imdb-keyed sources+subtitles APIs — 696/615 tracks
+  //   measured; TLS-shaped header gate passed by got-scraping + prod /proxy
+  //   whole-tree injection; ephemeral source tokens → 3min ttl)
+  'fli':            ['4K', '1080p', 'HLS', 'Subtitles', 'Multi-Server', 'Fast'],
+  // Task 648 — bingebang.sx: ticket-gated player stack (XOR page config →
+  //   SHA-256-CTR payload → per-server resolve; 2160p/1080p declared tiers;
+  //   resolve-time subs in ALL languages; CF-managed-challenge egress class
+  //   measured — honest empties + BINGEBANG_PROXY|ALL_PROXY unblock wired)
+  'bingebang':      ['4K', '1080p', 'Subtitles', 'Multi-Server'],
   // movieshuntv2 REVIVED Task 410 — 4K verified on new4 (2160p HDR10+/DV
   // R2 finals; ESub baked), anime season packs + series + movies.
   'movieshuntv2':    ['4K', '1080p', 'Hindi', 'Dual Audio', 'Series', 'Anime'],

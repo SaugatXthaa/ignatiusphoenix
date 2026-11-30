@@ -105,6 +105,15 @@ export class MkvDrama extends Source {
     // never let the liveness gate mark the SOURCE dead for its hosts' gate —
     // the challenge is an egress verdict, not an upstream death.
     this.gatedHosts = ['mkvdrama.net', 'ouo.io', 'ouo.press', 'viewcrate.cc', 'pixeldrain.com'];
+    // Task 648 registration-trap fix (measured latent): buildStreamResults
+    // stamps meta.nuvioProvider on every mkvdrama card, but the id was in
+    // NEITHER the NUVIO_ROUTED_SOURCE_IDS seed nor self-registered —
+    // NuvioExtractor.supports() (NUVIO_SOURCE_IDS.has(meta.sourceId),
+    // src/extractor/NuvioExtractor.js:77) would drop EVERY card at the
+    // extractor stage once the egress challenge ever lifts. The Task-167
+    // dexter/moviesblast class exactly; invisible until now only because
+    // the challenge kept the source at honest-zero.
+    this.usesNuvioExtractor = true;
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000;
   }

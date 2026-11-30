@@ -47,7 +47,16 @@
 // follows the vidly/mapple/stellar precedent (remove, or park honest-empty
 // behind a documented egress class — owner's call).
 
-const { gotScraping } = (() => { try { return require('got-scraping'); } catch { return {}; } })();
+let _gotScraping = null; // Task 648 fix: require('got-scraping') throws in CJS (ESM-only
+// exports) — the rung silently degraded to undici fetch since Task 646 (masked: both
+// transports hit the same challenge honest-empty). Lazy dynamic import engages the
+// Chrome-TLS rung for real, so MKVDRAMA_PROXY/ALL_PROXY now rides proxyUrl as designed.
+async function loadGotScraping() {
+  if (_gotScraping !== null) return _gotScraping;
+  try { _gotScraping = (await import('got-scraping')).gotScraping || false; }
+  catch { _gotScraping = false; }
+  return _gotScraping;
+}
 const { createHash, createDecipheriv } = require('crypto');
 const { assertPublicProbeEntry, assertPublicProbeHop } = require('../utils/guardedProbe.cjs');
 
@@ -138,6 +147,7 @@ async function mkvRequest(session, url, { method = 'GET', headers = {}, body = n
     const ck = session.header();
     if (ck) merged.cookie = ck;
     let res;
+    const gotScraping = await loadGotScraping();
     if (gotScraping) {
       const proxyUrl = String(process.env.MKVDRAMA_PROXY || process.env.ALL_PROXY || '').trim() || undefined;
       res = await gotScraping({

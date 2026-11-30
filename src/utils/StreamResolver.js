@@ -4211,6 +4211,24 @@ export class StreamResolver {
       // template keeps its formatted description but yields the name line to
       // the grouping toggle (otherwise a per-card-varying template silently
       // defeats the clustering the user explicitly switched on).
+      // Task 648 — the card's subtitle merge now runs BEFORE the formatter.
+      // The Task-49 comment below claims the universal engine tracks ride
+      // "meta.subtitles, attached above on the full path" — measured live
+      // (Inception cards): that attach NEVER existed. The formatter's
+      // toParsedStream read source-provided tracks only, so every card whose
+      // source ships no subs rendered the owner's "No subtitles" template
+      // branch ("🫣 No subtitles") while the SAME card shipped 48 engine
+      // tracks on the wire (measured: 22/22 Antarctica cards, 48 tracks each,
+      // all titled "No subtitles"). The tracks were always playable — the
+      // card face lied about them. Restoring the documented attach: merge
+      // ONCE here (source-provided tracks keep priority), stamp meta so the
+      // formatter's {stream.subtitles}/{stream.subbed} see the real roster,
+      // and reuse the same array at the wire-assembly site below.
+      const mergedCardSubs = mergeCardSubs(urlResult.meta?.subtitles, subsState.value, ctx);
+      if (mergedCardSubs.length > 0 && urlResult.meta) {
+        urlResult.meta = { ...urlResult.meta, subtitles: mergedCardSubs };
+      }
+
       let builtName = this.buildName(urlResult);
       let builtTitle = this.buildTitle(urlResult);
       if (ac && ac.hasAny) {
@@ -4458,18 +4476,15 @@ export class StreamResolver {
         },
         // Subtitles pass-through — Task 49: EVERY card from EVERY source gets
         // the same subtitle providers. Source-provided tracks (NikaStream,
-        // AniSuge, atlantic) and the OpenSubtitles release-matched tracks
-        // (meta.subtitles, attached above on the full path) keep priority;
-        // the universal keyless layer (fetched in parallel at resolve start)
-        // fills in the rest — deduped by base language, capped at 48.
+        // AniSuge, atlantic) keep priority; the universal keyless layer
+        // (fetched in parallel at resolve start) fills in the rest — deduped
+        // by base language, capped at 48. Task 648: the merge now runs ONCE
+        // at card-build start (above, before the formatter) so the card face
+        // and the wire agree — this site reuses that same array.
         // r19 (user): subtitles_disabled NO LONGER gates this merge — the
         // toggle only turns off the keyed provider search; keyless +
         // source-provided tracks always ship.
-        ...(() => {
-          const ownSubs = urlResult.meta?.subtitles;
-          const merged = mergeCardSubs(ownSubs, subsState.value, ctx);
-          return merged.length > 0 ? { subtitles: merged } : {};
-        })(),
+        ...(mergedCardSubs.length > 0 ? { subtitles: mergedCardSubs } : {}),
       };
       streams.push(stream);
     // r19: closes the per-card try — a throw inside the body drops THIS card
