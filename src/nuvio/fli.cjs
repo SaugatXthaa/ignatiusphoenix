@@ -249,7 +249,9 @@ async function getStreams(imdbId, mediaType, season, episode, opts = {}) {
     // first user-path rounds while every solo call delivered (19/19/10 cards
     // measured). ONE bounded retry with a spaced gap gives the resolve window a
     // second chance (the Task-488 flap-ladder doctrine; the SWR union then
-    // accumulates the round's finds either way).
+    // accumulates the round's finds either way). The subtitle leg rides the SAME
+    // parallel window (it does not add wall time).
+    const subtitlesP = fetchSubtitles(imdbId, mediaType, seasonNumber, episodeNumber, hostUrl).catch(() => []);
     let payload = null;
     let lastStatus;
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -264,6 +266,7 @@ async function getStreams(imdbId, mediaType, season, episode, opts = {}) {
       log(`sources empty for ${imdbId}${mediaType === 'tv' ? ` s${seasonNumber}e${episodeNumber}` : ''} (${lastStatus})`);
       return [];
     }
+    const subtitles = await subtitlesP;
 
     const groups = await Promise.all(sources.map((s) => collectSourceVariants(s).catch(() => [])));
     const all = [].concat.apply([], groups);
