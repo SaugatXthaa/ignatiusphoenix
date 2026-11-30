@@ -509,3 +509,49 @@ export function probeSampleOf(buf) {
   const mid = decodeSubtitleText(b.slice(midStart, midStart + 16384));
   return `${head}\n${mid}`;
 }
+
+// ─── Task 647: the SLICE-BEFORE-POST law — probeSampleOf's wire form ───
+// The Task-645 0.1-CPU profile NAMED the residual storm owner: runOne's
+// verify marshal shipped the ENTIRE unsliced probe-response body through
+// verifyViaWorker postMessage (20.8s self + 27.6s GC #1 — the 200+full-body
+// upstream class structured-clones multi-hundred-KB buffers per candidate at
+// storm concurrency; the Task-635e 64KB Range bounds only the REQUEST). The
+// verify math reads ONLY the head 16KB + the mid 16KB @30% + the total byte
+// length, so the parent slices FIRST and ships ≤32KB + a length; the worker
+// reconstructs the byte-identical sample from the slices. Byte-identity is
+// exact by construction: verifySlicesOf returns copies of the EXACT two
+// slices probeSampleOf would decode, and probeSampleFromSlices runs the same
+// decodeSubtitleText on them — probeSampleOf(buf) ===
+// probeSampleFromSlices(verifySlicesOf(buf)), pinned in
+// task647_owner_fixes_unit across every fixture class (UTF-8, CP1252,
+// UTF-16LE, mid-slice-only evidence).
+// COPIES, not views: a postMessage'd Buffer view can drag its whole backing
+// store through the structured clone — the exact multi-hundred-KB class this
+// law kills — and copies let the big upstream body be GC'd immediately after.
+export function verifySlicesOf(buf) {
+  const b = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf ?? ''), 'utf8');
+  const midStart = Math.min(b.length, Math.floor(b.length * 0.3));
+  return {
+    head: Buffer.from(b.slice(0, 16384)),
+    mid: Buffer.from(b.slice(midStart, midStart + 16384)),
+    totalLen: b.length,
+  };
+}
+
+// The worker-side reconstruction — the ONE shared decode law applied to the
+// shipped slices. totalLen rides the verify message only for the fingerprint
+// (contentFingerprint(sample, buf.length)); the sample itself is head+mid.
+// Input law: worker_threads postMessage delivers Buffers as plain Uint8Array
+// VIEWS — a String() fallback would read them as "1,2,3..." number soup and
+// silently lose the census evidence (the exact failure the C1 pin caught) —
+// so every ArrayBufferView is byte-copied through Buffer.from(view).
+function asBytes(x) {
+  if (Buffer.isBuffer(x)) return x;
+  if (ArrayBuffer.isView(x)) return Buffer.from(x.buffer, x.byteOffset, x.byteLength);
+  return Buffer.from(String(x ?? ''), 'utf8');
+}
+export function probeSampleFromSlices(head, mid) {
+  const h = asBytes(head);
+  const m = asBytes(mid);
+  return `${decodeSubtitleText(h)}\n${decodeSubtitleText(m)}`;
+}

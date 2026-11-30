@@ -54,7 +54,7 @@ import {
 // healthy path runs the SAME functions inside the worker.
 import {
   detectSubLanguage, detectLatinLanguage, latinVerdictFor, verdictForCandidate,
-  contentFingerprint, probeSampleOf,
+  contentFingerprint, probeSampleOf, verifySlicesOf,
 } from './subVerdict.js';
 export { detectSubLanguage, detectLatinLanguage, latinVerdictFor } from './subVerdict.js';
 // Task 285 (user): dual-subtitle engine swapped to the stremio-dual-subtitles
@@ -2343,7 +2343,18 @@ async function parseViaWorker(bytes) {
 // langSet, stocked}} → {id, vtt:null, verdict, fingerprint, err}. The
 // worker decodes the sample through the ONE shared probeSampleOf() law and
 // runs subVerdict's verdictForCandidate + contentFingerprint; the main loop
-// keeps only fetch + sniff + marshal. Laws preserved exactly:
+// keeps only fetch + sniff + marshal.
+// Task 647 AMENDMENT — SLICE-BEFORE-POST: the Task-645 0.1-CPU profile
+// named the marshal itself the residual storm owner (20.8s postMessage
+// self + 27.6s GC #1): the verify message shipped the ENTIRE probe body,
+// and the 200+full-body upstream class structured-clones multi-hundred-KB
+// buffers per candidate at storm concurrency (the Task-635e 64KB Range
+// bounds only the REQUEST). The wire shape is now {id, head, mid, totalLen,
+// verify} — verifySlicesOf() cuts the EXACT two ≤16KB slices the sample law
+// reads and ships COPIES; the worker reconstructs the byte-identical sample
+// through probeSampleFromSlices. The legacy {id, buf, verify} shape is still
+// accepted by the worker (compat + the direct-worker test lanes).
+// Laws preserved exactly:
 //   - Wall expiry / worker error / crash = HONEST INCONCLUSIVE ({keep:true,
 //     throttled:true} → the candidate rides the background re-probe, the
 //     same class as a probe error). NEVER a sync re-run of the math on the
@@ -2359,7 +2370,7 @@ function stockedLangCodes() {
   if (!stockedCodesCache) stockedCodesCache = Object.freeze(Object.keys(SUB_LANG_BY_CODE));
   return stockedCodesCache;
 }
-function verifyViaWorker(buf, langCode, langSet) {
+function verifyViaWorker(slices, langCode, langSet) {
   const id = ++parseWorkerSeq;
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -2371,7 +2382,9 @@ function verifyViaWorker(buf, langCode, langSet) {
     }, SUB_VERIFY_WALL_MS);
     parseWorkerPending.set(id, { resolve, reject, timer, kind: 'verify' });
     try {
-      parseWorker.postMessage({ id, buf, verify: { langCode, langSet: Array.from(langSet || []), stocked: stockedLangCodes() } });
+      // Task 647: slice-before-post — ≤32KB of sample slices + the total
+      // length cross the wire, never the full probe body.
+      parseWorker.postMessage({ id, head: slices.head, mid: slices.mid, totalLen: slices.totalLen, verify: { langCode, langSet: Array.from(langSet || []), stocked: stockedLangCodes() } });
     } catch (e) {
       clearTimeout(timer);
       parseWorkerPending.delete(id);
@@ -2384,13 +2397,23 @@ function verifyViaWorker(buf, langCode, langSet) {
 // legacy branch reuses subVerdict's own probeSampleOf so the sample law has
 // exactly one definition in the codebase.
 async function verifySampleOffLoop(buf, langCode, langSet) {
+  // Task 647: the pre-647 null-bytes law — a null/undefined body was the
+  // worker's "no bytes" honest err → resolve null. Slicing first would turn
+  // it into a verdict-on-nothing; keep the honest miss.
+  if (buf == null) return null;
   if (!parseWorkerBroken) {
     if (!parseWorker) {
       try { spawnParseWorker(); } catch { parseWorkerBroken = true; }
     }
     if (parseWorker) {
       try {
-        return await verifyViaWorker(buf, langCode, langSet);
+        // Task 647: SLICE-BEFORE-POST — the Task-645 profile named THIS
+        // marshal the residual storm owner (the full probe body crossing
+        // postMessage per candidate). The parent cuts the EXACT head+mid
+        // slices the ONE shared sample law reads and ships ≤32KB copies;
+        // the worker reconstructs the byte-identical sample from them.
+        const slices = verifySlicesOf(buf);
+        return await verifyViaWorker(slices, langCode, langSet);
       } catch {
         return null; // honest miss — inconclusive verdict, rides the bg re-probe
       }

@@ -12,7 +12,10 @@
 # + the sql-pool recycle watchdog). Task 644: +task644_verdict_worker_unit
 # (the subtitle verdict-gate off-loop floor — worker==in-process verdicts,
 # stocked law over the wire, honest-miss laws, the between-candidates yield).
-# Array now carries 30 suites.
+# Task 647: +task647_owner_fixes_unit (the owner fix trio floor — slice-before-post
+# byte-identity + wire bounds, the worker slices+legacy shapes, the SWR union/
+# freshness/trim laws, the proxy downloader-headroom source laws).
+# Array now carries 31 suites.
 # Authoritative battery: 29 suites. Usage:
 #   bash scripts/task397_battery.sh              # full run, one server boot
 #   bash scripts/task397_battery.sh <first> <last>  # 1-based chunk (sandbox-safe)
@@ -22,7 +25,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 FIRST="${1:-1}"
-LAST="${2:-30}"  # 30 SUITES entries after Task 644 (+task644_verdict_worker_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
+LAST="${2:-31}"  # 31 SUITES entries after Task 647 (+task647_owner_fixes_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
 LOG=/tmp/task397_battery_c${FIRST}-${LAST}.log
 : > "$LOG"
 
@@ -71,6 +74,7 @@ SUITES=(
   task619_cinesrc_unit.mjs
   task621_login_cache_unit.mjs
   task644_verdict_worker_unit.mjs
+  task647_owner_fixes_unit.mjs
 )
 
 PASS=0; FAIL=0; FAILED=""

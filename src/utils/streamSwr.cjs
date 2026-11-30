@@ -43,6 +43,33 @@
 //  • NEVER serves past the age ceiling — entries older than
 //    STREAM_SWR_MAX_AGE_MS are misses (deleted), never served.
 //
+// Task 647 — THE OWNER GROWTH + EXPIRY LAWS (owner: "fix the catching after
+// first refresh it shows the same result not more than 1st refresh make it
+// return more streams than previous. Don't keep catch cause some streams
+// expires after 2-5 min"):
+//  • THE ENTRY ACCUMULATES. store(..., {merge:true}) is an EXTENSION pass:
+//    the revalidation's finds are UNIONED into the stored entry — a re-found
+//    stream replaces its elder (fresh direct-URL, identity = name+title; the
+//    URL class re-mints every resolve) and genuinely NEW finds append. A
+//    refresh never shrinks the set, and the resolver's warm caches + settled
+//    background tails make refresh #2+ return MORE streams than the previous
+//    round instead of the frozen R1 snapshot. Without merge the exact
+//    converged-replace law is unchanged (byte-identical pre-647 behavior).
+//  • URL-FRESH SERVES ONLY. Every stored card carries its mint time (_m); a
+//    serve ships only cards younger than min(entry maxAgeSec, urlFreshMs —
+//    STREAM_SWR_URL_FRESH_MS, 120s default). WHY: the Task-641 measured decay
+//    curve (hubcloud workers.dev finals 403 @+41s → 206 @+60s → 403 @+120s
+//    from the player's IP) and the owner's own observation ("streams expire
+//    after 2-5 min") — serving a mint-expired card renders a dead picker row
+//    / player error. Cards past the bound are DROPPED from the serve; when
+//    EVERY card is past it the hit degrades to a MISS and the caller falls
+//    through to a live resolve that re-mints everything (dead URLs are never
+//    served). The Task-572 busy-429 last-known-good rides the same filter.
+//  • THE BYTE CAP TRIMS THE STALEST FIRST. When a merge outgrows
+//    maxEntryBytes, the OLDEST mints are evicted from the entry before the
+//    store is ever refused — the cap stays a bound, not a growth killer
+//    (the Task-641-r2 5MB rich-catalog class).
+//
 // INVALIDATION. Sync installs key on the store entry's `updatedAt` (churned
 // by every save, per-sid, zero plumbing — a save mints new keys and old
 // entries age out); query/segment installs key on the normalized-config
@@ -74,6 +101,10 @@ const DEFAULTS = {
   maxEntryBytes: envNum(process.env.STREAM_SWR_MAX_ENTRY_BYTES, 8_000_000),
   totalBytes: envNum(process.env.STREAM_SWR_TOTAL_BYTES, 32 * 1024 * 1024),
   refreshCooldownMs: envNum(process.env.STREAM_SWR_REFRESH_COOLDOWN_MS, 60_000),
+  // Task 647: the URL-freshness bound for SERVES (the mint window). The
+  // entry-level maxAgeSec (the Task-143 fastest-expiring-source shrink)
+  // still bounds client TTL; this bound decides which CARDS may answer.
+  urlFreshMs: envNum(process.env.STREAM_SWR_URL_FRESH_MS, 120_000),
 };
 
 function createStreamSwr(overrides = {}) {
@@ -89,9 +120,17 @@ function createStreamSwr(overrides = {}) {
     skippedPartial: 0, skippedEmpty: 0, skippedNoStore: 0, skippedSize: 0,
     refreshes: 0, refreshFails: 0, refreshDeduped: 0, refreshCool: 0,
     evictions: 0, lastStoreAt: 0, lastHitAt: 0, lastError: '',
+    // Task 647: the growth + freshness observables (surfaced by /debug/streamcache).
+    mergedStores: 0, urlFreshDrops: 0, staleAllDropped: 0, capTrims: 0,
   };
 
   const now = () => (typeof opts.now === 'function' ? opts.now() : Date.now());
+
+  // Task 647: the re-mint-stable identity. The same logical stream
+  // re-resolved later carries a DIFFERENT direct-URL (tokens re-mint) but the
+  // same source label + title; the newer card replaces its elder and
+  // re-stamps the mint.
+  const cardIdentity = (s) => `${String((s && s.name) || '')}\u0000${String((s && s.title) || '')}`;
 
   function keyFor(parts) {
     return crypto.createHash('sha1').update(parts.map((p) => String(p == null ? '' : p)).join('\u0000')).digest('hex');
@@ -126,20 +165,55 @@ function createStreamSwr(overrides = {}) {
       const streams = payload && payload.streams;
       const ccHeader = payload && payload.ccHeader;
       const staleOnly = !!(payload && payload.staleOnly);
+      const merge = !!(payload && payload.merge);
       if (!Array.isArray(streams) || streams.length === 0) { stats.skippedEmpty++; return false; }
       if (!staleOnly && (typeof ccHeader !== 'string' || !ccHeader.startsWith('public,'))) { stats.skippedNoStore++; return false; }
-      const bytes = Buffer.byteLength(JSON.stringify({ streams }));
-      if (bytes > opts.maxEntryBytes) { stats.skippedSize++; return false; }
+      // Task 647: every incoming card is minted NOW; `merge` unions the round
+      // into the accumulated entry (re-found → replaced + re-minted, new →
+      // appended). Without merge, the exact converged-replace law.
+      const t = now();
+      const incoming = streams.map((s) => ({ ...s, _m: t }));
       const prev = entries.get(key);
+      let merged = incoming;
+      if (merge && prev && Array.isArray(prev.streams) && prev.streams.length) {
+        const byId = new Map();
+        for (const s of prev.streams) byId.set(cardIdentity(s), s);
+        for (const s of incoming) byId.set(cardIdentity(s), s);
+        merged = [...byId.values()];
+      }
+      // Per-card byte measure (one stringify per card — never a stringify per
+      // eviction step on the 0.1-CPU tier).
+      const cardBytes = merged.map((s) => Buffer.byteLength(JSON.stringify(s)) + 1);
+      let bytes = cardBytes.reduce((a, b) => a + b, 0);
+      // Task 647: the cap trims the STALEST mints before growth is ever
+      // refused (the incoming set always survives — it is the freshest).
+      if (bytes > opts.maxEntryBytes && merged.length > incoming.length) {
+        const order = merged.map((s, i) => i)
+          .sort((a, b) => (Number(merged[b] && merged[b]._m) || 0) - (Number(merged[a] && merged[a]._m) || 0));
+        const dropOldest = order.slice().reverse();
+        const dropped = new Set();
+        for (const i of dropOldest) {
+          if (bytes <= opts.maxEntryBytes) break;
+          if (merged[i] && merged[i]._m === t) continue; // never trim this round's mints
+          dropped.add(i);
+          bytes -= cardBytes[i];
+        }
+        if (dropped.size) {
+          merged = merged.filter((_s, i) => !dropped.has(i));
+          stats.capTrims += dropped.size;
+        }
+      }
+      if (bytes > opts.maxEntryBytes) { stats.skippedSize++; return false; }
       entries.delete(key); // refresh to newest position
       entries.set(key, {
-        streams, ccHeader,
+        streams: merged, ccHeader,
         maxAgeSec: Number.isFinite(payload.maxAgeSec) ? payload.maxAgeSec : 150,
-        storedAt: now(), bytes,
+        storedAt: t, bytes,
         refreshes: (prev && prev.refreshes) || 0,
         staleOnly: staleOnly || undefined,
       });
       stats.stores++;
+      if (merge) stats.mergedStores++;
       stats.lastStoreAt = Date.now();
       enforceBounds();
       return true;
@@ -150,8 +224,9 @@ function createStreamSwr(overrides = {}) {
   }
 
   // hit.kind: 'fresh' (age ≤ client TTL → serve, no refresh needed), 'stale'
-  // (serve + one background revalidate), or null (miss: absent, expired, or
-  // disabled). Expired entries are deleted on sight.
+  // (serve + one background revalidate), or null (miss: absent, expired,
+  // disabled, or — Task 647 — every card past the URL-freshness bound).
+  // Expired entries are deleted on sight.
   function lookup(key) {
     if (opts.disabled) { stats.misses++; return null; }
     const e = entries.get(key);
@@ -163,21 +238,42 @@ function createStreamSwr(overrides = {}) {
       stats.misses++;
       return null;
     }
-    const ageMs = now() - e.storedAt;
+    const t = now();
+    const ageMs = t - e.storedAt;
     if (ageMs > opts.maxAgeMs) {
       entries.delete(key);
       cooldown.delete(key); // Task 621 audit (run-16, F7): same law on the expiry path
       stats.misses++;
       return null;
     }
+    // Task 647: the URL-FRESHNESS FILTER — a stored card answers only while
+    // its mint is inside min(entry maxAgeSec, urlFreshMs). Past the bound the
+    // card's direct-URL class has decayed (the Task-641 measured curve) and
+    // shipping it renders a dead picker row / player error — the card is
+    // dropped from the SERVE (it stays stored: a merge may still re-mint it).
+    // Every card dead → the hit degrades to a miss; the caller falls through
+    // to a live resolve that re-mints everything.
+    const serveFreshMs = Math.min(e.maxAgeSec * 1000, opts.urlFreshMs, opts.maxAgeMs);
+    const serveRaw = [];
+    let dropped = 0;
+    for (const s of e.streams) {
+      const mint = Number(s && s._m) || e.storedAt;
+      if (t - mint <= serveFreshMs) serveRaw.push(s);
+      else dropped++;
+    }
+    if (dropped) stats.urlFreshDrops += dropped;
+    if (!serveRaw.length) { stats.staleAllDropped++; return null; }
+    // Strip the mint stamp on the way out — the wire payload stays exactly
+    // the stream-object shape the client has always received.
+    const serveStreams = serveRaw.map(({ _m, ...rest }) => rest);
     const freshBoundMs = Math.min(e.maxAgeSec * 1000, opts.maxAgeMs);
     stats.hits++;
     stats.lastHitAt = Date.now();
     // Task 641: stale-only entries NEVER serve fresh — they are last-known-good
     // partial sets whose whole purpose is the instant serve + the background
-    // revalidation that converges them.
-    if (e.staleOnly) return { kind: 'stale', streams: e.streams, ccHeader: e.ccHeader, ageMs };
-    return { kind: ageMs <= freshBoundMs ? 'fresh' : 'stale', streams: e.streams, ccHeader: e.ccHeader, ageMs };
+    // revalidation that converges (now: extends) them.
+    const kind = e.staleOnly ? 'stale' : (ageMs <= freshBoundMs ? 'fresh' : 'stale');
+    return { kind, streams: e.streams, serveStreams, ccHeader: e.ccHeader, ageMs };
   }
 
   // Called on EVERY swr-served request. Only a STALE hit fires the bounded

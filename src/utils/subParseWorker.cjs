@@ -40,6 +40,15 @@
 // no track; parse messages leave verdict/fingerprint null). A worker-layer
 // error → { err }, which the parent turns into an HONEST INCONCLUSIVE
 // verdict (never an in-process re-run of the math — the Task-632 doctrine).
+// Task 647 — SLICE-BEFORE-POST: the Task-645 profile named the parent's
+// marshal the residual storm owner (the FULL probe body crossed postMessage
+// per candidate — multi-hundred-KB structured clones at storm concurrency).
+// The parent now ships { id, head, mid, totalLen, verify } — the EXACT two
+// ≤16KB slices the sample law reads, as copies. The sample is reconstructed
+// through subVerdict's ONE shared probeSampleFromSlices() law (byte-identical
+// to probeSampleOf over the full body — pinned); totalLen feeds only the
+// fingerprint. The legacy { id, buf, verify } shape stays accepted (compat +
+// the direct-worker test lanes).
 const { parentPort } = require('worker_threads');
 const { promisify } = require('util');
 const zlib = require('zlib');
@@ -106,7 +115,9 @@ async function parsePayload(rawBuf) {
 
 parentPort.on('message', async (msg) => {
   if (!msg || typeof msg.id !== 'number') return;
-  if (msg.buf == null) {
+  // Task 647: verify messages may carry the slice shape (head/mid/totalLen)
+  // instead of a full buf — both shapes pass this guard.
+  if (msg.buf == null && msg.head == null) {
     if (msg.verify) parentPort.postMessage({ id: msg.id, vtt: null, verdict: null, fingerprint: null, err: 'no bytes' });
     else parentPort.postMessage({ id: msg.id, vtt: null, err: 'no bytes' });
     return;
@@ -123,7 +134,22 @@ parentPort.on('message', async (msg) => {
     let fingerprint = null;
     let err = null;
     try {
-      ({ verdict, fingerprint } = verifyProbe(Buffer.from(msg.buf), msg.verify));
+      if (msg.head != null) {
+        // Task 647: slice-before-post shape — reconstruct the byte-identical
+        // sample through the ONE shared law (no full-body clone ever crosses
+        // the wire); totalLen feeds only the fingerprint's byte-length.
+        const v = msg.verify;
+        const sample = verdictMod.probeSampleFromSlices(msg.head, msg.mid);
+        verdict = verdictMod.verdictForCandidate(
+          v.langCode,
+          sample,
+          Array.isArray(v.langSet) && v.langSet.length ? new Set(v.langSet) : null,
+          Array.isArray(v.stocked) && v.stocked.length ? new Set(v.stocked) : null,
+        );
+        fingerprint = verdictMod.contentFingerprint(sample, msg.totalLen);
+      } else {
+        ({ verdict, fingerprint } = verifyProbe(Buffer.from(msg.buf), msg.verify));
+      }
     } catch (e) {
       err = String(e?.message || e).slice(0, 160);
     }
