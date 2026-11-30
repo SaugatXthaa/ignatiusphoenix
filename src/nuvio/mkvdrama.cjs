@@ -115,6 +115,15 @@ class Session {
   header() { return [...this.cookies.entries()].map(([k, v]) => `${k}=${v}`).join('; '); }
 }
 
+// Task 646 verify: the CF managed challenge is IP-score-driven — measured
+// terminal from BOTH datacenter egresses (sandbox: undici/got-scraping/curl_cffi/
+// cycletls all 403; Render: undici /debug/rawfetch 403 AND got-scraping
+// EGRESS_CHALLENGE on the live /debug/source face). The unblock path is a
+// clean-egress proxy: MKVDRAMA_PROXY (source-specific) or ALL_PROXY (shared)
+// rides got-scraping's proxyUrl — set it to a residential/ISP egress and the
+// handshake chain resolves through it (the reference works from clean IPs
+// with TLS-only impersonation, no JS). Unset = direct egress, honest empties.
+
 class ChallengeError extends Error {
   constructor(msg) { super(msg); this.code = 'EGRESS_CHALLENGE'; }
 }
@@ -130,6 +139,7 @@ async function mkvRequest(session, url, { method = 'GET', headers = {}, body = n
     if (ck) merged.cookie = ck;
     let res;
     if (gotScraping) {
+      const proxyUrl = String(process.env.MKVDRAMA_PROXY || process.env.ALL_PROXY || '').trim() || undefined;
       res = await gotScraping({
         url: current,
         method,
@@ -140,6 +150,7 @@ async function mkvRequest(session, url, { method = 'GET', headers = {}, body = n
         retry: { limit: 0 },
         followRedirect: false,
         headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] },
+        ...(proxyUrl ? { proxyUrl } : {}),
       });
     } else {
       const r = await fetch(current, {
