@@ -9,7 +9,10 @@
 # +task619_cinesrc_unit (the cinesrc.st seal-port vectors — x-cs-q envelope,
 # inline blob-worker PoW round-trip, roster/chunk-scan parse laws, master
 # law, wiring). Task 621: +task621_login_cache_unit (the verified-login cache
-# + the sql-pool recycle watchdog). Array now carries 29 suites.
+# + the sql-pool recycle watchdog). Task 644: +task644_verdict_worker_unit
+# (the subtitle verdict-gate off-loop floor — worker==in-process verdicts,
+# stocked law over the wire, honest-miss laws, the between-candidates yield).
+# Array now carries 30 suites.
 # Authoritative battery: 29 suites. Usage:
 #   bash scripts/task397_battery.sh              # full run, one server boot
 #   bash scripts/task397_battery.sh <first> <last>  # 1-based chunk (sandbox-safe)
@@ -19,7 +22,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 FIRST="${1:-1}"
-LAST="${2:-29}"  # 29 SUITES entries after Task 621 (+task621_login_cache_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
+LAST="${2:-30}"  # 30 SUITES entries after Task 644 (+task644_verdict_worker_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
 LOG=/tmp/task397_battery_c${FIRST}-${LAST}.log
 : > "$LOG"
 
@@ -67,6 +70,7 @@ SUITES=(
   task617_unit.mjs
   task619_cinesrc_unit.mjs
   task621_login_cache_unit.mjs
+  task644_verdict_worker_unit.mjs
 )
 
 PASS=0; FAIL=0; FAILED=""

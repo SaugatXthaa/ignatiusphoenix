@@ -22,12 +22,56 @@
 // Fail-open: any error → { vtt: null }; the parent falls back to the
 // in-process sync path if this worker cannot run at all (worker_threads
 // unavailable, spawn failure), and recycles a wedged worker on timeout.
+//
+// Task 644 — the VERIFY protocol (the same off-loop doctrine one layer up):
+// the Task-643 CPU profile named the subtitle-candidate VERDICT GATE
+// (contentFingerprint + detectLatinLanguage + detectSubLanguage) the post-642
+// storm blocker — it ran ON the addon's main loop inside runOne's microtask
+// chains during the sweep window. The probe path now sends its raw bytes
+// here: { id, buf, verify: { langCode, langSet, stocked } } →
+// { id, vtt: null, verdict, fingerprint, err }. The worker decodes the
+// sample through subVerdict's ONE shared probeSampleOf() law (head 16KB +
+// mid 16KB @30%, decodeSubtitleText-aware — byte-identical to the slicing
+// runOne executed in-process through 1.9.463) and runs subVerdict's
+// verdictForCandidate (with the stocked-language catalog enforced over the
+// wire, the same law the parent's SUB_LANG_BY_CODE binding applied) +
+// contentFingerprint. The response shape carries verdict+fingerprint with
+// the VTT field (vtt is null on verify messages — a 64KB range probe ships
+// no track; parse messages leave verdict/fingerprint null). A worker-layer
+// error → { err }, which the parent turns into an HONEST INCONCLUSIVE
+// verdict (never an in-process re-run of the math — the Task-632 doctrine).
 const { parentPort } = require('worker_threads');
 const { promisify } = require('util');
 const zlib = require('zlib');
 const gunzipP = promisify(zlib.gunzip);
 
-let mod = null; // the ESM subtitleText helpers, imported once at boot
+let mod = null;        // the ESM subtitleText helpers, imported once at boot
+let verdictMod = null; // Task 644: the subVerdict gate (census + fingerprint), same lazy import
+
+async function ensureMods() {
+  if (!mod) {
+    mod = await import('./subtitleText.js');
+  }
+  if (!verdictMod) {
+    verdictMod = await import('./subVerdict.js');
+  }
+}
+
+// Task 644: verify one probe payload — decode the sample through the shared
+// law, compose the verdict (stocked catalog enforced) and hash the
+// fingerprint. Pure text/bytes work; any throw → honest err to the parent.
+function verifyProbe(rawBuf, v) {
+  const buf = Buffer.isBuffer(rawBuf) ? rawBuf : Buffer.from(rawBuf);
+  const sample = verdictMod.probeSampleOf(buf);
+  const verdict = verdictMod.verdictForCandidate(
+    v.langCode,
+    sample,
+    Array.isArray(v.langSet) && v.langSet.length ? new Set(v.langSet) : null,
+    Array.isArray(v.stocked) && v.stocked.length ? new Set(v.stocked) : null,
+  );
+  const fingerprint = verdictMod.contentFingerprint(sample, buf.length);
+  return { verdict, fingerprint };
+}
 
 async function parsePayload(rawBuf) {
   let payload = rawBuf;
@@ -63,16 +107,28 @@ async function parsePayload(rawBuf) {
 parentPort.on('message', async (msg) => {
   if (!msg || typeof msg.id !== 'number') return;
   if (msg.buf == null) {
-    parentPort.postMessage({ id: msg.id, vtt: null, err: 'no bytes' });
+    if (msg.verify) parentPort.postMessage({ id: msg.id, vtt: null, verdict: null, fingerprint: null, err: 'no bytes' });
+    else parentPort.postMessage({ id: msg.id, vtt: null, err: 'no bytes' });
     return;
   }
-  if (!mod) {
+  try {
+    await ensureMods();
+  } catch (e) {
+    parentPort.postMessage({ id: msg.id, vtt: null, verdict: null, fingerprint: null, err: `import failed: ${String(e?.message || e).slice(0, 120)}` });
+    return;
+  }
+  // Task 644: the verify protocol — verdict + fingerprint off the loop.
+  if (msg.verify) {
+    let verdict = null;
+    let fingerprint = null;
+    let err = null;
     try {
-      mod = await import('./subtitleText.js');
+      ({ verdict, fingerprint } = verifyProbe(Buffer.from(msg.buf), msg.verify));
     } catch (e) {
-      parentPort.postMessage({ id: msg.id, vtt: null, err: `import failed: ${String(e?.message || e).slice(0, 120)}` });
-      return;
+      err = String(e?.message || e).slice(0, 160);
     }
+    parentPort.postMessage({ id: msg.id, vtt: null, verdict, fingerprint, err });
+    return;
   }
   let vtt = null;
   let err = null;
