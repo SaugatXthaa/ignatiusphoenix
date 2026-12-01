@@ -635,7 +635,14 @@ function refFullyResolvesToSid(ref, sid) {
     if (ref.a && typeof ref.a === 'object' && !ok(ref.a.k)) return false;
     if (ref.b && typeof ref.b === 'object' && !ok(ref.b.k)) return false;
     if (Array.isArray(ref.alts)) {
-      for (const s of ref.alts) { if (s && typeof s === 'object' && !ok(s.k)) return false; }
+      // Mint shape (line-of-truth: the dual mint builds `alts.push([aRef, bRef])`)
+      // — each alt is a [mainRef, transRef] PAIR ARRAY. A single-ref alt shape
+      // is tolerated defensively but is never minted.
+      for (const s of ref.alts) {
+        if (Array.isArray(s)) {
+          for (const x of s) { if (x && typeof x === 'object' && !ok(x.k)) return false; }
+        } else if (s && typeof s === 'object' && !ok(s.k)) return false;
+      }
     }
   }
   return true;
@@ -645,7 +652,17 @@ function restampRefDeep(ref, freshTok) {
   if (out.src && typeof out.src === 'object') out.src = { ...out.src, k: freshTok };
   if (out.a && typeof out.a === 'object') out.a = { ...out.a, k: freshTok };
   if (out.b && typeof out.b === 'object') out.b = { ...out.b, k: freshTok };
-  if (Array.isArray(out.alts)) out.alts = out.alts.map((s) => (s && typeof s === 'object') ? { ...s, k: freshTok } : s);
+  if (Array.isArray(out.alts)) {
+    // PAIR-SHAPE LAW (r22-era mint): alts elements are [mainRef, transRef]
+    // ARRAYS — spreading one into an object ({0:…,1:…}) would break the
+    // materializer's pair destructuring ("object is not iterable", the
+    // measured 652b-deploy regression). Re-stamp INSIDE the pair, preserving
+    // the array identity shape.
+    out.alts = out.alts.map((s) => {
+      if (Array.isArray(s)) return s.map((x) => (x && typeof x === 'object') ? { ...x, k: freshTok } : x);
+      return (s && typeof s === 'object') ? { ...s, k: freshTok } : s;
+    });
+  }
   return out;
 }
 const SUBFILE_URL_RE = /\/subtitle-file\/([A-Za-z0-9_-]+?)(?:\.vtt)?(?:[?#]|$)/i;

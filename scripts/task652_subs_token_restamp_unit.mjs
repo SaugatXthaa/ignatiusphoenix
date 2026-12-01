@@ -107,18 +107,24 @@ await t('C2 a DEAD k (decrypt fails — earlier-boot tokKey class) is re-minted'
   assert.equal(newRef.pr, 'gemini', 'pr untouched — the job stays scoped to its provider');
   assert.equal(newRef.to, 'en');
 });
-await t('C3 a dual ref re-stamps a/b/alts k in one identity', async () => {
+await t('C3 a dual ref re-stamps a/b/alts k in one identity (alts are PAIR ARRAYS — the mint shape)', async () => {
   const dead = 'C'.repeat(83);
   const live = installTokenForSid(SID);
-  const ref = { p: 'dual', a: { p: 'wyzie', u: 'https://a/1', l: 'en', k: dead }, b: { p: 'wyzie', u: 'https://a/2', l: 'ne', k: live }, alts: [{ p: 'wyzie', u: 'https://a/3', l: 'en', k: dead }] };
-  const tracks = [{ id: 'phoenix-9', lang: 'en+ne', dual: true, url: eng.trackUrlFor(HOST, ref) }];
+  // The MINT shape (subtitleProviders dual mint: alts.push([aRef, bRef])) —
+  // a restamp that spread a pair-array into {0:…,1:…} broke the materializer's
+  // pair destructuring ("object is not iterable", the measured 652b-deploy
+  // regression this pin kills).
+  const ref = { p: 'dual', a: { p: 'wyzie', u: 'https://a/1', l: 'en', k: dead }, b: { p: 'wyzie', u: 'https://a/2', l: 'ne', k: live }, m: 'en', t: 'ne', alts: [[{ p: 'wyzie', u: 'https://a/3', l: 'en', k: dead }, { p: 'wyzie', u: 'https://a/4', l: 'ne', k: dead }]] };
+  const tracks = [{ id: 'phoenix-9', lang: 'en', dual: true, url: eng.trackUrlFor(HOST, ref) }];
   const out = restampServedSubTracks(tracks, SID, HOST);
   const seg = out[0].url.split('/subtitle-file/')[1].replace(/\.vtt$/, '');
   const newRef = decodeTrackRef(seg);
-  for (const part of [newRef.a, newRef.b, ...newRef.alts]) {
+  assert.equal(Array.isArray(newRef.alts) && Array.isArray(newRef.alts[0]), true, 'the alt PAIR stays an array (destructure-safe)');
+  for (const part of [newRef.a, newRef.b, ...newRef.alts[0]]) {
     assert.equal(tokenResolvesToSid(part.k, SID), true, 'every part rides the fresh token');
   }
   assert.equal(newRef.b.u, 'https://a/2', 'pointers untouched');
+  assert.equal(newRef.m, 'en', 'm/t lang hints untouched');
 });
 await t('C4 an EMPTY k row under a keyed sid is re-minted (the anon-row leak class)', async () => {
   const ref = { p: 'granite', u: 'https://granite.test/1', l: 'en', k: '' };
