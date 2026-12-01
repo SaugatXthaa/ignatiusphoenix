@@ -122,11 +122,69 @@ await t('A4 cache write path: a positive resolve is remembered and the repeat ca
   assert.equal(stats.entries, 0, 'a thrown resolve never caches');
 });
 
+// ── A5. Task-651 egress-inversion fail-open ──────────────────────────────
+await t('A5 Task-651 fail-open: probes all 403 from this egress + workers.dev Download File final → the RAW 302 ships instead of the throw', async () => {
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  const run = promisify(execFile);
+  const EXPECT_FINAL = 'https://black-base-2521.terapiyo2275489.workers.dev/tok::sig/1398022869/The.Call.of.the.Wild.2020.REMUX 4kHDHub.com.mkv';
+  const script = `
+    process.env.DL_RESOLVE_WALL_MS = '15000';
+    const mod = await import('${ROOT}/src/utils/playtimeResolve.js');
+    const drive = 'https://hubcloud.mov/drive/abc123';
+    const final = 'https://black-base-2521.terapiyo2275489.workers.dev/tok::sig/1398022869/The.Call.of.the.Wild.2020.REMUX 4kHDHub.com.mkv';
+    const linksUrl = 'https://gamerxyt.com/hubcloud.php?host=hubcloud&id=abc123&token=x';
+    const driveHtml = '<html><script>var url = "' + linksUrl + '";</script></html>';
+    const linksHtml = '<html><body><a href="' + final + '"><b>Download File</b> [48.38 GB]</a></body></html>';
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = async (u) => {
+      const s = String(u);
+      if (s === drive) return new Response(driveHtml, { status: 200 });
+      if (s === linksUrl) return new Response(linksHtml, { status: 200 });
+      return new Response('Access Denied', { status: 403 });
+    };
+    try {
+      const out = await mod.resolveDl({ r: 'hub', u: drive }, { hostUrl: new URL('https://x.test') });
+      console.log('OUT:' + JSON.stringify(out));
+    } catch (e) {
+      console.log('THREW:' + (e?.message || e));
+    } finally { globalThis.fetch = origFetch; }
+    process.exit(0);
+  `;
+  const { stdout } = await run(process.execPath, ['--input-type=module', '-e', script], { timeout: 40000, env: { ...process.env } });
+  const m = stdout.match(/OUT:(\{.*\})|THREW:(.*)/);
+  assert(m, 'verdict missing: ' + stdout.slice(0, 300));
+  assert(m[1], 'the ladder must fail-open with the raw 302, got: ' + (m[2] || ''));
+  const out = JSON.parse(m[1]);
+  assert.equal(out.location, EXPECT_FINAL, 'the raw workers.dev href ships unmodified');
+});
+
 // ── B. route law ─────────────────────────────────────────────────────────
 await t('B1 /dl 502 catch sets Retry-After: 2 (the honest fast-fail hint)', () => {
   const route = idxSrc.slice(idxSrc.indexOf("app.get('/dl/:payload'"));
   const catchPart = route.slice(route.indexOf('} catch (err) {'), route.indexOf("return res.status(502).type('text/plain').send('Resolve failed');") + 60);
   assert(catchPart.includes("res.set('Retry-After', '2')"), 'Retry-After: 2 missing on the /dl catch');
+});
+
+await t('B2 Task-651 /proxy 403-on-workers.dev fail-open: the 302-to-raw fallback is scoped (403 + workers.dev, pre-stream) inside the streaming-path final error block', () => {
+  const route = idxSrc.slice(idxSrc.indexOf("app.get('/proxy'"));
+  // anchor the STREAMING path's error block: it sits right after the Task-647
+  // 429 retry-after rung (the buffered HLS branch has its own >=400 block
+  // earlier in the route — anchor past it deliberately).
+  const rungAt = route.indexOf('proxy 429 retry-after rung waiting');
+  assert(rungAt > 0, 'the Task-647 429 rung anchor is missing (streaming error path moved?)');
+  const blockAt = route.indexOf('if (response.statusCode >= 400) {', rungAt);
+  assert(blockAt > 0, 'the streaming-path error block is missing');
+  const sendAt = route.indexOf("return res.status(response.statusCode).send(`Upstream error: ${response.statusCode}`);", blockAt);
+  const errBlock = route.slice(blockAt, sendAt + 160);
+  assert(errBlock.includes('Task 651'), 'the fail-open block is missing from the /proxy error path');
+  assert(errBlock.includes("/\\.workers\\.dev$/i.test(targetUrl.hostname)"), 'the hostname scope is missing');
+  assert(errBlock.includes('response.statusCode === 403'), 'the 403 scope is missing');
+  assert(errBlock.includes('res.redirect(302, targetUrl.href)'), 'the raw-302 redirect is missing');
+  // ordering: the fail-open must sit BEFORE the plain status sends (it returns first)
+  const failOpen = errBlock.indexOf('res.redirect(302, targetUrl.href)');
+  const sendErr = errBlock.indexOf("res.status(response.statusCode).send(`Upstream error: ${response.statusCode}`);");
+  assert(failOpen >= 0 && sendErr > failOpen, 'the fail-open must precede the error sends');
 });
 
 // ── C. durable roster store ──────────────────────────────────────────────

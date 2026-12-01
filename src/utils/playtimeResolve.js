@@ -380,6 +380,27 @@ export async function resolveHubDrive(driveUrlStr) {
     return { location: `https://pixeldrain.dev/api/file/${id}` };
   }
 
+  // Task 651 — THE EGRESS-INVERSION FAIL-OPEN (raw 302 last resort). Measured
+  // on prod 1.9.470 (2026-12-01, the owner's COTW 51.95GB REMUX card): the
+  // Task-641 egress IP relation INVERTED — the freshly-minted workers.dev
+  // token answered 403 to Render's egress on EVERY probe (both dlOk arms,
+  // the Referer arm, the Task-649 spaced rung — all from the SAME blocked
+  // IP, so no server-side ladder can recover) while the SAME token answered
+  // 206 bytes 0-1023/51950266562 video/x-matroska from a non-Render egress;
+  // pixel.hubcloud.mov ETIMEDOUT from Render the same window. With FSL
+  // absent and pixeldrain absent, the ladder reached this point and threw
+  // 'no playable hubcloud candidate' → the route's 502 'Resolve failed' =
+  // the owner's "[stream] Failed to open …/dl/…" screenshots. The player's
+  // own IP is then the ONLY working fetcher: ship the raw 302 (the pre-641
+  // shape, as a LAST resort only) — the Task-641 player-side decay curve
+  // (403@+41s → 206@+44s) makes it a re-click coin-flip instead of a
+  // guaranteed 502, and every /dl hit re-mints a fresh token and re-probes.
+  // Raw 302 for non-workers.dev finals already exists above; this only
+  // fires when every probe-gated candidate is dead from THIS egress.
+  if (dl && isWorkersDevHref(dl.href)) {
+    return { location: dl.href };
+  }
+
   throw new Error('no playable hubcloud candidate (all probes failed)');
 }
 
