@@ -70,6 +70,9 @@ const SWEEP_SAFETY_MS = Math.max(90_000, parseInt(process.env.STREAM_RESOLVE_SAF
 let sweepActive = 0;
 const sweepWaiters = []; // { resolve, timer } — single-wake on release
 const sweepSettleCheckers = new Set(); // per-resolve "all chains settled" hooks
+// Task 650 — per-boot identity epoch for /dl URLs (see the wire site): constant
+// for the life of one boot, rotates on every restart/redeploy.
+const BOOT_EPOCH = Date.now().toString(36);
 // Task 440: number of races currently inside their endgame quiet window (the
 // final TAIL_ENDGAME_QUIET_MS before their hard-ship line). Draining tails
 // consult this through effectiveCap() and drop to TAIL_CAP_ENDGAME chains so
@@ -4419,7 +4422,18 @@ export class StreamResolver {
       const wireBytes = urlResult.meta?.bytes;
       const wireVideoSize = Number.isFinite(wireBytes) ? Math.round(wireBytes) : null;
       const stream = {
-        ...(urlResult.isExternal ? { externalUrl: finalUrl.href } : { url: finalUrl.href }),
+        // Task 650 — WATCH-AGAIN IDENTITY ROTATION: the /dl URL is a
+        // deterministic base64 payload, so players that key playback progress
+        // by URL kept resuming a fully-watched movie at its stored END position
+        // forever ("fully watched, cannot watch again"). A per-boot epoch rides
+        // as an IGNORED query param: the URL identity rotates on every
+        // boot/redeploy (stale end-progress stops matching → the title is
+        // watchable again), while within one boot the URL is stable so normal
+        // resume keeps working. The /dl handler resolves from the decoded
+        // payload only — the param never touches resolution or caches.
+        ...(urlResult.isExternal
+          ? { externalUrl: (/\/dl\//.test(String(finalUrl.href)) ? `${finalUrl.href}${finalUrl.href.includes('?') ? '&' : '?'}wb=${BOOT_EPOCH}` : finalUrl.href) }
+          : { url: (/\/dl\//.test(String(finalUrl.href)) ? `${finalUrl.href}${finalUrl.href.includes('?') ? '&' : '?'}wb=${BOOT_EPOCH}` : finalUrl.href) }),
         name: builtName,
         // Task 528 — the grammar line (the SAME honest value the
         // behaviorHints.filename channel carries — see the derivation above)
@@ -4436,7 +4450,15 @@ export class StreamResolver {
         // title-guessing. Stremio ignores unknown fields; diagnostic only.
         _src: urlResult.meta?.sourceId || null,
         behaviorHints: {
-          bingeGroup: `phoenix-${urlResult.meta?.sourceId}-${urlResult.meta?.extractorId}`,
+          // Task 650 — bingeGroup chains SERIES episodes (Stremio auto-next-
+          // episode). Stamping ONE shared group on every stream of a MOVIE made
+          // group-parsing players (the owner's app) assemble all same-group
+          // streams into ONE multi-"chapter" playlist; the failed stream-cycling
+          // of the stuck-loading era then stored END-of-playlist progress and
+          // the movie showed fully watched (the owner's "Chapter 24" UI,
+          // "cannot watch again"). Movies have nothing to binge — omit the
+          // group; series keep the documented episode chain.
+          ...(type === 'series' ? { bingeGroup: `phoenix-${urlResult.meta?.sourceId}-${urlResult.meta?.extractorId}` } : {}),
           ...(urlResult.format !== Format.mp4 && urlResult.notWebReady !== false && { notWebReady: true }),
           ...(urlResult.requestHeaders && {
             notWebReady: true,

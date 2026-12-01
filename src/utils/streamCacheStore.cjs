@@ -282,7 +282,7 @@ function initialize() {
 // ttl + cleanupExpired + MAX_ROWS regardless. The old setSchemaVersion()
 // remains exported as a compatibility no-op — nothing may fold the addon
 // VERSION into a durable key ever again.
-const CARD_SHAPE_VERSION = '1'; // bump ONLY when the card object shape changes (Task-305 contract)
+const CARD_SHAPE_VERSION = '2'; // Task 650: movies drop behaviorHints.bingeGroup + /dl URLs gain the wb= boot epoch — card wire shape changed (Task-305 bump contract); also invalidates pre-650 cached movie cards still carrying the shared group
 function setSchemaVersion() { /* Task 640b: compatibility no-op — the key folds CARD_SHAPE_VERSION */ }
 const keyOf = (type, id) => `c${CARD_SHAPE_VERSION}:${type}:${id}`;
 

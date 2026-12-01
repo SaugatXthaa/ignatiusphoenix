@@ -2828,7 +2828,30 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
   // ?sync_id rotation minting its own. Keyed installs are byte-identical to
   // the old behavior (namespace = the sid itself).
   const refNamespace = subtitleRefNamespace(opts.syncId, opts.storeLookup);
-  const fp = [opts.imdbId || opts.tmdbId || '', opts.type || 'movie', opts.season || 0, opts.episode || 0,
+  // Task 650 — THE IDENTITY CONVERGENCE: the fp (in-memory search cache AND
+  // the durable roster) keys on opts.imdbId || opts.tmdbId, so a tt-form
+  // request and a tmdb-form request for the SAME title minted two different
+  // fingerprints (tt7504726 vs 522162) — the roster entry seeded by one form
+  // was INVISIBLE to the other. Apps that address this addon by tmdb ids
+  // (Nuvio-family players) therefore always rode the full cold fan (measured
+  // live on prod 1.9.469: tmdb:522162 answered at 16.9s while tt7504726
+  // answered from the durable roster in 1.6s) — past every player's
+  // subtitle-query window → zero PhoeniX rows (the owner's "our subtitles
+  // are not working in production for users" report). The cached +
+  // in-flight-deduped tmdb→imdb conversion now runs BEFORE the fingerprint:
+  // both id forms converge on ONE identity and share the roster tier and the
+  // search cache. A conversion miss degrades to the tmdb-keyed fp — the
+  // engine must never block the answer on it.
+  let fpImdbId = opts.imdbId && /^tt\d+$/i.test(String(opts.imdbId)) ? String(opts.imdbId) : null;
+  if (!fpImdbId && opts.tmdbId != null && Number(opts.tmdbId) > 0) {
+    try {
+      const { getImdbIdFromTmdbId } = await import('./tmdb.js');
+      const imdb = await getImdbIdFromTmdbId(fetcher, ctx, { id: opts.tmdbId, season: opts.season, episode: opts.episode });
+      const tt = imdb && typeof imdb === 'object' ? imdb.id : imdb;
+      if (tt && /^tt\d+$/i.test(String(tt))) fpImdbId = String(tt);
+    } catch { /* converge miss → tmdb-keyed fp, unchanged behavior */ }
+  }
+  const fp = [fpImdbId || opts.tmdbId || '', opts.type || 'movie', opts.season || 0, opts.episode || 0,
     wanted.join(','), opts.dual ? 'd1' : 'd0', subPrefs.hi, [...subPrefs.typeSet].sort().join('+'),
     // Task 286: the fingerprint includes a key-derived component (still no
     // key material in track URLs — this fp only lives in the in-memory
