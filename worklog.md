@@ -6044,3 +6044,25 @@ Production verified end-to-end: push 3a7fbd48..8350c13b → 1.9.436 live on poll
 - Card face: "📝 Subtitles: English, Korean, Chinese, Japanese" — real names (652a face live); 49/49 cards carry 48-track rosters.
 - /debug/subs live fan: count 17 (tsdb 16 + granite 1) @7.9s, timedOut false — the keyless fan healthy; /debug/subroster writesOk across boots.
 - Remaining queue (unchanged): mkvdrama deep verify, CF-challenge UA bypass for gated sources, revive down sources, hubcloud download-429 shaping re-check under a real downloader burst.
+
+## 2026-12-02 — Task 653 (1.9.473) — THE MAJORITY-STALE DEGRADE + THE PARTIAL-SERVE REVALIDATE — the 3-OF-3 zombie-picker killed
+**Owner report (trace 1a233c5006d69399):** "Why do you keep breaking things, now even after 4, 5 refreshes only 3 streams are showing and only 1 source fix it now to show and return playable streams from all the sources. Don't keep breaking again and again do verify every time after you do changes." + IMG_5872: Obsession (2026), "3 OF 3 STREAMS · BEST MATCH FIRST", all three cards PhoeniX/Source VidLink Bcdn (1080p FHD / 4K UHD / 480p LQ), tabs All/PhoeniX/PenguPlay with PhoeniX selected.
+
+**Step-wise measurement (user path first, never guessing):**
+- Drift-law re-sync to be842ef2 (1.9.472); prod boot 2026-12-01T20:26:14Z, uptime 2.3h, loopLag max10min **23.9s with 42 spikes** (the storm class alive on this boot).
+- The title: Cinemeta search → tt37287335 (Cinemeta releaseInfo 2025, the app face says 2026 — same newest title; the four other "Obsession" hits are decades older, never guessed).
+- **5 user-path /stream rounds (UUID config): 98 / 97 / 97 / 97 / 97 cards** (R1 37.1s cold, R2-R5 3-5s warm) — the API was delivering the FULL multi-source set while the owner's picker showed 3.
+- **125s later (past the 120s URL-fresh window): R6 = 38.7s, 164 cards** (an ALL-stale degrade → full live re-resolve, staleAllDropped incremented), R7 = 3.4s warm 135.
+- /debug/streamcache: `swr.urlFreshDrops=222 → +165 across the probe window`, `staleAllDropped=2`, entries=2 — the fresh-filter was dropping cards from serves all along.
+- Card-shape proof: the served VidLink card's URL carried `t=1796127814` (minted ~10.4h earlier, long-lived signed URL class) while expiring-host cards (the 2-5min TTL class) die at the 120s bound — the fast lane is exactly the one that survives partial re-mints.
+
+**ROOT CAUSE (code-walk, both halves):** the Task-647 fresh-filter drops past-mint cards from every serve and only the ALL-stale case degrades to a live resolve. The zombie is the MIXED state: a storm-starved background merge re-mints only the fast lane (3 VidLink cards), and `store()` stamps EVERY store — including merges — with `storedAt=now`, so the entry reads brand-new; `kind` stays 'fresh' and `noteServe` skipped revalidation entirely (its only skip-check was entry age). Every serve then shipped exactly the handful of fresh cards (3 OF 3) for the whole window; the ALL-stale degrade never fired because the handful kept the hit alive; the storm (23.9s loop lag) is what starved the refresh rounds into partial merges in the first place.
+
+**FIX (src/utils/streamSwr.cjs — both rungs, every existing law untouched: single-flight, cooldown, staleOnly admission, client TTL, byte caps, wire shape):**
+1. **THE MAJORITY-STALE DEGRADE (lookup):** a serve whose fresh share is below half the stored entry degrades to a miss → the live resolve re-mints everything (97-164 cards measured) instead of the 3-card zombie. New honest observable `staleMostDropped` (surfaced via /debug/streamcache). At-or-above half-fresh keeps serving instantly.
+2. **THE PARTIAL-SERVE REVALIDATE (noteServe):** counts stale-minted cards under the same serveFreshMs bound and revalidates whenever any exist — a partial merge resetting storedAt can never again cancel the one revalidation that heals the stale remainder; genuinely-fresh entries still skip (the age-0 burn law intact).
+3. The busy-429 last-known-good rides the same lookup degrade (an honest 429 instead of a zombie serve under contention).
+
+**Suites:** task647_owner_fixes_unit H1-H4 NEW → **26/26** (H1 the 97-card/3-fresh zombie degrades + counter; H2 the at-half-fresh boundary still serves AND revalidates; H3 the merge-bump law — a storedAt reset can never cancel the revalidate; H4 the age-0 burn law intact); task648_owner_trio I6 re-aim → 49/49; task641_swr_sanity re-run green; battery c1-35 **35/35**. Local boot 1.9.473: /health ok, /stream Inception 89 cards (38 with subs), staleMostDropped surfaced. VERSION 1.9.472 → 1.9.473 (both constants). Commit be30376f.
+
+**Prod verify (1.9.473, user path UUID config):** recorded after deploy below (the owner's standing demand: verify every change end-to-end as a real user).
