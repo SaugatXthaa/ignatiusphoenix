@@ -573,6 +573,109 @@ export function trackUrlFor(hostUrl, ref) {
 // Task 426: exported for the /subtitles route's "Make {Language} (AI)" entry
 // builder — the xlat refs ride the exact same URL shape as every track.
 
+// ─── Task 652: SERVE-TIME CAPABILITY-TOKEN RESTAMP (prod-measured defect) ─
+// MEASURED on prod 1.9.471 (2026-12-02, owner report "no single subtitles
+// from any of our keyless/api key/ai translations providers" after 3-4
+// refreshes): the durable roster tier (Task 649) and the 6h search cache
+// serve track refs minted by EARLIER boots. The capability token k decrypts
+// to its sid ONLY under the tokKey of the minting boot (Task-636 v2:
+// HKDF(ADDON_PASSWORD)); on this deployment the tokKey changed across the
+// redeploy boundary, so every served stale ref failed sidForToken →
+// sid='' → (a) the xlat (AI-translation) lane answered "translation
+// provider not configured" (X-Subtitle-Error, 404 ×36/36 make tracks on
+// the owner's COTW face, PAIRED EXPERIMENT: the same-connection fresh-mint
+// make track started its translation job while the stale-k one 404'd), and
+// (b) every KEYED provider track in a stale row skipped the vault/store
+// rungs (resolveKeysForRef gates on sid) — the keyless rows survived on
+// env materialization, exactly the owner's "keyless partially, api-key and
+// AI translation nothing" split. The ENGINE tracks looked fine in the
+// picker (rows render from the response) while the player's fetches 404'd
+// — "no subtitles from any provider" with a healthy engine.
+// FIX: re-stamp the capability token AT SERVE TIME. A cached/durable row
+// served for install sid keeps every k that still decrypts to sid
+// (byte-identical URL → the 6h file cache + trJob keys stay hot), and any
+// ref whose k no longer resolves is re-minted under the CURRENT boot's
+// token — memoized per sid per boot so the re-stamped URL is DETERMINISTIC
+// within the boot (repeated serves share one fileCache/trJob key; the AI
+// translation job is bought once, never per-refresh). Deep over the three
+// composite shapes: xlat (k + src.k), dual (a.k + b.k + alts[].k). The
+// route's make-minting decodes the RESTAMPED tracks, so inherited srcRef.k
+// is fresh the same way. Anon installs (sid='') skip entirely (k='' is
+// their honest mint). The Task-636 stateless-token design is untouched —
+// this repairs the serve layer that assumed the tokKey never rotates.
+const RESTAMP_TOK_MEMO_MAX = 600;
+const restampTokMemo = new Map(); // sid → per-boot deterministic capability token
+function memoInstallToken(sid) {
+  const s = String(sid || '').slice(0, 80);
+  if (!s) return '';
+  const hit = restampTokMemo.get(s);
+  if (hit) return hit;
+  const tok = installTokenForSid(s);
+  if (!tok) return '';
+  if (restampTokMemo.size >= RESTAMP_TOK_MEMO_MAX) restampTokMemo.delete(restampTokMemo.keys().next().value);
+  restampTokMemo.set(s, tok);
+  return tok;
+}
+// True only when tok decrypts to EXACTLY sid (stateless Task-636 decrypt).
+export function tokenResolvesToSid(tok, sid) {
+  const s = String(sid || '');
+  if (!s) return false;
+  try { return sidForToken(tok) === s; } catch { return false; }
+}
+// Every k embedded in the ref (top + xlat.src + dual a/b/alts) must resolve
+// to sid for the served URL to stay byte-identical; any dead/foreign/empty
+// k restamps the WHOLE ref (a mixed row would resolve different rungs per
+// part — the dual pair law demands one identity).
+function refFullyResolvesToSid(ref, sid) {
+  if (!ref || typeof ref !== 'object') return false;
+  const ok = (k) => tokenResolvesToSid(k, sid);
+  if (!ok(ref.k)) return false;
+  if (ref.p === 'xlat' && ref.src && typeof ref.src === 'object' && !ok(ref.src.k)) return false;
+  if (ref.p === 'dual') {
+    if (ref.a && typeof ref.a === 'object' && !ok(ref.a.k)) return false;
+    if (ref.b && typeof ref.b === 'object' && !ok(ref.b.k)) return false;
+    if (Array.isArray(ref.alts)) {
+      for (const s of ref.alts) { if (s && typeof s === 'object' && !ok(s.k)) return false; }
+    }
+  }
+  return true;
+}
+function restampRefDeep(ref, freshTok) {
+  const out = { ...ref, k: freshTok };
+  if (out.src && typeof out.src === 'object') out.src = { ...out.src, k: freshTok };
+  if (out.a && typeof out.a === 'object') out.a = { ...out.a, k: freshTok };
+  if (out.b && typeof out.b === 'object') out.b = { ...out.b, k: freshTok };
+  if (Array.isArray(out.alts)) out.alts = out.alts.map((s) => (s && typeof s === 'object') ? { ...s, k: freshTok } : s);
+  return out;
+}
+const SUBFILE_URL_RE = /\/subtitle-file\/([A-Za-z0-9_-]+?)(?:\.vtt)?(?:[?#]|$)/i;
+// Serve-boundary law (called on cached/durable track sets only — fresh mints
+// already carry this boot's token): returns the SAME array when every
+// subtitle-track URL already resolves to sid (zero-cost keep), else a new
+// array with only the dead refs re-minted. Non-subtitle URLs pass through
+// untouched.
+export function restampServedSubTracks(tracks, syncId, hostUrl) {
+  const sid = String(syncId || '').slice(0, 80);
+  if (!sid || !Array.isArray(tracks) || !tracks.length) return tracks;
+  let freshTok = null; // lazy — minted only when a restamp is actually needed
+  let changed = false;
+  const out = tracks.map((t) => {
+    if (!t || typeof t !== 'object' || typeof t.url !== 'string') return t;
+    const m = SUBFILE_URL_RE.exec(t.url);
+    if (!m) return t;
+    const ref = decodeTrackRef(m[1]);
+    if (!ref || typeof ref.p !== 'string') return t;
+    if (refFullyResolvesToSid(ref, sid)) return t;
+    if (!freshTok) freshTok = memoInstallToken(sid);
+    const newRef = restampRefDeep(ref, freshTok);
+    const newUrl = trackUrlFor(hostUrl, newRef);
+    if (!newUrl || newUrl === t.url) return t;
+    changed = true;
+    return { ...t, url: newUrl };
+  });
+  return changed ? out : tracks;
+}
+
 // ─── Candidate scoring (sync-first) ──────────────────────────────────────
 // Higher = better expected sync. Release matches lead; NTSC-film fps rates
 // lead; reported fps 25/29.97 drifts on modern video; machine-translated and
@@ -2882,7 +2985,17 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
 
   cacheSweep();
   const cached = searchCache.get(fp);
-  if (cached) return { tracks: cached.tracks, logs: cached.logs, perProvider: cached.perProvider || {}, keyedAuthIssue: false, unverified: Number(cached.unverified) || 0, shipByProvider: cached.shipByProvider || {} };
+  if (cached) {
+    // Task 652: serve-time capability-token restamp — a cached row minted by
+    // an earlier boot carries dead k tokens (the tokKey is per-boot on this
+    // deployment); a keyed install serving such a row 404'd every xlat/keyed
+    // track. Rows whose k still decrypt to sid stay byte-identical (file
+    // cache + trJob keys hot); dead rows are re-minted under the current
+    // boot's memoized token (deterministic per sid per boot).
+    const restamped = restampServedSubTracks(cached.tracks, opts.syncId, opts.hostUrl);
+    if (restamped !== cached.tracks) searchCache.set(fp, { ...cached, tracks: restamped });
+    return { tracks: restamped, logs: cached.logs, perProvider: cached.perProvider || {}, keyedAuthIssue: false, unverified: Number(cached.unverified) || 0, shipByProvider: cached.shipByProvider || {} };
+  }
 
   if (searchInflight.has(fp)) {
     try { return await searchInflight.get(fp); } catch { return { tracks: [], logs }; }
@@ -2911,12 +3024,17 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
           new Promise((r) => setTimeout(() => r(null), store.LOOKUP_BUDGET_MS || 1500)),
         ]);
         if (dur && Array.isArray(dur.tracks) && dur.tracks.length) {
+          // Task 652: the SAME restamp law as the search-cache hit above —
+          // durable rows were minted by earlier boots; the seeded memory
+          // entry and the served answer both carry the restamped URLs so the
+          // whole boot serves ONE deterministic row per sid.
+          const durTracks = restampServedSubTracks(dur.tracks, opts.syncId, opts.hostUrl);
           const dLogs = [`durable-serve: ${dur.tracks.length} tracks (age ${Math.round((dur.ageMs || 0) / 1000)}s) — bg refresh fired`];
-          searchCache.set(fp, { ts: Date.now(), tracks: dur.tracks, logs: dLogs, rich: false, unverified: 0, shipByProvider: {}, perProvider: {} });
+          searchCache.set(fp, { ts: Date.now(), tracks: durTracks, logs: dLogs, rich: false, unverified: 0, shipByProvider: {}, perProvider: {} });
           (async () => {
             try { await fetchProviderSubtitles(fetcher, ctx, { ...opts, rosterRevalidate: true }); } catch { /* bg upgrade never throws */ }
           })();
-          return { tracks: dur.tracks, logs: dLogs, perProvider: {}, keyedAuthIssue: false, unverified: 0, shipByProvider: {} };
+          return { tracks: durTracks, logs: dLogs, perProvider: {}, keyedAuthIssue: false, unverified: 0, shipByProvider: {} };
         }
       }
     } catch { /* durable tier must never break the answer */ }

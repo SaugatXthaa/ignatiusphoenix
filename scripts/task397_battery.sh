@@ -22,7 +22,7 @@
 # merge law) + task648_third_wave_unit (the third-wave cold-episode zero-ship
 # floor — cut cascade law + the envMs 0-honest kill-switch law + the live
 # slow-fan harness ship/kill-switch pair).
-# Array now carries 34 suites.
+# Task 652b: +task652_subs_token_restamp_unit (the stale-capability-token restamp floor — mint/decrypt round-trip, keep vs restamp laws, xlat/dual depth, per-boot determinism, anon skip, the honest dead-token error, the serve-boundary wiring pins). Array now carries 35 suites.
 # Authoritative battery: 29 suites. Usage:
 #   bash scripts/task397_battery.sh              # full run, one server boot
 #   bash scripts/task397_battery.sh <first> <last>  # 1-based chunk (sandbox-safe)
@@ -32,7 +32,7 @@ set -u
 cd "$(dirname "$0")/.." || exit 1
 
 FIRST="${1:-1}"
-LAST="${2:-34}"  # 34 SUITES entries after Task 648 (+task648_owner_trio_unit +task648_new_sources_unit +task648_third_wave_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
+LAST="${2:-35}"  # 35 SUITES entries after Task 648 (+task648_owner_trio_unit +task648_new_sources_unit +task648_third_wave_unit) — a stale LAST past the array end hits SUITES[idx-1] unbound (seen live this session)
 LOG=/tmp/task397_battery_c${FIRST}-${LAST}.log
 : > "$LOG"
 
@@ -85,6 +85,7 @@ SUITES=(
   task648_owner_trio_unit.mjs
   task648_new_sources_unit.mjs
   task648_third_wave_unit.mjs
+  task652_subs_token_restamp_unit.mjs
 )
 
 PASS=0; FAIL=0; FAILED=""

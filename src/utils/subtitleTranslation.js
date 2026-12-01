@@ -1400,14 +1400,26 @@ export async function materializeTranslatedTrack(ref, helpers = {}) {
   // ref.k / src.k are capability TOKENS (never the raw sid) — resolve the
   // sid exactly like resolveKeysForRef does, then read the tr config from
   // the same rungs (vault → store row → env).
+  // Task 652: try ref.k first, then src.k (the old `a || b` preserved) and
+  // DISTINGUISH the two failure classes below — a non-empty k that decrypts
+  // to no sid is a stale row from an earlier boot (the tokKey rotated across
+  // a deploy), not a missing provider setup; the serve boundaries re-stamp
+  // such rows (Task 652) so the picker's next open heals the URL.
   let sid = '';
-  try { sid = String(sidForToken?.(ref.k) || sidForToken?.(src.k) || ''); } catch { sid = ''; }
+  let tokA = null;
+  try { tokA = sidForToken?.(ref.k) || null; } catch { tokA = null; }
+  if (!tokA) { try { tokA = sidForToken?.(src.k) || null; } catch { tokA = null; } }
+  sid = String(tokA || '');
   const trCfg = resolveTrConfigFor(sid, storeLookup);
   // Task 428: the FULL provider chain gates the job (primary + the
   // multi-provider extras) — configured-but-unusable primaries no longer
   // sink a job when a ticked extra is usable.
   const chain = effectiveProviderChain(trCfg);
-  if (!chain.length) return { vtt: null, pending: false, error: 'translation provider not configured' };
+  if (!chain.length) {
+    const hadTok = String(ref?.k || '').length > 0 || String(src?.k || '').length > 0;
+    if (hadTok && !sid) return { vtt: null, pending: false, error: 'capability token stale — reopen the subtitles picker to re-mint it' };
+    return { vtt: null, pending: false, error: 'translation provider not configured' };
+  }
   // Task 470: refs minted by the multi-primary picker carry pr — the job rides
   // THAT provider ONLY (no chain substitution; owner: "don't keep fall over").
   // An unknown/unusable pr is an HONEST error, never a silent fallback to

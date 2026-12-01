@@ -272,7 +272,7 @@ await t('G4 /stream: every store merges, serves are serveStreams, the busy-429 l
   const src = readFileSync(path.join(ROOT, 'src/index.js'), 'utf8');
   assert.ok(src.includes('staleOnly: rStarved, merge: true'), 'the bg revalidation extends the entry');
   assert.ok(src.includes('staleOnly: starved, merge: true'), 'the foreground round extends the entry');
-  assert.ok(src.includes('res.json({ streams: swrHit.serveStreams })'), 'the swr serve ships the fresh subset');
+  assert.ok(src.includes('restampStreamSubTracks(swrHit.serveStreams'), 'the swr serve ships the fresh subset (Task 652: capability-token restamped)');
   assert.ok(src.includes('busyHit.serveStreams'), 'the busy-429 last-known-good is fresh-filtered');
 });
 
