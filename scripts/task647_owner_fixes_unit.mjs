@@ -276,6 +276,66 @@ await t('G4 /stream: every store merges, serves are serveStreams, the busy-429 l
   assert.ok(src.includes('busyHit.serveStreams'), 'the busy-429 last-known-good is fresh-filtered');
 });
 
+console.log('H. Task 653: the majority-stale degrade + the drop-aware revalidate (the 3-OF-3 zombie killed)');
+await t('H1 a stale-MAJORITY entry degrades to a MISS (the Obsession 3-OF-3 zombie law)', async () => {
+  let clock = 10_000_000;
+  const swr = createStreamSwr({ now: () => clock, urlFreshMs: 120_000 });
+  const k = swr.keyFor(['h1']);
+  // T0: a full 97-card resolve stores everything fresh.
+  swr.store(k, { streams: Array.from({ length: 97 }, (_x, i) => ({ name: 'S', title: `t${i}` })), ccHeader: 'public, max-age=150', maxAgeSec: 150 });
+  // +130s: a storm-starved background merge re-mints ONLY the fast lane (3 cards) and resets storedAt.
+  clock += 130_000;
+  swr.store(k, { streams: [{ name: 'S', title: 'z0' }, { name: 'S', title: 'z1' }, { name: 'S', title: 'z2' }], ccHeader: 'public, max-age=150', maxAgeSec: 150, merge: true });
+  // lookup: 3 fresh / 97 stale → below half fresh → MISS → the caller re-resolves everything.
+  assert.equal(swr.lookup(k), null, 'the zombie serve (3 fresh cards) must not answer');
+  assert.ok(swr.stats().staleMostDropped >= 94, `the honest observable counts the dropped majority (got ${swr.stats().staleMostDropped})`);
+});
+await t('H2 an at-half-fresh partial serve still answers AND revalidates (F3 preserved at the boundary)', async () => {
+  let clock = 20_000_000;
+  const swr = createStreamSwr({ now: () => clock, urlFreshMs: 120_000 });
+  const k = swr.keyFor(['h2']);
+  swr.store(k, { streams: [{ name: 'S', title: 'a' }, { name: 'S', title: 'b' }, { name: 'S', title: 'c' }], ccHeader: 'public, max-age=150', maxAgeSec: 150 });
+  clock += 10_000;
+  swr.store(k, { streams: [{ name: 'S', title: 'd' }, { name: 'S', title: 'e' }, { name: 'S', title: 'f' }], ccHeader: 'public, max-age=150', maxAgeSec: 150, merge: true });
+  clock += 115_000; // a,b,c mints 125s > 120s (stale); d,e,f mints 115s ≤ 120s (fresh) — exactly half
+  const hit = swr.lookup(k);
+  assert.ok(hit, 'at half-fresh the entry still serves');
+  assert.equal(hit.serveStreams.length, 3, 'only the fresh half serves');
+  assert.equal(swr.stats().urlFreshDrops, 3);
+  let revalidates = 0;
+  swr.noteServe(k, async () => { revalidates++; });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(revalidates, 1, 'stale-minted cards exist → the revalidation fires');
+});
+await t('H3 the merge-bump zombie law: a partial merge resetting storedAt can never cancel the revalidate', async () => {
+  let clock = 30_000_000;
+  const swr = createStreamSwr({ now: () => clock, urlFreshMs: 120_000 });
+  const k = swr.keyFor(['h3']);
+  // Full store, then a starved merge 130s later that re-mints only 3 cards —
+  // store() stamps storedAt=now on EVERY store, so the entry reads age-0.
+  swr.store(k, { streams: Array.from({ length: 50 }, (_x, i) => ({ name: 'S', title: `t${i}` })), ccHeader: 'public, max-age=150', maxAgeSec: 150 });
+  clock += 130_000;
+  swr.store(k, { streams: [{ name: 'S', title: 'z0' }, { name: 'S', title: 'z1' }, { name: 'S', title: 'z2' }], ccHeader: 'public, max-age=150', maxAgeSec: 150, merge: true });
+  // The pre-653 bug: kind read 'fresh' (age 0) and noteServe early-returned —
+  // the zombie served 3 cards forever. The entry is a miss now (H1), but
+  // noteServe must STILL schedule the healing revalidation for the stored set.
+  let revalidates = 0;
+  swr.noteServe(k, async () => { revalidates++; });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(revalidates, 1, 'stale-minted majority → revalidate despite the storedAt reset');
+  assert.equal(swr.stats().refreshes, 1);
+});
+await t('H4 a genuinely fresh entry (zero stale mints) still skips the revalidate (the age-0 burn law intact)', async () => {
+  let clock = 40_000_000;
+  const swr = createStreamSwr({ now: () => clock, urlFreshMs: 120_000 });
+  const k = swr.keyFor(['h4']);
+  swr.store(k, { streams: [{ name: 'S', title: 'a' }], ccHeader: 'public, max-age=150', maxAgeSec: 150 });
+  let revalidates = 0;
+  swr.noteServe(k, async () => { revalidates++; });
+  await new Promise((r) => setImmediate(r));
+  assert.equal(revalidates, 0, 'all mints fresh + age fresh → no resolve burned');
+});
+
 console.log(`\ntask647_owner_fixes_unit: ${pass} passed, ${fails.length} failed`);
 if (fails.length) { for (const f of fails) console.log(`  FAILED: ${f}`); process.exit(1); }
 process.exit(0);

@@ -122,6 +122,9 @@ function createStreamSwr(overrides = {}) {
     evictions: 0, lastStoreAt: 0, lastHitAt: 0, lastError: '',
     // Task 647: the growth + freshness observables (surfaced by /debug/streamcache).
     mergedStores: 0, urlFreshDrops: 0, staleAllDropped: 0, capTrims: 0,
+    // Task 653: the zombie-picker observable (a serve that would ship a stale
+    // MAJORITY degrades to a miss instead — surfaced by /debug/streamcache).
+    staleMostDropped: 0,
   };
 
   const now = () => (typeof opts.now === 'function' ? opts.now() : Date.now());
@@ -263,6 +266,23 @@ function createStreamSwr(overrides = {}) {
     }
     if (dropped) stats.urlFreshDrops += dropped;
     if (!serveRaw.length) { stats.staleAllDropped++; return null; }
+    // Task 653: THE MAJORITY-STALE DEGRADE — the owner's "4-5 refreshes and
+    // only 3 streams from 1 source" zombie class, measured on prod 1.9.472
+    // (urlFreshDrops 222 while the picker showed 3 OF 3): a storm-starved
+    // background merge re-mints only the fast lane, resets storedAt (store()
+    // stamps every merge with now), and the ALL-stale degrade never fires
+    // because a handful of fresh mints keep the hit alive — every later serve
+    // then ships exactly that handful (3 VidLink cards) for the whole fresh
+    // window. A serve whose FRESH share is below half the entry is not a
+    // usable picker answer: degrade to a miss and let the live resolve
+    // re-mint everything (the caller's fall-through law, the same one the
+    // ALL-stale branch uses). Entries at or above half-fresh keep serving
+    // instantly — noteServe's Task-653 drop-aware revalidate (below) heals
+    // the stale remainder in the background.
+    if (serveRaw.length * 2 < e.streams.length) {
+      stats.staleMostDropped += dropped;
+      return null;
+    }
     // Strip the mint stamp on the way out — the wire payload stays exactly
     // the stream-object shape the client has always received.
     const serveStreams = serveRaw.map(({ _m, ...rest }) => rest);
@@ -289,8 +309,21 @@ function createStreamSwr(overrides = {}) {
     if (!e) return;
     const ageMs = now() - e.storedAt;
     const freshBoundMs = Math.min(e.maxAgeSec * 1000, opts.maxAgeMs);
+    // Task 653: a partial serve (some cards past the URL-fresh mint window)
+    // always revalidates — the dropped cards need re-minting, and a recent
+    // PARTIAL merge resetting storedAt must never read as "fresh" while the
+    // entry still holds dead-mint cards (the measured zombie law: the starved
+    // refresh re-mints the fast lane only, and the age reset cancelled the
+    // only revalidation that could have healed the rest). The same
+    // serveFreshMs bound as lookup() decides "stale-minted".
+    const serveFreshMs = Math.min(e.maxAgeSec * 1000, opts.urlFreshMs, opts.maxAgeMs);
+    let staleMinted = 0;
+    for (const s of e.streams) {
+      const mint = Number(s && s._m) || e.storedAt;
+      if (now() - mint > serveFreshMs) staleMinted++;
+    }
     // Task 641: stale-only entries always revalidate — they are never 'fresh'.
-    if (!e.staleOnly && ageMs <= freshBoundMs) return; // fresh — the client-TTL window owns freshness here
+    if (!e.staleOnly && ageMs <= freshBoundMs && staleMinted === 0) return; // genuinely fresh — the client-TTL window owns freshness here
     if (inflight.has(key)) { stats.refreshDeduped++; return; }
     const cdUntil = cooldown.get(key) || 0;
     if (Date.now() < cdUntil) { stats.refreshCool++; return; }

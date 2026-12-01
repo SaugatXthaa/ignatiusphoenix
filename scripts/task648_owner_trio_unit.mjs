@@ -166,8 +166,8 @@ const t = (name, ok, detail) => {
   const idx = fs.readFileSync('src/source/index.js', 'utf8');
   t('I4 fli wired in source/index', idx.includes("new Fli(fetcher)"));
   t('I5 bingebang wired in source/index', idx.includes("new Bingebang(fetcher)"));
-  t('I6 versions bumped (Task 648 shipped 1.9.468; pin tracks the current pair)', JSON.parse(fs.readFileSync('package.json', 'utf8')).version === '1.9.472'
-    && fs.readFileSync('src/index.js', 'utf8').includes("const VERSION = '1.9.472';"));
+  t('I6 versions bumped (Task 648 shipped 1.9.468; pin tracks the current pair)', JSON.parse(fs.readFileSync('package.json', 'utf8')).version === '1.9.473'
+    && fs.readFileSync('src/index.js', 'utf8').includes("const VERSION = '1.9.473';"));
 }
 
 console.log(`\ntask648_owner_trio_unit: ${pass} passed, ${fail} failed`);
