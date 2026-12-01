@@ -6033,4 +6033,12 @@ Production verified end-to-end: push 3a7fbd48..8350c13b → 1.9.436 live on poll
 
 **Suites:** task652_subs_token_restamp_unit NEW 19/19 (round-trip + capability isolation, keep-vs-restamp over foreign/dead/empty k, xlat+dual depth, per-boot determinism, anon skip, honest-error classes + no-source-fetch order pin, wiring pins); task647 22/22 (G4 pin tracks the restamped serve), task648 49/49 (I6 → 1.9.472), task649 13/13, task644 18/18, task632 12/12, task416 25/25 on the union tree; battery 34 → 35. Local boot 1.9.472: /health ok, /subtitles 274 tracks, materialization 200 real VTT 72KB.
 
-**Prod verify (1.9.472, post-deploy):** recorded below after the deploy window.
+**Prod verify (1.9.472 + r2, live rounds, user path UUID config):**
+- **The fix live:** COTW picker R1/R2 — 118 tracks, make-1 URL byte-identical across rounds (the per-boot memo law); the previously-404 make-1 → **200 + the Gemini job started** (loading VTT) → **150s later 45,481 bytes of real translated VTT** ("It was all on paper back then." — target en from the ja/ko sources). AI-translation restored.
+- **r2 (f6c7c2db) — the honest regression catch:** the first 1.9.472 deploy's restamp corrupted the dual refs' alts (spread a [a,b] PAIR ARRAY into {0:…,1:…}) — measured live: a card dual track 404 "materialize FAILED: object is not iterable … ref dual" (the 1.9.471 dual-ENG+NEP-200 class) — fixed inside the pair, C3 re-pinned to the real mint shape, redeployed.
+- Post-r2: picker **123 tracks (20 dual rows + 36 make rows)**; **Dual (ENG+NEP) → 200 text/vtt 127KB, 804 cues, real bilingual <b> cues**; SWR card sub track → 200 127KB real VTT; Frieren tmdb-form 88 tracks (12 duals + 36 make, cold first-wave) / COTW tmdb-form 102 (bg drain upgrades in the minute — the documented convergence class).
+- **Hubcloud on the new boot: /dl → 302 → /proxy → 206 video/x-matroska, Content-Range 0-1023/51,950,266,562 (51.95GB 4K DV REMUX), real EBML magic** — the Task-650 wb= epoch + Task-651 fail-open chain intact end to end.
+- **Watch-again intact:** COTW movie walk 49 cards → **0 bingeGroups**; GoT series walk 36 cards → **36/36 bingeGroup** (the documented episode chain; the one honest 0-card first round on the fresh boot was the starved-sweep class, round 2 served 36).
+- Card face: "📝 Subtitles: English, Korean, Chinese, Japanese" — real names (652a face live); 49/49 cards carry 48-track rosters.
+- /debug/subs live fan: count 17 (tsdb 16 + granite 1) @7.9s, timedOut false — the keyless fan healthy; /debug/subroster writesOk across boots.
+- Remaining queue (unchanged): mkvdrama deep verify, CF-challenge UA bypass for gated sources, revive down sources, hubcloud download-429 shaping re-check under a real downloader burst.
