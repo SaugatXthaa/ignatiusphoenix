@@ -5988,4 +5988,16 @@ Production verified end-to-end: push 3a7fbd48..8350c13b → 1.9.436 live on poll
 
 **Suites:** task649_subs_dl_unit 11/11, task647_owner_fixes_unit 22/22, task648_owner_trio_unit 49/49 (I6 pin tracks the current pair), task525_badge_wire_unit 8/8, task408_4k_sources_unit 80/80. **Local boot verify:** 105 COTW movie cards → 0 bingeGroups, 3/3 /dl URLs with wb= epochs, 25 cards carrying real tracks; series tt0944947:1:1 → 135/135 groups intact.
 
-**Post-deploy prod verify:** (see the addendum below — appended after the live rounds.)
+**Post-deploy prod verify (1.9.470, live rounds, sequential):**
+- R1 tt-form COTW: **118 tracks @5.0s** (fresh-boot conv 5s + full-wave ship 82).
+- R1 tmdb-form COTW: 89 @17.3s (fresh-boot hoisted conversion cold + first-wave ship — only wyzie settled; the honest cold cost).
+- **R2 tmdb-form COTW: 127 tracks @96ms** — THE CONVERGENCE PROOF: `phases=conv:96ms,engine:95ms` — the tmdb form now rides the SAME fp/cache/roster the tt form seeded; bg drain upgraded 89→127 within the minute.
+- R3 movie walk COTW: **87 cards, 0 bingeGroups, 3/3 /dl URLs with wb= epochs, 87/87 cards carrying real tracks** (31.3s honest live walk — the shape-bumped cache's one-time re-resolve).
+- R2 pre-walk: one 0.45s no-store honest empty (the merged-burst protective shed while R1's bg drain ran) — retried, R3 delivered. Never pinned.
+- **DL playability with the epoch: /dl/<payload>?wb=... → 302 in 3.8s** to the /proxy-wrapped workers.dev final (the Task-641 playback path intact).
+- **Dual track live: Dual (ENG+NEP) → 200 text/vtt 206KB in 510ms**, cues render both languages.
+- Series spot-check tt0944947:1:1: **12/12 cards keep bingeGroup** (phoenix-vidlink2-directstream …) — the episode chain intact.
+- R5 Inception: tmdb-form 96 tracks @11.8s cold; tt-form 96 tracks @5.0s — SAME roster across forms.
+- R6/R8 Inception tmdb warm: 122 tracks @99ms (`engine:99ms`) after the drain upgrade.
+- R7 COTW tmdb warm: **127 tracks @0.85s**, dual rows Dual (ENG+NEP/KOR/CHI) live in the picker.
+- Surviving honest class: a title's FIRST-EVER tmdb-form round can still pay the cold fan (conversion + first-wave ~12-18s) when TMDB's external_ids is rate-limited on a fresh boot — it ships the first-wave rows and converges on the next round (self-healing, cache upgraded); every repeat title answers ≤1.5s from the durable roster.
