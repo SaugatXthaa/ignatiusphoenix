@@ -156,14 +156,22 @@ export function buildNativeTitle(urlResult) {
   // flagFromCountryCode maps each code to its emoji. Deduped — sources
   // that merge defaults with title-parsed languages used to double up.
   if (meta.countryCodes && meta.countryCodes.length > 0) {
-    const langs = [...new Set(meta.countryCodes
-      .filter(cc => cc !== 'multi')
-      .map(cc => {
-        const lang = languageFromCountryCode(cc);
-        const flag = flagFromCountryCode(cc);
-        return lang && lang !== 'Multi' ? (flag ? `${flag} ${lang}` : lang) : '';
-      })
-      .filter(Boolean))];
+    // Task 652: dedupe by LANGUAGE NAME, not by the rendered string — the
+    // grounded map expansion gave one language two codes with different
+    // flags (bl/bn Bengali), and a rendered-string Set would print the
+    // same language twice (🇮🇳 Bengali, 🇧🇩 Bengali). First code in
+    // meta.countryCodes order wins per name — legacy single-code entries
+    // render byte-identically.
+    const seenLangNames = new Set();
+    const langs = [];
+    for (const cc of meta.countryCodes) {
+      if (cc === 'multi') continue;
+      const lang = languageFromCountryCode(cc);
+      if (!lang || lang === 'Multi' || seenLangNames.has(lang)) continue;
+      seenLangNames.add(lang);
+      const flag = flagFromCountryCode(cc);
+      langs.push(flag ? `${flag} ${lang}` : lang);
+    }
     if (langs.length > 0) {
       titleLines.push(`Audio: ${langs.join(', ')}`);
     }
