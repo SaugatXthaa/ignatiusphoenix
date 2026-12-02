@@ -131,6 +131,14 @@ const state = {
   memMisses: 0,
   memEvictions: 0,
   memLastStoreAt: 0,
+  // Task 655: eager-hydrate counters (stats().eager).
+  eagerRuns: 0,
+  eagerKeys: 0,
+  eagerEntries: 0,
+  eagerBytes: 0,
+  eagerLastAt: 0,
+  eagerLastKeys: 0,
+  eagerLastEntries: 0,
 };
 
 // ── Task 611: the process-local bundle tier ──
@@ -141,6 +149,12 @@ const MEM_ENABLED = () => String(process.env.STREAM_CACHE_MEM || '') !== '0';
 const MEM_MAX_KEYS = Math.max(10, Number(process.env.STREAM_CACHE_MEM_MAX_KEYS) || 150);
 const MEM_MAX_ENTRIES = Math.max(50, Number(process.env.STREAM_CACHE_MEM_MAX_ENTRIES) || 800);
 const MEM_MAX_BYTES = Math.max(256 * 1024, Number(process.env.STREAM_CACHE_MEM_MAX_BYTES) || 6 * 1024 * 1024);
+
+// Task 655: eager-hydrate bounds + kill-switch (see eagerHydrateFromDb).
+const EAGER_ENABLED = () => String(process.env.STREAM_CACHE_EAGER_HYDRATE || '') !== '0';
+const EAGER_MAX_KEYS = Math.max(1, Number(process.env.STREAM_CACHE_EAGER_MAX_KEYS) || 10);
+const EAGER_MAX_ROWS = Math.max(50, Number(process.env.STREAM_CACHE_EAGER_MAX_ROWS) || 400);
+const EAGER_BOUND_MS = Math.max(1000, Number(process.env.STREAM_CACHE_EAGER_HYDRATE_TIMEOUT_MS) || 6000);
 
 function memTally() {
   let entries = 0;
@@ -176,7 +190,15 @@ function memSave(rows) {
   if (!MEM_ENABLED() || !rows.length) return;
   try {
     for (const [key, sourceId, plain, ts, ttl, bytes] of rows) {
+      // Task 655: a mem row never REGRESSES in ts — the eager hydrate reads
+      // the durable rows (which can be older than a same-process flush whose
+      // DB write failed while its mem write landed). The newer ts wins per
+      // (key, sourceId); everything else is byte-identical to the old law.
       let b = memBundles.get(key);
+      if (b) {
+        const prev = b.get(sourceId);
+        if (prev && Number(prev.ts) > Number(ts)) continue;
+      }
       if (!b) { b = new Map(); memBundles.set(key, b); }
       b.set(sourceId, { plain, ts, ttl, bytes });
       // refresh the key's LRU position (fresh writes are the hottest)
@@ -548,6 +570,95 @@ async function saveEntries(type, id, entries) {
   }
 }
 
+// Task 655 — BOOT-TIME EAGER HYDRATE of the persisted hot keys.
+// OWNER (Task 654, measured): the CPU that starves first refreshes on a fresh
+// boot is the cold-cache first-round fan-out ITSELF (4 rounds = 5,504
+// app-owned ticks vs 519 sweep+keeper vs 386 bare boot — 10.6x the background
+// stack), because every boot starts memory-empty by DESIGN (the Task-54
+// no-boot-prewarm law) and the durable hydrate is lazy per-key with a Turso
+// multi-tenant latency coin-flip (200ms→6s+, the Task 460/479 saga) riding
+// INSIDE the user's first resolve. FIX: after the cacheKeeper restores the
+// persisted hot keys, ONE batched SELECT loads every install scope's FRESH
+// rows for those titles and memSave()s them into the process-local tier —
+// so the owner's first open of their recent titles answers mem-first (0ms,
+// no Turso round trip, no coin-flip) exactly like a warm re-open, and the
+// hydrated sources skip the scrape+extraction race (the Task 611/479
+// pre-resolved law).
+//
+// WHY THIS RESPECTS THE TASK-54 LAW: Task 54 banned BOOT-TIME LIVE RESOLVES
+// (no source.handle(), no probes, no scrapes racing boot-window requests).
+// This runs ZERO resolves — it is the same SELECT+revive the first request's
+// loadBundle would run anyway, moved into the idle boot window (bare boot
+// measured 386 app-owned ticks in 330s — the eager leg's bounded SELECT +
+// threadpool gunzip fits with orders of magnitude of headroom). Fail-open:
+// any error → zeros, the resolve pipeline never notices. Bounded: ≤10
+// suffixes, one batched SELECT (≤400 rows), the existing 3-conn pool, a
+// race bound, and memSave's own caps (150 keys / 800 entries / 6MB). Fresh
+// law unchanged: only rows with ts+ttl_ms > now are loaded; memLoad's lazy
+// expiry re-checks on read. Env kill-switch: STREAM_CACHE_EAGER_HYDRATE=0.
+// Rows are keyed by (CARD_SHAPE_VERSION, type, installScope|id[:S:E]) — the
+// hydrate matches the title TAIL across every install scope (`%|<suffix>`)
+// and stores each row under its EXACT content_key, so whichever scope the
+// user's resolve builds hits mem. The '|' boundary + the ':S<n>:E<m>' tail
+// make the suffix match exact (a movie suffix cannot bleed into series keys
+// and 'E1' cannot match 'E11').
+async function eagerHydrateFromDb(pairs) {
+  const zero = { keys: 0, entries: 0, bytes: 0 };
+  if (!EAGER_ENABLED()) return zero;
+  if (!MEM_ENABLED() || !enabled()) return zero;
+  if (!Array.isArray(pairs) || !pairs.length) return zero;
+  // sanitize: the suffix is built from the parsed id by the caller, but the
+  // no-guessing law binds it as a parameter anyway — only id/scope charset,
+  // and the LIKE wildcards (%_) can never ride in.
+  const list = [...new Set(pairs
+    .map((p) => String(p?.suffix ?? p ?? '').replace(/[^a-zA-Z0-9:_|-]/g, '').slice(0, 120))
+    .filter(Boolean))].slice(0, EAGER_MAX_KEYS);
+  if (!list.length) return zero;
+  if (!(await initialize().catch(() => false)) || !state.pool || !state.schemaReady) return zero;
+  const memRows = [];
+  const distinctKeys = new Set();
+  let bytes = 0;
+  try {
+    const res = await Promise.race([
+      state.pool.query(
+        `SELECT content_key, source_id, data, ts, ttl_ms FROM stream_cache
+          WHERE ts + ttl_ms > ?
+            AND ( ${list.map(() => 'content_key LIKE ?').join(' OR ')} )
+          LIMIT ${EAGER_MAX_ROWS}`,
+        [Date.now(), ...list.map((s) => `%|${s}`)]
+      ),
+      new Promise((_res, rej) => setTimeout(() => rej(new Error('eager hydrate bound')), EAGER_BOUND_MS)),
+    ]);
+    for (const row of res.rows || []) {
+      try {
+        const raw = Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data);
+        const plain = JSON.parse((await gunzipP(raw)).toString('utf8'));
+        if (!Array.isArray(plain) || !plain.length) continue; // empties are never stored
+        // the SAME admission law as the read path: a row only hydrates if its
+        // cards revive into usable URL/externalUrl cards (reviveCardsFromRaw).
+        const usable = reviveCardsFromRaw(plain);
+        if (!usable.length) continue;
+        const json = JSON.stringify(plain);
+        memRows.push([String(row.content_key), String(row.source_id), plain, Number(row.ts), Number(row.ttl_ms), Buffer.byteLength(json)]);
+        bytes += Buffer.byteLength(json);
+        distinctKeys.add(String(row.content_key));
+      } catch { /* one bad row never sinks the batch */ }
+    }
+  } catch (e) {
+    state.lastError = String(e?.message || e).slice(0, 160);
+    return zero;
+  }
+  if (memRows.length) memSave(memRows);
+  state.eagerRuns++;
+  state.eagerKeys += distinctKeys.size;
+  state.eagerEntries += memRows.length;
+  state.eagerBytes += bytes;
+  state.eagerLastAt = Date.now();
+  state.eagerLastKeys = distinctKeys.size;
+  state.eagerLastEntries = memRows.length;
+  return { keys: distinctKeys.size, entries: memRows.length, bytes };
+}
+
 function stats() {
   // Task 611: the process-local tier's counters + bounds ride the same
   // spread /debug/streamcache already renders (counters + booleans only).
@@ -581,6 +692,19 @@ function stats() {
       maxKeys: MEM_MAX_KEYS,
       maxEntries: MEM_MAX_ENTRIES,
       maxBytes: MEM_MAX_BYTES,
+    },
+    // Task 655: the eager hydrate's own counters (production visibility —
+    // the post-deploy first-open class is proven by eager.keys > 0 on a
+    // fresh boot BEFORE any user request).
+    eager: {
+      enabled: EAGER_ENABLED(),
+      runs: state.eagerRuns,
+      keys: state.eagerKeys,
+      entries: state.eagerEntries,
+      bytes: state.eagerBytes,
+      lastAt: state.eagerLastAt,
+      lastKeys: state.eagerLastKeys,
+      lastEntries: state.eagerLastEntries,
     },
   };
 }
@@ -723,4 +847,4 @@ async function cleanupExpired() {
   return purged;
 }
 
-module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, serializeCardsAsync, reviveCards, reviveCardsAsync, warm, cleanupExpired, rowsCount, setSchemaVersion, saveKv, loadKv };
+module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, serializeCardsAsync, reviveCards, reviveCardsAsync, warm, cleanupExpired, rowsCount, setSchemaVersion, saveKv, loadKv, eagerHydrateFromDb };

@@ -113,27 +113,66 @@ async function persistHotKeys() {
   } catch { /* fail-open: memory-only keeper */ }
 }
 
-async function restoreHotKeys(logger) {
+// Task 655: after the restore lands, the EAGER HYDRATE fires (detached,
+// fail-open) — parseId (the same TmdbId/ImdbId parse the boot passes to the
+// keeper) turns each restored rawId into the resolver's EXACT content-key
+// tail (`${parsed.id}${parsed.season ? `:S${season}:E${episode||1}` : ''}`),
+// and the store's eagerHydrateFromDb loads every install scope's FRESH rows
+// for those titles into the process-local tier. Task 54 stands: no live
+// resolves, no probes — only the SELECT+revive the first request would run
+// anyway, moved out of the user's first round into the idle boot window
+// (Task 654 measured: bare boot 386 ticks, the eager leg is bounded).
+async function restoreHotKeys(logger, parseId) {
   if (!state.enabled) return;
   try {
     const store = await import('./streamCacheStore.cjs');
     const list = await store.loadKv(HOTKEYS_KV_KEY);
     if (!Array.isArray(list) || !list.length) return;
     let restored = 0;
+    const eagerPairs = [];
     for (const e of list.slice(0, MAX_KEYS)) {
       if (!e || typeof e !== 'object' || !e.key || !e.type || e.rawId == null) continue;
-      if (state.hotKeys.has(e.key)) continue; // a live request this boot wins
-      state.hotKeys.set(e.key, {
-        type: String(e.type),
-        rawId: String(e.rawId),
-        lastAt: Number(e.lastAt) || Date.now(),
-        lastWarmedAt: Number(e.lastWarmedAt) || 0,
-        warmCount: Number(e.warmCount) || 0,
-      });
-      restored++;
+      const liveNow = state.hotKeys.has(e.key);
+      if (!liveNow) {
+        state.hotKeys.set(e.key, {
+          type: String(e.type),
+          rawId: String(e.rawId),
+          lastAt: Number(e.lastAt) || Date.now(),
+          lastWarmedAt: Number(e.lastWarmedAt) || 0,
+          warmCount: Number(e.warmCount) || 0,
+        });
+        restored++;
+      }
+      // Task 655: a key that a THIS-BOOT request already re-minted skips the
+      // hot-key restore but STILL hydrates — its mem rows are the live flush
+      // (fresher ts) and memSave's per-source set cannot regress it: the
+      // eager rows carry their original (older) ts and the live flush landed
+      // BEFORE the eager SELECT read the same rows back. Hydrate EVERY
+      // restorable key.
+      if (parseId) {
+        try {
+          const parsed = parseId(String(e.type), String(e.rawId));
+          if (parsed && parsed.id != null) {
+            eagerPairs.push({
+              type: String(e.type),
+              suffix: `${parsed.id}${parsed.season ? `:S${parsed.season}:E${parsed.episode || 1}` : ''}`,
+            });
+          }
+        } catch { /* unparseable rawId — skip its eager leg, keep the restore */ }
+      }
     }
     state.restored = restored;
     if (restored > 0) logger.log(`[cache-keeper] restored ${restored} hot key(s) from the persisted store — the post-deploy idle window re-warms them`);
+    // Task 655: the eager leg — detached, bounded, fail-open; the honest
+    // counts land in the store's stats().eager (via /debug/streamcache) and
+    // in this one log line.
+    if (eagerPairs.length) {
+      store.eagerHydrateFromDb(eagerPairs)
+        .then((r) => {
+          if (r.entries > 0) logger.log(`[cache-keeper] eager hydrate: ${r.keys} key(s) / ${r.entries} bundle(s) / ${(r.bytes / 1024).toFixed(0)}KB from the durable store — the post-deploy first open answers mem-first, no Turso coin-flip`);
+        })
+        .catch(() => {});
+    }
   } catch { /* fail-open: memory-only keeper */ }
 }
 
@@ -244,7 +283,7 @@ export function startCacheKeeper({ sources = [], parseId, logger, hostUrl }) {
   // titles instead of sitting on an empty LRU (the measured post-deploy
   // cold-window class). Restore is async but never blocks: the tick no-ops
   // on an empty map until it lands.
-  restoreHotKeys(logger).catch(() => {});
+  restoreHotKeys(logger, parseId).catch(() => {});
   logger.log(`[cache-keeper] armed: idle>${IDLE_MS / 1000}s, tick ${TICK_MS / 1000}s, concurrency ${CONCURRENCY}, per-source cap ${SOURCE_TIMEOUT_MS / 1000}s, rss ceiling ${MEMORY_CEILING_MB}MB`);
   const timer = setInterval(() => {
     const s = state.stats;

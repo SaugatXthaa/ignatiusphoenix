@@ -111,7 +111,7 @@ function t(name, cond, extra) {
 {
   const store = require_('../src/utils/streamCacheStore.cjs');
   const keeperSrc = fs.readFileSync(new URL('../src/utils/cacheKeeper.js', import.meta.url), 'utf8');
-  t('keeper restores hot keys at start', /restoreHotKeys\(logger\)/.test(keeperSrc));
+  t('keeper restores hot keys at start', /restoreHotKeys\(logger, parseId\)/.test(keeperSrc));
   t('keeper persists on new hot keys (debounced)', /schedulePersist\(\)/.test(keeperSrc));
   t('keeper persistence touches no localStorage', !/localStorage/.test(keeperSrc));
   (async () => {
