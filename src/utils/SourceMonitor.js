@@ -392,9 +392,15 @@ async function probeBasket(source, basket, opts = {}) {
     } catch (e) {
       tested.push({ id: p.raw, label: p.label, type: p.type || 'movie', success: false, streamCount: 0, responseTimeMs: 0, error: String(e?.message || e).slice(0, MAX_ERROR_LEN) });
     }
-    // small air between titles keeps the loop's idle share up (the fetch
-    // boundaries inside each chain already pause during foreground traffic)
-    if (i < basket.length - 1) await new Promise((r) => setTimeout(r, 1500));
+    // Task 656 — the title-boundary air is now a bounded foreground pause,
+    // not a fixed 1500ms sleep. During active user rounds each boundary
+    // waits up to 20s for a 5s foreground quiet (then proceeds anyway —
+    // bounded, sweeps still finish), so a sequential basket idles THROUGH
+    // the user's session instead of feeding a chain every 1.5s. With no
+    // foreground pressure it resolves immediately (the gate's settle window
+    // is already satisfied) — idle sweeps keep their old pace. In-flight
+    // chain fetch boundaries keep their own Task-635 pause inside the Fetcher.
+    if (i < basket.length - 1) await playbackGate.pauseForFg(20_000, 5_000);
   }
   return tested;
 }
@@ -993,7 +999,29 @@ async function runPool(list, concurrency, worker) {
 // background work. playbackGate.quient() resolves once playback has been idle
 // for its settle window (bounded by maxMs, so sweeps still progress during
 // very long continuous playback).
-async function waitWhilePlayback(maxWaitMs = 60_000) {
+// Task 656 — THE SWEEP IS NOW GENUINELY SUBMISSIVE TO ACTIVE USER SESSIONS.
+// Measured A/B on prod 1.9.474 (scripts/task656_sweep_ab.mjs, this session):
+// during a live sweep, cold user-path rounds collapsed to 0→3→3→5 cards from
+// 1-2 sources (six >=5s loop stalls, 5.4-13.4s in one window) while the SAME
+// pipeline answered 105 cards from 25 sources with the sweep idle — the
+// owner's "refreshed 4-5 times and only 5-6 streams from 2-3 sources" class
+// is sweep-concurrent starvation, not source death. The old gate capped its
+// wait at 60s (background) / 10s (forced) and the answer was never honored —
+// probes started into ANY session longer than the cap (every real 4-5-
+// refresh picker session spans 3-4 minutes), and each user round then rode
+// minutes of extraction-chain CPU on the 0.1-CPU tier. The wait is now
+// HONORED up to a generous bounded cap (default 10 min background / 5 min
+// forced, env-tunable): probes start only after a genuine 10s foreground
+// quiet; at cap expiry they start anyway so sweeps still finish — the
+// Task-635 fetch-boundary pauses (Fetcher, ctx.id==='monitor') plus the
+// Task-656 title-boundary pauses below keep in-flight chains mostly idle
+// during playback. The monitor's probe budget already counts only unpaused
+// time (Task 635), so a deferred probe can never be recorded as a false
+// 'timeout' down. Sweeps run less often during heavy usage — that is the
+// intended trade: playback beats freshness, exactly the Task-54 doctrine.
+const SWEEP_USER_YIELD_MS = Math.max(60_000, Number(process.env.PHOENIX_SWEEP_USER_YIELD_MS) || 10 * 60_000);
+const FORCED_USER_YIELD_MS = Math.max(30_000, Number(process.env.PHOENIX_FORCED_USER_YIELD_MS) || 5 * 60_000);
+async function waitWhilePlayback(maxWaitMs = SWEEP_USER_YIELD_MS) {
   // Task 632 round-2: the probe pool's settle after the last foreground
   // request is 10s (was 1.5s — the playback-serving hysteresis). MEASURED on
   // production 1.9.441: the first sweep started at 150s and four sequential
@@ -1003,8 +1031,11 @@ async function waitWhilePlayback(maxWaitMs = 60_000) {
   // kept interleaving with the user's window. 10s means: while the user is
   // actively browsing (queries within 10s of each other — every real
   // picker/play session), probes NEVER start; the sweep resumes only after
-  // a genuine 10s quiet. Playback serving keeps its own 1.5s hysteresis via
-  // the StreamResolver's gate calls — only the MONITOR's wait is widened.
+  // a genuine 10s quiet. Task 656: the settle is unchanged — what changed is
+  // that the bounded wait now spans whole user sessions (10 min default)
+  // instead of giving up after 60s/10s, and the sweep STARTS only after the
+  // quiet actually arrives. Playback serving keeps its own 1.5s hysteresis
+  // via the StreamResolver's gate calls — only the MONITOR's wait is widened.
   await playbackGate.quiet(maxWaitMs, 10_000);
 }
 
@@ -1113,7 +1144,16 @@ export function requestForcedSweep(sources, animeOnlyIds) {
         // probes are parallel under the 15s per-probe cap, so the wall per
         // source stays ≈ one probe while the verdict covers 5-8 titles.
         try {
-          await waitWhilePlayback(10_000);
+          // Task 656: forced sweeps no longer start 10s into an active user
+          // session — the wait is honored up to FORCED_USER_YIELD_MS (5 min
+          // default): the A/B measured a forced sweep collapsing concurrent
+          // cold user rounds to 0 cards (44s, zero delivered) while the same
+          // title answered 105 cards once the sweep ended. The forced sweep
+          // is operator-triggered, so it still runs — but never INTO an
+          // ongoing picker/play session when a quiet window arrives within
+          // the cap; the parallel walk + 15s per-probe cap stay as-is
+          // (Task 635c law: rare, latency-sensitive, self-bounding).
+          await waitWhilePlayback(FORCED_USER_YIELD_MS);
           if (!started) return;
           await probeSourceBasket(source, isAnimeOnly, sweepCount, { timeoutMs: FORCED_PROBE_TIMEOUT_MS });
         } catch { /* recorded by probeSource */ }
@@ -1343,5 +1383,7 @@ export function getMonitorHistory(sourceId) {
 // Test-only hook: probeSource is the smallest complete probe unit (verdict +
 // history append + streaks) but reads module globals; exporting it lets the
 // unit suite drive real probeSource calls against fake sources instead of
-// re-implementing the bookkeeping.
-export { probeSource, probeSourceBasket };
+// re-implementing the bookkeeping. waitWhilePlayback is exported for the same
+// reason (Task 656): the suite drives the REAL playbackGate (beginFg/endFg)
+// and proves the sweep's start-gate defers under pressure and starts on quiet.
+export { probeSource, probeSourceBasket, waitWhilePlayback, SWEEP_USER_YIELD_MS, FORCED_USER_YIELD_MS };
