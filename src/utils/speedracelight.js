@@ -14,6 +14,33 @@ import { HttpError, TooManyRequestsError } from '../error/index.js';
 
 export const SPEEDRACELIGHT_API_BASE = 'https://api.speedracelight.com';
 
+// ── Task 657: THE DEAD-BACKEND TRIP LEVER (the Task-420 prediction come due) ──
+// MEASURED 2026-12-04 on prod 1.9.475/476 + the sandbox (both egresses): the
+// backend itself went DOWN — /seed and / time out 0-byte (curl 000 @15s, prod
+// /debug/rawfetch 'aborted due to timeout' @13.2s) and fetchAllProviders
+// answers 0/2 providers for EVERY title (Running Man, Frieren, Arcane). Every
+// vidking-routed embed (nxsha/cinesrc.st/videasy/vidzee/streamxtv/vidking.net
+// — a whole fleet class) then burns the full seed ladder (3 × 10s attempts)
+// plus per-provider timeouts before returning honest-0, ~60s per resolve, in
+// the race AND in every tail chain — wall time the healthy lanes (vixsrc /
+// hub / nuvio classes) need to finish inside the client budget. The Task-420
+// removal note said it plainly: 'If a future measured outage re-needs it,
+// re-derive from git history.' This is that outage. LAWS (all fail-open):
+//   • trip AFTER 3 consecutive total failures (every provider json null /
+//     thrown) — one bad round never trips it;
+//   • tripped = fetchAllProviders returns [] IMMEDIATELY (no seed fetch, no
+//     provider calls) for TRIP_MS (5 min) — VidKing.mapToCards ships its
+//     honest 'no playable sources' empties exactly as it does today, just
+//     ~60s cheaper per round;
+//   • AUTO-HEAL: the trip window expires on its own and the next round
+//     re-probes the live API (a recovery flips the source back on with zero
+//     restarts — the Task-473 doctrine);
+//   • a single successful provider answer clears the trip + counters;
+//   • env hatches: SRL_TRIP_AFTER (failures, default 3), SRL_TRIP_MS (default
+//     300000). No other module's behavior changes.
+let srlTrip = { fails: 0, until: 0, lastClearAt: 0 };
+export function speedracelightTripState() { return { ...srlTrip, tripped: Date.now() < srlTrip.until }; }
+
 // === Constants from the bundle ===
 const Hl = [1116352408,1899447441,3049323471,3921009573,961987163,1508970993,2453635748,2870763221,3624381080,310598401,607225278,1426881987,1925078388,2162078206,2614888103,3248222580];
 const _f = [1732584193,4023233417,2562383102,271733878];
@@ -274,6 +301,12 @@ export async function fetchProvider(fetcher, ctx, { provider, meta, type, tmdbId
 // Fetch all providers in parallel. Returns a map of providerName → sources array.
 // On 401 (seed rejected), invalidates the seed and retries once.
 export async function fetchAllProviders(fetcher, ctx, { meta, type, tmdbId, seasonId, episodeId }) {
+  // Task 657: the dead-backend trip — while tripped, answer empty IMMEDIATELY
+  // (no seed fetch, no provider calls). See the block at the file head.
+  if (Date.now() < srlTrip.until) return [];
+  const tripAfter = Math.max(1, parseInt(process.env.SRL_TRIP_AFTER, 10) || 3);
+  const tripMs = Math.max(30000, parseInt(process.env.SRL_TRIP_MS, 10) || 300000);
+
   const tryProvider = async (provider) => {
     try {
       const json = await fetchProvider(fetcher, ctx, { provider, meta, type, tmdbId, seasonId, episodeId });
@@ -293,5 +326,17 @@ export async function fetchAllProviders(fetcher, ctx, { meta, type, tmdbId, seas
     }
   };
 
-  return Promise.all(PROVIDERS.map(tryProvider));
+  const results = await Promise.all(PROVIDERS.map(tryProvider));
+  // Task 657: the trip accounting — a round where EVERY provider answered
+  // null (dead backend class) counts one failure; any live answer clears.
+  const answered = results.filter((r) => r.json);
+  if (answered.length === 0 && results.length > 0) {
+    srlTrip.fails += 1;
+    if (srlTrip.fails >= tripAfter) srlTrip.until = Date.now() + tripMs;
+  } else if (answered.length > 0) {
+    srlTrip.fails = 0;
+    srlTrip.until = 0;
+    srlTrip.lastClearAt = Date.now();
+  }
+  return results;
 }
