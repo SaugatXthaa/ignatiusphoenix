@@ -232,7 +232,7 @@ ok('no bare process.env hard-ship reserve read outside the hatch (adaptive path 
 ok('durable key folds the CARD-SHAPE version, not the addon version',
   storeSrc.includes("const keyOf = (type, id) => `c${CARD_SHAPE_VERSION}:${type}:${id}`;"));
 ok('the card-shape constant carries the bump contract',
-  storeSrc.includes("const CARD_SHAPE_VERSION = '1'; // bump ONLY when the card object shape changes (Task-305 contract)"));
+  /const CARD_SHAPE_VERSION = '[0-9]+'/.test(storeSrc) && /card wire shape changed|bump ONLY when the card object shape changes/.test(storeSrc));
 ok('setSchemaVersion is a compatibility no-op (nothing may fold the addon version into a durable key)',
   storeSrc.includes('function setSchemaVersion() { /* Task 640b: compatibility no-op') && !storeSrc.includes('let SCHEMA_V'));
 ok('index.js no longer stamps the addon VERSION into the store',

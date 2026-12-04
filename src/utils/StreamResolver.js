@@ -562,6 +562,16 @@ export function pdBypassTarget(url) {
 // shipped pool is quality-descending globally AND within each source.
 // Exported for the task154_unit contract guard — never inline new copies.
 export const qualityHeightOf = (r) => Number(r?.meta?.height) || 0;
+// Task 657 — the tail-started scrape wall (exported pure for the unit suite):
+// the tail chain's scrape deadline grows past the race's per-source wall so
+// background completions actually finish + persist, capped by
+// STREAM_TAIL_SOURCE_TIMEOUT_MS (default 90s) and floored at +30s of headroom
+// over the race wall (a tail chain never gets LESS than the race would give).
+export function tailScrapeTimeoutMs(perSrcMs, tailMaxMs) {
+  const per = Number(perSrcMs) || 0;
+  const max = Number(tailMaxMs) || 90_000;
+  return Math.min(max, Math.max(per * 2, per + 30_000));
+}
 export const qualityBytesOf = (r) => Number(r?.meta?.bytes) || 0;
 export const qualityPriorityOf = (r) => Number(r?.meta?.priority) || 0;
 
@@ -2859,6 +2869,30 @@ export class StreamResolver {
     // explicit ops override.)
     const BACKGROUND_MAX_CONCURRENT = Math.max(1, parseInt(process.env.STREAM_BACKGROUND_MAX_CONCURRENT, 10) || 8);
     const BACKGROUND_PLAYBACK_MAX_WAIT_MS = Math.max(10000, parseInt(process.env.STREAM_BACKGROUND_PLAYBACK_MAX_WAIT_MS, 10) || 45000);
+    // Task 657 — THE TAIL COMPLETION LAW (owner: "Again same issues more than 5
+    // refreshes it shows instantly only 2 streams. Fix it properly" + screen
+    // recording 2026-12-04: Running Man S17E820 "21 OF 21" collapses to "2 OF 2"
+    // on every refresh). MEASURED chain: a foreground round is budget-cut with
+    // only the wave-0 deliverers shipped (the Task-391 constant), the rest
+    // drains into the background tail — but the tail's chains run under the
+    // SAME per-source scrape timeout as the race, and on the 0.1-CPU tier with
+    // the monitor sweep + keeper grinding the same loop, scrapes measure
+    // 20-35s+ (prod /debug/stream: vidlink2 26.9s, vidsrcsbs 20.4s, 4-5
+    // verdicts in a 30s window, most chains "remaining") — the tail's chains
+    // die AT the 35-45s scrape timeout BEFORE extraction ever runs, nothing is
+    // persisted (Task-70: empties/failures are never cached), the durable tier
+    // never grows, and every later round hydrates the same 2-card bundle =
+    // the refresh loop is pinned at the R1 snapshot forever. LOCAL PROOF the
+    // machinery is otherwise sound: identical code on a fast box (sweeps off)
+    // R1 2 cards → tail completes → R2 29 cards (hydration-driven). FIX: a
+    // tail-started chain (budgetExpired) gets a LONGER scrape wall —
+    // min(STREAM_TAIL_SOURCE_TIMEOUT_MS default 90s, max(perSrc×2, perSrc+30s))
+    // — bounded by the SWEEP_SAFETY_MS release (180s) and the per-source
+    // in-flight dedupe (concurrent rounds piggyback instead of re-scraping);
+    // in-budget race timeouts are BYTE-UNCHANGED (the Task-439 0.1-CPU law
+    // stands — the race keeps its 35-45s walls), and extraction already runs
+    // outside the scrape timeout with its own internal deadlines.
+    const TAIL_SOURCE_TIMEOUT_MAX_MS = Math.max(30000, parseInt(process.env.STREAM_TAIL_SOURCE_TIMEOUT_MS, 10) || 90000);
     // Task 439c (MEASURED on prod v1.9.231): contended rounds — a race + a
     // draining tail from the PREVIOUS round on the same 0.1-CPU loop — fired
     // the ship gates 4-7s past their line (Spider-Man: R2 47.3s, R3 46.1s
@@ -2952,7 +2986,14 @@ export class StreamResolver {
       let status = 'ok';
       let resultCount = 0;
       try {
-        const sourceResults = await withTimeout(source.handle(ctx, type, id), sourceTimeoutMs(source.id, type), source.id);
+        // Task 657 — the scrape wall: in-budget chains keep the EXACT race
+        // timeout; tail-started chains (budgetExpired) run under the extended
+        // completion wall (see the TAIL_SOURCE_TIMEOUT_MAX_MS block above).
+        const perSrcTimeoutMs = sourceTimeoutMs(source.id, type);
+        const effTimeoutMs = budgetExpired
+          ? tailScrapeTimeoutMs(perSrcTimeoutMs, TAIL_SOURCE_TIMEOUT_MAX_MS)
+          : perSrcTimeoutMs;
+        const sourceResults = await withTimeout(source.handle(ctx, type, id), effTimeoutMs, source.id);
         resultCount = sourceResults.length;
         this.logger.info(`Source ${source.id} returned ${sourceResults.length} results`);
         const sourceUrlResults = await Promise.all(
