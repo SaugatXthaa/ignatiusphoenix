@@ -46,3 +46,4 @@
 {"at":"2026-12-02T16:28:27.831Z","gate":{"reachable":true,"candidates":5,"sample":154587,"ms":253,"checkedAt":"2026-12-02T16:28:28.258Z"},"verdict":"REACHABLE","animegg":{"count":2,"bridgedLogs":["[Atlantic] anilist match: 154587 \\"],"animeggCards":"mentioned"}}
 {"at":"2026-12-02T18:23:10.002Z","gate":{"reachable":false,"status":0,"ms":2812,"checkedAt":"2026-12-02T18:23:14.393Z"},"verdict":"BLOCKED"}
 {"at":"2026-12-02T20:23:26.265Z","gate":{"reachable":true,"candidates":5,"sample":154587,"ms":195,"checkedAt":"2026-12-02T20:23:26.909Z"},"verdict":"REACHABLE","animegg":{"count":2,"bridgedLogs":[],"animeggCards":"mentioned"}}
+{"at":"2026-12-04T10:24:34.057Z","gate":{"reachable":true,"candidates":5,"sample":154587,"ms":403,"checkedAt":"2026-12-04T10:24:34.854Z"},"verdict":"REACHABLE","animegg":{"count":0,"bridgedLogs":[],"animeggCards":"mentioned"}}
