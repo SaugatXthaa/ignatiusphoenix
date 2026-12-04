@@ -137,6 +137,9 @@ import { WatchSeries } from './WatchSeries.js';
 //   A-records empty globally — the VidKing EXTRACTOR (src/extractor/) stays.
 import { VidFast } from './VidFast.js';
 import { VidLink } from './VidLink.js';
+// Task 659 — vidup.to via the EncDecEndpoints protocol (measured end to end;
+// movies + series incl. TMDB-id anime, 4K ladder + subs + required Referer)
+import { VidUp } from './VidUp.js';
 import { VegaMoviesNew } from './VegaMoviesNew.js';
 // New sources (additive — no existing source modified)
 // streamxtv — streamxtv.sbs direct playable HLS via api.framextv.tech
@@ -397,6 +400,9 @@ export const createSources = (fetcher) => {
     new Necro(fetcher),
     new VidSrcSbs(fetcher),
     new VidLink(fetcher),
+    // Task 659 — vidup.to (EncDecEndpoints protocol; measured 2160p ladder,
+    // goldenkite Referer-required, subtitle tracks; Viper lane dead-dropped)
+    new VidUp(fetcher),
     // vidking REMOVED Task 148 (dead-source audit): www.vidking.net DNS
     //   A-records empty globally (check-host.net 12-node evidence) — the
     //   domain dropped its records; the source shipped dead embed cards.
