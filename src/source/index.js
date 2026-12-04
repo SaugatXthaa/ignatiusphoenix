@@ -137,9 +137,20 @@ import { WatchSeries } from './WatchSeries.js';
 //   A-records empty globally — the VidKing EXTRACTOR (src/extractor/) stays.
 import { VidFast } from './VidFast.js';
 import { VidLink } from './VidLink.js';
-// Task 659 — vidup.to via the EncDecEndpoints protocol (measured end to end;
-// movies + series incl. TMDB-id anime, 4K ladder + subs + required Referer)
-import { VidUp } from './VidUp.js';
+// vidup REMOVED Task 659 (dead-source audit, the Task-570 vidy class):
+//   the EncDecEndpoints vidup protocol was implemented and VERIFIED end to
+//   end from the sandbox (4-hop chain, measured 2160p/1080p/720p/480p ladder
+//   on moon.goldenkite.top, goldenkite Referer-required, subtitle tracks,
+//   TMDB-id anime JUJUTSU KAISEN delivered) — but on PRODUCTION vidup.to
+//   CF-blocks the Render egress at the FIRST hop (page GET 403 x6/6 across
+//   3+ minutes, cf-ray HKG; got-scraping AND plain fetch; commit 9e3d4eca
+//   deployed as 1.9.477 measured count=0 on every /debug/source/vidup round).
+//   Free CORS relays measured dead in this repo (AniChan Task-301 note:
+//   cors.eu.org 429 / corsproxy.io 401 / codetabs 522); no operator proxy
+//   exists; no alternate domains resolve (vidup.cc/.sx/.io/.cc dead). The
+//   measured protocol implementation is preserved in git history for a
+//   future re-port if the site unblocks Render (or an operator proxy lands:
+//   the vidy Task-416c VIDY_PROXY_URL wire shape).
 import { VegaMoviesNew } from './VegaMoviesNew.js';
 // New sources (additive — no existing source modified)
 // streamxtv — streamxtv.sbs direct playable HLS via api.framextv.tech
@@ -400,9 +411,8 @@ export const createSources = (fetcher) => {
     new Necro(fetcher),
     new VidSrcSbs(fetcher),
     new VidLink(fetcher),
-    // Task 659 — vidup.to (EncDecEndpoints protocol; measured 2160p ladder,
-    // goldenkite Referer-required, subtitle tracks; Viper lane dead-dropped)
-    new VidUp(fetcher),
+    // (vidup REMOVED Task 659 — see the import-block note; Render egress
+    //  CF-blocked at the page hop, verified count=0 on 1.9.477 prod.)
     // vidking REMOVED Task 148 (dead-source audit): www.vidking.net DNS
     //   A-records empty globally (check-host.net 12-node evidence) — the
     //   domain dropped its records; the source shipped dead embed cards.
