@@ -768,9 +768,13 @@ ok(spMod.SUB_LANG_BY_CODE['en']?.native === 'English', 'base entries keep their 
   ok(v503.valid === false && v503.verdictClass === 'capacity', '450 stamp: 503 test verdict carries verdictClass capacity');
   ok(!v503.message.includes('AIzaTESTKEYVALUE'), '450 stamp: AIza key never reaches the verdict message');
   const f401 = mkFetcher([{ match: (u) => u.includes('generativelanguage'), reply: { status: 401, body: JSON.stringify({ error: { code: 401, status: 'UNAUTHENTICATED', message: 'API key not valid. Please pass a valid API key.' } }) } }]);
-  const v401 = await trmod.testTrProvider(f401, ctx, 'gemini', { provider: 'gemini', keys: { gemini: 'AQ.Ab8RN6TESTTESTTESTTEST' } });
+  // Task 660 security scrub: the fixture key here used to begin with the
+  // real owner-key prefix (leaked with it) — now a fully fake AQ.-shaped key;
+  // the mask regex (AQ\. + 8+ chars) and the 401/auth classification are
+  // exercised the same.
+  const v401 = await trmod.testTrProvider(f401, ctx, 'gemini', { provider: 'gemini', keys: { gemini: 'AQ.TESTFAKE00000000KEY' } });
   ok(v401.verdictClass === 'auth', '450 stamp: 401 classifies auth (new AQ. key shape included)');
-  ok(!v401.message.includes('AQ.Ab8RN6TESTTEST'), '450 stamp: AQ.-format key never reaches the verdict message');
+  ok(!v401.message.includes('AQ.TESTFAKE'), '450 stamp: AQ.-format key never reaches the verdict message');
   const fok = mkFetcher([{ match: (u) => u.includes('generativelanguage'), reply: { status: 200, body: JSON.stringify({ candidates: [{ content: { parts: [{ text: '<e id="0">Hallo Welt.</e>' } ] } }] }) } }]);
   const vok = await trmod.testTrProvider(fok, ctx, 'gemini', { provider: 'gemini', keys: { gemini: 'AIzaTESTKEYVALUE000000' } });
   ok(vok.valid === true && vok.verdictClass === 'valid', '450 stamp: success verdict carries verdictClass valid');

@@ -7,9 +7,13 @@
 // except the throwaway probe account it creates and deletes.
 const BASE = 'https://ignatiusphoenix-7u20.onrender.com';
 const ORIGIN = BASE;
-const GEM_KEY = 'AQ.Ab8RN6LTE75N1vLEWn1dw7m91zM6tBm-xwzZuebU0tCouGatrg';
-const OR_KEY = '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';
-const WYZIE_KEY = 'wyzie-tp27lyf2kbnr2u16bpyl1pmpdo3zf4jf';
+// Task 660 SECURITY SCRUB: the owner's Gemini / OpenRouter / Wyzie keys were
+// hardcoded here and leaked to a public repo — both providers flagged and
+// revoked them (GCP service-account key deleted, OpenRouter key disabled).
+// Keys now resolve from the environment ONLY; set these to re-run live:
+const GEM_KEY = process.env.REPRO_GEMINI_API_KEY || '';
+const OR_KEY = process.env.REPRO_OPENROUTER_API_KEY || '';
+const WYZIE_KEY = process.env.REPRO_WYZIE_API_KEY || '';
 
 const jar = { uuid: null, pw: 'Task474-repro-' + Math.random().toString(36).slice(2, 10) };
 
