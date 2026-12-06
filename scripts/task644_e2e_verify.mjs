@@ -20,7 +20,7 @@
 const BASE = 'https://ignatiusphoenix-7u20.onrender.com';
 const UUID = '2413105f-bc18-4c58-9c1e-b4bd198d5087'; // owner stored-config law (keys stay server-side)
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const EXPECT_VERSION = '1.9.481';
+const EXPECT_VERSION = '1.9.482';
 const BUDGET_MS = 45000;      // owner maxTimeout (confirmed 45 via /debug/configsync in prior verifies)
 const WALL_FLAG_MS = 47000;   // flag threshold (budget + small client margin)
 

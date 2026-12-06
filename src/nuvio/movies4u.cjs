@@ -722,7 +722,18 @@ async function getStreams(tmdbId, type, season, episode, opts) {
     const postHtml = await fetchText(post.url, { referer: base + '/' });
     if (!postHtml) { console.log('[movies4u] post fetch failed'); continue; }
     const { postTitle, items } = parsePostPage(postHtml);
-    if (!items.length) { console.log('[movies4u] no mdrive links on post — honest zero'); continue; }
+    if (!items.length) {
+      // Task 661 rider: movies4u is a geo-routed mirror network — Render's
+      // edge sees a different origin DB than sandbox (measured 2026-12-07:
+      // sandbox wp-json+sitemap carry ONE Inception post with mdrive; Render
+      // matched a BluRay-4K post that does not exist on sandbox's origin).
+      // Log the post's distinct link hosts so the live DB's hoster family is
+      // diagnosable from telemetry alone.
+      const hosts = [...new Set([...String(postHtml || '').matchAll(/href="https?:\/\/([^/"']+)/g)]
+        .map((x) => x[1]).filter((h) => !/movies4u\.|wp\.|gstatic|googleusercontent|imgur|gravatar|fonts\./i.test(h)))].slice(0, 8);
+      console.log(`ovies4u] no mdrive links on post — honest zero [hosts: ${hosts.join(', ') || 'none'}]`);
+      continue;
+    }
     postTitles.push(postTitle);
     for (const it of items) {
       if (/batch|zip/i.test(it.anchor)) continue;
