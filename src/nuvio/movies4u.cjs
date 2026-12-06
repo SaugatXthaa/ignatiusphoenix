@@ -213,8 +213,18 @@ function decodeWpEntities(s) {
 const baseCache = { url: PRIMARY_BASE, ts: 0 };
 async function validateBase(base) {
   const body = await fetchText(`${base}/wp-json/wp/v2/search?search=test&per_page=1`, { timeoutMs: 12000 });
-  if (!body) return false;
-  try { const j = JSON.parse(body); return Array.isArray(j); } catch { return false; }
+  if (body) {
+    try { if (Array.isArray(JSON.parse(body))) return true; } catch { /* fall to HTML probe */ }
+  }
+  // Task 661 prod evidence (2026-12-07): from Render egress CF can challenge
+  // the /wp-json/ path only while /?s= HTML passes — a wp-json-only check
+  // rejected the measured-live .fly and the stale tracker mirror won
+  // (prod matched a .garden-only post). Widen to the SAME probe searchPosts
+  // itself falls back to: an /?s= page with at least one post-slug link.
+  const html = await fetchText(`${base}/?s=test`, { timeoutMs: 12000 });
+  if (!html) return false;
+  WP_ENTITY_TITLE_RE.lastIndex = 0;
+  return WP_ENTITY_TITLE_RE.test(html);
 }
 
 async function getBase() {
@@ -689,7 +699,7 @@ async function getStreams(tmdbId, type, season, episode, opts) {
     }
   }
   if (!pickedPosts.length) {
-    console.log(`[movies4u] No confident match for "${info.title}" — refusing wrong-title post (${Date.now() - t0}ms)`);
+    console.log(`[movies4u] No confident match for "${info.title}" — refusing wrong-title post (${Date.now() - t0}ms) [transport: ${_transportLog.join(' | ')}]`);
     return [];
   }
   for (const p of pickedPosts) console.log(`[movies4u] Matched post: ${p.title.slice(0, 70)}`);
