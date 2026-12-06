@@ -259,35 +259,40 @@ async function getBase() {
 const WP_ENTITY_TITLE_RE = /<h2[^>]*>\s*<a[^>]+href="(https?:\/\/[^"]+?\/(?:[a-z0-9]+-)+[a-z0-9]+\/)"[^>]*>([\s\S]*?)<\/a>/gi;
 
 async function searchPosts(base, query) {
+  // Task 661 (2026-12-07): Render's CF edge answered CACHED search responses
+  // in 34ms whose content differed from the origin (a post that only the
+  // content-search index carries; an edge-pop copy missing newer posts).
+  // Cache-bust both legs (WP ignores unknown query params — CF cache keys
+  // include the full query string), and MERGE the wp-json (title search) and
+  // /?s= (content search) result sets instead of letting the first non-empty
+  // leg win — the two indexes disagree measurably.
+  const bust = `&_sw=${Date.now()}`;
+  const out = [];
+  const seenUrls = new Set();
+  const push = (title, url) => {
+    if (!title || !url || seenUrls.has(url)) return;
+    if (!/\/[a-z0-9-]+\/$/.test(url) || /\/(category|tag|page|author)\//.test(url)) return;
+    seenUrls.add(url);
+    out.push({ title, url });
+  };
   // 1. WP REST search (measured 200 on both family domains)
-  const j = await fetchText(`${base}/wp-json/wp/v2/search?search=${encodeURIComponent(query)}&per_page=12`, {
+  const j = await fetchText(`${base}/wp-json/wp/v2/search?search=${encodeURIComponent(query)}&per_page=12${bust}`, {
     timeoutMs: 12000, accept: 'application/json',
   });
   if (j) {
     try {
       const arr = JSON.parse(j);
       if (Array.isArray(arr)) {
-        const out = [];
-        for (const it of arr) {
-          const url = String(it.url || '');
-          const title = decodeWpEntities(it.title || '');
-          if (url && title && /\/[a-z0-9-]+\/$/.test(url) && !/\/(category|tag|page|author)\//.test(url)) {
-            out.push({ title, url });
-          }
-        }
-        if (out.length) return out;
+        for (const it of arr) push(decodeWpEntities(it.title || ''), String(it.url || ''));
       }
     } catch { /* fall through to HTML search */ }
   }
-  // 2. classic /?s= page (server-rendered WP h2 post links)
-  const html = await fetchText(`${base}/?s=${encodeURIComponent(query)}`);
-  if (!html) return [];
-  const out = [];
-  WP_ENTITY_TITLE_RE.lastIndex = 0;
-  let m;
-  while ((m = WP_ENTITY_TITLE_RE.exec(html))) {
-    const title = decodeWpEntities(m[2]);
-    if (title && !out.some((r) => r.url === m[1])) out.push({ title, url: m[1] });
+  // 2. classic /?s= page (server-rendered WP h2 post links — content search)
+  const html = await fetchText(`${base}/?s=${encodeURIComponent(query)}${bust}`);
+  if (html) {
+    WP_ENTITY_TITLE_RE.lastIndex = 0;
+    let m;
+    while ((m = WP_ENTITY_TITLE_RE.exec(html))) push(decodeWpEntities(m[2]), m[1]);
   }
   return out;
 }
@@ -354,7 +359,11 @@ function pickBestPost(searchResults, info, isTV, requestedSeason) {
 // variants on the other posts never surface (the "only 2-3 streams" class).
 // Return EVERY confident post (score ≥ 0.6, strict title law unchanged),
 // best-score first, capped so the 26s sweep stays bounded.
-function pickBestPosts(searchResults, info, isTV, requestedSeason, cap = 2) {
+// Task 661: cap 2 → 4 — the search merge now surfaces every confident post
+// (title+content indexes) and the mdrive-bearing variant ranked 3rd-4th on
+// Render's edge view; each post resolve is deadline-bounded + mdrive-cached,
+// so 4 stays inside the 22s wrapper budget (measured 0.5-1s per dead post).
+function pickBestPosts(searchResults, info, isTV, requestedSeason, cap = 4) {
   const requestedYear = info.year ? parseInt(info.year, 10) : null;
   const scored = [];
   for (const r of searchResults || []) {
