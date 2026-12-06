@@ -82,7 +82,10 @@ export class BollyFlix extends Source {
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
     // 2026-10-12 (Task 254): bollyflix.free 301s to a .bi shell; the real
     // site moved to bollyflix.photo (search + posts verified live there).
-    this.baseUrl = 'https://bollyflix.photo';
+    // 2026-12-07 (Task 661): .photo is DNS-dead; .church CF-403s every rung.
+    // Measured-live canonical (tracker + sandbox search/posts verified):
+    // new1.bollyflix.tours.
+    this.baseUrl = 'https://new1.bollyflix.tours';
     this.fetcher = fetcher;
     this.ttl = 30 * 60 * 1000; // 30min
   }

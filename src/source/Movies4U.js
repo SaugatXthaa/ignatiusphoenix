@@ -81,7 +81,10 @@ export class Movies4U extends Source {
     // via §10 when the card carries releaseName; this default backs cards
     // that somehow bypass enrichment.
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    this.baseUrl = 'https://movies4u.vet';
+    // Task 661 (2026-12-07): .vet 301s → movies4u.fly; tracker's .garden is a
+    // stale mirror (wp-json returns unrelated posts, no mdrive links). .fly
+    // measured live: wp-json search + mdrive-shaped posts (sandbox-verified).
+    this.baseUrl = 'https://movies4u.fly';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000;
     // The lane ships hub PAGE cards (hubcloud.mov) resolved at play time by

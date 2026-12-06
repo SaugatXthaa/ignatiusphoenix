@@ -61,8 +61,15 @@ const PROVIDER_NAME = 'HDHub4u';
 // follower below keeps absorbing future hops, and a fallback ladder
 // (ORIGIN_CANDIDATES) re-seeds the origin if the pinned host ever dies with a
 // stale cached value (the exact zero-everything failure mode Task 254 fixed).
-const ORIGIN = 'https://new9.hdhub4u.cl';
-const ORIGIN_CANDIDATES = ['https://new9.hdhub4u.cl', 'https://new5.hdhub4u.cl'];
+// Task 661 (2026-12-07): SIXTH rotation — new9.hdhub4u.cl is DNS-dead
+// (measured ENOTFOUND from sandbox) and its dead pin zeroed every search
+// ("[HDHub4u] No results", prod audit 2026-12-07). The tracker maps
+// new17.hdhub4u.cl; measured live from sandbox: root 200, post-sitemap15.xml
+// 200 with 534 current posts (self-host new17 <loc> URLs), post pages 200.
+// new5 stays a candidate — it 302s into the family (→ new17), so the Task-207
+// one-hop follower absorbs it.
+const ORIGIN = 'https://new17.hdhub4u.cl';
+const ORIGIN_CANDIDATES = ['https://new17.hdhub4u.cl', 'https://new5.hdhub4u.cl'];
 const ORIGIN_FAMILY_RE = /^https:\/\/new\d*\.hdhub4u\.[a-z]{2,}$/;
 // <loc> host pattern — any family member (migration-proof, Task 207)
 const ORIGIN_URL_RE_SOURCE = '(https:\\/\\/(?:new\\d*\\.)?hdhub4u\\.[a-z.]+\\/([a-z0-9-]+)\\/?)';
@@ -343,6 +350,9 @@ const LINK_PATTERNS = [
   { type: 'hubcloud', re: /href="(https:\/\/hubcloud\.[a-z]+\/(?:drive|video)\/([a-z0-9_]+))"/g },
   { type: 'hubcdn', re: /href="(https:\/\/hubcdn\.[a-z]+\/file\/([A-Za-z0-9]+))"/g },
   { type: 'gdflix', re: /href="(https:\/\/(?:new\d+\.)?gdflix\.[a-z]+\/file\/([A-Za-z0-9]+))"/g },
+  // Task 661 (2026-12-07): new17.hdhub4u.cl posts carry hubdrive.blog/file/<id>
+  // gate anchors (the hubdrive family left .pics). TLD-agnostic like siblings.
+  { type: 'hubdrive', re: /href="(https:\/\/hubdrive\.[a-z]+\/file\/([A-Za-z0-9]+))"/g },
 ];
 
 function parsePostLinks(html) {
@@ -508,6 +518,21 @@ async function resolveGdflix(gdflixUrl) {
   } catch (e) { return null; }
 }
 
+// Task 661 (2026-12-07): hubdrive.blog/file/<id> gate pages (measured 200,
+// 21KB, NOT login-gated — unlike the old hubdrive.pics 401 class). Each gate
+// page embeds the real hubcloud.*/drive/<id> link; chain into the existing
+// hubcloud resolver (gamerxyt rung verified present on hubcloud.mov pages,
+// 2026-12-07). Unresolvable → null (honest skip).
+async function resolveHubdrive(hubUrl) {
+  try {
+    const html = await fetchText(hubUrl, 'https://hubdrive.blog/');
+    if (!html) return null;
+    const inner = html.match(/https:\/\/hubcloud\.[a-z.]+\/(?:drive|video)\/([a-z0-9_]+)/i);
+    if (!inner) return null;
+    return await resolveHubcloudDrive(inner[0]);
+  } catch (e) { return null; }
+}
+
 async function resolveHdstream4u(hdstreamUrl) {
   try {
     const html = await fetchText(hdstreamUrl, 'https://hdstream4u.com/');
@@ -582,6 +607,11 @@ async function resolveLink(link) {
     const r = await resolveGdflix(link.url);
     if (r) return { url: r.url, mime: r.type === 'zip' ? 'application/zip' : 'video/x-matroska' };
     return null;
+  }
+  // Task 661: hubdrive.blog gate → inner hubcloud drive → direct file.
+  if (link.type === 'hubdrive') {
+    const direct = await resolveHubdrive(link.url);
+    return direct ? { url: direct, mime: 'video/x-matroska' } : null;
   }
   return null;
 }

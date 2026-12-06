@@ -1,5 +1,7 @@
 // src/source/MoviesMod.js
-// moviesmod.ai.in — movies & TV with multi-quality direct links (up to 4K)
+// moviesmod (domain-tracked; 2026-12-07 Task 661: tracker canonical
+// moviesmod.free, .ai.in 301s → CF-gated .meme) — movies & TV with
+// multi-quality direct links (up to 4K)
 //
 // Uses the MoviesMod scraper (src/nuvio/moviesmod.cjs, Task 254 port of the
 // user-uploaded draft against the measured 2026 chain) which:
@@ -50,7 +52,9 @@ export class MoviesMod extends Source {
     this.label = 'MoviesMod';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    this.baseUrl = 'https://moviesmod.ai.in';
+    // Task 661 (2026-12-07): .ai.in 301s → CF-gated .meme; tracker canonical
+    // moviesmod.free measured live (search + posts, sandbox-verified).
+    this.baseUrl = 'https://moviesmod.free';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000; // 10min
   }

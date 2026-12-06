@@ -100,7 +100,14 @@ const PROVIDER_NAME = 'Movies4u';
 // Task 607: .gp 301s every route to movies4u.vet now — pin the CANONICAL so
 // Render skips the redirect hop whose search page misbehaved (measured
 // "No confident match" on prod vs a clean local match on the same flow).
-const PRIMARY_BASE = 'https://movies4u.vet';
+// Task 661 (2026-12-07): .vet now 301s → movies4u.fly (measured), and the
+// tracker's mapping (new10.movies4u.garden) is a STALE mirror — its wp-json
+// search for "inception" returns an unrelated post and its posts carry no
+// mdrive links (the prod-audit "no mdrive links on post" zero). movies4u.fly
+// verified live from sandbox: wp-json search 200 returning the real post,
+// post page carries href="https://mdrive.sbs/mdisk/<id>" anchors in exactly
+// the MDRIVE_RE shape. Pin the measured-live canonical.
+const PRIMARY_BASE = 'https://movies4u.fly';
 const DOMAINS_URL = 'https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json';
 
 const SWEEP_DEADLINE_MS = 26000;
@@ -123,6 +130,7 @@ async function fetchText(url, opts) {
     'Accept-Language': 'en-US,en;q=0.9',
   };
   if (o.referer) headers['Referer'] = o.referer;
+  const challengeHit = { v: false };
   try {
     assertPublicProbeEntry(url);
     const ctl = new AbortController();
@@ -140,20 +148,34 @@ async function fetchText(url, opts) {
       const body = await boundedFetchText(res);
       if (body && !isChallengeBody(body)) return body;
       logTransport(`challenge/empty ${new URL(url).host}`);
-      return null;
+      challengeHit.v = true;
+      // Task 661: challenge/empty on the fetch rung FALLS THROUGH to the curl
+      // rung below (was: return null — the fallback never ran for the exact
+      // class it exists for; movies4u.fly CF-challenges node-fetch with 403
+      // while answering curl 200, measured 2026-12-07).
+    } else {
+      logTransport(`HTTP ${res.status} ${new URL(url).host}`);
+      // only the CF challenge statuses justify the curl rung; other errors
+      // (404/5xx non-CF) are honest nulls
+      if (res.status !== 403 && res.status !== 503 && res.status !== 429) return null;
+      challengeHit.v = true;
     }
-    logTransport(`HTTP ${res.status} ${new URL(url).host}`);
-    return null;
   } catch {
-    // curl fallback — the CF JA3 class
-    if (o.followRedirect === false) return null;
-    try {
-      const r = await fetchWithCurlGuarded(url, { headers, timeoutMs: o.timeoutMs || 12000 });
-      if (r && r.status === 200 && r.body && !isChallengeBody(r.body)) return r.body;
-      logTransport(`curl ${r ? r.status : 'ERR'} ${new URL(url).host}`);
-    } catch { /* honest zero */ }
-    return null;
+    // network/DNS/abort class — curl rung below
   }
+  if (!challengeHit.v && o.followRedirect === false) return null;
+  // curl fallback — the CF JA3 class
+  if (o.followRedirect === false) return null;
+  try {
+    const r = await fetchWithCurlGuarded(url, { headers, timeoutMs: o.timeoutMs || 12000 });
+    // Task 661: fetchWithCurlStatus resolves { status, text, bytes } — the old
+    // r.body check read undefined and silently discarded every successful curl
+    // rescue (the fallback was structurally dead; matches the Task-607-era
+    // "prod No confident match vs clean local match" symptom).
+    if (r && r.status === 200 && r.text && !isChallengeBody(r.text)) return r.text;
+    logTransport(`curl ${r ? r.status : 'ERR'} ${new URL(url).host}`);
+  } catch { /* honest zero */ }
+  return null;
 }
 
 // curl-redirect-target tracer (the HubExtractor _curlRedirectTarget shape)
@@ -536,7 +558,7 @@ function mdriveCacheSet(id, parsed) {
 async function fetchMdrivePrint(mdriveId, sectionLabel, postTitle) {
   const cached = mdriveCacheGet(mdriveId);
   if (cached) return cached.parsed;
-  const html = await fetchText(`https://mdrive.sbs/mdisk/${mdriveId}`, { referer: 'https://movies4u.vet/' });
+  const html = await fetchText(`https://mdrive.sbs/mdisk/${mdriveId}`, { referer: 'https://movies4u.fly/' });
   if (!html) return null;
   const rawTitle = decodeWpEntities((html.match(/<title>([\s\S]*?)<\/title>/i) || [])[1] || '')
     .replace(/\s*[–-]\s*NEX DRIVE\s*$/i, '')

@@ -159,7 +159,10 @@ async function fetchText(url, extraHeaders) {
     // curl fallback — the katdrama/framextv transport law (CF JA3 class)
     try {
       const r = await fetchWithCurlGuarded(url, { headers, timeoutMs: 12000 });
-      if (r && r.status === 200 && r.body && !isChallengeBody(r.body)) return r.body;
+      // Task 661: fetchWithCurlStatus resolves { status, text, bytes } — the
+      // old r.body check read undefined and silently discarded every
+      // successful curl rescue (same latent bug as movies4u, fixed same day).
+      if (r && r.status === 200 && r.text && !isChallengeBody(r.text)) return r.text;
       logTransport(`curl ${r ? r.status : 'ERR'} ${new URL(url).host}`);
     } catch { /* honest zero */ }
     return null;

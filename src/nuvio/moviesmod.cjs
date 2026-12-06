@@ -45,7 +45,12 @@ async function trackerBaseUrlOk(raw) {
 }
 
 const PROVIDER_NAME = 'MoviesMod';
-const FALLBACK_BASE_URL = 'https://moviesmod.ai.in';
+// Task 661 (2026-12-07): .ai.in 301s → .meme (CF-gated on plain transports)
+// and the prod audit measured the chain landing on the 34.5s ship-deadline
+// via the .ai.in hop. The tracker's canonical moviesmod.free is measured
+// live from sandbox: /?s=<q> 200 with real movie posts. Fallback aligned to
+// the tracker canonical so tracker-fail rounds ride the live domain.
+const FALLBACK_BASE_URL = 'https://moviesmod.free';
 const DOMAINS_URL = 'https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json';
 const TMDB_API_KEY = '439c478a771f35c05022f9feabcca01c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
@@ -343,7 +348,7 @@ function resolveNaukriLadder(archiveUrl) {
     try {
       const gs = await getGotScraping();
       if (!gs) return null;
-      const archiveHtml = await fetchText(archiveUrl, { headers: { referer: 'https://moviesmod.ai.in/' }, timeoutMs: 20000 });
+      const archiveHtml = await fetchText(archiveUrl, { headers: { referer: 'https://moviesmod.free/' }, timeoutMs: 20000 });
       if (!archiveHtml) return null;
       const sids = [...new Set([...archiveHtml.matchAll(/href="(https?:\/\/en\.thenaukriadda\.in\/\?sid=[^"]+)"/g)].map(m => m[1]))];
       if (!sids.length) return null;

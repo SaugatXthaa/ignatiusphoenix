@@ -32,7 +32,14 @@ var PROVIDER_NAME = "BollyFlix";
 // only heals the dead-fallback path for tracker-fetch failures.)
 // NOTE: unlike framextv, this site has NO separate API host — everything
 // (search, posts, links) lives on the one WordPress domain.
-var FALLBACK_BASE_URL = "https://bollyflix.church";
+// 2026-12-07 (Task 661 down-sources audit): bollyflix.church now answers CF
+// 403 on every rung from prod AND sandbox egress (measured in the audit);
+// bollyflix.photo is DNS-dead (ENOTFOUND). The tracker's current mapping
+// (phisher98/TVVVV domains.json) is https://new1.bollyflix.tours — verified
+// live from sandbox: /?s=<q> 200 with movie posts, and a post page (130KB)
+// carries the exact dl.fastdlserver.site/?id=<b64>&type=file anchors the
+// parser consumes. FALLBACK updated to the measured canonical.
+var FALLBACK_BASE_URL = "https://new1.bollyflix.tours";
 var TMDB_API_KEY = "1c29a5198ee1854bd5eb45dbe8d17d92";
 var DOMAINS_URL =
   "https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json";
