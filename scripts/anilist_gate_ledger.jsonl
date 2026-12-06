@@ -51,3 +51,4 @@
 {"at":"2026-12-04T14:23:26.155Z","gate":{"reachable":false,"status":0,"ms":4203,"checkedAt":"2026-12-04T14:23:33.514Z"},"verdict":"BLOCKED"}
 {"at":"2026-12-05T21:19:57.836Z","gate":{"reachable":true,"candidates":5,"sample":154587,"ms":159,"checkedAt":"2026-12-05T21:19:58.182Z"},"verdict":"REACHABLE","animegg":{"count":0,"bridgedLogs":[],"animeggCards":"mentioned"}}
 {"at":"2026-12-05T22:23:29.378Z","gate":{"reachable":true,"candidates":5,"sample":154587,"ms":702,"checkedAt":"2026-12-05T22:23:30.577Z"},"verdict":"REACHABLE","animegg":{"count":0,"bridgedLogs":[],"animeggCards":"mentioned"}}
+{"at":"2026-12-06T00:23:51.401Z","gate":{"reachable":true,"candidates":5,"sample":154587,"ms":120,"checkedAt":"2026-12-06T00:23:51.706Z"},"verdict":"REACHABLE","animegg":{"count":0,"bridgedLogs":[],"animeggCards":"mentioned"}}
