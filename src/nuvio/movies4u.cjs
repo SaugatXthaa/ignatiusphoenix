@@ -110,7 +110,13 @@ const PROVIDER_NAME = 'Movies4u';
 const PRIMARY_BASE = 'https://movies4u.fly';
 const DOMAINS_URL = 'https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json';
 
-const SWEEP_DEADLINE_MS = 26000;
+// Task 663 measured on prod 1.9.483: the Render-geo cache-busted search legs
+// (Task 661 ②) can consume ~20s alone; the old 26s deadline left the post
+// phase starved (the post loop's -6s guard broke before ANY post page was
+// fetched → the zip-only second pass never even armed → honest zero without
+// its log). 32s fits the 35s per-source scrape timeout (StreamResolver
+// SOURCE_TIMEOUT_MS) with the same -6s guards intact.
+const SWEEP_DEADLINE_MS = 32000;
 let _sweepDeadline = Infinity;
 
 // ─── transport (kdramain law: fetch → curl fallback, challenge-guarded) ─────
