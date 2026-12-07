@@ -231,7 +231,17 @@ function signRequest(method, pathAndQuery, timestamp, nonce) {
   // below. Verified from Node BEFORE the edit: NEW tail + NEW cv + fresh nonce
   // → 200 text/event-stream 77 KB, 8 source events for Iron Man 1726
   // (scripts/task622_viv_verify.cjs); the stale pair answered done {"ok":false}.
-  const message = method.toUpperCase() + '\n' + pathAndQuery + '\n' + timestamp + (nonce ? '\n' + nonce : '') + '\n' + '0ed44bf3145a9166793f7739d875bdafc646c61edf9a2591c6f3f5fb1f65ec10';
+  // Task 664 (measured live 2026-12-07): BOTH constants rotated again on the
+  // site's redeploy (new obfuscated loader + /api/n now 403s without Referer —
+  // the engine's defaultHeaders already ride Referer so the nonce supply stayed
+  // alive). Extraction: scripts/viv664_hunt.mjs (browser-captured 18 signed
+  // tuples + CDP heap snapshot → offline HMAC brute) → tail 0ed44bf3… →
+  // 68cdc7a7…, captured x-cv b0a1e07be374. Signature SHAPE UNCHANGED (nonce leg
+  // when present — offline-verified against the live /api/es tuple). Verified
+  // from Node BEFORE the edit: new pair + fresh nonce → 200 SSE with meta/miss
+  // AND event: source payloads for Inception 27205 + Frieren 209867 S1E1 in the
+  // OLD plaintext shape ({provider,streams:[{url:'/api/c?t=…'}]}).
+  const message = method.toUpperCase() + '\n' + pathAndQuery + '\n' + timestamp + (nonce ? '\n' + nonce : '') + '\n' + '68cdc7a7120f1dedb91cbfd78403352ffa28c79b31c391d5df685861d69f84b5';
   return hmacSha256Hex(encodeUtf8(message));
 }
 
@@ -552,7 +562,7 @@ async function resolveCandidates(tmdbId, mediaType, season, episode) {
   return merged;
 }
 
-const HEADERS_XCV = '1a31ad417602'; // Task 622: exported so the unit suite asserts adapter parity, never a pinned literal (the constant rotates per build)
+const HEADERS_XCV = 'b0a1e07be374'; // Task 664: rotated client-version constant (was 1a31ad417602, Task 622) — captured from the live app's own signed /api/* requests via the webdriver-patched Playwright flow (scripts/viv664_hunt.mjs)
 
 module.exports = {
   HEADERS_XCV,

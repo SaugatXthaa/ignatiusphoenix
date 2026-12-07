@@ -34,16 +34,16 @@ function t(name, cond, extra) {
 }
 
 // ── ① signer digests (Task 622 re-pin: the per-build message tail rotated
-// c4fb171a… → 0ed44bf3… on the 2026-11-25 redeploy, x-cv 54d46c90b2dd →
-// 1a31ad417602; the HMAC KEY is unchanged. Re-extracted via the heap-hunt
+// 0ed44bf3… → 68cdc7a7… on the 2026-12-07 redeploy, x-cv 1a31ad417602 →
+// b0a1e07be374; the HMAC KEY is unchanged. Re-extracted via the heap-hunt
 // method (scripts/viv_heap_hunt.mjs) and verified live end-to-end from Node
 // before the adapter edit — scripts/task622_viv_verify.cjs.
 {
   const vectors = [
-    ['GET', '/api/es?id=1726&type=movie', '1795436000', 'abc123', 'b37e24ff592497d991d2524527ca4800c8f77bf7249ba07a4d49abe63fe9fd7e'],
-    ['GET', '/api/es?id=209867&type=tv&s=1&e=1', '1795436001', '', '91ba1eda680a171f4ea8ff71e133d46275cdd6d16563135a150a7f1d421f58e2'],
-    ['GET', '/api/n', '1795436002', 'xyz', 'f381e552a85017efcda56fba5adfc0b070202c2aa984098ce8a450ee0a6db3f1'],
-    ['GET', '/api/es?id=1726&type=movie&dubs=1&al=hi', '1795436003', 'nonce-9', '11186170b87ad70b72936c907a439bf1967ffeaa394e3c103891e6ce5385ece5'],
+    ['GET', '/api/es?id=1726&type=movie', '1795436000', 'abc123', '4d6d7173aec7c641d5d1e78fca9e8b72f58778e71f6d0553e668be407021e19b'],
+    ['GET', '/api/es?id=209867&type=tv&s=1&e=1', '1795436001', '', '505791de07c38fab73846543d9401379f1a1215ccc58346692b4822e1bd80806'],
+    ['GET', '/api/n', '1795436002', 'xyz', 'c0c7f19bbc4577dc1ab0dc94524d3161dfbc05d57533f220ee8862e9dc0d9769'],
+    ['GET', '/api/es?id=1726&type=movie&dubs=1&al=hi', '1795436003', 'nonce-9', '76b7b3dce662bcaa7dcabf2255cbf34438725a347f2f244870e66b43e059d94e'],
   ];
   for (const [m, p, ts, nonce, expected] of vectors) {
     const got = viv.signRequest(m, p, ts, nonce);
