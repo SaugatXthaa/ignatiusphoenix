@@ -717,6 +717,7 @@ async function getStreams(tmdbId, type, season, episode, opts) {
   const printable = [];
   const postTitles = [];
   const seenPostIds = new Set();
+  const zipDeferred = []; // Task 662: movie zip-row prints, second-chance pass
   for (const post of pickedPosts) {
     if (Date.now() > _sweepDeadline - 6000) break;
     const postHtml = await fetchText(post.url, { referer: base + '/' });
@@ -731,14 +732,40 @@ async function getStreams(tmdbId, type, season, episode, opts) {
       // diagnosable from telemetry alone.
       const hosts = [...new Set([...String(postHtml || '').matchAll(/href="https?:\/\/([^/"']+)/g)]
         .map((x) => x[1]).filter((h) => !/movies4u\.|wp\.|gstatic|googleusercontent|imgur|gravatar|fonts\./i.test(h)))].slice(0, 8);
-      console.log(`ovies4u] no mdrive links on post — honest zero [hosts: ${hosts.join(', ') || 'none'}]`);
+      console.log(`[movies4u] no mdrive links on post — honest zero [hosts: ${hosts.join(', ') || 'none'}]`);
       continue;
     }
     postTitles.push(postTitle);
     for (const it of items) {
-      if (/batch|zip/i.test(it.anchor)) continue;
+      // Task 662: zip/batch anchors split by type. Series keep the blanket
+      // skip (season packs are genuine multi-file archives). Movies DEFER the
+      // zip rows: the Render-geo live DB serves movie posts whose mdrive rows
+      // are ALL zip-labeled ("… Zip File Download") and the blanket skip
+      // hard-zeroed every movie on prod while the sandbox DB kept working.
+      // Deferred zip prints get ONE bounded second pass below (cap 3, only
+      // when nothing else resolved) — fetchMdrivePrint + the family parser
+      // decide: a real zip archive yields no family links and honest zero;
+      // a mislabeled quality row yields real cards through the same pipeline.
+      if (/batch|zip/i.test(it.anchor)) {
+        if (isTV) continue;
+        if (seenPostIds.has(it.mdriveId)) continue;
+        seenPostIds.add(it.mdriveId);
+        zipDeferred.push(it);
+        continue;
+      }
       if (seenPostIds.has(it.mdriveId)) continue;
       seenPostIds.add(it.mdriveId);
+      printable.push(it);
+    }
+  }
+  // Task 662 second pass: zip-only movie zero path. Cap 3, deadline-guarded
+  // (needs ≥6s left), never runs when plain rows already resolved, never runs
+  // for series. mdriveCache (30min TTL) dedupes repeat probes.
+  if (!printable.length && !isTV && zipDeferred.length) {
+    const tries = zipDeferred.slice(0, 3);
+    console.log(`[movies4u] zip-only movie post — attempting ${tries.length} zip print(s) (Task 662)`);
+    for (const it of tries) {
+      if (Date.now() > _sweepDeadline - 6000) break;
       printable.push(it);
     }
   }

@@ -63,7 +63,13 @@ import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
 import { Source } from './Source.js';
 
 const API_BASE = 'https://asiantv1.lol';
-const DRIVE_HOST = 'drive.asiantv1.lol';
+// Task 663: the drive host ROTATED upstream (measured 2026-12-07: /api/ep
+// mirrors now serve from drive.asiantv.autos — wrapper pages AND the direct
+// /img/<hash>/hdplay.m3u8 entries; master.m3u8 on the new host byte-verified
+// #EXTM3U + RESOLUTION=1280x720). The strict hostname gate classified every
+// mirror 'dead' and the source went silent-zero while the API chain stayed
+// fully alive. Accept both hosts — old stays for back-compat.
+const DRIVE_HOSTS = new Set(['drive.asiantv1.lol', 'drive.asiantv.autos']);
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const API_HEADERS = {
@@ -270,7 +276,7 @@ function classifyMirror(mirror) {
   let url;
   try { url = new URL(raw); } catch { return { kind: 'dead' }; }
 
-  if (url.hostname === DRIVE_HOST) {
+  if (DRIVE_HOSTS.has(url.hostname)) {
     if (/^\/img\/[a-f0-9]+\/hdplay\.m3u8$/.test(url.pathname)) {
       const master = new URL(raw);
       master.pathname = url.pathname.replace(/hdplay\.m3u8$/, 'master.m3u8');
@@ -295,7 +301,10 @@ async function resolvePageMaster(pageUrl) {
     if (!m) return null;
     return {
       hash: m[1],
-      masterUrl: `${API_BASE.replace('//asiantv1.lol', `//${DRIVE_HOST}`)}${m[0]}`,
+      // Task 663: rewrite against the PAGE's own origin — the wrapper host
+      // rotated (drive.asiantv.autos) and the old constant rewrote masters
+      // onto the old host (dead mirrors). Origin-based works for both hosts.
+      masterUrl: `${new URL(pageUrl).origin}${m[0]}`,
     };
   } catch {
     return null;
