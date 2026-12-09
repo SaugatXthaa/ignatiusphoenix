@@ -59,3 +59,4 @@
 {"at":"2026-12-08T08:24:14.895Z","gate":{"reachable":true,"candidates":5,"sample":154587,"ms":129,"checkedAt":"2026-12-08T08:24:15.483Z"},"verdict":"REACHABLE","animegg":{"count":2,"bridgedLogs":["[Atlantic] anilist match: 154587 \\"],"animeggCards":"mentioned"}}
 {"at":"2026-12-08T10:24:09.504Z","gate":{"reachable":false,"status":0,"ms":2898,"checkedAt":"2026-12-08T10:24:13.780Z"},"verdict":"BLOCKED"}
 {"at":"2026-12-08T12:24:03.633Z","gate":{"reachable":false,"status":0,"ms":2603,"checkedAt":"2026-12-08T12:24:09.727Z"},"verdict":"BLOCKED"}
+{"at":"2026-12-09T16:24:12.969Z","gate":{"error":"TimeoutError: The operation was aborted due to timeout"},"verdict":"BLOCKED"}
