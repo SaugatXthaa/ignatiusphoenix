@@ -95,6 +95,11 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   // the Referer/UA routing AND the dropped legs. (movieblast died in the
   // Task-19 deletion and was re-added Task 66 without its registry line.)
   'movieblast', 'moviesmod', 'rogmovies', 'vegamovies2',
+  // Task 666: watchapi — the Watchout2025/api static-catalog source
+  // (bigbang/orion/hls-live families, TMDB-keyed raw.githubusercontent).
+  // Cards are direct playable m3u8/mp4 URLs with UA-only transport; Nuvio
+  // routing carries the audioTracks/subtitles meta to the player.
+  'watchapi',
   // ('cinejoy' v1 deleted; antarctica/kmmovies/dahmermovies/stellarrip/mapple
   //  /nxsha/pantyflix/stellar.rip removed — Task 360 owner decision 2026-10-26)
   // r19 dead-seed sweep: 'movies4u', 'animesalt', 'zinkmovies', 'oneembed',

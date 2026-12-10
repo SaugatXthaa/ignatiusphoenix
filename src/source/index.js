@@ -256,6 +256,7 @@ import { RiveStream } from './RiveStream.js';
 //   Aggregates multiple upstream providers (flixsix.com MP4, vcdnx.com HLS,
 //   peakstorm.top 4K). Scraper has built-in retry for cold-start 504s.
 import { DesiFlix } from './DesiFlix.js';
+import { WatchAPI } from './WatchAPI.js';
 // dexter.pw — movies/TV/anime via its own HLS servers (Task 166): movies ship
 //   per-tier DIRECT cards from open CDN masters (4K ceiling, ACAO *, Range
 //   206 = native seek); anime episodes ship SUB/DUB adaptive cards through
@@ -521,6 +522,11 @@ export const createSources = (fetcher) => {
     // (ReAnime REMOVED Task 264 — CF egress gate at both upstream hops.)
     // desiflix — movies/TV/anime via manifest.desitvhub.eu.org (multi-provider aggregation)
     new DesiFlix(fetcher),
+    // watchapi — Task 666: Watchout2025/api static catalog (bigbang 4K
+    //   multi-audio HLS + orion embedded-subs HLS + hls live subset
+    //   cloudfront/rumble), TMDB-keyed via raw.githubusercontent; every
+    //   host verified live from BOTH egresses before shipping
+    new WatchAPI(fetcher),
     // dexter.pw — movies 4K direct CDN tiers + anime SUB/DUB proxied masters
     //   (Task 166 RE: /api/{movie,tv,subs/*}, UA-gated /api/v/ trees)
     new Dexter(fetcher),
