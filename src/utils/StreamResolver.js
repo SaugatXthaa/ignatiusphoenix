@@ -1602,6 +1602,14 @@ const WAVE1_SOURCE_ORDER = [
   'vidfast',       // 4 @~2s
   // vidking REMOVED Task 148 (DNS-dead globally)
   'vidsrcsbs',     // 3 @~2s
+  // Task 666: watchapi — the Watchout2025/api static-catalog source (4K
+  // multi-audio bigbang masters + orion embedded-subs HLS). Measured 0.2-3s
+  // warm / ~1.7s cold through the full wrapper (Avengers 2 cards incl 4K;
+  // GOT 1 card; Dark 1 card) — light class. Wave-0 slot so its cards land
+  // IN-round: the unclassified tier-100 placement measured never reaching it
+  // under the prod budget cut (R1-R6 user-path rounds 21→124 streams with
+  // zero watchapi cards while /debug/source delivered every time).
+  'watchapi',      // 2 @2.6s prod fresh (Avengers 4K+1080p), 1 @0.2-0.6s warm (GOT/Dark)
   // Task 497 (owner: "tackle Batch B-k so the resolver reliably waits for the
   // +4.3s bridge"): atlantic PROMOTED from the 4K group (position 15) into
   // the FIRST-6 start batch. Production census (scripts/task497_bk_census.py,
