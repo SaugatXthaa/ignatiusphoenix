@@ -80,3 +80,4 @@
 {"at":"2026-12-15T16:24:09.231Z","gate":{"reachable":true,"candidates":5,"sample":154587,"ms":148,"checkedAt":"2026-12-15T16:24:09.574Z"},"verdict":"REACHABLE","animegg":{"count":0,"bridgedLogs":["[Atlantic] anilist match: 154587 \\"],"animeggCards":"mentioned"}}
 {"at":"2026-12-15T18:24:01.961Z","gate":{"reachable":true,"candidates":5,"sample":154587,"ms":260,"checkedAt":"2026-12-15T18:24:02.414Z"},"verdict":"REACHABLE","animegg":{"count":0,"bridgedLogs":["[Atlantic] anilist match: 154587 \\"],"animeggCards":"mentioned"}}
 {"at":"2026-12-15T20:24:11.500Z","gate":{"reachable":false,"status":0,"ms":2205,"checkedAt":"2026-12-15T20:24:14.969Z"},"verdict":"BLOCKED"}
+{"at":"2026-12-16T16:24:04.962Z","gate":null,"verdict":"BLOCKED"}
